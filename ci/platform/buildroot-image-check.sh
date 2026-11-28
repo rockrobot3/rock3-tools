@@ -8,12 +8,13 @@
 #      镜像就得有什么，缺任一模块 rrd 装载门判 assemble_broken 拒起）；④ fdtdump 抓 u-boot.itb 缺
 #      BL31（binman 成功但 FIT 里没有 bl31 = "能烧不能启"）＋ idbloader 体量下限；
 #   ⑤ inittab 抓串口登录面（M1"串口出 shell"的前件：缺 respawn getty 时镜像能启动
-#      却没人能登录，板上只剩 blind 串口）。
+#      却没人能登录，板上只剩 blind 串口）；⑥ debugfs 抓出厂空分区不变量
+#      （data/rr_staging 只许 lost+found——`empty = true` 漏写会把 rootpath 灌进去）。
 #
 # 用法：bash tools/ci/platform/buildroot-image-check.sh [镜像目录] [宿主工具目录]
 #   缺省 /tmp/br-out/images 与 /tmp/br-out/host（buildroot job 的固定产出位）。
 # 退出码：0 = 全过；1 = 任一组红（错误标题沿用 CI 注解面 br-fs/br-fsck/br-label/
-#   br-tool/br-rootfs/br-mount/br-fstab/br-s99rrd/br-fit/br-tpl/br-getty，取数面不变）。
+#   br-empty/br-tool/br-rootfs/br-mount/br-fstab/br-s99rrd/br-fit/br-tpl/br-getty，取数面不变）。
 set -euo pipefail
 
 d="${1:-/tmp/br-out/images}"
@@ -41,6 +42,24 @@ rr3_br_fsck() {
       exit 1
     fi
     echo "PASS  ${f}.ext4 e2fsck + label=${got}"
+  done
+}
+
+# 出厂空分区不变量（批352）：data / rr_staging 必须是**空文件系统**，根目录只允许
+# lost+found。genimage 的 `empty = true` 一旦漏写/写错，会把整个 rootpath 灌进分区
+#（genimage.cfg 注释与 patches/README 第 8 条记录的病形），而标签与 e2fsck 仍全绿。
+rr3_br_empty_fs() {
+  local f extra
+  for f in data.ext4 rr_staging.ext4; do
+    extra=$("${host}/sbin/debugfs" -R "ls -l /" "${d}/${f}" 2>/dev/null \
+      | awk '$1 ~ /^[0-9]+$/ { n = $NF; if (n != "." && n != ".." && n != "lost+found") print }' \
+      | head -5)
+    if [ -n "$extra" ]; then
+      echo "::error title=br-empty::${f} 出厂必须是空文件系统（除 lost+found 外不得有条目）"
+      printf '%s\n' "$extra"
+      exit 1
+    fi
+    echo "PASS  ${f} 出厂空分区（仅 lost+found）"
   done
 }
 
@@ -181,6 +200,7 @@ rr3_br_getty() {
 }
 
 rr3_br_fsck
+rr3_br_empty_fs
 rr3_br_rootfs
 rr3_br_modules
 rr3_br_install
