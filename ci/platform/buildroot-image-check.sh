@@ -9,7 +9,9 @@
 #      BL31（binman 成功但 FIT 里没有 bl31 = "能烧不能启"）＋ idbloader 体量下限；
 #   ⑤ inittab 抓串口登录面（M1"串口出 shell"的前件：缺 respawn getty 时镜像能启动
 #      却没人能登录，板上只剩 blind 串口）；⑥ debugfs 抓出厂空分区不变量
-#      （data/rr_staging 只许 lost+found——`empty = true` 漏写会把 rootpath 灌进去）。
+#      （data/rr_staging 只许 lost+found——`empty = true` 漏写会把 rootpath 灌进去）；
+#   ⑦ 双槽与恢复槽（`rr_b`/`rr_factory`）抓换槽后能否起（各带 rrd/S99rrd/装配单——
+#      此前只验 `rr_a`，B 槽空则首次 OTA 切换即 brick）。
 #
 # 用法：bash tools/ci/platform/buildroot-image-check.sh [镜像目录] [宿主工具目录]
 #   缺省 /tmp/br-out/images 与 /tmp/br-out/host（buildroot job 的固定产出位）。
@@ -72,17 +74,17 @@ rr3_br_rootfs() {
     exit 1
   fi
   for p in /usr/bin/rrd /etc/init.d/S99rrd; do
-    rr3_br_need "$p" "rootfs 未装入"
+    rr3_br_need rr_a.ext4 "$p" "rootfs 未装入"
   done
 }
 
-# 单件在场判据（debugfs stat 看 Inode）；error 文案由调用方给。
+# 单件在场判据（debugfs stat 看 Inode）：镜像名 / 路径 / 调用方给的缺件语境。
 rr3_br_need() {
-  if ! "${host}/sbin/debugfs" -R "stat $1" "${d}/rr_a.ext4" 2>&1 | grep -q 'Inode:'; then
-    echo "::error title=br-rootfs::rr_a.ext4 缺 $1（$2）"
+  if ! "${host}/sbin/debugfs" -R "stat $2" "${d}/$1" 2>&1 | grep -q 'Inode:'; then
+    echo "::error title=br-rootfs::$1 缺 $2（$3）"
     exit 1
   fi
-  echo "PASS  rr_a.ext4 含 $1"
+  echo "PASS  $1 含 $2"
 }
 
 # 装配覆盖（批350）：装配单 enabled_slots 声明的六模块，镜像必须逐件带 manifest 与
@@ -92,7 +94,7 @@ rr3_br_modules() {
   local m p
   for m in act connect interact sense power brain; do
     for p in module.toml "rr3-$m"; do
-      rr3_br_need "/usr/lib/rockrobot3/modules/rr3-$m/$p" "装配缺模块"
+      rr3_br_need rr_a.ext4 "/usr/lib/rockrobot3/modules/rr3-$m/$p" "装配缺模块"
     done
     echo "PASS  模块 rr3-${m}（manifest + binary）在场"
   done
@@ -109,9 +111,22 @@ rr3_br_install() {
     /usr/lib/rockrobot3/contracts/platform/rk3566.toml \
     /usr/lib/rockrobot3/hardware/distro/wiring.toml \
     /usr/bin/rr3-ctl /usr/bin/rr3-ota-ctl; do
-    rr3_br_need "$p" "装配缺安装位"
+    rr3_br_need rr_a.ext4 "$p" "装配缺安装位"
   done
   echo "PASS  装载正门输入（装配单/契约/平台表/接线档）与运维入口齐套"
+}
+
+# 双槽与出厂恢复槽（批353）：rr_b 是 OTA 对侧槽、rr_factory 是恢复镜像，三者同
+# srcpath 但此前只验 rr_a——B 槽缺 rrd 时首次 OTA 切换即 brick，恢复槽空则兜底
+# 失效。判据取"换槽后必须能起"的最小集：rrd、S99rrd、装配单。
+rr3_br_slots() {
+  local img p
+  for img in rr_b.ext4 rr_factory.ext4; do
+    for p in /usr/bin/rrd /etc/init.d/S99rrd /usr/lib/rockrobot3/profiles/distro.toml; do
+      rr3_br_need "$img" "$p" "对侧/恢复槽未装入（切换或恢复会 brick）"
+    done
+    echo "PASS  ${img} 含 rrd/S99rrd/装配单（与 rr_a 同源）"
+  done
 }
 
 # 挂载面（批343/348）：fstab 三键 + /dev 不重复挂载 + tmpfs 挂载点目录在场。
@@ -204,6 +219,7 @@ rr3_br_empty_fs
 rr3_br_rootfs
 rr3_br_modules
 rr3_br_install
+rr3_br_slots
 rr3_br_fstab
 rr3_br_s99
 rr3_br_getty
