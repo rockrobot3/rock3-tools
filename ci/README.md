@@ -76,8 +76,10 @@
 段注释为唯一真值，本表不逐行抄录——抄一份就多一处漂移面。
 
 **CI 稳态取数（`ci_steady.py`，只读，无需 token）**：`python3 tools/ci/audit/ci_steady.py
-[--head <sha>] [--repo owner/name]` 按 head 找 `sim-chain` check-run、读 annotations
-打出一行稳态摘要（since / 续命峰值 / 看门狗下限 / 写超时 / 慢写 / 落盘峰值 / `boot_max`）。
+[--head <sha>] [--repo owner/name] [--assert] [--summary <file|->]` 按 head 找 `sim-chain`
+check-run、读 annotations 打出一行稳态摘要（since / 续命峰值 / 看门狗下限 / 写超时 /
+慢写 / 落盘峰值 / `boot_max`）；`--assert` 按定稿阈值判该摘要（缺键/越界退 3），
+`--summary` 判本地摘要文件（`sim-chain.sh` 在 job 内用它做硬门，不依赖注解上传时序）。
 job 日志匿名 403，注解是唯一无需凭据的取数通道；**取不到数值即非 0 退出**——不拿
 "没查到"当"健康"。
 
