@@ -9,7 +9,8 @@
 #      assemble_broken 拒起）；④ fdtdump 抓 u-boot.itb 缺
 #      BL31（binman 成功但 FIT 里没有 bl31 = "能烧不能启"）＋ idbloader 体量下限；
 #   ⑤ inittab 抓串口登录面（M1"串口出 shell"的前件：缺 respawn getty 时镜像能启动
-#      却没人能登录，板上只剩 blind 串口）；⑥ debugfs 抓出厂空分区不变量
+#      却没人能登录，板上只剩 blind 串口）；S99rrd 另过 `sh -n` 语法门（BusyBox ash
+#      遇到语法错整脚本拒跑，rrd 根本不启）；⑥ debugfs 抓出厂空分区不变量
 #      （data/rr_staging 只许 lost+found——`empty = true` 漏写会把 rootpath 灌进去）；
 #   ⑦ 双槽与恢复槽（`rr_b`/`rr_factory`）抓换槽后能否起（各带 rrd/S99rrd/装配单——
 #      此前只验 `rr_a`，B 槽空则首次 OTA 切换即 brick）；⑧ mtools 回读 boot.vfat 的
@@ -202,7 +203,7 @@ rr3_br_fstab() {
 
 # S99rrd 两件（批340/341）：装载正门参数同形 + 启动失败点名。
 rr3_br_s99() {
-  local k s99
+  local k s99 tmp_s99
   # 装载正门参数（批340）：S99rrd 必须与 rrd.service 的 ExecStart 同形传 --contracts
   # 与 --profile。历史上这里只传 --socket/--manifest，装载门十位判据一位不跑而 rrd
   # 退出 0（status 敞口 20 的病形）——参数漂移必须由镜像断言拦下。
@@ -221,6 +222,18 @@ rr3_br_s99() {
     exit 1
   fi
   echo "PASS  S99rrd 含启动失败点名与手工复现命令"
+  # 语法门（批360）：字符串断言看不见语法错——板上 BusyBox ash 遇到语法错会整脚本
+  # 拒跑，rrd 根本不启，而"含某字符串"仍全绿。宿主 `sh -n` 判 POSIX 语法面。
+  tmp_s99=$(mktemp "${TMPDIR:-/tmp}/rr3-s99.XXXXXX")
+  printf '%s\n' "$s99" >"$tmp_s99"
+  if ! sh -n "$tmp_s99" 2>/tmp/rr3-s99-syntax.log; then
+    echo "::error title=br-s99rrd::/etc/init.d/S99rrd 语法不过 sh -n（BusyBox ash 启动即拒）"
+    head -5 /tmp/rr3-s99-syntax.log
+    rm -f "$tmp_s99"
+    exit 1
+  fi
+  rm -f "$tmp_s99"
+  echo "PASS  S99rrd 过 sh -n（POSIX 语法）"
 }
 
 # 引导面（批354）：boot.vfat 里的 extlinux.conf 是 U-Boot distro boot 的唯一入口，
