@@ -11,7 +11,9 @@
 #      却没人能登录，板上只剩 blind 串口）；⑥ debugfs 抓出厂空分区不变量
 #      （data/rr_staging 只许 lost+found——`empty = true` 漏写会把 rootpath 灌进去）；
 #   ⑦ 双槽与恢复槽（`rr_b`/`rr_factory`）抓换槽后能否起（各带 rrd/S99rrd/装配单——
-#      此前只验 `rr_a`，B 槽空则首次 OTA 切换即 brick）。
+#      此前只验 `rr_a`，B 槽空则首次 OTA 切换即 brick）；⑧ mtools 回读 boot.vfat 的
+#      extlinux.conf，抓 kernel/fdt 指向与 append 的 root/console 漂移（板上
+#      Missing FDT / 无串口 / 挂错槽）。
 #
 # 用法：bash tools/ci/platform/buildroot-image-check.sh [镜像目录] [宿主工具目录]
 #   缺省 /tmp/br-out/images 与 /tmp/br-out/host（buildroot job 的固定产出位）。
@@ -183,6 +185,44 @@ rr3_br_s99() {
   echo "PASS  S99rrd 含启动失败点名与手工复现命令"
 }
 
+# 引导面（批354）：boot.vfat 里的 extlinux.conf 是 U-Boot distro boot 的唯一入口，
+# kernel/fdt 行必须指向分区内真实存在的文件、append 行必须保住串口控制台与 A 槽
+# 根标签——任一处漂移只在板上现形（Missing FDT / 无串口 / 挂错槽），而镜像断言
+# 此前只看 GPT 与 images 目录。取数用 Buildroot 选入的 host-mtools。
+rr3_br_extlinux() {
+  local conf opt rel line
+  if [ ! -x "${host}/bin/mtype" ]; then
+    echo "::error title=br-tool::host mtools 缺席（mtype 不可用，boot.vfat 无法回读）"
+    exit 1
+  fi
+  conf=$("${host}/bin/mtype" -i "${d}/boot.vfat" ::/extlinux/extlinux.conf 2>/dev/null || true)
+  if [ -z "$conf" ]; then
+    echo "::error title=br-extlinux::boot.vfat 缺 /extlinux/extlinux.conf（U-Boot 无启动项）"
+    exit 1
+  fi
+  for opt in kernel fdt; do
+    line=$(printf '%s\n' "$conf" | sed -n "s/^[[:space:]]*${opt}[[:space:]][[:space:]]*//p" | head -1)
+    rel="${line#/}"
+    if [ -z "$rel" ]; then
+      echo "::error title=br-extlinux::extlinux.conf 缺 ${opt} 行"
+      exit 1
+    fi
+    if ! "${host}/bin/mtype" -i "${d}/boot.vfat" "::/${rel}" >/dev/null 2>&1; then
+      echo "::error title=br-extlinux::extlinux.conf 的 ${opt} 指向 /${rel}，boot.vfat 内不存在（板上 Missing FDT/kernel）"
+      exit 1
+    fi
+    echo "PASS  extlinux ${opt} /${rel} 在 boot.vfat 内"
+  done
+  line=$(printf '%s\n' "$conf" | sed -n 's/^[[:space:]]*append[[:space:]][[:space:]]*//p' | head -1)
+  for opt in "root=LABEL=rr_a" "console=ttyS2"; do
+    if ! printf '%s\n' "$line" | grep -q -- "$opt"; then
+      echo "::error title=br-extlinux::extlinux.conf 的 append 缺 ${opt}（挂错槽或无串口控制台）"
+      exit 1
+    fi
+  done
+  echo "PASS  extlinux append 含 root=LABEL=rr_a 与 console=ttyS2"
+}
+
 # FIT 与 TPL：u-boot.itb 缺 atf-bl31 = 能烧不能启；idbloader 体量下限抓缺 TPL。
 rr3_br_fit() {
   local sz
@@ -222,5 +262,6 @@ rr3_br_install
 rr3_br_slots
 rr3_br_fstab
 rr3_br_s99
+rr3_br_extlinux
 rr3_br_getty
 rr3_br_fit
