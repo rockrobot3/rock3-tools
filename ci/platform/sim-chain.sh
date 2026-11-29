@@ -57,4 +57,14 @@ if [ "$rc" -ne 0 ]; then
         exit "$rc"
 fi
 [ -n "$summary" ] && echo "::notice title=sim-chain 稳态::${summary}"
+# 实时性硬门（2026-11-29 批361）：稳态摘要已在，按定稿阈值本地判——判据单点住
+# tools/ci/audit/ci_steady.py（--summary 读 stdin，不依赖注解上传时序）。越界即红：
+# since/peak ≤300ms（心跳 200ms 的 1.5×）、落盘 ≤10ms、冷启动 ≤500ms、fd/wr/slow=0。
+# 关闭稳态段（RR3_SIM_HOLD_MS=0）时无摘要，显式跳过——不把"没测"伪装成"健康"。
+if [ -n "$summary" ]; then
+        if ! printf '%s\n' "$summary" | python3 "$REPO_ROOT/tools/ci/audit/ci_steady.py" --summary -; then
+                echo "::error title=sim-chain 实时性::稳态摘要越过定稿阈值（since/peak≤300ms、log≤10ms、boot≤500ms、fd/wr/slow=0）"
+                exit 1
+        fi
+fi
 exit 0
