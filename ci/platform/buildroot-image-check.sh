@@ -14,15 +14,16 @@
 #   ⑦ 双槽与恢复槽（`rr_b`/`rr_factory`）抓换槽后能否起（各带 rrd/S99rrd/装配单——
 #      此前只验 `rr_a`，B 槽空则首次 OTA 切换即 brick）；⑧ mtools 回读 boot.vfat 的
 #      extlinux.conf，抓 kernel/fdt 指向与 append 的 root/console 漂移（板上
-#      Missing FDT / 无串口 / 挂错槽）。
+#      Missing FDT / 无串口 / 挂错槽）；⑨ debugfs 抓 Mode 属主可执行位——入口与模块
+#      二进制"在场但不可执行"时板上 spawn EACCES，在场断言看不见。
 #
 # 用法：bash tools/ci/platform/buildroot-image-check.sh [镜像目录] [宿主工具目录] [槽位清单]
 #   缺省 /tmp/br-out/images 与 /tmp/br-out/host（buildroot job 的固定产出位）；
 #   槽位清单由 `rr3-pack --print-slots` 产出（装配单 enabled_slots 唯一真值），
 #   缺省 /tmp/rr3-slots.txt，缺席/为空即 br-slots 红（模块名单不许手抄）。
 # 退出码：0 = 全过；1 = 任一组红（错误标题沿用 CI 注解面 br-fs/br-fsck/br-label/
-#   br-empty/br-tool/br-rootfs/br-mount/br-fstab/br-s99rrd/br-extlinux/br-fit/br-tpl/
-#   br-getty/br-slots，取数面不变）。
+#   br-empty/br-tool/br-rootfs/br-exec/br-mount/br-fstab/br-s99rrd/br-extlinux/br-fit/
+#   br-tpl/br-getty/br-slots，取数面不变）。
 set -euo pipefail
 
 d="${1:-/tmp/br-out/images}"
@@ -82,6 +83,7 @@ rr3_br_rootfs() {
   fi
   for p in /usr/bin/rrd /etc/init.d/S99rrd; do
     rr3_br_need rr_a.ext4 "$p" "rootfs 未装入"
+    rr3_br_exec rr_a.ext4 "$p"
   done
 }
 
@@ -92,6 +94,25 @@ rr3_br_need() {
     exit 1
   fi
   echo "PASS  $1 含 $2"
+}
+
+# 可执行位判据（批358）：在场不等于能跑——`install` 掉 `-m`、或 `fs::copy` 丢了位，
+# 板上 rrd / 模块 spawn 直接 EACCES，而"文件在场"断言仍绿。debugfs stat 的
+# `Mode: 0755` 是权限三位（不含文件类型），属主可执行位不在即红。
+rr3_br_exec() {
+  local mode perm
+  mode=$("${host}/sbin/debugfs" -R "stat $2" "${d}/$1" 2>/dev/null \
+    | sed -n 's/.*Mode:[[:space:]]*\([0-7][0-7]*\).*/\1/p' | head -1)
+  if [ -z "$mode" ]; then
+    echo "::error title=br-exec::$1 读不到 $2 的 Mode（在场断言已过但 stat 无 Mode 行）"
+    exit 1
+  fi
+  perm="${mode: -3}"
+  if (( (0${perm} & 0100) == 0 )); then
+    echo "::error title=br-exec::$1 的 $2 缺属主可执行位（Mode=${mode}，板上 spawn EACCES）"
+    exit 1
+  fi
+  echo "PASS  $2 可执行（Mode=${mode}）"
 }
 
 # 装配覆盖（批350/356）：模块名单唯一真值 = 装配单 enabled_slots（`rr3-pack
@@ -109,7 +130,8 @@ rr3_br_modules() {
     for p in module.toml "$m"; do
       rr3_br_need rr_a.ext4 "/usr/lib/rockrobot3/modules/$m/$p" "装配缺模块"
     done
-    echo "PASS  模块 ${m}（manifest + binary）在场"
+    rr3_br_exec rr_a.ext4 "/usr/lib/rockrobot3/modules/$m/$m"
+    echo "PASS  模块 ${m}（manifest + binary 在场且可执行）"
   done <"${slots}"
 }
 
@@ -122,11 +144,14 @@ rr3_br_install() {
   for p in /usr/lib/rockrobot3/profiles/distro.toml \
     /usr/lib/rockrobot3/contracts/topics.toml \
     /usr/lib/rockrobot3/contracts/platform/rk3566.toml \
-    /usr/lib/rockrobot3/hardware/distro/wiring.toml \
-    /usr/bin/rr3-ctl /usr/bin/rr3-ota-ctl; do
+    /usr/lib/rockrobot3/hardware/distro/wiring.toml; do
     rr3_br_need rr_a.ext4 "$p" "装配缺安装位"
   done
-  echo "PASS  装载正门输入（装配单/契约/平台表/接线档）与运维入口齐套"
+  for p in /usr/bin/rr3-ctl /usr/bin/rr3-ota-ctl; do
+    rr3_br_need rr_a.ext4 "$p" "装配缺运维入口"
+    rr3_br_exec rr_a.ext4 "$p"
+  done
+  echo "PASS  装载正门输入（装配单/契约/平台表/接线档）与运维入口齐套且可执行"
 }
 
 # 双槽与出厂恢复槽（批353）：rr_b 是 OTA 对侧槽、rr_factory 是恢复镜像，三者同
@@ -135,10 +160,12 @@ rr3_br_install() {
 rr3_br_slots() {
   local img p
   for img in rr_b.ext4 rr_factory.ext4; do
-    for p in /usr/bin/rrd /etc/init.d/S99rrd /usr/lib/rockrobot3/profiles/distro.toml; do
+    for p in /usr/bin/rrd /etc/init.d/S99rrd; do
       rr3_br_need "$img" "$p" "对侧/恢复槽未装入（切换或恢复会 brick）"
+      rr3_br_exec "$img" "$p"
     done
-    echo "PASS  ${img} 含 rrd/S99rrd/装配单（与 rr_a 同源）"
+    rr3_br_need "$img" /usr/lib/rockrobot3/profiles/distro.toml "对侧/恢复槽缺装配单"
+    echo "PASS  ${img} 含 rrd/S99rrd/装配单（可执行，与 rr_a 同源）"
   done
 }
 
