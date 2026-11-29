@@ -378,3 +378,43 @@ fn install_tree_lands_modules() {
     assert!(!target.join("DEBIAN").exists());
     assert!(!target.join("usr/lib/systemd").exists());
 }
+
+/// 启用槽位读口（批356）：模块名单只从装配单来——六件升序一行一个；
+/// Buildroot 注入循环与镜像断言吃同一份清单，不再手抄。
+#[test]
+fn print_slots_from_profile() {
+    let (_payload, repo) = fixture();
+    let args = vec![
+        "--print-slots".to_string(),
+        "--repo".to_string(),
+        repo.display().to_string(),
+        "--profile".to_string(),
+        "distro".to_string(),
+    ];
+    let out = rr3_print_slots(&args).expect("装配单可读");
+    assert_eq!(
+        out.lines().collect::<Vec<_>>(),
+        vec![
+            "rr3-act",
+            "rr3-brain",
+            "rr3-connect",
+            "rr3-interact",
+            "rr3-power",
+            "rr3-sense"
+        ]
+    );
+}
+
+/// 读口缺装配单：点名路径，不静默给空清单（空清单会让镜像装配零模块）。
+#[test]
+fn print_slots_miss_profile() {
+    let (_payload, repo) = fixture();
+    fs::remove_file(repo.join("profiles/distro.toml")).unwrap();
+    let args = vec![
+        "--print-slots".to_string(),
+        "--repo".to_string(),
+        repo.display().to_string(),
+    ];
+    let e = rr3_print_slots(&args).unwrap_err();
+    assert!(e.contains("profiles/distro.toml"), "{e}");
+}

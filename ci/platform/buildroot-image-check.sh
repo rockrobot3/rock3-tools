@@ -3,9 +3,10 @@
 # Buildroot 出厂镜像内容只读断言（0.0.8 buildroot 轨）。genimage 成功不等于分区
 # 内容对，本脚本把它变成可判的四组事实：
 #   ① e2fsck 抓坏文件系统；② dumpe2fs 抓槽位标签漂移；③ debugfs 抓 rootfs 内容
-#      （/usr/bin/rrd、S99rrd、/etc/fstab 四键、六模块各自的 manifest 与二进制、
-#      装载正门输入（装配单/契约册/平台事实表/接线档）与运维入口——装配单声明什么，
-#      镜像就得有什么，缺任一模块 rrd 装载门判 assemble_broken 拒起）；④ fdtdump 抓 u-boot.itb 缺
+#      （/usr/bin/rrd、S99rrd、/etc/fstab 四键、装配单 enabled_slots 列出的每个
+#      模块的 manifest 与二进制、装载正门输入（装配单/契约册/平台事实表/接线档）与
+#      运维入口——装配单声明什么，镜像就得有什么，缺任一模块 rrd 装载门判
+#      assemble_broken 拒起）；④ fdtdump 抓 u-boot.itb 缺
 #      BL31（binman 成功但 FIT 里没有 bl31 = "能烧不能启"）＋ idbloader 体量下限；
 #   ⑤ inittab 抓串口登录面（M1"串口出 shell"的前件：缺 respawn getty 时镜像能启动
 #      却没人能登录，板上只剩 blind 串口）；⑥ debugfs 抓出厂空分区不变量
@@ -15,14 +16,18 @@
 #      extlinux.conf，抓 kernel/fdt 指向与 append 的 root/console 漂移（板上
 #      Missing FDT / 无串口 / 挂错槽）。
 #
-# 用法：bash tools/ci/platform/buildroot-image-check.sh [镜像目录] [宿主工具目录]
-#   缺省 /tmp/br-out/images 与 /tmp/br-out/host（buildroot job 的固定产出位）。
+# 用法：bash tools/ci/platform/buildroot-image-check.sh [镜像目录] [宿主工具目录] [槽位清单]
+#   缺省 /tmp/br-out/images 与 /tmp/br-out/host（buildroot job 的固定产出位）；
+#   槽位清单由 `rr3-pack --print-slots` 产出（装配单 enabled_slots 唯一真值），
+#   缺省 /tmp/rr3-slots.txt，缺席/为空即 br-slots 红（模块名单不许手抄）。
 # 退出码：0 = 全过；1 = 任一组红（错误标题沿用 CI 注解面 br-fs/br-fsck/br-label/
-#   br-empty/br-tool/br-rootfs/br-mount/br-fstab/br-s99rrd/br-fit/br-tpl/br-getty，取数面不变）。
+#   br-empty/br-tool/br-rootfs/br-mount/br-fstab/br-s99rrd/br-extlinux/br-fit/br-tpl/
+#   br-getty/br-slots，取数面不变）。
 set -euo pipefail
 
 d="${1:-/tmp/br-out/images}"
 host="${2:-/tmp/br-out/host}"
+slots="${3:-/tmp/rr3-slots.txt}"
 
 # 五个 ext4 分区：文件名 → 期望卷标（与 genimage.cfg / 分区布局文档同源）。
 rr3_br_fsck() {
@@ -89,17 +94,23 @@ rr3_br_need() {
   echo "PASS  $1 含 $2"
 }
 
-# 装配覆盖（批350）：装配单 enabled_slots 声明的六模块，镜像必须逐件带 manifest 与
-# 二进制。此前只查 brain 两件——任何一模块漏装，rrd 装载门判 assemble_broken 拒起，
-# 而镜像断言仍绿（批320 的 brain 漏装正是这条病形的实例）。
+# 装配覆盖（批350/356）：模块名单唯一真值 = 装配单 enabled_slots（`rr3-pack
+# --print-slots` 产出，注入循环与本断言同吃一份）。清单缺席/为空即红——空清单会
+# 让断言零模块通过，正是"机制打空"的假绿。逐模块查 manifest + 二进制（二进制名
+# 与模块名同形是仓内生成器约定，entry 装机改写见 rr3-pack）。
 rr3_br_modules() {
   local m p
-  for m in act connect interact sense power brain; do
-    for p in module.toml "rr3-$m"; do
-      rr3_br_need rr_a.ext4 "/usr/lib/rockrobot3/modules/rr3-$m/$p" "装配缺模块"
+  if [ ! -s "${slots}" ]; then
+    echo "::error title=br-slots::槽位清单 ${slots} 缺席或为空（装配单是模块名单唯一真值）"
+    exit 1
+  fi
+  while IFS= read -r m; do
+    [ -n "$m" ] || continue
+    for p in module.toml "$m"; do
+      rr3_br_need rr_a.ext4 "/usr/lib/rockrobot3/modules/$m/$p" "装配缺模块"
     done
-    echo "PASS  模块 rr3-${m}（manifest + binary）在场"
-  done
+    echo "PASS  模块 ${m}（manifest + binary）在场"
+  done <"${slots}"
 }
 
 # 装载正门输入与运维入口（批350）：S99rrd 的 --profile/--contracts 各有落点，缺席

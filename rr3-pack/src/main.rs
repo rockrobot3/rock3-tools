@@ -112,6 +112,18 @@ fn rr3_pack_deb(cfg: &Rr3PackConfig, stage: &Path) -> Result<String, String> {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a.as_str() == "--print-slots") {
+        match rr3_print_slots(&args) {
+            Ok(text) => {
+                print!("{text}");
+                return;
+            }
+            Err(e) => {
+                eprintln!("rr3-pack: {e}");
+                std::process::exit(1);
+            }
+        }
+    }
     let cfg = rr3_pack_cfg(&args);
     let res = if cfg.install_root.is_some() {
         rr3_install_tree(&cfg).map(|root| format!("目标根装配就绪: {}", root.display()))
@@ -125,6 +137,45 @@ fn main() {
             std::process::exit(1);
         }
     }
+}
+
+/// 启用槽位读口（批356）：按装配单打印 `[enabled_slots]` 的模块名，升序一行一个。
+///
+/// 模块名单真值只有装配单一处（rrd 的解析器）：Buildroot 注入循环与镜像断言都吃
+/// 这份清单，CI 不再手抄六件——加模块只改装配单，两处自动跟随。`rr3-brain` 也在
+/// 清单里，构建侧按工具链分档（musl / glibc）由调用方分流，读口不掺构建策略。
+fn rr3_print_slots(args: &[String]) -> Result<String, String> {
+    let repo =
+        rr3_slot_arg(args, "--repo").ok_or("--print-slots 需要 --repo <仓根>".to_string())?;
+    let profile = rr3_slot_arg(args, "--profile").unwrap_or_else(|| "distro".to_string());
+    let path = Path::new(&repo)
+        .join("profiles")
+        .join(format!("{profile}.toml"));
+    let text =
+        fs::read_to_string(&path).map_err(|e| format!("读装配单 {} 失败: {e}", path.display()))?;
+    let parsed = rrd::profile::rr3_profile_parse(&text)
+        .map_err(|errs| format!("装配单 {} 解析失败: {}", path.display(), errs.join("; ")))?;
+    if parsed.enabled_slots.is_empty() {
+        return Err(format!(
+            "装配单 {} 的 [enabled_slots] 为空（镜像无从装配）",
+            path.display()
+        ));
+    }
+    let mut out = String::new();
+    for name in parsed.enabled_slots.keys() {
+        out.push_str(name);
+        out.push('\n');
+    }
+    Ok(out)
+}
+
+/// 单值选项取数（`--flag value`），缺席/空值回 None。
+fn rr3_slot_arg(args: &[String], flag: &str) -> Option<String> {
+    args.iter()
+        .position(|a| a.as_str() == flag)
+        .and_then(|i| args.get(i + 1))
+        .filter(|v| !v.is_empty())
+        .cloned()
 }
 
 /// 参数解析失败即退 2（用法错误）。

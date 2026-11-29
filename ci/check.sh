@@ -162,6 +162,11 @@ step "② manifest schema 校验 + 注册表形状 pin"
 run_tests sh -c 'cd base/runtime && cargo test --locked -p rr-registry --test contract'
 step "②b mkmod 输出即契约用例（方案 P3）"
 run_tests sh -c 'cargo test --locked --manifest-path tools/mkmodule/Cargo.toml'
+# ②c（批356 补盲）：rr3-pack 的单测一直存在却从未在任何门里跑过——④ 只做
+# `cargo check --all-targets`（类型面），用例体不执行。装配面是两轨共用的裁定
+# （entry 改写/真值集/槽位读口），其用例必须真跑，否则"测试在册、机制空转"。
+step "②c rr3-pack 装配用例（两轨共用裁定）"
+run_tests sh -c 'cargo test --locked --manifest-path tools/rr3-pack/Cargo.toml'
 
 step "③ 主题前缀归属"
 run_tests sh -c 'cd base/runtime && cargo test --locked -p rr-registry topics_prefix'
