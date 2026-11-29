@@ -5,7 +5,7 @@
 
 use serde_json::Value;
 
-use super::{cell, render_table, rr3_ctl_result};
+use super::render::{cell, render_table, rr3_ctl_result};
 
 /// 快照未在册（`available:false`，`--manifest` 调试路径）的统一渲染：如实报
 /// 不可得与原因，不造表（与 rrd 侧"不拿 0 冒充"同一口径）。

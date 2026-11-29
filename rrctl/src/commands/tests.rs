@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! 命令面单测：命令表可派发与各应答格式化的形状判据。
 
+use super::render::{format_counters, format_health, format_logs, format_reboot, format_status};
 use super::*;
 
 #[test]
