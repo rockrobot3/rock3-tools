@@ -62,9 +62,13 @@ fi
 # since/peak ≤300ms（心跳 200ms 的 1.5×）、落盘 ≤10ms、冷启动 ≤500ms、fd/wr/slow=0。
 # 关闭稳态段（RR3_SIM_HOLD_MS=0）时无摘要，显式跳过——不把"没测"伪装成"健康"。
 if [ -n "$summary" ]; then
-        if ! printf '%s\n' "$summary" | python3 "$REPO_ROOT/tools/ci/audit/ci_steady.py" --summary -; then
-                echo "::error title=sim-chain 实时性::稳态摘要越过定稿阈值（since/peak≤300ms、log≤10ms、boot≤500ms、fd/wr/slow=0）"
+        # 失败注解必须带越界明细：job 日志匿名 403，注解是唯一公开取数面——只写
+        # 通用阈值等于把"到底哪项超了、超到多少"留在不可读的日志里。多行会被
+        # 拆条并只留前 10 条，故明细压成单行（换行 → 分号）。
+        if ! verdict=$(printf '%s\n' "$summary" | python3 "$REPO_ROOT/tools/ci/audit/ci_steady.py" --summary - 2>&1); then
+                echo "::error title=sim-chain 实时性::${verdict//$'\n'/；}"
                 exit 1
         fi
+        printf '%s\n' "$verdict"
 fi
 exit 0
