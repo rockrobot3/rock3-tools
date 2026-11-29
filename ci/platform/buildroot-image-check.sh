@@ -189,15 +189,24 @@ rr3_br_s99() {
 # kernel/fdt 行必须指向分区内真实存在的文件、append 行必须保住串口控制台与 A 槽
 # 根标签——任一处漂移只在板上现形（Missing FDT / 无串口 / 挂错槽），而镜像断言
 # 此前只看 GPT 与 images 目录。取数用 Buildroot 选入的 host-mtools。
+# 批355 实测：vfat 的 files 列表会把带路径的源按 basename 摊到根，boot.vfat 里
+# 只有 /extlinux.conf 而没有 /extlinux/extlinux.conf——genimage.cfg 已改 file 段。
 rr3_br_extlinux() {
-  local conf opt rel line
+  local conf opt rel line root
   if [ ! -x "${host}/bin/mtype" ]; then
     echo "::error title=br-tool::host mtools 缺席（mtype 不可用，boot.vfat 无法回读）"
     exit 1
   fi
-  conf=$("${host}/bin/mtype" -i "${d}/boot.vfat" ::/extlinux/extlinux.conf 2>/dev/null || true)
+  # MTOOLS_SKIP_CHECK=1 与 genimage 同口径：裸文件系统镜像的几何告警不许变成读取失败。
+  conf=$(MTOOLS_SKIP_CHECK=1 "${host}/bin/mtype" -i "${d}/boot.vfat" \
+    ::/extlinux/extlinux.conf 2>/dev/null || true)
   if [ -z "$conf" ]; then
-    echo "::error title=br-extlinux::boot.vfat 缺 /extlinux/extlinux.conf（U-Boot 无启动项）"
+    echo "::error title=br-extlinux::boot.vfat 缺 /extlinux/extlinux.conf（U-Boot distro boot 只扫该路径）"
+    # 自诊断（批355）：把分区根列出来——若是 files 列表把路径摊平，这里会看到
+    # 根级 extlinux.conf，一眼定位"文件在但路径错"与"文件真缺"两种病形。
+    root=$(MTOOLS_SKIP_CHECK=1 "${host}/bin/mdir" -i "${d}/boot.vfat" ::/ 2>&1 | head -6 || true)
+    printf '%s\n' "$root"
+    echo "::error title=br-extlinux-root::boot.vfat 根目录：$(printf '%s' "$root" | tr '\n' '|' | cut -c1-600)"
     exit 1
   fi
   for opt in kernel fdt; do
@@ -207,7 +216,7 @@ rr3_br_extlinux() {
       echo "::error title=br-extlinux::extlinux.conf 缺 ${opt} 行"
       exit 1
     fi
-    if ! "${host}/bin/mtype" -i "${d}/boot.vfat" "::/${rel}" >/dev/null 2>&1; then
+    if ! MTOOLS_SKIP_CHECK=1 "${host}/bin/mtype" -i "${d}/boot.vfat" "::/${rel}" >/dev/null 2>&1; then
       echo "::error title=br-extlinux::extlinux.conf 的 ${opt} 指向 /${rel}，boot.vfat 内不存在（板上 Missing FDT/kernel）"
       exit 1
     fi
