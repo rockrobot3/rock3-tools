@@ -9,8 +9,9 @@
 #      assemble_broken 拒起）；④ fdtdump 抓 u-boot.itb 缺
 #      BL31（binman 成功但 FIT 里没有 bl31 = "能烧不能启"）＋ idbloader 体量下限；
 #   ⑤ inittab 抓串口登录面（M1"串口出 shell"的前件：缺 respawn getty 时镜像能启动
-#      却没人能登录，板上只剩 blind 串口）；S99rrd 另过 `sh -n` 语法门（BusyBox ash
-#      遇到语法错整脚本拒跑，rrd 根本不启）；⑥ debugfs 抓出厂空分区不变量
+#      却没人能登录，板上只剩 blind 串口）；S99rrd 另过两级语法门（宿主 `sh -n` +
+#      目标根 busybox `ash -n`——板上解释器不是宿主解释器，BusyBox ash 遇到语法错
+#      整脚本拒跑，rrd 根本不启）；⑥ debugfs 抓出厂空分区不变量
 #      （data/rr_staging 只许 lost+found——`empty = true` 漏写会把 rootpath 灌进去）；
 #   ⑦ 双槽与恢复槽（`rr_b`/`rr_factory`）抓换槽后能否起（各带 rrd/S99rrd/装配单——
 #      此前只验 `rr_a`，B 槽空则首次 OTA 切换即 brick）；⑧ mtools 回读 boot.vfat 的
@@ -226,8 +227,9 @@ rr3_br_s99() {
     exit 1
   fi
   echo "PASS  S99rrd 含启动失败点名与手工复现命令"
-  # 语法门（批360）：字符串断言看不见语法错——板上 BusyBox ash 遇到语法错会整脚本
-  # 拒跑，rrd 根本不启，而"含某字符串"仍全绿。宿主 `sh -n` 判 POSIX 语法面。
+  # 语法门（批360/批364）：字符串断言看不见语法错——板上 BusyBox ash 遇到语法错会
+  # 整脚本拒跑，rrd 根本不启，而"含某字符串"仍全绿。先宿主 `sh -n` 判 POSIX 大致面，
+  # 再交目标根 BusyBox ash 复判（宿主解释器不是目标解释器，语法子集不同）。
   tmp_s99=$(mktemp "${TMPDIR:-/tmp}/rr3-s99.XXXXXX")
   printf '%s\n' "$s99" >"$tmp_s99"
   if ! sh -n "$tmp_s99" 2>/tmp/rr3-s99-syntax.log; then
@@ -236,8 +238,32 @@ rr3_br_s99() {
     rm -f "$tmp_s99"
     exit 1
   fi
+  echo "PASS  S99rrd 过宿主 sh -n（POSIX 语法）"
+  rr3_br_s99_ash "$tmp_s99"
   rm -f "$tmp_s99"
-  echo "PASS  S99rrd 过 sh -n（POSIX 语法）"
+}
+
+# 目标解释器语法门（批364）：真正解释 S99rrd 的是板上 BusyBox ash，不是宿主 sh。
+# 判据 = 用镜像同源目标根的 busybox 在 qemu-aarch64 下 `ash -n`；qemu/busybox 缺位
+# 即红（不吃"跳过"当通过——那会把解释器差异留在真板首启）。
+rr3_br_s99_ash() {
+  local target bb
+  target="$(cd "${d}/.." && pwd)/target"
+  bb="${target}/bin/busybox"
+  if ! command -v qemu-aarch64-static >/dev/null 2>&1; then
+    echo "::error title=br-tool::qemu-aarch64-static 缺席（目标 busybox 语法门无法执行）"
+    exit 1
+  fi
+  if [ ! -x "$bb" ]; then
+    echo "::error title=br-tool::目标根缺 ${bb}（无法用板上解释器判 S99rrd）"
+    exit 1
+  fi
+  if ! qemu-aarch64-static -L "$target" "$bb" ash -n "$1" 2>/tmp/rr3-s99-ash.log; then
+    echo "::error title=br-s99rrd::S99rrd 不过目标 BusyBox ash -n（板上 ash 启动即拒）"
+    head -5 /tmp/rr3-s99-ash.log
+    exit 1
+  fi
+  echo "PASS  S99rrd 过目标 BusyBox ash -n（与板上同解释器）"
 }
 
 # 引导面（批354）：boot.vfat 里的 extlinux.conf 是 U-Boot distro boot 的唯一入口，
