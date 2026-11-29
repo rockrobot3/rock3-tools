@@ -173,7 +173,9 @@ rr3_br_slots() {
 # 挂载面（批343/348）：fstab 三键 + /dev 不重复挂载 + tmpfs 挂载点目录在场。
 rr3_br_fstab() {
   local k p fstab
-  fstab=$("${host}/sbin/debugfs" -R "cat /etc/fstab" "${d}/rr_a.ext4" 2>&1 || true)
+  # 同批360 根因：内容型取数只收 stdout——debugfs 版本横幅走 stderr，并进内容后
+  # 既污染人读诊断，也让按行判据（^devtmpfs…）面对横幅行。
+  fstab=$("${host}/sbin/debugfs" -R "cat /etc/fstab" "${d}/rr_a.ext4" 2>/dev/null || true)
   for k in sysfs "LABEL=rr_data" "LABEL=rr_staging"; do
     if ! printf '%s\n' "$fstab" | grep -q "$k"; then
       echo "::error title=br-fstab::rr_a.ext4 的 /etc/fstab 缺 '$k'"
@@ -207,7 +209,9 @@ rr3_br_s99() {
   # 装载正门参数（批340）：S99rrd 必须与 rrd.service 的 ExecStart 同形传 --contracts
   # 与 --profile。历史上这里只传 --socket/--manifest，装载门十位判据一位不跑而 rrd
   # 退出 0（status 敞口 20 的病形）——参数漂移必须由镜像断言拦下。
-  s99=$("${host}/sbin/debugfs" -R "cat /etc/init.d/S99rrd" "${d}/rr_a.ext4" 2>&1 || true)
+  # 只取 stdout：debugfs 把版本横幅打到 stderr（实测 "debugfs 1.4x.x …"），
+  # 与内容合并后 `sh -n` 会把横幅当第一条语句判红——语法门的输入必须是纯文件内容。
+  s99=$("${host}/sbin/debugfs" -R "cat /etc/init.d/S99rrd" "${d}/rr_a.ext4" 2>/dev/null || true)
   for k in "--contracts" "--profile"; do
     if ! printf '%s\n' "$s99" | grep -q -- "$k"; then
       echo "::error title=br-s99rrd::/etc/init.d/S99rrd 缺 ${k}（装载门不跑却会绿）"
