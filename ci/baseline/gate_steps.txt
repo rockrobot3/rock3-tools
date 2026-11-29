@@ -7,6 +7,7 @@
 ①d 静态 lint 门 clippy -D warnings（base/runtime workspace）
 ② manifest schema 校验 + 注册表形状 pin
 ②b mkmod 输出即契约用例（方案 P3）
+②c rr3-pack 装配用例（两轨共用裁定）
 ③ 主题前缀归属
 ④ 独立 Rust 工程编译（modules/ + tools/ + base/ota）
 ④b 独立工程 clippy -D warnings（CI lint 同源；esp 条件工程归专用门）

@@ -166,11 +166,13 @@ def profile_modules(root):
 
 
 def check_buildroot_image(text, profile, policy):
-    """Buildroot 镜像装配集 = distro 装配单 = 发布策略（批320 的盲区收口）。
+    """Buildroot 镜像装配集 = distro 装配单 = 发布策略（批320 立，批356 改判据）。
 
-    镜像此前只装五模块而装配单启用六件（brain 因 musl 交叉面缺 C 工具链被另步
-    补装），开机有"manifest 读取失败"拒绝启动而镜像仍绿；本判据把"镜像装配循环 +
-    brain 专属步"这个组合集与 distro 装配单对齐，新增/移除模块时同批被抓。
+    批320 时镜像装配靠字面量循环 + brain 专属步，本检查把该循环与装配单对齐；
+    批356 起装配由 `rr3-pack --print-slots`（装配单 enabled_slots 唯一真值）驱动，
+    字面量循环已删——判据改为核对**机制在位**：buildroot.yml 必须调用 --print-slots、
+    装配循环吃同一份清单、镜像断言也吃这份清单、brain 步按清单判定启用。集合相等
+    由构造保证（同一文件既喂装配又喂断言）；任一环被拆掉退回手抄即红。
     """
     if profile is None:
         return ["profiles/distro.toml 不存在（镜像装配失去对拍对象）"]
@@ -181,14 +183,15 @@ def check_buildroot_image(text, profile, policy):
     if not want:
         bad.append("profiles/distro.toml 无 [enabled_slots] 条目（镜像装配失去判据）")
         return bad
-    loops = loop_sets(text)
-    if not loops:
-        bad.append("buildroot.yml 缺字面量模块装配循环（镜像模块集不可核）")
-        return bad
-    for line, got in loops:
-        d = diff(want - {BRAIN}, got)
-        if d:
-            bad.append(f"buildroot.yml:{line} 镜像装配循环与 distro 装配单不一致：" + "；".join(d))
+    if "--print-slots" not in text:
+        bad.append("buildroot.yml 未调 rr3-pack --print-slots（镜像模块集退回手抄）")
+    if "< /tmp/rr3-slots.txt" not in text:
+        bad.append("buildroot.yml 装配循环未吃 /tmp/rr3-slots.txt（槽位清单与装配脱钩）")
+    check_lines = [ln for ln in text.splitlines() if "buildroot-image-check.sh" in ln]
+    if not check_lines or not any("/tmp/rr3-slots.txt" in ln for ln in check_lines):
+        bad.append("buildroot.yml 的镜像断言未吃槽位清单（断言集可与装配集脱钩）")
+    if "grep -qx 'rr3-brain' /tmp/rr3-slots.txt" not in text:
+        bad.append("buildroot.yml 的 brain 步未按槽位清单判定启用（清单移除 brain 仍会装它）")
     if not re.search(r"rr3-modules/rr3-brain", text):
         bad.append("buildroot.yml 缺 brain 装配步（distro 装配单启用 rr3-brain，镜像缺它即开机拒启）")
     return bad
@@ -278,12 +281,21 @@ done
   image:
     steps:
       - run: |
-          for m in act connect interact sense power; do
+          pack=rr3-pack
+          "$pack" --print-slots --repo "$PWD" --profile distro > /tmp/rr3-slots.txt
+          while IFS= read -r m; do
+            if [ "$m" = "rr3-brain" ]; then
+              continue
+            fi
             echo "$m"
-          done
+          done < /tmp/rr3-slots.txt
       - run: |
+          if ! grep -qx 'rr3-brain' /tmp/rr3-slots.txt; then
+            exit 0
+          fi
           d=/tmp/br-out/images/rr3-modules/rr3-brain
           echo "$d"
+      - run: bash tools/ci/platform/buildroot-image-check.sh /tmp/br-out/images /tmp/br-out/host /tmp/rr3-slots.txt
 """,
     "profiles/distro.toml": """# 夹具：镜像装配对拍对象
 [enabled_slots]
@@ -337,13 +349,29 @@ def selftest():
             ("image-smoke.sh", "connect", "image-smoke.sh", "起齐循环漏件"),
             ("pack-arm64.sh", "brain", "pack-arm64.sh", "派生脚本失去 brain 例外"),
             ("pack-bundle.sh", "brain", "pack-bundle.sh", "派生脚本失去 brain 例外"),
-            ("buildroot.yml", "power", "镜像装配循环", "rock3 镜像装配漏件"),
             ("buildroot.yml", "brain", "brain 装配步", "rock3 镜像缺 brain 专属步"),
             ("distro.toml", "brain", "发布策略", "distro 装配单与发布策略漂移"),
         )
         for name, token, needle, label in cases:
             root_m = _mutate(root, pathlib.Path(base) / f"m-{name}", name, token)
             ok &= _expect(check(root_m), needle, label)
+        # 批356 机制负例：装配与断言都吃装配单槽位清单——任一环被拆即红。
+        root_s = _copy(root, pathlib.Path(base) / "slots-gone")
+        f = root_s / ".github/workflows/buildroot.yml"
+        f.write_text(
+            f.read_text(encoding="utf-8").replace("--print-slots", "--no-slots"),
+            encoding="utf-8",
+        )
+        ok &= _expect(check(root_s), "print-slots", "镜像装配退回手抄")
+        root_d = _copy(root, pathlib.Path(base) / "assert-detached")
+        f = root_d / ".github/workflows/buildroot.yml"
+        f.write_text(
+            f.read_text(encoding="utf-8").replace(
+                "/tmp/br-out/host /tmp/rr3-slots.txt", "/tmp/br-out/host"
+            ),
+            encoding="utf-8",
+        )
+        ok &= _expect(check(root_d), "镜像断言未吃槽位清单", "断言集与装配集脱钩")
         root_g = _fixture(pathlib.Path(base) / "new-mod",
                           ("act", "brain", "connect", "interact", "sense", "power", "guard"))
         bad_g = check(root_g)
@@ -360,7 +388,7 @@ def selftest():
             '[ "$n" -eq 6 ] && ok=1',
             '[ "$n" -eq 9 ] && ok=1\n[ "$unrelated" -eq 6 ]'), encoding="utf-8")
         ok &= _expect(check(root_c), "起齐断言", "阈值漂移被无关 -eq 6 遮蔽")
-    print("PASS  发布面清单自检通过（1 正例 / 12 负例）" if ok else "FAIL  发布面清单自检未通过")
+    print("PASS  发布面清单自检通过（1 正例 / 13 负例）" if ok else "FAIL  发布面清单自检未通过")
     return 0 if ok else 1
 
 
