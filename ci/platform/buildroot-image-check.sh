@@ -308,7 +308,8 @@ rr3_br_fit() {
 # 没有登录 prompt——M1 的"串口出 shell"就无从谈起（板上只剩 blind 串口）。
 rr3_br_getty() {
   local initab line
-  initab=$("${host}/sbin/debugfs" -R "cat /etc/inittab" "${d}/rr_a.ext4" 2>&1 || true)
+  # 内容型取数只收 stdout（批360 根因）：debugfs 横幅走 stderr，并入后污染诊断输出。
+  initab=$("${host}/sbin/debugfs" -R "cat /etc/inittab" "${d}/rr_a.ext4" 2>/dev/null || true)
   line=$(printf '%s\n' "$initab" | grep -E '^[^#].*:respawn:/sbin/getty' | head -1)
   if [ -z "$line" ]; then
     echo "::error title=br-getty::rr_a.ext4 的 /etc/inittab 无 respawn getty（串口无登录面）"
