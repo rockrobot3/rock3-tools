@@ -236,7 +236,11 @@ print(int(time.time()-os.path.getmtime(sys.argv[1])))' "$cf")" -lt "$SCHED_TTL" 
         fetch_json \
           "https://api.github.com/repos/${repo}/actions/workflows/${name}.yml/runs?per_page=1" \
           "$f" "${name}周程"
-        cp "$f" "$cf" 2>/dev/null || true
+        # 缓存落盘靠 rename 原子替换（批425）：直接 cp 到目标时，写入中断会留下
+        # 半截 JSON，下一拍读缓存即"响应不可解析"——缓存设施不该制造新的未定。
+        if cp "$f" "$cf.tmp" 2>/dev/null; then
+          mv "$cf.tmp" "$cf" 2>/dev/null || true
+        fi
       fi
     fi
     added=$(git -C "$repo_root" log --diff-filter=A --format=%cI -1 -- \
