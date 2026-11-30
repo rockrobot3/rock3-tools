@@ -51,9 +51,25 @@ gs_measure() {
     'NR>=s && NR<=e && /read_to_string/' "$gs_file" | wc -l | tr -d ' ')
   # 扫描面 = rr-registry 全树（按内容、不按文件名）：结构拆分后同形小函数可能
   # 住在子模块里，只扫 src/*.rs 会让计数随搬文件"假降"，门也就此失明。
+  # 扫面打空 / 计数为 0 一律红（批436 实证：0 ≤ 钉数曾判 PASS 并只提示下调基线，
+  # 目录改名或 find 失效时同形函数腿整条静默失效——与 ⑩/⑮ 的"扫面打空即
+  # 门禁失效"同纪律）。
+  gs_shape_files=$(find base/runtime/rr-registry/src -name '*.rs' -not -path '*/tests/*' 2>/dev/null \
+    | wc -l | tr -d ' ')
+  if [ "$gs_shape_files" -eq 0 ]; then
+    printf 'FAIL  ⑭ 同形函数扫面打空（base/runtime/rr-registry/src 无 .rs）——门禁失效，不放行\n'
+    gs_fail=1
+    return 1
+  fi
   gs_shapes=$(find base/runtime/rr-registry/src -name '*.rs' -not -path '*/tests/*' -print0 \
     | xargs -0 grep -hoE 'fn rr3_[a-z_0-9]*(from_text|is_empty|contains|check)[a-z_0-9]*\(' \
     | sort -u | wc -l | tr -d ' ')
+  if [ "$gs_shapes" -eq 0 ]; then
+    printf 'FAIL  ⑭ 同形函数计数为 0（扫面 %s 份 .rs）——同形函数族不可能为空，属门禁失效，不放行\n' \
+      "$gs_shape_files"
+    gs_fail=1
+    return 1
+  fi
   return 0
 }
 
