@@ -12,12 +12,11 @@
 # （GATE_WORKFLOWS）缺窗口时按 workflow 补取，与推送次数无关。
 #
 # 判据（退出码；机制单点在 lib/ci_verdict.py 与 lib/ci_sched.py，与 tools/ci/README.md 同文）：
-#   0 = 各 workflow 最新一条均 success（cancelled 不算红：同 ref 新推送由并发组取消），
-#       且各周程 workflow 的锚龄在宽限内
+#   0 = 各 workflow 最新一条均 success（cancelled 不落在本地头不算红：由下一拍
+#       覆盖），且各周程 workflow 的锚龄在宽限内
 #   1 = 任一最新一条 failure / timed_out / action_required / stale
-#   2 = 任一最新一条仍在跑、本地头没有任何 run（未定，不冒充绿），或周程失活/
-#       周程取数失败（批421：schedule 不跑不会有任何门变红，GitHub 还会在仓库
-#       长期无活动后停用 schedule——失活必须以未定显形）
+#   2 = 任一最新一条仍在跑、本地头没有任何 run、本地头最新一条被取消（取消不是
+#       结论，必须由后续推送补覆盖），或周程失活/周程取数失败（批421/424）
 #
 # 为什么"上一头仍在跑"也报 2：纯文档提交被 paths-ignore 跳过时本地头没有 run，
 # 而上一头的平台腿可能还没跑完——只看本地头会把"未定"读成绿（2026-11-27 批172
@@ -86,10 +85,18 @@ self_test() {
     "$st_head" >"$d/old-pending.json"
   printf '{"workflow_runs":[{"name":"gate","status":"completed","conclusion":"failure","head_sha":"%s","created_at":"2026-01-02T00:00:00Z"},{"name":"platforms","status":"completed","conclusion":"success","head_sha":"%s","created_at":"2026-01-02T00:00:00Z"}]}' \
     "$st_head" "$st_head" >"$d/red.json"
+  # 取消面（批424）：本地头最新一条被取消 = 没人验证过，必须报未定；旧头的取消
+  # 不影响本地头结论（由更新的 run 覆盖）。
+  printf '{"workflow_runs":[{"name":"gate","status":"completed","conclusion":"success","head_sha":"%s","created_at":"2026-01-02T00:00:00Z"},{"name":"platforms","status":"completed","conclusion":"cancelled","head_sha":"%s","created_at":"2026-01-02T00:00:00Z"}]}' \
+    "$st_head" "$st_head" >"$d/cancel-head.json"
+  printf '{"workflow_runs":[{"name":"gate","status":"completed","conclusion":"success","head_sha":"%s","created_at":"2026-01-02T00:00:00Z"},{"name":"platforms","status":"completed","conclusion":"cancelled","head_sha":"000000000000","created_at":"2026-01-01T00:00:00Z"}]}' \
+    "$st_head" >"$d/cancel-old.json"
   printf '{"workflow_runs":[{"name":"gate","status":"completed","conclusion":"success","head_sha":"000000000000","created_at":"2026-01-02T00:00:00Z"}]}' >"$d/no-head.json"
   st_case 全绿过 0 "$d/green.json"
   st_case 旧头仍在跑报未定 2 "$d/old-pending.json"
   st_case 任一红 1 "$d/red.json"
+  st_case 本地头被取消报未定 2 "$d/cancel-head.json"
+  st_case 旧头取消不误报 0 "$d/cancel-old.json"
   st_case 本地头无run报未定 2 "$d/no-head.json"
   # 合并模式回归钉（批399）：gate 绿 + buildroot 红两文件合并后必须仍判红——
   # 这正是"逐 workflow 取最新"要保住的跨 workflow 覆盖（单请求窗口曾把长跑丢掉）。

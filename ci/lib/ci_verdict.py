@@ -4,9 +4,16 @@
 
 输入：Actions runs 列表 JSON + 本地头 sha；输出：逐 workflow 结论行与退出码。
 判据口径（与 tools/ci/README.md 同文）：
-  0 = 各 workflow 最新一条均 success（cancelled 不算红：同 ref 新推送由并发组取消）
+  0 = 各 workflow 最新一条均 success（cancelled 不落在本地头时不算红：同 ref 新推送
+      由并发组取消，结论由下一拍覆盖）
   1 = 任一 workflow 最新一条 failure / timed_out / action_required / stale
-  2 = 任一最新一条仍在跑，或本地头没有任何 run（未定不冒充绿）
+  2 = 任一最新一条仍在跑、本地头没有任何 run、或**本地头的最新一条被取消**
+      （未定不冒充绿）
+
+为什么"本地头被取消"必须报未定（2026-11-30 批424 根因）：并发组 cancel-in-progress
+会把同 ref 的旧 run 取消；若取消后没有后续推送，本地头就没有任何完成结论，而旧实现
+只按"有没有红"判，cancelled 落到 0——正好把"没人验证过"报成绿。取消只允许由"更新的
+本地头 run"覆盖，不允许直接充当结论。
 
 为什么要"任一仍在跑"而不是只看本地头的 run：纯文档提交会被 paths-ignore 跳过，
 本地头没有 run，而上一头的平台腿可能还没跑完——那时代码结论未定，报 0 就是冒充
@@ -56,12 +63,15 @@ def mark(run):
 def verdict(runs, local):
     latest = latest_by_name(runs)
     lines, has_red, has_pending, same_head = [], 0, 0, 0
+    cancel_on_head = 0
     for name in sorted(latest):
         run = latest[name]
         on_head = bool(local) and (run.get("head_sha") or "") == local
         same_head += 1 if on_head else 0
         has_pending |= 1 if (run.get("status") or "?") != "completed" else 0
         has_red |= 1 if run.get("conclusion") in RED else 0
+        if on_head and mark(run) == "CANCELLED":
+            cancel_on_head = 1
         tag = "  <- 本地头" if on_head else ""
         lines.append(
             f"{mark(run):9} {name:12} conclusion={(run.get('conclusion') or '-'):12}"
@@ -69,7 +79,11 @@ def verdict(runs, local):
         )
     if local and same_head == 0:
         lines.append(f"ci-status: 本地头 {local[:7]} 尚无 run（刚推送或全被 paths-ignore 跳过）")
-    code = 1 if has_red else (2 if has_pending or (bool(local) and same_head == 0) else 0)
+    if cancel_on_head:
+        lines.append("ci-status: 本地头最新一条被取消——取消不是结论，等后续推送补覆盖")
+    code = 1 if has_red else (
+        2 if has_pending or cancel_on_head or (bool(local) and same_head == 0) else 0
+    )
     return lines, code
 
 

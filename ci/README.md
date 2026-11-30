@@ -117,9 +117,10 @@ CI 单一事实源在 [`.github/workflows/`](../../.github/workflows)（gate / p
 `per_page=1`；合并后交给判据（[lib/ci_verdict.py](lib/ci_verdict.py) 的 `--merge`，
 `--self-test` 六例不触网，含"两文件合并后仍判红"的跨 workflow 回归钉与"清单与仓内
 workflow 集合相等"自守）：任一最新一条 `failure` / `timed_out` /
-`action_required` / `stale` 退出 1；任一最新一条仍在跑、本地头没有任何 run、或周程
-活性判据失活/取数失败退出 2（未定不冒充绿——纯文档提交被 paths-ignore 跳过时，上一
-头的平台腿可能还在跑）；
+`action_required` / `stale` 退出 1；任一最新一条仍在跑、本地头没有任何 run、本地头
+最新一条被取消、或周程活性判据失活/取数失败退出 2（未定不冒充绿——纯文档提交被
+paths-ignore 跳过时，上一头的平台腿可能还在跑；取消只允许由更新的本地头 run 覆盖，
+不能直接充当结论，批424 根因）；
 全 success 退出 0。`cancelled` 不算红（同 ref 新推送由并发组取消，由下一拍补覆盖）。
 常见巡检只花 1–2 次匿名请求（限额 60 次/小时）；逐 workflow 全取（7 次）会在频繁
 巡检下打满限额，故只在门禁流水线缺席窗口时补取。
