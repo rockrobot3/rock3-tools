@@ -4,6 +4,24 @@
 # 由 check.sh 在启动段 source；函数读写入口的全局 fail 与 root。
 # 六个检查各成一个函数（单函数 <50 行），编排与 fail 汇总留在 rr3_step_13。
 
+# 行级豁免（批447）：规则正文与回执存档要在**反例书写**里引用被禁模式，此前整文件
+# 排除——真泄漏写进这两份文件即静默放过。改为逐行复核：剥掉行内代码后仍命中的行
+# 才保留（代码块里的示例不是真实路径，代码外的绝对路径与其它追踪文件同罪）。
+hyg_paths_keep() { # stdin: git grep 行（file:line:内容）
+  local line body
+  while IFS= read -r line; do
+    case "$line" in
+      docs/process/conventions.md:*|docs/process/conventions-receipts.md:*)
+        body="${line#*:}"; body="${body#*:}"
+        printf '%s\n' "$body" | sed -E 's/`[^`]*`//g' \
+          | grep -qE '/Users/[A-Za-z0-9._-]+/|trae_projects|C:\\\\Users\\\\' \
+          && printf '%s\n' "$line"
+        ;;
+      *) printf '%s\n' "$line" ;;
+    esac
+  done
+}
+
 hyg_paths() {
   local self hy_path hy_rc
   # 步骤体自身与检测器必须排除（它们持有模式串本身）。BASH_SOURCE 在 zsh
@@ -16,16 +34,19 @@ hyg_paths() {
     -e '/Users/[A-Za-z0-9._-]+/' \
     -e 'trae_projects' \
     -e 'C:\\\\Users\\\\' \
-    -- . ':(exclude)'"$self" ':(exclude)docs/process/conventions.md' \
-        ':(exclude)docs/process/conventions-receipts.md' \
-        ':(exclude)tools/ci/audit/commit_msg_audit.py' \
+    -- . ':(exclude)'"$self" ':(exclude)'tools/ci/audit/commit_msg_audit.py \
     2>&1)"
   hy_rc=$?
   case "$hy_rc" in
     0)
-      printf 'FAIL  ⑬ 追踪文件含本机开发路径（规则 7-b：不得暴露本地路径）:\n%s\n' \
-        "$(printf '%s\n' "$hy_path" | head -5)"
-      hyg_fail=1
+      hy_path="$(printf '%s\n' "$hy_path" | hyg_paths_keep | head -5)"
+      if [ -n "$hy_path" ]; then
+        printf 'FAIL  ⑬ 追踪文件含本机开发路径（规则 7-b：不得暴露本地路径）:\n%s\n' \
+          "$hy_path"
+        hyg_fail=1
+      else
+        printf 'PASS  ⑬ 追踪文件无本机开发路径（规则正文/回执仅行内代码反例豁免）\n'
+      fi
       ;;
     1)
       printf 'PASS  ⑬ 追踪文件无本机开发路径（/Users/<name>/、trae_projects、C:\\Users\\）\n'
