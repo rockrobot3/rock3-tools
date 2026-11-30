@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 # ⑨-w 依赖面禁令（门 9w 步骤体：单元直依 rr-hal-api/rr-bus-api、use 面白名单冻结、
-#    白名单条目数基线钉数、板侧禁实现 crate；基-35，全 fail-closed）。
+#    白名单条目数基线钉数、板侧禁实现 crate、依赖键 TOML 形态核；基-35，全 fail-closed）。
 # 由 check.sh 在启动段 source；函数读写入口的全局 fail。
-# 六条判据各成一函数（dep_hal_direct / dep_use_allow / dep_board_crate /
-# dep_bus_direct / dep_bus_use / dep_wl_base），枚举与临时件在 dep_init，
-# 编排与 fail 汇总留在 rr3_step_9w。
+# 七条判据各成一函数（dep_hal_direct / dep_use_allow / dep_board_crate /
+# dep_bus_direct / dep_bus_use / dep_wl_base / dep_toml_forms），枚举与临时件在
+# dep_init，编排与 fail 汇总留在 rr3_step_9w。
 
 # 枚举面与临时件：单元清单（判据 1/4 共用）与命中文件；枚举打空即门禁失效。
 dep_init() {
@@ -143,6 +143,30 @@ dep_wl_base() {
   fi
 }
 
+# 判据 7（2026-11-30 批435 根因修复）：依赖键的 TOML 形态核——行匹配只认内联键，
+# `[dependencies.rr-hal]` / `dependencies.rr-hal = …` / target 专属表都会旁路（负例
+# 实测曾判 PASS）。判据单点在 audit/cargo_deps.py；python3 缺位按 SKIP 纪律（CI
+# runner 自带 python3，上方 bash 判据仍在兜底）。
+dep_toml_forms() {
+  local dep_out dep_rc dep_py
+  if ! command -v python3 >/dev/null 2>&1; then
+    printf 'SKIP  ⑨-w python3 缺位——依赖键 TOML 形态核不执行（内联键判据仍生效）\n'
+    return
+  fi
+  dep_py="${root:-}/tools/ci/audit/cargo_deps.py"
+  [ -n "${root:-}" ] || dep_py="tools/ci/audit/cargo_deps.py"
+  dep_out="$(python3 "$dep_py" 2>&1)"
+  dep_rc=$?
+  case "$dep_rc" in
+    0) printf '%s\n' "$dep_out" | tail -1 ;;
+    *)
+      printf '%s\n' "$dep_out"
+      printf 'FAIL  ⑨-w 依赖键 TOML 形态核未过（见上：段形式或 target 专属依赖表违例）\n'
+      dep_fail=1
+      ;;
+  esac
+}
+
 rr3_step_9w() {
   dep_init
   dep_hal_direct
@@ -151,6 +175,7 @@ rr3_step_9w() {
   dep_bus_direct
   dep_bus_use
   dep_wl_base
+  dep_toml_forms
   if [ "$dep_fail" -ne 0 ]; then
     fail=1
   fi
