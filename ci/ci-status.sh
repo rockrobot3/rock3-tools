@@ -113,6 +113,23 @@ self_test() {
   # 清单自洽（批400）：WORKFLOWS 是取数面，漏列某条流水线即对它静默失明。
   # 以仓内 .github/workflows/*.yml 为真值做集合相等（多列/漏列都红，fail-closed）。
   st_list_check
+  # 作业级点名判据（批440）：红 run 清单/红作业与失败步骤各一正例，绿作业不误报。
+  printf '{"jobs":[{"name":"conventions","conclusion":"failure","steps":[{"name":"规约门禁检查","conclusion":"failure"},{"name":"lint","conclusion":"success"}]},{"name":"scripts","conclusion":"success","steps":[]}]}' \
+    >"$d/jobs-red.json"
+  st_red_runs=$(python3 "$verdict_py" --red-runs "$d/red.json" 2>/dev/null)
+  case "$st_red_runs" in
+    *gate*) printf 'PASS  self-test/红 run 清单点名\n' ;;
+    *) printf 'FAIL  self-test/红 run 清单点名（实得 "%s"）\n' "$st_red_runs"; st_fail=1 ;;
+  esac
+  st_red_jobs=$(python3 "$verdict_py" --red-jobs "$d/jobs-red.json" 2>/dev/null)
+  case "$st_red_jobs" in
+    *conventions*规约门禁检查*) printf 'PASS  self-test/红作业与失败步骤点名\n' ;;
+    *) printf 'FAIL  self-test/红作业与失败步骤点名（实得 "%s"）\n' "$st_red_jobs"; st_fail=1 ;;
+  esac
+  case "$st_red_jobs" in
+    *scripts*) printf 'FAIL  self-test/绿作业被误报\n'; st_fail=1 ;;
+    *) printf 'PASS  self-test/绿作业不误报\n' ;;
+  esac
   # 周程活性判据自检（批421）：只喂夹具、不触网。
   python3 "$sched_py" --self-test || st_fail=1
   [ "$st_fail" -eq 0 ] || return 3
@@ -252,8 +269,61 @@ print(int(time.time()-os.path.getmtime(sys.argv[1])))' "$cf")" -lt "$SCHED_TTL" 
   printf ']}' >>"$out"
 }
 
+# 软取数（批440）：红已有结论，作业级点名是增益信息——取数失败只返回非零，
+# 由调用方按"未定"附注，不改变巡检退出码。
+fetch_json_soft() { # <url> <out>
+  local i
+  for i in 1 2 3; do
+    if curl -s -m 25 "${hdr[@]}" -o "$2" "$1" \
+      && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert isinstance(d.get("jobs"), list)' "$2" 2>/dev/null; then
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+
+# 红时作业级点名（批440）：workflow 结论只说"这条腿红了"，作业/步骤名才能直接
+# 定位。作业列表匿名可读（job 日志需鉴权，本脚本不碰），只在 rc=1 时取数。
+red_jobs_note() { # <merged.json>
+  local merged=$1 rid rname rhead jf out
+  while IFS=$'\t' read -r rid rname rhead; do
+    [ -n "$rid" ] || {
+      printf 'RED-JOB  %s（head %s）：响应缺 run id，跳过作业级点名\n' "$rname" "$rhead"
+      continue
+    }
+    jf="$tmpd/jobs-$rid.json"
+    if ! fetch_json_soft \
+      "https://api.github.com/repos/${repo}/actions/runs/${rid}/jobs?per_page=50" "$jf"; then
+      printf 'RED-JOB  %s（head %s）：作业级取数失败（限额/网络，未定）\n' "$rname" "$rhead"
+      continue
+    fi
+    out="$(python3 "$verdict_py" --red-jobs "$jf" 2>&1)" || {
+      printf 'RED-JOB  %s（head %s）：作业响应不可解析（%s）\n' "$rname" "$rhead" "$out"
+      continue
+    }
+    if [ -z "$out" ]; then
+      printf 'RED-JOB  %s（head %s）：作业级未命中（可能刚转红，作业列表尚未更新）\n' \
+        "$rname" "$rhead"
+      continue
+    fi
+    while IFS=$'\t' read -r jname steps; do
+      if [ -n "$steps" ]; then
+        printf 'RED-JOB  %s（head %s）：job %s 红，失败步骤 %s\n' \
+          "$rname" "$rhead" "$jname" "$steps"
+      else
+        printf 'RED-JOB  %s（head %s）：job %s 红（无失败步骤明细）\n' \
+          "$rname" "$rhead" "$jname"
+      fi
+    done <<<"$out"
+  done < <(python3 "$verdict_py" --red-runs "$merged" 2>/dev/null)
+}
+
 rc=0
 python3 "$verdict_py" "$tmpd/merged.json" "$qlocal" || rc=$?
+if [ "$rc" -eq 1 ]; then
+  red_jobs_note "$tmpd/merged.json"
+fi
 sched_spec="$tmpd/sched.json"
 sched_rc=0
 if build_sched_spec "$sched_spec"; then

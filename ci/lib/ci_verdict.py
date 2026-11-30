@@ -23,6 +23,12 @@
 一份 runs JSON 再判。根因——单请求按分支取最近 N 条时，连续推送（每拍 3 条 run）
 会把小时级的 buildroot run 挤出窗口，巡检对它失明（实测 4 次推送后仍 in_progress
 的 image job 已不在最近 10 条里，巡检报 OK）。
+
+--red-runs / --red-jobs（2026-11-30 批440）：workflow 结论只说"这条腿红了"，
+"哪条作业/哪个步骤红"要人工翻页面（job 日志需鉴权，作业列表匿名可读）。前者从
+合并后的 runs 响应导出判红 run 的 (id, workflow, head) 取数清单；后者从
+`runs/{id}/jobs` 响应点名红作业与失败步骤名。两者都只是判据，取数留在
+ci-status.sh，且仅在 rc=1 时触发（匿名限额只在红时花）。
 """
 
 import json
@@ -98,6 +104,36 @@ def merge(paths):
     return runs
 
 
+def red_runs(runs):
+    """最新一条判红的 workflow → (run_id, name, head7)，作业级点名的取数清单。"""
+    out = []
+    for name, run in latest_by_name(runs).items():
+        if run.get("conclusion") in RED:
+            out.append((
+                str(run.get("id") or ""),
+                name,
+                (run.get("head_sha") or "")[:7],
+            ))
+    return sorted(out)
+
+
+def red_jobs(doc):
+    """jobs 响应 → (job 名, [失败步骤名])；只收结论判红的作业。"""
+    if "jobs" not in doc:
+        raise ValueError(doc.get("message", "缺 jobs"))
+    out = []
+    for job in doc.get("jobs", []):
+        if job.get("conclusion") not in RED:
+            continue
+        steps = [
+            s.get("name") or "?"
+            for s in job.get("steps", [])
+            if s.get("conclusion") in RED
+        ]
+        out.append((job.get("name") or "?", steps))
+    return sorted(out)
+
+
 def main():
     if len(sys.argv) >= 3 and sys.argv[1] == "--merge":
         try:
@@ -107,8 +143,29 @@ def main():
             return 2
         print(json.dumps({"workflow_runs": runs}, ensure_ascii=False))
         return 0
+    if len(sys.argv) == 3 and sys.argv[1] == "--red-runs":
+        try:
+            runs = load_runs(sys.argv[2])
+        except Exception as e:
+            print(f"ci-status: 响应不可解析（{e}）", file=sys.stderr)
+            return 2
+        for rid, name, head in red_runs(runs):
+            print(f"{rid}\t{name}\t{head}")
+        return 0
+    if len(sys.argv) == 3 and sys.argv[1] == "--red-jobs":
+        try:
+            with open(sys.argv[2], encoding="utf-8") as f:
+                doc = json.load(f)
+            jobs = red_jobs(doc)
+        except Exception as e:
+            print(f"ci-status: 作业响应不可解析（{e}）", file=sys.stderr)
+            return 2
+        for name, steps in jobs:
+            print(f"{name}\t{','.join(steps)}")
+        return 0
     if len(sys.argv) != 3:
-        print("用法: ci_verdict.py <runs.json> <本地头 sha|空> | --merge <runs.json>...",
+        print("用法: ci_verdict.py <runs.json> <本地头 sha|空> | --merge <runs.json>... "
+              "| --red-runs <runs.json> | --red-jobs <jobs.json>",
               file=sys.stderr)
         return 2
     try:

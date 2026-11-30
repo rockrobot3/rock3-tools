@@ -115,8 +115,9 @@ CI 单一事实源在 [`.github/workflows/`](../../.github/workflows)（gate / p
 先取目标分支最近 20 条 run（1 次请求），每拍必跑的四条门禁流水线
 （gate/integration/platforms/buildroot）若不在窗口里，再按 workflow 各补一条
 `per_page=1`；合并后交给判据（[lib/ci_verdict.py](lib/ci_verdict.py) 的 `--merge`，
-`--self-test` 六例不触网，含"两文件合并后仍判红"的跨 workflow 回归钉与"清单与仓内
-workflow 集合相等"自守）：任一最新一条 `failure` / `timed_out` /
+`--self-test` 不触网：判据六例 ＋ 合并/清单/作业级各一 ＋ 周程六例，含"两文件
+合并后仍判红"的跨 workflow 回归钉与"清单与仓内 workflow 集合相等"自守）：任一最新一条
+`failure` / `timed_out` /
 `action_required` / `stale` 退出 1；任一最新一条仍在跑、本地头没有任何 run、本地头
 最新一条被取消、或周程活性判据失活/取数失败退出 2（未定不冒充绿——纯文档提交被
 paths-ignore 跳过时，上一头的平台腿可能还在跑；取消只允许由更新的本地头 run 覆盖，
@@ -124,6 +125,13 @@ paths-ignore 跳过时，上一头的平台腿可能还在跑；取消只允许�
 全 success 退出 0。`cancelled` 不算红（同 ref 新推送由并发组取消，由下一拍补覆盖）。
 常见巡检只花 1–2 次匿名请求（限额 60 次/小时）；逐 workflow 全取（7 次）会在频繁
 巡检下打满限额，故只在门禁流水线缺席窗口时补取。
+
+**红时作业级点名（2026-11-30 批440）**：workflow 结论只说"这条腿红了"，而作业
+列表匿名可读（job 日志仍要鉴权，本脚本不碰）。退出 1 时按红 run 各取一次
+`runs/{id}/jobs`，打印 `RED-JOB <workflow>（head）：job <名> 红，失败步骤 <名>`
+——定位从"哪条流水线"下探到"哪个 job/步骤"；取数失败、限额、响应不可解析或
+作业列表尚未更新都按"未定"附注，不改变巡检退出码（红已是结论，作业级只是增益
+信息）。该取数只在有红时发生，稳态不增匿名请求。
 
 **周程活性（2026-11-30 批421，判据在 [lib/ci_sched.py](lib/ci_sched.py)）**：
 `schedule:` 触发的流水线不跑不会有任何门变红——runs 列表里没有它，巡检按"本分支
