@@ -54,6 +54,32 @@
 | ⑯ | `steps/16.sh` | 源文件行数门：每个 `.rs/.py/.sh` <500 行（铁律，2026-11-22 收紧）；按 `gate-lines-baseline.txt` 只降不升 |
 | ⑰ | `python3 tools/ci/audit/release_sets.py`（自检在 gate `scripts`） | 发布/部署面清单对拍：仓内真值（`modules/rr3-*/module.toml`）/ 发布策略（`PUBLISH_MODULES` + publish.yml 构建循环）/ 镜像（stage-image 两处装机 + image-smoke 起齐与阈值）/ 板侧派生（pack-bundle、pack-arm64 走 `runtime-members` 且留 brain 例外）必须同一集合；缺/多逐项点名 |
 
+## 机制取证台账（2026-11-30 批441）
+
+自检夹具绿与"真实执法入口会红"是两件事：本表只登记**在真实路径上做过负例或
+自检且当场红**的机制（逐条细节与还原方式见
+[conventions-receipts](../../docs/process/conventions-receipts.md)）。新增机制或
+改判据须同批补一行，否则"门在跑"与"门会红"之间的账又会分开。
+
+| 机制 | 判据位置 | 负例证据 |
+|---|---|---|
+| ⑨-w 依赖面 | `steps/9w.sh` ＋ `audit/cargo_deps.py` | 批435：板侧 `[dependencies.rr-hal]` 段、单元 `[dependencies.rr-bus]` 段均 exit 1 |
+| ⑩ 门 d 面板覆盖 | `steps/10.sh` | 批436：covers 注入 `ops/not_a_field` → 越界 1 笔、fail=1 |
+| ⑭ 装载门体量 | `steps/14.sh` | 批436：锚函数注入读表行 20>19、失锚、扫面打空/计数为 0 均红（后两例同批修） |
+| ⑮ 锁内 I/O | `audit/lockio_audit.py` | 批436：R1 临时件与 R3 跨行链（修前曾 PASS）均红；自检四负例 |
+| ⑯ 源文件行数 | `steps/16.sh` | 批439：`git add -N` 造 500 行件 → 硬线 1>0 并点名文件 |
+| ⑬ 仓面卫生 | `steps/13.sh` | 批439：`docs/status.md` 写入本机路径 → `docs/status.md:264` 点名；批430 include 路径负例 |
+| ⑰ 发布/部署面 | `audit/release_sets.py` | 批437：临时根删装机循环 `power` → 行 50 点名；自检 13 负例 |
+| 流水线结构 | `audit/workflows_audit.py` | 批437：临时根削 `scripts` 超时 → job 级点名；自检 37 条断言 |
+| 门禁步骤清单 | `audit/gate_steps_audit.py` | 批437：清单追加 `⑳ zz` → 第 32 步缺失 |
+| 漂红巡检 | `ci-status.sh` ＋ `lib/ci_verdict.py` | 批440：真红 run `46409385131` 点名 2 个 job 与失败步骤；自检 16 条 |
+| 质量度量 | `audit/metrics.py` | 批426：60 行长函数与新增 unwrap 当场红 |
+
+**尚未负例取证（排期）**：⑤ 文档门（自检四例随 gate，真实仓负例未做）、
+⑥ 测试接线与 ①b/④ 编译面（由真实红暴露，无独立负例）、unsafe/基线/提交面
+审计（自检随 gate，真实路径负例未做）、release-verify 实跑（需 tag 与凭据
+窗口，归批345 发布窗）。
+
 **基线只降不升审计（`baselines_audit.py`，gate `scripts` job）**：把 `tools/ci/baseline/*-baseline.*`
 与 base ref 的同名文件逐键比对——已存在的键上调即红；新键/缺键告警；未登记基线文件即红。
 比对点取 `merge-base(HEAD, base)`，避免把 base 分支自身的前进误判成回涨。
