@@ -1,7 +1,14 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# rock3 CI 漂红巡检：只读 GitHub REST 的 runs 列表，按 workflow 名取最新一条，
-# 回答"当前 dev 头在各条流水线上是什么结论"——把每拍手工 curl 的动作固化成一条命令。
+# rock3 CI 漂红巡检：只读 GitHub REST，**逐 workflow 取该分支最新一条**（各一次
+# per_page=1 小请求），回答"当前 dev 头在各条流水线上是什么结论"——把每拍手工 curl
+# 的动作固化成一条命令。
+#
+# 为什么不按分支取"最近 N 条再分组"（2026-11-30 批399 根因）：每拍推送会产生
+# gate/integration/platforms 三条 run，连续几次推送就把小时级的 buildroot run 挤出
+# 窗口；实测 buildroot 的 image job 仍 in_progress 时，它已不在最近 10 条里，巡检
+# 报"全 OK"——对最长、最重的那条流水线失明，正是本工具最该防的假绿。逐 workflow
+# 取最新一条与推送次数无关，代价是 7 次小请求（匿名限额足够人工巡检用）。
 #
 # 判据（退出码；机制单点在 lib/ci_verdict.py，与 tools/ci/README.md 同文）：
 #   0 = 各 workflow 最新一条均 success（cancelled 不算红：同 ref 新推送由并发组取消）
@@ -19,6 +26,9 @@
 set -u
 
 verdict_py="$(cd "$(dirname "$0")" && pwd)/lib/ci_verdict.py"
+# 巡检面清单：仓内全部流水线文件。新增 workflow 须同批加进这里，否则巡检对它失明
+# （判据"按名分组"只覆盖列出来的 workflow——漏列即静默放过）。
+WORKFLOWS="buildroot.yml coverage.yml gate.yml integration.yml platforms.yml publish.yml release-anon.yml"
 # EXIT trap 在进程退出时跑，函数局部变量已出栈（set -u 下报 unbound）——用全局。
 ST_DIR=""
 st_cleanup() {
@@ -57,6 +67,18 @@ self_test() {
   st_case 旧头仍在跑报未定 2 "$d/old-pending.json"
   st_case 任一红 1 "$d/red.json"
   st_case 本地头无run报未定 2 "$d/no-head.json"
+  # 合并模式回归钉（批399）：gate 绿 + buildroot 红两文件合并后必须仍判红——
+  # 这正是"逐 workflow 取最新"要保住的跨 workflow 覆盖（单请求窗口曾把长跑丢掉）。
+  printf '{"workflow_runs":[{"name":"gate","status":"completed","conclusion":"success","head_sha":"%s","created_at":"2026-01-02T00:00:00Z"}]}' \
+    "$st_head" >"$d/m-gate.json"
+  printf '{"workflow_runs":[{"name":"buildroot","status":"completed","conclusion":"failure","head_sha":"%s","created_at":"2026-01-01T00:00:00Z"}]}' \
+    "$st_head" >"$d/m-br.json"
+  if python3 "$verdict_py" --merge "$d/m-gate.json" "$d/m-br.json" >"$d/merged.json" 2>/dev/null; then
+    st_case 合并后跨workflow仍判红 1 "$d/merged.json"
+  else
+    printf 'FAIL  self-test/合并后跨workflow仍判红（--merge 失败）\n'
+    st_fail=1
+  fi
   [ "$st_fail" -eq 0 ] || return 3
   return 0
 }
@@ -77,28 +99,36 @@ done
 
 qlocal=$(git rev-parse HEAD 2>/dev/null || true)
 enc=$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1],safe=""))' "$branch")
-# per_page=10 足够（同分支同 workflow 只取最新一条），并把响应压到 ~150KB——
-# per_page=40 时 588KB 的响应在弱网/网关限速下会半包截断（curl 18/56），本脚本
-# 因此偶发"API 请求失败"（2026-11-19 实测三取一败）。小包 + 有界重试。
-url="https://api.github.com/repos/${repo}/actions/runs?branch=${enc}&per_page=10"
 hdr=(-H "Accept: application/vnd.github+json")
 if [ -n "${GITHUB_TOKEN:-}" ]; then
   hdr+=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
 fi
 
-tmp=$(mktemp "${TMPDIR:-/tmp}/rr3-ci-runs.XXXXXX")
-trap 'rm -f "$tmp"' EXIT INT TERM
-ok=0
-for _ in 1 2 3; do
-  if curl -s -m 25 "${hdr[@]}" -o "$tmp" "$url"; then
-    ok=1
-    break
+# 逐 workflow 取该分支最新一条：每张小包 + 有界重试（per_page=40 的 588KB 响应在
+# 弱网/网关限速下会半包截断，curl 18/56，2026-11-19 实测三取一败）。
+tmpd=$(mktemp -d "${TMPDIR:-/tmp}/rr3-ci-runs.XXXXXX")
+trap 'rm -rf "$tmpd"' EXIT INT TERM
+files=()
+for w in $WORKFLOWS; do
+  f="$tmpd/${w}.json"
+  ok=0
+  for _ in 1 2 3; do
+    if curl -s -m 25 "${hdr[@]}" -o "$f" \
+      "https://api.github.com/repos/${repo}/actions/workflows/${w}/runs?branch=${enc}&per_page=1"; then
+      ok=1
+      break
+    fi
+    sleep 2
+  done
+  if [ "$ok" != 1 ]; then
+    echo "ci-status: API 请求失败（${w}，网络或限流，已重试 3 次）" >&2
+    exit 2
   fi
-  sleep 2
+  files+=("$f")
 done
-if [ "$ok" != 1 ]; then
-  echo "ci-status: API 请求失败（网络或限流，已重试 3 次）" >&2
+
+if ! python3 "$verdict_py" --merge "${files[@]}" >"$tmpd/merged.json"; then
+  echo "ci-status: 逐 workflow 响应合并失败（见上）" >&2
   exit 2
 fi
-
-python3 "$verdict_py" "$tmp" "$qlocal"
+python3 "$verdict_py" "$tmpd/merged.json" "$qlocal"

@@ -11,6 +11,11 @@
 为什么要"任一仍在跑"而不是只看本地头的 run：纯文档提交会被 paths-ignore 跳过，
 本地头没有 run，而上一头的平台腿可能还没跑完——那时代码结论未定，报 0 就是冒充
 （2026-11-27 批172 实测：头绿 + 上一头 platforms in_progress 曾得退出 0）。
+
+--merge 模式（2026-11-30 批399）：把逐 workflow 取的"各自最新一条"响应合并成
+一份 runs JSON 再判。根因——单请求按分支取最近 N 条时，连续推送（每拍 3 条 run）
+会把小时级的 buildroot run 挤出窗口，巡检对它失明（实测 4 次推送后仍 in_progress
+的 image job 已不在最近 10 条里，巡检报 OK）。
 """
 
 import json
@@ -68,9 +73,29 @@ def verdict(runs, local):
     return lines, code
 
 
+def merge(paths):
+    """逐 workflow 响应合并（每个文件一条 runs JSON）；任一不可解析即拒。"""
+    runs = []
+    for path in paths:
+        try:
+            runs.extend(load_runs(path))
+        except Exception as e:
+            raise ValueError(f"{path}: {e}")
+    return runs
+
+
 def main():
+    if len(sys.argv) >= 3 and sys.argv[1] == "--merge":
+        try:
+            runs = merge(sys.argv[2:])
+        except Exception as e:
+            print(f"ci-status: 响应不可解析（{e}）", file=sys.stderr)
+            return 2
+        print(json.dumps({"workflow_runs": runs}, ensure_ascii=False))
+        return 0
     if len(sys.argv) != 3:
-        print("用法: ci_verdict.py <runs.json> <本地头 sha|空>", file=sys.stderr)
+        print("用法: ci_verdict.py <runs.json> <本地头 sha|空> | --merge <runs.json>...",
+              file=sys.stderr)
         return 2
     try:
         runs = load_runs(sys.argv[1])
