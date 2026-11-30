@@ -113,7 +113,9 @@ def production_part(src):
     只摘项不伤其后生产（`fn main` 必须留在度量内，实测 rr3-audio-rec main
     CC 46 曾被整段藏出）。测试 mod 亦只摘块、不截尾——生产项可以排在测试
     模块之后（httpd.rs 实证），位置不是判据。入参须是 strip_code 之后的
-    文本：注释/字符串里提到 `#[cfg(test)]` 不构成依据。"""
+    文本：注释/字符串里提到 `#[cfg(test)]` 不构成依据。
+    摘除的块/项用**等量换行**占位：生产面行号与原文一一对应，panic 落点
+    才能回指 `file:line`（批453；空行不进有效行与重复窗口，度量不变）。"""
     pos = 0
     while True:
         m = TEST_ATTR.search(src, pos)
@@ -132,11 +134,11 @@ def production_part(src):
             # （线程起子与白名单 CString 自证）整段藏出度量，拆分搬文件后才暴露。
             # 语法上生产项完全可以排在测试模块之后，度量不得以位置代替判据。
             end = _item_end(src, m.start() + im.end(1))
-            src = src[: m.start()] + src[end:]
+            src = src[: m.start()] + "\n" * src.count("\n", m.start(), end) + src[end:]
             pos = m.start()
             continue
         end = _item_end(src, m.start() + im.end(1))
-        src = src[: m.start()] + src[end:]
+        src = src[: m.start()] + "\n" * src.count("\n", m.start(), end) + src[end:]
         pos = m.start()
 
 
@@ -352,8 +354,15 @@ def _src_of(root, rel):
 
 
 def _scan_file(rel, src):
-    """单文件生产面：panic 落点 / 长睡 / 函数指标 / 有效行。"""
-    unwrap_sites = len(re.findall(r"\.unwrap\(\)|\.expect\(", src))
+    """单文件生产面：panic 落点 / 长睡 / 函数指标 / 有效行。
+
+    `unwrap_locs` 是 `(rel, 行号)` 清单：production_part 以等量换行摘测试块，
+    行号即原文行号（批453）——回涨时能直接点到现场，不用人工搜。
+    """
+    unwrap_locs = [
+        (rel, src.count("\n", 0, m.start()) + 1)
+        for m in re.finditer(r"\.unwrap\(\)|\.expect\(", src)
+    ]
     long_sleeps = _long_sleeps(rel, src)
     ccs, long_names = [], []
     over, over60, over50 = [], [], []
@@ -369,7 +378,7 @@ def _scan_file(rel, src):
         if len(name.encode()) > NAME_MAX and not name.startswith(FFI_PREFIXES):
             long_names.append(name)
     lines = significant(src.splitlines())
-    return unwrap_sites, long_sleeps, ccs, long_names, over, over60, over50, lines
+    return unwrap_locs, long_sleeps, ccs, long_names, over, over60, over50, lines
 
 
 def _dup_hits(dup_occ):
@@ -388,6 +397,7 @@ def measure(root):
     total_lines = 0
     ccs, long_names = [], []
     unwrap_sites = 0
+    unwrap_locs = []
     long_sleeps = []
     fn_over, fn_over60, fn_over50 = [], [], []
     for rel in rust_files(root):
@@ -399,7 +409,8 @@ def measure(root):
         if src is None:
             continue
         (u, sleeps, f_ccs, names, over, over60, over50, lines) = _scan_file(rel, src)
-        unwrap_sites += u
+        unwrap_sites += len(u)
+        unwrap_locs.extend(u)
         long_sleeps.extend(sleeps)
         ccs.extend(f_ccs)
         long_names.extend(names)
@@ -412,7 +423,7 @@ def measure(root):
             dup_occ.setdefault(h, []).append((rel, i))
     return (
         total_lines, len(_dup_hits(dup_occ)), ccs, long_names, unwrap_sites,
-        long_sleeps, fn_over, fn_over60, fn_over50,
+        unwrap_locs, long_sleeps, fn_over, fn_over60, fn_over50,
     )
 
 

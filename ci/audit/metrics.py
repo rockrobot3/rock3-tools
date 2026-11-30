@@ -93,11 +93,14 @@ def self_test():
 
     with tempfile.TemporaryDirectory() as td:
         _selftest_repo(td)
-        (total, dup_lines, ccs, long_names, unwrap_sites, long_sleeps,
+        (total, dup_lines, ccs, long_names, unwrap_sites, unwrap_locs, long_sleeps,
          fn_over, fn_over60, fn_over50) = measure(td)
 
     checks = [
         (f"生产面 unwrap=2（实得 {unwrap_sites}）", unwrap_sites == 2),
+        (f"panic 落点行号可回指（实得 {len(unwrap_locs)} 处）",
+         ("base/prod.rs", 4) in unwrap_locs
+         and ("modules/rr3-demo/src/lib.rs", 2) in unwrap_locs),
         (f"生产长睡=1（实得 {len(long_sleeps)}）", len(long_sleeps) == 1),
         (f"超长函数名=1（实得 {len(long_names)}）", len(long_names) == 1),
         (f"生产函数>{FN_LINES_MAX} 行=1（实得 {len(fn_over)}）", len(fn_over) == 1),
@@ -151,14 +154,17 @@ def check_fn_tier(rows, base, key, limit, note):
     return False
 
 
-def check_unwrap(sites, base):
-    """生产面 panic 落点（unwrap/expect）。"""
+def check_unwrap(sites, locs, base):
+    """生产面 panic 落点（unwrap/expect）；回涨时点名 file:line（批453）。"""
     if sites <= base["unwrap_max"]:
         print(f"PASS  ⑫ 生产面 panic 落点 {sites} ≤ 基线 {base['unwrap_max']}"
               f"（unwrap/expect；测试面已截除，只钉不回涨）")
         return True
     print(f"FAIL  ⑫ 生产面 panic 落点回涨：{sites} > 基线 {base['unwrap_max']}"
           f"——新增落点须同批给理由或改成 Result", file=sys.stderr)
+    if locs:
+        shown = "、".join(f"{rel}:{line}" for rel, line in locs[:8])
+        print(f"      落点：{shown}{' 等' if len(locs) > 8 else ''}", file=sys.stderr)
     return False
 
 
@@ -191,7 +197,7 @@ def main():
         return self_test()
     root = repo_root()
     base = load_baseline(root)
-    (total, dup_lines, ccs, long_names, unwrap_sites, long_sleeps,
+    (total, dup_lines, ccs, long_names, unwrap_sites, unwrap_locs, long_sleeps,
      fn_over, fn_over60, fn_over50) = measure(root)
     if total == 0 or not ccs:
         print("FAIL  ⑫ 度量面为空（git ls-files 无生产 Rust 行）", file=sys.stderr)
@@ -206,7 +212,7 @@ def main():
         check_fn_tier(fn_over50, base, "fn_over50_max", FN_NEXT_MAX,
                       f"目标档；只降不升{worst_row(fn_over50)}，"
                       f"逐批拆到 0 = <{FN_NEXT_MAX} 行"),
-        check_unwrap(unwrap_sites, base),
+        check_unwrap(unwrap_sites, unwrap_locs, base),
         check_names(long_names, base),
         check_sleep(long_sleeps, base),
     ]
