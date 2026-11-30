@@ -161,18 +161,21 @@ gd_apply_judge() {
   fi
 }
 
-# 差集（分子分母各 sort -u 后 comm；分母已有序）。
+# 差集（分子分母各 sort -u 后 comm；分母已有序）。打印分"原始申报笔数"与"去重
+# 后条数"：同一字段常被读口与写口同一端点两行各申报一次，只看原始笔数会出现
+# "申报 93 > 分母 83 而差集 0"的读不懂账（批436 实测），数学按去重集算。
 gd_diff() {
   cat "$gd_ops" "$gd_pin" "$gd_role" "$gd_dom" "$gd_axis" | sort -u > "$gd_den"
   sort -u "$gd_cov" > "$gd_dir/cov_sorted"
   comm -23 "$gd_den" "$gd_dir/cov_sorted" > "$gd_diff"
   gd_den_n="$(grep -c . "$gd_den" || true)"
   gd_red_n="$(grep -c . "$gd_diff" || true)"
+  gd_cov_u="$(grep -c . "$gd_dir/cov_sorted" || true)"
   if grep -q . "$gd_diff"; then
     sed 's/^/D  /' "$gd_diff"
   fi
-  printf '门 d 数学（全案 §8 / I-19）：分母 %s − covers 申报 %s = 差集（红账）%s\n' \
-    "$gd_den_n" "$gd_cov_n" "$gd_red_n"
+  printf '门 d 数学（全案 §8 / I-19）：分母 %s − covers 去重申报 %s = 差集（红账）%s（原始申报 %s 笔，端点间重复不计）\n' \
+    "$gd_den_n" "$gd_cov_u" "$gd_red_n" "$gd_cov_n"
 }
 
 # covers ⊆ 分母五路并集对拍执法（批N13 件二，申报制语义的另一半）：
