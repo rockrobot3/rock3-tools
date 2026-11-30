@@ -117,11 +117,22 @@ CI 单一事实源在 [`.github/workflows/`](../../.github/workflows)（gate / p
 `per_page=1`；合并后交给判据（[lib/ci_verdict.py](lib/ci_verdict.py) 的 `--merge`，
 `--self-test` 六例不触网，含"两文件合并后仍判红"的跨 workflow 回归钉与"清单与仓内
 workflow 集合相等"自守）：任一最新一条 `failure` / `timed_out` /
-`action_required` / `stale` 退出 1；任一最新一条仍在跑、或本地头没有任何 run 退出 2
-（未定不冒充绿——纯文档提交被 paths-ignore 跳过时，上一头的平台腿可能还在跑）；
+`action_required` / `stale` 退出 1；任一最新一条仍在跑、本地头没有任何 run、或周程
+活性判据失活/取数失败退出 2（未定不冒充绿——纯文档提交被 paths-ignore 跳过时，上一
+头的平台腿可能还在跑）；
 全 success 退出 0。`cancelled` 不算红（同 ref 新推送由并发组取消，由下一拍补覆盖）。
 常见巡检只花 1–2 次匿名请求（限额 60 次/小时）；逐 workflow 全取（7 次）会在频繁
 巡检下打满限额，故只在门禁流水线缺席窗口时补取。
+
+**周程活性（2026-11-30 批421，判据在 [lib/ci_sched.py](lib/ci_sched.py)）**：
+`schedule:` 触发的流水线不跑不会有任何门变红——runs 列表里没有它，巡检按"本分支
+无新 run"放过；GitHub 还会在仓库长期无活动后停用 schedule，失活是静默的。故对仓内
+每个带 `schedule:` 的 workflow 取最新一条 run 作锚（从未跑过则以工作流入册日
+`git log --diff-filter=A` 为锚），锚龄超过 `STALE_DAYS=14`（两倍周期间隔，含实测
+5–6 小时调度延迟）即判失活、退出 2。每拍额外 2–4 次请求（coverage/release-anon
+通常不在窗口里，gate/platforms 复用窗口数据）；`schedule` 探测打空按 fail-closed
+退出 2。自检六例（边界 14 天放行、15 天失活、无 run 新入册放行、无锚点 fail-closed）
+随 `--self-test` 进 gate scripts 步。
 
 **为什么不是"取最近 N 条再按名分组"**（2026-11-30 批399 根因）：每拍推送产生
 gate/integration/platforms 三条 run，连续几次推送就会把小时级的 buildroot run 挤出

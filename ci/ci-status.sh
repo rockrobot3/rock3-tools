@@ -11,10 +11,13 @@
 # 报"全 OK"——对最长、最重的那条流水线失明，正是本工具最该防的假绿。门禁流水线
 # （GATE_WORKFLOWS）缺窗口时按 workflow 补取，与推送次数无关。
 #
-# 判据（退出码；机制单点在 lib/ci_verdict.py，与 tools/ci/README.md 同文）：
-#   0 = 各 workflow 最新一条均 success（cancelled 不算红：同 ref 新推送由并发组取消）
+# 判据（退出码；机制单点在 lib/ci_verdict.py 与 lib/ci_sched.py，与 tools/ci/README.md 同文）：
+#   0 = 各 workflow 最新一条均 success（cancelled 不算红：同 ref 新推送由并发组取消），
+#       且各周程 workflow 的锚龄在宽限内
 #   1 = 任一最新一条 failure / timed_out / action_required / stale
-#   2 = 任一最新一条仍在跑，或本地头没有任何 run（未定，不冒充绿）
+#   2 = 任一最新一条仍在跑、本地头没有任何 run（未定，不冒充绿），或周程失活/
+#       周程取数失败（批421：schedule 不跑不会有任何门变红，GitHub 还会在仓库
+#       长期无活动后停用 schedule——失活必须以未定显形）
 #
 # 为什么"上一头仍在跑"也报 2：纯文档提交被 paths-ignore 跳过时本地头没有 run，
 # 而上一头的平台腿可能还没跑完——只看本地头会把"未定"读成绿（2026-11-27 批172
@@ -27,6 +30,18 @@
 set -u
 
 verdict_py="$(cd "$(dirname "$0")" && pwd)/lib/ci_verdict.py"
+sched_py="$(cd "$(dirname "$0")" && pwd)/lib/ci_sched.py"
+repo_root=$(cd "$(dirname "$0")/../.." && pwd)
+# 周程宽限：两倍周期间隔（周一 cron + 实测 5–6h 调度延迟）；入册日也按此宽限，
+# 防"刚入册还没到第一个周期"误报（批421）。
+STALE_DAYS=14
+# 带 schedule 的 workflow（以仓内文件为真值，不维护第二份名单）。
+SCHEDULED=""
+for f in "$repo_root"/.github/workflows/*.yml; do
+  if grep -q '^  schedule:' "$f"; then
+    SCHEDULED="$SCHEDULED $(basename "$f" .yml)"
+  fi
+done
 # 巡检面清单：仓内全部流水线文件。新增 workflow 须同批加进这里，否则巡检对它失明
 # （判据"按名分组"只覆盖列出来的 workflow——漏列即静默放过；self_test 有集合比对照守）。
 WORKFLOWS="buildroot.yml coverage.yml gate.yml integration.yml platforms.yml publish.yml release-anon.yml"
@@ -86,6 +101,8 @@ self_test() {
   # 清单自洽（批400）：WORKFLOWS 是取数面，漏列某条流水线即对它静默失明。
   # 以仓内 .github/workflows/*.yml 为真值做集合相等（多列/漏列都红，fail-closed）。
   st_list_check
+  # 周程活性判据自检（批421）：只喂夹具、不触网。
+  python3 "$sched_py" --self-test || st_fail=1
   [ "$st_fail" -eq 0 ] || return 3
   return 0
 }
@@ -184,4 +201,44 @@ if ! python3 "$verdict_py" --merge "${files[@]}" >"$tmpd/merged.json"; then
   echo "ci-status: 响应合并失败（见上）" >&2
   exit 2
 fi
-python3 "$verdict_py" "$tmpd/merged.json" "$qlocal"
+
+# 周程活性取数（批421）：已在窗口/已按门禁补取的复用，其余按 workflow 补一条
+# （schedule 一律在默认分支上跑，不带 branch 过滤）。
+build_sched_spec() { # <out>
+  local out=$1 name f added first=1
+  : >"$out"
+  if [ -z "${SCHEDULED// /}" ]; then
+    echo "ci-status: 周程清单打空（schedule 探测失效，fail-closed）" >&2
+    return 1
+  fi
+  printf '{"days":%s,"now":"%s","items":[' "$STALE_DAYS" \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$out"
+  for name in $SCHEDULED; do
+    f="$tmpd/${name}.json"
+    if [ ! -f "$f" ]; then
+      fetch_json \
+        "https://api.github.com/repos/${repo}/actions/workflows/${name}.yml/runs?per_page=1" \
+        "$f" "${name}周程"
+    fi
+    added=$(git -C "$repo_root" log --diff-filter=A --format=%cI -1 -- \
+      ".github/workflows/${name}.yml" | tail -1)
+    [ "$first" -eq 1 ] || printf ',' >>"$out"
+    printf '{"name":"%s","runs":"%s","added":"%s"}' "$name" "$f" "$added" >>"$out"
+    first=0
+  done
+  printf ']}' >>"$out"
+}
+
+rc=0
+python3 "$verdict_py" "$tmpd/merged.json" "$qlocal" || rc=$?
+sched_spec="$tmpd/sched.json"
+sched_rc=0
+if build_sched_spec "$sched_spec"; then
+  python3 "$sched_py" "$sched_spec" || sched_rc=$?
+else
+  sched_rc=2
+fi
+if [ "$sched_rc" -ne 0 ] && [ "$rc" -eq 0 ]; then
+  rc=2
+fi
+exit "$rc"
