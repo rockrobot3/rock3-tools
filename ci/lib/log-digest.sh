@@ -15,6 +15,8 @@
 # 选项：
 #   --tail N     回显末 N 行到 stdout（缺省 8；0 = 只出注解）
 #   --max N      注解消息上限（字符，缺省 900；GitHub 过长注解会被截断）
+#   --ctx N      每个信号行后带 N 行上下文（缺省 0；rustc 的 `-->` 位置与
+#                expected/found 靠它保留，批455 guarded-run 收敛用）
 #   --sig RE     覆盖信号正则（缺省见 SIG_DEFAULT）
 #   --extra RE   追加信号正则（与缺省取并集）
 #   --head       优先取最早的 12 条信号（缺省取最后 12 条）
@@ -34,6 +36,7 @@ title=""
 log=""
 tail_n=8
 max=900
+ctx=0
 sig=""
 extra=""
 phases=0
@@ -56,6 +59,15 @@ oneline() {
 	tr '\n' ' ' | tr -s ' ' | sed 's/^ *//; s/ *$//'
 }
 
+# 信号行（--ctx > 0 时每行再带 N 行上下文）：不用数组，保持 bash 3.2 兼容。
+sig_lines() { # <grep 标志> <正则>
+	if [ "$ctx" -gt 0 ]; then
+		grep "$1" -A "$ctx" "$2" "$log"
+	else
+		grep "$1" "$2" "$log"
+	fi
+}
+
 digest() {
 	local hits="" msg=""
 	if [ ! -e "$log" ]; then
@@ -76,9 +88,9 @@ digest() {
 		local sflags="-aiE"
 		[ "$caller_sig" -eq 1 ] && sflags="-aE"
 		if [ "$head_first" -eq 1 ]; then
-			hits=$(grep "$sflags" "$sig" "$log" | grep -aviE "$NOISE_DEFAULT" | head -12 | oneline)
+			hits=$(sig_lines "$sflags" "$sig" | grep -aviE "$NOISE_DEFAULT" | head -12 | oneline)
 		else
-			hits=$(grep "$sflags" "$sig" "$log" | grep -aviE "$NOISE_DEFAULT" | tail -12 | oneline)
+			hits=$(sig_lines "$sflags" "$sig" | grep -aviE "$NOISE_DEFAULT" | tail -12 | oneline)
 		fi
 		if [ -z "$hits" ]; then
 			hits="无信号匹配，末段：$(tail -3 "$log" 2>/dev/null | oneline)"
@@ -156,6 +168,21 @@ st_neg_max() {
 	esac
 }
 
+# 正例 2（批455）：--ctx 保留错误行后的上下文（guarded-run 的 rustc `-->` 定位）。
+st_ctx() {
+	local out
+	{
+		echo "error: mismatched types"
+		echo "  --> src/lib.rs:10:5"
+		echo "   = note: expected u8"
+	} >"$ST_TMP/ctx.log"
+	out=$(bash "$0" --title t --log "$ST_TMP/ctx.log" --sig '^error' --ctx 2 --plain --tail 0)
+	case "$out" in
+	*"mismatched types"*"-->"*"expected u8"*) ;;
+	*) echo "FAIL  自检: --ctx 未保留上下文: $out"; st_fail=1 ;;
+	esac
+}
+
 # 负例 3：末尾回显确实在 stdout（tail 1 = make 的 Error 2 行）
 st_neg_tail() {
 	local out
@@ -194,11 +221,12 @@ self_test() {
 	st_fail=0
 	st_fixture
 	st_positive
+	st_ctx
 	st_neg_missing
 	st_neg_max
 	st_neg_tail
 	st_neg_head
-	[ "$st_fail" -eq 0 ] && echo "PASS  log-digest 自检（正例 + 四条负例）"
+	[ "$st_fail" -eq 0 ] && echo "PASS  log-digest 自检（正例两条 + 四条负例）"
 	return "$st_fail"
 }
 
@@ -206,13 +234,14 @@ self_test() {
 
 while [ $# -gt 0 ]; do
 	case "$1" in
-	--title | --log | --tail | --max | --sig | --extra | --note)
+	--title | --log | --tail | --max | --ctx | --sig | --extra | --note)
 		[ $# -ge 2 ] || die "$1 缺参数值"
 		case "$1" in
 		--title) title=$2 ;;
 		--log) log=$2 ;;
 		--tail) tail_n=$2 ;;
 		--max) max=$2 ;;
+		--ctx) ctx=$2 ;;
 		--sig) sig=$2 ;;
 		--extra) extra=$2 ;;
 		--note) note=$2 ;;
@@ -231,5 +260,6 @@ done
 [ -n "$log" ] || die "必须传 --log"
 printf '%s' "$tail_n" | grep -Eq '^[0-9]+$' || die "--tail 只认非负整数"
 printf '%s' "$max" | grep -Eq '^[0-9]+$' || die "--max 只认正整数"
+printf '%s' "$ctx" | grep -Eq '^[0-9]+$' || die "--ctx 只认非负整数"
 
 digest
