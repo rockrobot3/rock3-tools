@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # ⑬ 仓面卫生门（追踪面本机路径 / 构建目录 / 未入册源码 / shell 展开截断 /
-#    提交信息与提交身份；扫描器错误按 fail-closed 计红）。
+#    提交信息与提交身份 / include 相对路径可解析；扫描器错误按 fail-closed 计红）。
 # 由 check.sh 在启动段 source；函数读写入口的全局 fail 与 root。
-# 五个检查各成一个函数（单函数 <50 行），编排与 fail 汇总留在 rr3_step_13。
+# 六个检查各成一个函数（单函数 <50 行），编排与 fail 汇总留在 rr3_step_13。
 
 hyg_paths() {
   local self hy_path hy_rc
@@ -116,6 +116,24 @@ hyg_commits() {
   esac
 }
 
+# 内部引用可解析门（批430）：搬层搬家忘改 include 相对路径是编译期才炸的错，
+# 在推送前的 ⑬ 步显形；判据单点在 audit/include_paths.py。
+hyg_includes() {
+  local hy_out hy_rc
+  if ! command -v python3 >/dev/null 2>&1; then
+    printf 'SKIP  ⑬ python3 缺位——include 路径门不执行\n'
+    return
+  fi
+  hy_out="$(python3 "$root/tools/ci/audit/include_paths.py" 2>&1)"
+  hy_rc=$?
+  if [ "$hy_rc" -eq 0 ]; then
+    printf 'PASS  ⑬ %s\n' "$hy_out"
+  else
+    printf 'FAIL  ⑬ include 路径门（搬层后相对路径落空）:\n%s\n' "$hy_out"
+    hyg_fail=1
+  fi
+}
+
 rr3_step_13() {
   hyg_fail=0
   if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
@@ -124,6 +142,7 @@ rr3_step_13() {
     hyg_unregistered
     hyg_expansion
     hyg_commits
+    hyg_includes
   else
     printf 'SKIP  ⑬ 非 git 工作树——仓面卫生门不执行\n'
   fi
