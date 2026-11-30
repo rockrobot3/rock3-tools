@@ -27,8 +27,9 @@
 --red-runs / --red-jobs（2026-11-30 批440）：workflow 结论只说"这条腿红了"，
 "哪条作业/哪个步骤红"要人工翻页面（job 日志需鉴权，作业列表匿名可读）。前者从
 合并后的 runs 响应导出判红 run 的 (id, workflow, head) 取数清单；后者从
-`runs/{id}/jobs` 响应点名红作业与失败步骤名。两者都只是判据，取数留在
-ci-status.sh，且仅在 rc=1 时触发（匿名限额只在红时花）。
+`runs/{id}/jobs` 响应点名红作业与失败步骤名，**并单列 `cancelled` 作业**
+（批466：runner 未获取时 steps 为空，外部取消不得伪装成"列表尚未更新"）。
+两者都只是判据，取数留在 ci-status.sh，且仅在 rc=1 时触发（匿名限额只在红时花）。
 """
 
 import json
@@ -118,19 +119,26 @@ def red_runs(runs):
 
 
 def red_jobs(doc):
-    """jobs 响应 → (job 名, [失败步骤名])；只收结论判红的作业。"""
+    """jobs 响应 → (job 名, [失败步骤名], 结论)；收红与取消两类。
+
+    取消作业必须点名（2026-12-01 批466）：runner 未被获取时 job 结论是
+    cancelled 且 steps 为空（实测注解 "The job was not acquired by Runner of
+    type hosted"），旧实现只收 RED，巡检会打印"作业级未命中"——把外部容量
+    问题伪装成"列表尚未更新"。调用方按第三列区分"红作业"与"外部取消"。
+    """
     if "jobs" not in doc:
         raise ValueError(doc.get("message", "缺 jobs"))
     out = []
     for job in doc.get("jobs", []):
-        if job.get("conclusion") not in RED:
+        conc = job.get("conclusion")
+        if conc not in RED and conc != "cancelled":
             continue
         steps = [
             s.get("name") or "?"
             for s in job.get("steps", [])
             if s.get("conclusion") in RED
         ]
-        out.append((job.get("name") or "?", steps))
+        out.append((job.get("name") or "?", steps, conc or "?"))
     return sorted(out)
 
 
@@ -160,8 +168,10 @@ def main():
         except Exception as e:
             print(f"ci-status: 作业响应不可解析（{e}）", file=sys.stderr)
             return 2
-        for name, steps in jobs:
-            print(f"{name}\t{','.join(steps)}")
+        # 字段分隔用 \x1f（非空白）：cancelled 作业的步骤列为空，制表符属 IFS
+        # 空白会被 shell 的 read 折叠，空列吞掉第三列（批466 实测）。
+        for name, steps, conc in jobs:
+            print(f"{name}\x1f{','.join(steps)}\x1f{conc}")
         return 0
     if len(sys.argv) != 3:
         print("用法: ci_verdict.py <runs.json> <本地头 sha|空> | --merge <runs.json>... "

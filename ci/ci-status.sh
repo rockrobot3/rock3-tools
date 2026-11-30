@@ -72,6 +72,34 @@ st_case() { # 名称 期望码 夹具
   fi
 }
 
+# 作业响应的红/取消点名渲染（批466）：纯函数面，自检直接调用（不触网）。
+# 字段分隔用 \x1f（非空白 IFS）——cancelled 作业的步骤列为空，制表符属 IFS 空白
+# 会被 read 折叠成单个分隔符，空列吞掉第三列（实测把"被取消"渲染成"失败步骤 cancelled"）。
+red_jobs_render() { # <workflow> <head7> <jobs.json>
+  local rname=$1 rhead=$2 jf=$3 out
+  out="$(python3 "$verdict_py" --red-jobs "$jf" 2>&1)" || {
+    printf 'RED-JOB  %s（head %s）：作业响应不可解析（%s）\n' "$rname" "$rhead" "$out"
+    return 0
+  }
+  if [ -z "$out" ]; then
+    printf 'RED-JOB  %s（head %s）：作业级未命中（可能刚转红，作业列表尚未更新）\n' \
+      "$rname" "$rhead"
+    return 0
+  fi
+  while IFS=$'\x1f' read -r jname steps concl; do
+    if [ "$concl" = "cancelled" ]; then
+      printf 'RED-JOB  %s（head %s）：job %s 被取消（runner 未获取/外部取消，非代码失败；须下一拍补覆盖）\n' \
+        "$rname" "$rhead" "$jname"
+    elif [ -n "$steps" ]; then
+      printf 'RED-JOB  %s（head %s）：job %s 红，失败步骤 %s\n' \
+        "$rname" "$rhead" "$jname" "$steps"
+    else
+      printf 'RED-JOB  %s（head %s）：job %s 红（无失败步骤明细）\n' \
+        "$rname" "$rhead" "$jname"
+    fi
+  done <<<"$out"
+}
+
 self_test() {
   local d
   d=$(mktemp -d)
@@ -113,8 +141,9 @@ self_test() {
   # 清单自洽（批400）：WORKFLOWS 是取数面，漏列某条流水线即对它静默失明。
   # 以仓内 .github/workflows/*.yml 为真值做集合相等（多列/漏列都红，fail-closed）。
   st_list_check
-  # 作业级点名判据（批440）：红 run 清单/红作业与失败步骤各一正例，绿作业不误报。
-  printf '{"jobs":[{"name":"conventions","conclusion":"failure","steps":[{"name":"规约门禁检查","conclusion":"failure"},{"name":"lint","conclusion":"success"}]},{"name":"scripts","conclusion":"success","steps":[]}]}' \
+  # 作业级点名判据（批440，批466 补取消作业）：红作业与失败步骤、绿作业不误报、
+  # 取消作业必须点名（runner 未获取时 steps 为空，不能被当成"列表尚未更新"）。
+  printf '{"jobs":[{"name":"conventions","conclusion":"failure","steps":[{"name":"规约门禁检查","conclusion":"failure"},{"name":"lint","conclusion":"success"}]},{"name":"scripts","conclusion":"success","steps":[]},{"name":"host-macos","conclusion":"cancelled","steps":[]}]}' \
     >"$d/jobs-red.json"
   st_red_runs=$(python3 "$verdict_py" --red-runs "$d/red.json" 2>/dev/null)
   case "$st_red_runs" in
@@ -129,6 +158,16 @@ self_test() {
   case "$st_red_jobs" in
     *scripts*) printf 'FAIL  self-test/绿作业被误报\n'; st_fail=1 ;;
     *) printf 'PASS  self-test/绿作业不误报\n' ;;
+  esac
+  case "$st_red_jobs" in
+    *host-macos*cancelled*) printf 'PASS  self-test/取消作业点名并标因\n' ;;
+    *) printf 'FAIL  self-test/取消作业点名（实得 "%s"）\n' "$st_red_jobs"; st_fail=1 ;;
+  esac
+  st_render=$(red_jobs_render platforms "$st_head" "$d/jobs-red.json")
+  case "$st_render" in
+    *"conventions"*"失败步骤 规约门禁检查"*"host-macos 被取消"*)
+      printf 'PASS  self-test/作业点名渲染（红步骤 + 取消标因）\n' ;;
+    *) printf 'FAIL  self-test/作业点名渲染（实得 "%s"）\n' "$st_render"; st_fail=1 ;;
   esac
   # 周程活性判据自检（批421）：只喂夹具、不触网。
   python3 "$sched_py" --self-test || st_fail=1
@@ -284,9 +323,10 @@ fetch_json_soft() { # <url> <out>
 }
 
 # 红时作业级点名（批440）：workflow 结论只说"这条腿红了"，作业/步骤名才能直接
-# 定位。作业列表匿名可读（job 日志需鉴权，本脚本不碰），只在 rc=1 时取数。
+# 定位。作业列表匿名可读（job 日志需鉴权，本脚本不碰），只在 rc=1 时取数；
+# 渲染住 red_jobs_render（自检可直接喂夹具，不必触网）。
 red_jobs_note() { # <merged.json>
-  local merged=$1 rid rname rhead jf out
+  local merged=$1 rid rname rhead jf
   while IFS=$'\t' read -r rid rname rhead; do
     [ -n "$rid" ] || {
       printf 'RED-JOB  %s（head %s）：响应缺 run id，跳过作业级点名\n' "$rname" "$rhead"
@@ -298,24 +338,7 @@ red_jobs_note() { # <merged.json>
       printf 'RED-JOB  %s（head %s）：作业级取数失败（限额/网络，未定）\n' "$rname" "$rhead"
       continue
     fi
-    out="$(python3 "$verdict_py" --red-jobs "$jf" 2>&1)" || {
-      printf 'RED-JOB  %s（head %s）：作业响应不可解析（%s）\n' "$rname" "$rhead" "$out"
-      continue
-    }
-    if [ -z "$out" ]; then
-      printf 'RED-JOB  %s（head %s）：作业级未命中（可能刚转红，作业列表尚未更新）\n' \
-        "$rname" "$rhead"
-      continue
-    fi
-    while IFS=$'\t' read -r jname steps; do
-      if [ -n "$steps" ]; then
-        printf 'RED-JOB  %s（head %s）：job %s 红，失败步骤 %s\n' \
-          "$rname" "$rhead" "$jname" "$steps"
-      else
-        printf 'RED-JOB  %s（head %s）：job %s 红（无失败步骤明细）\n' \
-          "$rname" "$rhead" "$jname"
-      fi
-    done <<<"$out"
+    red_jobs_render "$rname" "$rhead" "$jf"
   done < <(python3 "$verdict_py" --red-runs "$merged" 2>/dev/null)
 }
 
