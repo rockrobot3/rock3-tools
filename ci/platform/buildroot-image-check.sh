@@ -295,7 +295,10 @@ rr3_br_supervise() {
   rr3_br_s99_ash "$tmp_sv" rrd-supervise
   if ! sh "$tmp_sv" --self-test >/tmp/rr3-sv-selftest.log 2>&1; then
     echo "::error title=br-supervise::rrd-supervise 宿主自检失败（重启/退出策略漂移）"
-    head -6 /tmp/rr3-sv-selftest.log
+    # 逐行压注解：job 日志要鉴权，自检输出是唯一匿名可读的归因面（批475）。
+    while IFS= read -r line; do
+      [ -n "$line" ] && printf '::error title=br-supervise-selftest::%s\n' "${line:0:900}"
+    done < <(head -8 /tmp/rr3-sv-selftest.log)
     rm -f "$tmp_sv"
     exit 1
   fi
