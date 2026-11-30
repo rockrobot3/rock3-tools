@@ -63,7 +63,7 @@
 
 | 机制 | 判据位置 | 负例证据 |
 |---|---|---|
-| ⑨-w 依赖面 | `steps/9w.sh` ＋ `audit/cargo_deps.py` | 批435：板侧 `[dependencies.rr-hal]` 段、单元 `[dependencies.rr-bus]` 段均 exit 1 |
+| ⑨-w 依赖面 | `steps/9w.sh` ＋ `audit/cargo_deps.py` | 批435：板侧 `[dependencies.rr-hal]` 段、单元 `[dependencies.rr-bus]` 段均 exit 1；批464：解析自检四例接入 gate `scripts` |
 | ⑩ 门 d 面板覆盖 | `steps/10.sh` | 批436：covers 注入 `ops/not_a_field` → 越界 1 笔、fail=1 |
 | ⑭ 装载门体量 | `steps/14.sh` | 批436：锚函数注入读表行 20>19、失锚、扫面打空/计数为 0 均红（后两例同批修） |
 | ⑮ 锁内 I/O | `audit/lockio_audit.py` | 批436：R1 临时件与 R3 跨行链（修前曾 PASS）均红；自检四负例 |
@@ -78,6 +78,8 @@
 | unsafe 注释审计 | `audit/unsafe_audit.py` | 批442：临时未注释 `unsafe` → `1 > 基线 0` 并点名 file:line |
 | 基线只降不升 | `audit/baselines_audit.py` | 批442：`hard_500 0 → 5` → `FAIL …（只降不升）`、rc=1 |
 | 提交面审计 | `audit/commit_msg_audit.py` ＋ `steps/13.sh` | 批463：临时工作树造"提交信息含本机用户目录绝对路径"的提交 → `NEW 47779aa9`、rc=1；主仓同判据 rc=0 |
+| 部署包契约 | `platform/bundle-contract.sh` | 批464：自检五例接入 gate `scripts`；缺 `config.toml`、非 ELF、commit 不符均退 1 |
+| 多架构清单 | `platform/manifest-platforms.py` | 批464：自检三例接入 gate `scripts`；缺架构与非 index 均按预期拒绝（退 1） |
 
 **尚未负例取证（排期）**：⑥ 测试接线与 ①b/④ 编译面（由真实红暴露，无独立
 负例，本地不许构建）、release-verify 实跑（需 tag 与凭据窗口，归批345 发布窗）。
