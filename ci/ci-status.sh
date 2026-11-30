@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# rock3 CI 漂红巡检：只读 GitHub REST，**逐 workflow 取该分支最新一条**（各一次
-# per_page=1 小请求），回答"当前 dev 头在各条流水线上是什么结论"——把每拍手工 curl
-# 的动作固化成一条命令。
+# rock3 CI 漂红巡检：只读 GitHub REST，回答"当前 dev 头在各条流水线上是什么结论"
+# ——把每拍手工 curl 的动作固化成一条命令。取数两级（批401）：先取该分支最近 20 条
+# run（1 次请求），门禁流水线不在窗口里再按 workflow 补一条，等价于"逐 workflow 取
+# 最新"，常见只花 1–2 次匿名请求。
 #
 # 为什么不按分支取"最近 N 条再分组"（2026-11-30 批399 根因）：每拍推送会产生
 # gate/integration/platforms 三条 run，连续几次推送就把小时级的 buildroot run 挤出
 # 窗口；实测 buildroot 的 image job 仍 in_progress 时，它已不在最近 10 条里，巡检
-# 报"全 OK"——对最长、最重的那条流水线失明，正是本工具最该防的假绿。逐 workflow
-# 取最新一条与推送次数无关，代价是 7 次小请求（匿名限额足够人工巡检用）。
+# 报"全 OK"——对最长、最重的那条流水线失明，正是本工具最该防的假绿。门禁流水线
+# （GATE_WORKFLOWS）缺窗口时按 workflow 补取，与推送次数无关。
 #
 # 判据（退出码；机制单点在 lib/ci_verdict.py，与 tools/ci/README.md 同文）：
 #   0 = 各 workflow 最新一条均 success（cancelled 不算红：同 ref 新推送由并发组取消）
@@ -27,8 +28,11 @@ set -u
 
 verdict_py="$(cd "$(dirname "$0")" && pwd)/lib/ci_verdict.py"
 # 巡检面清单：仓内全部流水线文件。新增 workflow 须同批加进这里，否则巡检对它失明
-# （判据"按名分组"只覆盖列出来的 workflow——漏列即静默放过）。
+# （判据"按名分组"只覆盖列出来的 workflow——漏列即静默放过；self_test 有集合比对照守）。
 WORKFLOWS="buildroot.yml coverage.yml gate.yml integration.yml platforms.yml publish.yml release-anon.yml"
+# 每拍必跑的门禁流水线（显示名 = workflow 名）：窗口里缺席时必须补取，其余流水线
+# （周程/发布面）只在窗口里出现时参与判读，缺席按"本分支无新 run"处理。
+GATE_WORKFLOWS="gate integration platforms buildroot"
 # EXIT trap 在进程退出时跑，函数局部变量已出栈（set -u 下报 unbound）——用全局。
 ST_DIR=""
 st_cleanup() {
@@ -124,31 +128,60 @@ if [ -n "${GITHUB_TOKEN:-}" ]; then
   hdr+=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
 fi
 
-# 逐 workflow 取该分支最新一条：每张小包 + 有界重试（per_page=40 的 588KB 响应在
-# 弱网/网关限速下会半包截断，curl 18/56，2026-11-19 实测三取一败）。
-tmpd=$(mktemp -d "${TMPDIR:-/tmp}/rr3-ci-runs.XXXXXX")
-trap 'rm -rf "$tmpd"' EXIT INT TERM
-files=()
-for w in $WORKFLOWS; do
-  f="$tmpd/${w}.json"
-  ok=0
+# 两级取数（批401）：先取一次该分支最近 20 条 run（1 次请求）；门禁流水线
+# （GATE_WORKFLOWS）若不在窗口里，再按 workflow 各补一条 per_page=1。窗口内出现
+# 的 workflow 的最新一条必在窗口内（runs 按 created_at 全局倒序），所以"窗口 +
+# 缺门禁补取"等价于"逐 workflow 取最新"，而常见情况只花 1–2 次请求——匿名限额
+# 60 次/小时，逐 workflow 全取会在每次巡检 7 次请求下把频繁巡检打满。
+fetch_json() { # <url> <out> <标签>
+  local ok=0
   for _ in 1 2 3; do
-    if curl -s -m 25 "${hdr[@]}" -o "$f" \
-      "https://api.github.com/repos/${repo}/actions/workflows/${w}/runs?branch=${enc}&per_page=1"; then
+    if curl -s -m 25 "${hdr[@]}" -o "$2" "$1"; then
       ok=1
       break
     fi
     sleep 2
   done
   if [ "$ok" != 1 ]; then
-    echo "ci-status: API 请求失败（${w}，网络或限流，已重试 3 次）" >&2
+    echo "ci-status: API 请求失败（$3，网络或限流，已重试 3 次）" >&2
     exit 2
   fi
+}
+
+tmpd=$(mktemp -d "${TMPDIR:-/tmp}/rr3-ci-runs.XXXXXX")
+trap 'rm -rf "$tmpd"' EXIT INT TERM
+window="$tmpd/window.json"
+fetch_json "https://api.github.com/repos/${repo}/actions/runs?branch=${enc}&per_page=20" \
+  "$window" window
+files=("$window")
+# 窗口响应必须先验形（鉴权/限流/半包都会给出可解析但缺 workflow_runs 的 JSON）：
+# 解析失败按"未定"退出，不把空集当成"各流水线都绿"。
+if ! present=$(python3 - "$window" <<'PY'
+import json, sys
+try:
+    with open(sys.argv[1], encoding="utf-8") as f:
+        runs = json.load(f)["workflow_runs"]
+except Exception as e:
+    print(f"ci-status: 窗口响应不可解析（{e}）", file=sys.stderr)
+    sys.exit(2)
+print(" ".join(sorted({r.get("name") or "" for r in runs})))
+PY
+); then
+  exit 2
+fi
+for name in $GATE_WORKFLOWS; do
+  case " $present " in
+  *" $name "*) continue ;;
+  esac
+  f="$tmpd/${name}.json"
+  fetch_json \
+    "https://api.github.com/repos/${repo}/actions/workflows/${name}.yml/runs?branch=${enc}&per_page=1" \
+    "$f" "$name"
   files+=("$f")
 done
 
 if ! python3 "$verdict_py" --merge "${files[@]}" >"$tmpd/merged.json"; then
-  echo "ci-status: 逐 workflow 响应合并失败（见上）" >&2
+  echo "ci-status: 响应合并失败（见上）" >&2
   exit 2
 fi
 python3 "$verdict_py" "$tmpd/merged.json" "$qlocal"
