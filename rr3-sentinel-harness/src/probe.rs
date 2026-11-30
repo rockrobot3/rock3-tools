@@ -9,7 +9,9 @@ mod live;
 mod up;
 
 pub(super) use live::{rr3_parity_judge, rr3_parity_wait, rr3_rt_checks};
-pub(super) use up::{
-    heartbeat_reply, parity_expect_json, parity_first_diff, parity_request, parse_upstream,
-    register_reply, round_trip_request, rr3_recv_frame,
-};
+pub(super) use up::{heartbeat_reply, parse_upstream, register_reply, rr3_recv_frame};
+// 这四件只被 `tests`（cfg(test)）消费：非测试构建里若照常再导出，clippy 会按
+// unused_imports 判红（2026-11-30 批402 首推实证）。用 cfg(test) 把"测试可见面"
+// 写明，而不是 allow 掉告警。
+#[cfg(test)]
+pub(super) use up::{parity_expect_json, parity_first_diff, parity_request, round_trip_request};
