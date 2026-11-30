@@ -149,8 +149,8 @@ rr3_br_install() {
     /usr/lib/rockrobot3/hardware/distro/wiring.toml; do
     rr3_br_need rr_a.ext4 "$p" "装配缺安装位"
   done
-  for p in /usr/bin/rr3-ctl /usr/bin/rr3-ota-ctl; do
-    rr3_br_need rr_a.ext4 "$p" "装配缺运维入口"
+  for p in /usr/bin/rr3-ctl /usr/bin/rr3-ota-ctl /usr/bin/rrd-supervise; do
+    rr3_br_need rr_a.ext4 "$p" "装配缺运维入口/守护壳"
     rr3_br_exec rr_a.ext4 "$p"
   done
   echo "PASS  装载正门输入（装配单/契约/平台表/接线档）与运维入口齐套且可执行"
@@ -227,6 +227,15 @@ rr3_br_s99() {
     exit 1
   fi
   echo "PASS  S99rrd 含启动失败点名与手工复现命令"
+  # 守护壳接线（批469）：S99rrd 必须经 rrd-supervise 起 rrd，且自检按子进程 pid
+  # 判活——壳会持续重试，"壳活着"不等于"rrd 活着"（旧自检读 /var/run/rrd.pid）。
+  for k in "/usr/bin/rrd-supervise" "rrd-child.pid"; do
+    if ! printf '%s\n' "$s99" | grep -q -- "$k"; then
+      echo "::error title=br-s99rrd::S99rrd 缺 ${k}（崩溃后无人重启或自检判错对象）"
+      exit 1
+    fi
+  done
+  echo "PASS  S99rrd 经 rrd-supervise 起 rrd，自检读子进程 pid"
   # 语法门（批360/批364）：字符串断言看不见语法错——板上 BusyBox ash 遇到语法错会
   # 整脚本拒跑，rrd 根本不启，而"含某字符串"仍全绿。先宿主 `sh -n` 判 POSIX 大致面，
   # 再交目标根 BusyBox ash 复判（宿主解释器不是目标解释器，语法子集不同）。
@@ -247,7 +256,7 @@ rr3_br_s99() {
 # 判据 = 用镜像同源目标根的 busybox 在 qemu-aarch64 下 `ash -n`；qemu/busybox 缺位
 # 即红（不吃"跳过"当通过——那会把解释器差异留在真板首启）。
 rr3_br_s99_ash() {
-  local target bb
+  local target bb label="${2:-S99rrd}"
   target="$(cd "${d}/.." && pwd)/target"
   bb="${target}/bin/busybox"
   if ! command -v qemu-aarch64-static >/dev/null 2>&1; then
@@ -255,15 +264,43 @@ rr3_br_s99_ash() {
     exit 1
   fi
   if [ ! -x "$bb" ]; then
-    echo "::error title=br-tool::目标根缺 ${bb}（无法用板上解释器判 S99rrd）"
+    echo "::error title=br-tool::目标根缺 ${bb}（无法用板上解释器判 ${label}）"
     exit 1
   fi
   if ! qemu-aarch64-static -L "$target" "$bb" ash -n "$1" 2>/tmp/rr3-s99-ash.log; then
-    echo "::error title=br-s99rrd::S99rrd 不过目标 BusyBox ash -n（板上 ash 启动即拒）"
+    echo "::error title=br-s99rrd::${label} 不过目标 BusyBox ash -n（板上 ash 启动即拒）"
     head -5 /tmp/rr3-s99-ash.log
     exit 1
   fi
-  echo "PASS  S99rrd 过目标 BusyBox ash -n（与板上同解释器）"
+  echo "PASS  ${label} 过目标 BusyBox ash -n（与板上同解释器）"
+}
+
+# 守护壳（批469）：与 S99rrd 同三道判据（在场/语法/目标解释器），外加宿主自检
+# ——壳的重启—退出策略是行为面，字符串断言看不见"失败后不重启/正常退出仍重启"。
+rr3_br_supervise() {
+  local sv tmp_sv
+  sv=$("${host}/sbin/debugfs" -R "cat /usr/bin/rrd-supervise" "${d}/rr_a.ext4" 2>/dev/null || true)
+  if [ -z "$sv" ]; then
+    echo "::error title=br-supervise::rootfs 缺 /usr/bin/rrd-supervise（崩溃后 rrd 不回来）"
+    exit 1
+  fi
+  tmp_sv=$(mktemp "${TMPDIR:-/tmp}/rr3-sv.XXXXXX")
+  printf '%s\n' "$sv" >"$tmp_sv"
+  if ! sh -n "$tmp_sv" 2>/tmp/rr3-sv-syntax.log; then
+    echo "::error title=br-supervise::rrd-supervise 语法不过 sh -n"
+    head -5 /tmp/rr3-sv-syntax.log
+    rm -f "$tmp_sv"
+    exit 1
+  fi
+  rr3_br_s99_ash "$tmp_sv" rrd-supervise
+  if ! sh "$tmp_sv" --self-test >/tmp/rr3-sv-selftest.log 2>&1; then
+    echo "::error title=br-supervise::rrd-supervise 宿主自检失败（重启/退出策略漂移）"
+    head -6 /tmp/rr3-sv-selftest.log
+    rm -f "$tmp_sv"
+    exit 1
+  fi
+  sed -n 's/^PASS  /PASS  /p' /tmp/rr3-sv-selftest.log
+  rm -f "$tmp_sv"
 }
 
 # 引导面（批354）：boot.vfat 里的 extlinux.conf 是 U-Boot distro boot 的唯一入口，
@@ -353,6 +390,7 @@ rr3_br_install
 rr3_br_slots
 rr3_br_fstab
 rr3_br_s99
+rr3_br_supervise
 rr3_br_extlinux
 rr3_br_getty
 rr3_br_fit
