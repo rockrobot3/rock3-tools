@@ -88,7 +88,9 @@ red_jobs_render() { # <workflow> <head7> <jobs.json>
   fi
   while IFS=$'\x1f' read -r jname steps concl; do
     if [ "$concl" = "cancelled" ]; then
-      printf 'RED-JOB  %s（head %s）：job %s 被取消（runner 未获取/外部取消，非代码失败；须下一拍补覆盖）\n' \
+      # 取消不是结论，也不许武断归因（批467）：容量未获取与上游失败连带都是
+      # cancelled，作业自身没有失败步骤；具体哪一种看 check-run 注解，别猜。
+      printf 'RED-JOB  %s（head %s）：job %s 被取消（取消不是结论：runner 未获取或上游失败连带，均非本作业失败；须下一拍补覆盖）\n' \
         "$rname" "$rhead" "$jname"
     elif [ -n "$steps" ]; then
       printf 'RED-JOB  %s（head %s）：job %s 红，失败步骤 %s\n' \
