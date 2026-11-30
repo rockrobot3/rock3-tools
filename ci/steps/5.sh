@@ -7,6 +7,17 @@
 
 # —— 文档门三组判据（fail 面写入调用方给的 bad 文件）——
 
+# 单个 md 的链接目标（`](...)` 里的相对路径）：先剥围栏代码块与行内代码——
+# 渲染面里它们不是链接，回执用 `[负例](nope.md)` 记录负例时不该被当成断链
+# （批445 实证：⑤ 曾因回执里的字面链接误红）。剥完仍按原口径排除外链/锚点。
+doc_link_targets() { # <md>
+  awk 'BEGIN{f=0} /^[[:space:]]*(```|~~~)/{f=!f; next} !f' "$1" \
+    | sed -E 's/`[^`]*`//g' \
+    | grep -ohE '\]\([^)]+\)' \
+    | sed 's/^](//; s/)$//; s/#.*//; s/ .*//' \
+    | grep -vE '^(https?:|mailto:|/|$)'
+}
+
 # 空文档 + 相对断链：每个追踪 md 的 `](目标)` 逐个按所在目录解析，排除外链与锚点。
 docs_links() {
   local list="$1" bad="$2" f d l
@@ -15,9 +26,7 @@ docs_links() {
     d="$(dirname "$f")"
     while IFS= read -r l; do
       [ -e "$d/$l" ] || printf '断链    %s -> %s\n' "$f" "$l" >> "$bad"
-    done < <(grep -ohE '\]\([^)]+\)' "$f" 2>/dev/null \
-             | sed 's/^](//; s/)$//; s/#.*//; s/ .*//' \
-             | grep -vE '^(https?:|mailto:|/|$)')
+    done < <(doc_link_targets "$f")
   done < "$list"
 }
 
@@ -28,9 +37,7 @@ docs_nav() {
   nav="$(mktemp)" || return 1
   while IFS= read -r l; do
     printf '%s\n' "docs/$l" | sed 's#^docs/\./##; s#^docs/\.\./##' >> "$nav"
-  done < <(grep -ohE '\]\([^)]+\)' docs/README.md 2>/dev/null \
-           | sed 's/^](//; s/)$//; s/#.*//; s/ .*//' \
-           | grep -vE '^(https?:|mailto:|/|$)')
+  done < <(doc_link_targets docs/README.md)
   if [ ! -s "$nav" ]; then
     printf 'FAIL  ⑤ 导航链接列表打空（docs/README.md 读不到链接属门禁失效，不放行）\n'
     rm -f "$nav"
@@ -128,6 +135,13 @@ docs_selftest_core() {
   rr3_docs_case "$td" broken >/dev/null && printf '[x](missing.md)\n' > "$td/broken/docs/sub/b.md" \
     && ( cd "$td/broken" && git add -A ) \
     && rr3_docs_expect "$root" "$td/broken" 1 "断链" "断链即红" || ok=0
+  # 代码块/行内代码里的 `](...)` 渲染面不是链接（回执取证常这么写），不得误红。
+  rr3_docs_case "$td" code >/dev/null && printf '%s\n' \
+    '[ok](a.md)' '' '```' '[fence](missing-fence.md)' '```' \
+    '行内 `[inline](missing-inline.md)` 是证据引用' \
+    > "$td/code/docs/sub/code.md" \
+    && ( cd "$td/code" && git add -A ) \
+    && rr3_docs_expect "$root" "$td/code" 0 "" "代码块/行内的字面链接不算断链" || ok=0
   rr3_docs_case "$td" nav >/dev/null && printf '# Sub\n' > "$td/nav/docs/sub/README.md" \
     && ( cd "$td/nav" && git add -A ) \
     && rr3_docs_expect "$root" "$td/nav" 1 "导航漏链" "导航漏链即红" || ok=0
@@ -157,7 +171,7 @@ docs_selftest_exempt() {
   [ "$ok" -eq 1 ]
 }
 
-# 自检总入口：九例（核心六 + 豁免三），任一红即红。调用方见
+# 自检总入口：十例（核心七 + 豁免三），任一红即红。调用方见
 # tools/ci/platform/docs_gate_selftest.sh。
 check_docs_selftest() {
   local root td ok=1
