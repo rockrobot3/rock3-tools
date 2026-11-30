@@ -14,9 +14,11 @@
 # 判据（退出码；机制单点在 lib/ci_verdict.py 与 lib/ci_sched.py，与 tools/ci/README.md 同文）：
 #   0 = 各 workflow 最新一条均 success（cancelled 不落在本地头不算红：由下一拍
 #       覆盖），且各周程 workflow 的锚龄在宽限内
-#   1 = 任一最新一条 failure / timed_out / action_required / stale
+#   1 = 任一最新一条 failure / timed_out / action_required / stale，且作业级取数
+#       证实其中有真失败作业
 #   2 = 任一最新一条仍在跑、本地头没有任何 run、本地头最新一条被取消（取消不是
-#       结论，必须由后续推送补覆盖），或周程失活/周程取数失败（批421/424）
+#       结论，必须由后续推送补覆盖）、红 run 的作业全是 cancelled（runner 未获取/
+#       上游连带，覆盖未发生，批471），或周程失活/周程取数失败（批421/424）
 #
 # 为什么"上一头仍在跑"也报 2：纯文档提交被 paths-ignore 跳过时本地头没有 run，
 # 而上一头的平台腿可能还没跑完——只看本地头会把"未定"读成绿（2026-11-27 批172
@@ -68,6 +70,17 @@ st_case() { # 名称 期望码 夹具
     printf 'PASS  self-test/%s（退出码 %d）\n' "$1" "$rc"
   else
     printf 'FAIL  self-test/%s（期望 %d 实得 %d）\n' "$1" "$2" "$rc"
+    st_fail=1
+  fi
+}
+
+st_classify() { # 名称 期望码 夹具（红 run 的作业响应分类，批471）
+  local rc=0 out
+  out=$(python3 "$verdict_py" --classify "$3" 2>&1) || rc=$?
+  if [ "$rc" -eq "$2" ]; then
+    printf 'PASS  self-test/%s（退出码 %d）\n' "$1" "$rc"
+  else
+    printf 'FAIL  self-test/%s（期望 %d 实得 %d：%s）\n' "$1" "$2" "$rc" "$out"
     st_fail=1
   fi
 }
@@ -171,6 +184,15 @@ self_test() {
       printf 'PASS  self-test/作业点名渲染（红步骤 + 取消标因）\n' ;;
     *) printf 'FAIL  self-test/作业点名渲染（实得 "%s"）\n' "$st_render"; st_fail=1 ;;
   esac
+  # 红 run 分类（批471）：有失败作业 → 真红 0；仅取消 → 覆盖未发生（2）；
+  # 全绿作业 → 无可判作业（1）。把"外部取消"从红里摘出来，但仍不是绿。
+  printf '{"jobs":[{"name":"host-macos","conclusion":"cancelled","steps":[]},{"name":"gate","conclusion":"success","steps":[]}]}' \
+    >"$d/jobs-cancel.json"
+  printf '{"jobs":[{"name":"gate","conclusion":"success","steps":[]}]}' \
+    >"$d/jobs-clean.json"
+  st_classify 红run有失败作业判红 0 "$d/jobs-red.json"
+  st_classify 仅取消作业判未定 2 "$d/jobs-cancel.json"
+  st_classify 全绿作业判无可判 1 "$d/jobs-clean.json"
   # 周程活性判据自检（批421）：只喂夹具、不触网。
   python3 "$sched_py" --self-test || st_fail=1
   [ "$st_fail" -eq 0 ] || return 3
@@ -341,13 +363,27 @@ red_jobs_note() { # <merged.json>
       continue
     fi
     red_jobs_render "$rname" "$rhead" "$jf"
+    # 分类（批471）：区分"有真失败作业"与"只有取消"——后者覆盖未发生，不能算红。
+    python3 "$verdict_py" --classify "$jf" >/dev/null 2>&1
+    case $? in
+      0) rj_fail=1 ;;
+      2) rj_undet=1 ;;
+      *) rj_fail=1 ;;
+    esac
   done < <(python3 "$verdict_py" --red-runs "$merged" 2>/dev/null)
 }
 
 rc=0
 python3 "$verdict_py" "$tmpd/merged.json" "$qlocal" || rc=$?
 if [ "$rc" -eq 1 ]; then
+  rj_fail=0
+  rj_undet=0
   red_jobs_note "$tmpd/merged.json"
+  # 红仅由取消作业构成 = 覆盖未发生：按未定计（rc=2），但仍不是绿（批471）。
+  if [ "$rj_fail" -eq 0 ] && [ "$rj_undet" -eq 1 ]; then
+    printf 'ci-status: 红仅来自取消作业（覆盖未发生）——按未定计，须下一拍补覆盖\n'
+    rc=2
+  fi
 fi
 sched_spec="$tmpd/sched.json"
 sched_rc=0

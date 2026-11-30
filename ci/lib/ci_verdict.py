@@ -29,7 +29,9 @@
 合并后的 runs 响应导出判红 run 的 (id, workflow, head) 取数清单；后者从
 `runs/{id}/jobs` 响应点名红作业与失败步骤名，**并单列 `cancelled` 作业**
 （批466：runner 未获取时 steps 为空，外部取消不得伪装成"列表尚未更新"）。
-两者都只是判据，取数留在 ci-status.sh，且仅在 rc=1 时触发（匿名限额只在红时花）。
+--classify（批471）把"红 run 的作业响应"分成真失败 / 仅取消两类：只有取消时
+覆盖未发生，巡检计未定（rc=2）而不是红。三者都只是判据，取数留在 ci-status.sh，
+且仅在 rc=1 时触发（匿名限额只在红时花）。
 """
 
 import json
@@ -142,6 +144,30 @@ def red_jobs(doc):
     return sorted(out)
 
 
+def classify_jobs(doc):
+    """红 run 的作业响应 → 0=有真失败；2=只有取消（覆盖未发生）；1=无可判作业。
+
+    取消不是结论（2026-12-01 批471）：runner 未获取或上游失败连带都会把 run 的
+    结论拉成 failure，但没有任何作业给出失败步骤——那是"没人跑完"，不是"跑红了"。
+    巡检据此把外部取消计未定（rc=2），覆盖仍算缺失、不冒充绿。
+    """
+    if "jobs" not in doc:
+        raise ValueError(doc.get("message", "缺 jobs"))
+    has_fail = False
+    has_cancel = False
+    for job in doc.get("jobs", []):
+        conc = job.get("conclusion")
+        if conc in RED:
+            has_fail = True
+        elif conc == "cancelled":
+            has_cancel = True
+    if has_fail:
+        return 0
+    if has_cancel:
+        return 2
+    return 1
+
+
 def main():
     if len(sys.argv) >= 3 and sys.argv[1] == "--merge":
         try:
@@ -173,9 +199,19 @@ def main():
         for name, steps, conc in jobs:
             print(f"{name}\x1f{','.join(steps)}\x1f{conc}")
         return 0
+    if len(sys.argv) == 3 and sys.argv[1] == "--classify":
+        try:
+            with open(sys.argv[2], encoding="utf-8") as f:
+                doc = json.load(f)
+            code = classify_jobs(doc)
+        except Exception as e:
+            print(f"ci-status: 作业响应不可解析（{e}）", file=sys.stderr)
+            return 2
+        print({0: "有真失败作业", 2: "仅取消作业（覆盖未发生）", 1: "无可判作业"}[code])
+        return code
     if len(sys.argv) != 3:
         print("用法: ci_verdict.py <runs.json> <本地头 sha|空> | --merge <runs.json>... "
-              "| --red-runs <runs.json> | --red-jobs <jobs.json>",
+              "| --red-runs <runs.json> | --red-jobs <jobs.json> | --classify <jobs.json>",
               file=sys.stderr)
         return 2
     try:
