@@ -79,8 +79,28 @@ self_test() {
     printf 'FAIL  self-test/合并后跨workflow仍判红（--merge 失败）\n'
     st_fail=1
   fi
+  # 清单自洽（批400）：WORKFLOWS 是取数面，漏列某条流水线即对它静默失明。
+  # 以仓内 .github/workflows/*.yml 为真值做集合相等（多列/漏列都红，fail-closed）。
+  st_list_check
   [ "$st_fail" -eq 0 ] || return 3
   return 0
+}
+
+# 巡检清单与仓内 workflow 文件的集合比对（self_test 的一例，不触网）。
+st_list_check() {
+  local root on_disk listed
+  root=$(cd "$(dirname "$0")/../.." && pwd)
+  on_disk=$(cd "$root" && for f in .github/workflows/*.yml; do basename "$f"; done | sort)
+  listed=$(printf '%s\n' $WORKFLOWS | sort)
+  if [ "$on_disk" = "$listed" ]; then
+    printf 'PASS  self-test/巡检清单与仓内 workflow 一致\n'
+    return 0
+  fi
+  printf 'FAIL  self-test/巡检清单失配（WORKFLOWS 漏列或多列）\n'
+  printf '  仓内: %s\n  清单: %s\n' \
+    "$(printf '%s' "$on_disk" | tr '\n' ' ')" "$(printf '%s' "$listed" | tr '\n' ' ')"
+  st_fail=1
+  return 1
 }
 
 branch="dev/hubs-01"
