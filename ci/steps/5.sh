@@ -7,15 +7,22 @@
 
 # —— 文档门三组判据（fail 面写入调用方给的 bad 文件）——
 
-# 单个 md 的链接目标（`](...)` 里的相对路径）：先剥围栏代码块与行内代码——
-# 渲染面里它们不是链接，回执用 `[负例](nope.md)` 记录负例时不该被当成断链
-# （批445 实证：⑤ 曾因回执里的字面链接误红）。剥完仍按原口径排除外链/锚点。
+# 单个 md 的链接目标（`](...)` 里的相对路径）：剥码走**单点** `audit/md_prose.py`
+# ——围栏代码块整段、行内代码按等长反引号配对（**可跨行**）后再取链接；逐行 sed
+# 看不到上一行的开引号，会把跨行代码里的 `](...)` 当成链接误报（批454 实测；
+# 批445 只修了单行代码）。外链/锚点/绝对路径排除口径与原实现一致。
 doc_link_targets() { # <md>
-  awk 'BEGIN{f=0} /^[[:space:]]*(```|~~~)/{f=!f; next} !f' "$1" \
-    | sed -E 's/`[^`]*`//g' \
-    | grep -ohE '\]\([^)]+\)' \
-    | sed 's/^](//; s/)$//; s/#.*//; s/ .*//' \
-    | grep -vE '^(https?:|mailto:|/|$)'
+  local py
+  py="$(cd "$(dirname "${BASH_SOURCE[0]}")/../audit" 2>/dev/null && pwd)/md_prose.py"
+  if ! command -v python3 >/dev/null 2>&1; then
+    printf 'doc_link_targets: python3 缺位——剥码单点不执行（fail-closed）\n' >&2
+    return 1
+  fi
+  if [ ! -f "$py" ]; then
+    printf 'doc_link_targets: 缺剥码单点 %s（fail-closed）\n' "$py" >&2
+    return 1
+  fi
+  python3 "$py" --links "$1"
 }
 
 # 空文档 + 相对断链：每个追踪 md 的 `](目标)` 逐个按所在目录解析，排除外链与锚点。
@@ -139,9 +146,12 @@ docs_selftest_core() {
   rr3_docs_case "$td" code >/dev/null && printf '%s\n' \
     '[ok](a.md)' '' '```' '[fence](missing-fence.md)' '```' \
     '行内 `[inline](missing-inline.md)` 是证据引用' \
+    '跨行 `开始' \
+    '[multi](missing-multi.md)' \
+    '结束` 仍放行' \
     > "$td/code/docs/sub/code.md" \
     && ( cd "$td/code" && git add -A ) \
-    && rr3_docs_expect "$root" "$td/code" 0 "" "代码块/行内的字面链接不算断链" || ok=0
+    && rr3_docs_expect "$root" "$td/code" 0 "" "代码块/行内（含跨行）的字面链接不算断链" || ok=0
   rr3_docs_case "$td" nav >/dev/null && printf '# Sub\n' > "$td/nav/docs/sub/README.md" \
     && ( cd "$td/nav" && git add -A ) \
     && rr3_docs_expect "$root" "$td/nav" 1 "导航漏链" "导航漏链即红" || ok=0

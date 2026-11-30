@@ -5,43 +5,27 @@
 为什么单独一件：`docs/process/conventions.md` 与
 `docs/process/conventions-receipts.md` 要在反例书写里引用被禁模式
 （`/Users/<名>/`、`trae_projects`、`C:\\Users\\`），此前整文件排除在 ⑬ 本机路径
-扫描之外——真实本机路径写进这两份文件即静默放过（批447）。剥除必须按 markdown
-语义：围栏代码块整段、行内代码按**等长反引号**配对（可跨行）；逐字符开关会在
-正文出现不成对字面反引号时整段错位（批447 实测：长回执里状态翻转，代码内容被
-当成正文命中）。代码外的命中与其它追踪文件同罪，逐行打印 `file:line:content`。
+扫描之外——真实本机路径写进这两份文件即静默放过（批447）。剥码语义是**单点**
+`md_prose.py`（围栏代码块整段、行内代码按等长反引号配对、可跨行）：逐字符开关会在
+正文出现不成对字面反引号时整段错位（批447 实测），⑤ 的逐行 sed 也会把跨行代码
+里的链接误报（批454）。代码外的命中与其它追踪文件同罪，逐行打印
+`file:line:content`。
 
 退出码：0 = 无命中；1 = 有命中（逐行打印）；2 = 文件读取失败（fail-closed）。
-`--self-test` 用夹具钉住剥除语义（代码块/行内/跨行/未配对反引号四例），不读仓。
+`--self-test` 用夹具钉住扫面语义（代码块/行内/跨行/未配对反引号四例），不读仓。
 """
 
 import pathlib
 import re
 import sys
 
+from md_prose import strip_code
+
 FILES = [
     "docs/process/conventions.md",
     "docs/process/conventions-receipts.md",
 ]
 BANNED = re.compile(r"/Users/[A-Za-z0-9._-]+/|trae_projects|C:\\Users\\")
-FENCE = re.compile(r"^\s*(```|~~~)")
-INLINE = re.compile(r"(`+)(.+?)\1", re.S)
-
-
-def strip_code(text):
-    """剥围栏代码块与行内代码；换行原样保留，行号可直接对回原文。"""
-    lines, fenced = [], False
-    for line in text.splitlines():
-        if FENCE.match(line):
-            fenced = not fenced
-            lines.append("")
-            continue
-        lines.append("" if fenced else line)
-    prose = "\n".join(lines)
-
-    def blank(m):
-        return "\n" * m.group(0).count("\n")
-
-    return INLINE.sub(blank, prose)
 
 
 def scan_text(text):
