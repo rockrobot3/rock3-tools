@@ -72,7 +72,7 @@
 | ⑰ 发布/部署面 | `audit/release_sets.py` | 批437：临时根删装机循环 `power` → 行 50 点名；自检 13 负例 |
 | 流水线结构 | `audit/workflows_audit.py` | 批437：临时根削 `scripts` 超时 → job 级点名；自检 37 条断言 |
 | 门禁步骤清单 | `audit/gate_steps_audit.py` | 批437：清单追加 `⑳ zz` → 第 32 步缺失 |
-| 漂红巡检 | `ci-status.sh` ＋ `lib/ci_verdict.py` | 批440：真红 run `46409385131` 点名 2 个 job 与失败步骤；批466：真取消作业（run `46479246006` 的 `host-macos`，runner 未获取）点名并标因，自检条数以输出为准 |
+| 漂红巡检 | `ci-status.sh` ＋ `lib/ci_verdict.py` | 批440：真红 run `46409385131` 点名 2 个 job 与失败步骤；批466：真取消作业（run `46479246006` 的 `host-macos`，runner 未获取）点名并标因；批471：真取消 run `46507810837` 分类 rc=2（仅取消作业计未定、打印"覆盖未发生"），自检条数以输出为准 |
 | 质量度量 | `audit/metrics.py` | 批426：60 行长函数与新增 unwrap 当场红 |
 | ⑤ 文档门 | `steps/5.sh` | 批442：`docs/status.md` 写断链 → `断链 docs/status.md -> nope-442.md`、fail=1；批445：代码块/行内代码里的字面链接不误报（自检十例） |
 | unsafe 注释审计 | `audit/unsafe_audit.py` | 批442：临时未注释 `unsafe` → `1 > 基线 0` 并点名 file:line |
