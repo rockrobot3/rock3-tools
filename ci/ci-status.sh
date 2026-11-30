@@ -35,6 +35,11 @@ repo_root=$(cd "$(dirname "$0")/../.." && pwd)
 # 周程宽限：两倍周期间隔（周一 cron + 实测 5–6h 调度延迟）；入册日也按此宽限，
 # 防"刚入册还没到第一个周期"误报（批421）。
 STALE_DAYS=14
+# 周程取数缓存 TTL（批423）：周程以"天"为尺度，每拍重新取数是白烧匿名限额；
+# 半小时内的结果复用（缓存键含 repo，换仓不串）。
+SCHED_TTL=1800
+sched_cache="${TMPDIR:-/tmp}/rr3-ci-sched"
+mkdir -p "$sched_cache" 2>/dev/null || true
 # 带 schedule 的 workflow（以仓内文件为真值，不维护第二份名单）。
 SCHEDULED=""
 for f in "$repo_root"/.github/workflows/*.yml; do
@@ -215,10 +220,17 @@ build_sched_spec() { # <out>
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$out"
   for name in $SCHEDULED; do
     f="$tmpd/${name}.json"
+    cf="$sched_cache/${repo//\//_}-${name}.json"
     if [ ! -f "$f" ]; then
-      fetch_json \
-        "https://api.github.com/repos/${repo}/actions/workflows/${name}.yml/runs?per_page=1" \
-        "$f" "${name}周程"
+      if [ -f "$cf" ] && [ "$(python3 -c 'import os,sys,time
+print(int(time.time()-os.path.getmtime(sys.argv[1])))' "$cf")" -lt "$SCHED_TTL" ]; then
+        cp "$cf" "$f"
+      else
+        fetch_json \
+          "https://api.github.com/repos/${repo}/actions/workflows/${name}.yml/runs?per_page=1" \
+          "$f" "${name}周程"
+        cp "$f" "$cf" 2>/dev/null || true
+      fi
     fi
     added=$(git -C "$repo_root" log --diff-filter=A --format=%cI -1 -- \
       ".github/workflows/${name}.yml" | tail -1)
