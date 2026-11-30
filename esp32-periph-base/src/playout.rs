@@ -441,14 +441,4 @@ fn err_pct(want: u64, got: u64) -> u64 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn err_pct_safe_down() {
-        assert_eq!(err_pct(1000, 1000), 0);
-        assert_eq!(err_pct(1000, 1050), 5);
-        assert_eq!(err_pct(1000, 950), 5);
-        assert_eq!(err_pct(0, 123), 0);
-    }
-}
+mod tests;
