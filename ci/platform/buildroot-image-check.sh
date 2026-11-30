@@ -229,7 +229,7 @@ rr3_br_s99() {
   echo "PASS  S99rrd 含启动失败点名与手工复现命令"
   # 守护壳接线（批469）：S99rrd 必须经 rrd-supervise 起 rrd，且自检按子进程 pid
   # 判活——壳会持续重试，"壳活着"不等于"rrd 活着"（旧自检读 /var/run/rrd.pid）。
-  for k in "/usr/bin/rrd-supervise" "rrd-child.pid"; do
+  for k in "/usr/bin/rrd-supervise" "rrd-child.pid" "已有守护壳"; do
     if ! printf '%s\n' "$s99" | grep -q -- "$k"; then
       echo "::error title=br-s99rrd::S99rrd 缺 ${k}（崩溃后无人重启或自检判错对象）"
       exit 1
