@@ -351,7 +351,7 @@ while [ $# -gt 0 ]; do
 	case "$1" in
 	--tag) TAG="${2:?--tag 缺参数}"; shift 2 ;;
 	# `--repo` 只取首段作为 registry owner：制品路径 = ghcr.io/<owner>/rockrobot3*，
-	# 仓库名不参与取数（签名身份另由 SIG_ID_RE 固定 canonical 仓，不随本参数放宽）。
+	# 仓库名不参与取数；签名身份另由 SIG_ID_RE 固定 canonical 仓，两者都不随本参数放宽。
 	--repo) OWNER="${2:?--repo 缺参数}"; OWNER="${OWNER%%/*}"; shift 2 ;;
 	--classes) CLASSES="${2:?--classes 缺参数}"; shift 2 ;;
 	--with-signature) SIGN=1; shift ;;
