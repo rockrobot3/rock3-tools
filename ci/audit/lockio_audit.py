@@ -8,7 +8,9 @@
 #   R2 `rr3_lock(` 出现在 `if`/`while`/`match` 的条件位置：Rust 会把临时
 #      `MutexGuard` 延寿到整个语句（含块体）结束，块里打日志＝锁内 I/O；
 #   R3 `rr3_lock(..).rr3_reg_(fanout|shadow|ctr_merge)` 直接调用——这三个方法
-#      会写"待落盘日志"，锁内只收集、锁外统一落盘（`rr3_reg_with` 是唯一入口）。
+#      会写"待落盘日志"，锁内只收集、锁外统一落盘（`rr3_reg_with` 是唯一入口）；
+#      链跨行书写同样命中（批436 实证：只按单行匹配时
+#      `rr3_lock(&m)\n    .rr3_reg_fanout(..)` 判 PASS，规则等于没落地）。
 #
 # 扫面 = base/runtime/rrd/src 下全部 .rs 的生产面（行注释剥离；`#[cfg(test)]`
 # 的 mod 块与 mod 声明摘除——只摘块、不截尾）。扫面打空即门禁失效，不放行。
@@ -58,6 +60,15 @@ def prod_lines(text):
     return out
 
 
+def chain_from(lines, idx, span=3):
+    """第 idx 行起数条生产行拼成判定窗（跨行方法链）。
+
+    只有真链才能拼出 `rr3_lock(..)` 紧跟 `.`：普通语句在 `)` 后有 `;`，
+    `[^)]*` 走不到点号，故窗口拼接不会把相邻语句误判成一条链。
+    """
+    return " ".join(code for _, code in lines[idx : idx + span])
+
+
 def block_from(lines, idx):
     """第 idx 行起的语句块文本（从该行首个 `{` 配平到闭括号）。"""
     text = "\n".join(ln for _, ln in lines[idx:])
@@ -88,7 +99,7 @@ def scan_text(text):
             bad.append((no, "R1", cut))
         elif COND_KW.search(code) and "rr3_log(" in block_from(lines, idx):
             bad.append((no, "R2", cut))
-        if R3.search(code):
+        if R3.search(chain_from(lines, idx)):
             bad.append((no, "R3", cut))
     return bad, locks
 
@@ -131,6 +142,10 @@ def self_test():
             "fn f() { rr3_lock(&m).rr3_reg_fanout(&frame, 1); }\n",
             {"R3"},
         ),
+        "r3m.rs": (
+            "fn f() {\n    rr3_lock(&m)\n        .rr3_reg_fanout(&frame, 1);\n}\n",
+            {"R3"},
+        ),
         "t.rs": (
             "#[cfg(test)]\nmod tests {\n    fn f() { rr3_lock(&m).rr3_reg_x(); rr3_log(\"x\"); }\n}\n",
             set(),
@@ -143,8 +158,8 @@ def self_test():
         files, locks, hits = run(root)
         got = {(h[0].name, h[2]) for h in hits}
         want = {(name, rule) for name, (_, rules) in cases.items() for rule in rules}
-        if len(files) != len(cases) or locks != 5:
-            print(f"self-test FAIL: 扫面 {len(files)} 文件 / {locks} 处 lock（期望 {len(cases)} / 5）")
+        if len(files) != len(cases) or locks != 6:
+            print(f"self-test FAIL: 扫面 {len(files)} 文件 / {locks} 处 lock（期望 {len(cases)} / 6）")
             return 1
         if got != want:
             print(f"self-test FAIL: 违规集 {sorted(got)} ≠ 期望 {sorted(want)}")
@@ -153,7 +168,7 @@ def self_test():
         if empty[1] != 0:
             print("self-test FAIL: 空扫面样例应报 0 处 lock")
             return 1
-    print("self-test PASS: 好例零违规 / R1 R2 R3 三负例各命中 / 测试块不参与")
+    print("self-test PASS: 好例零违规 / R1 R2 R3（单行＋跨行）四负例各命中 / 测试块不参与")
     return 0
 
 
