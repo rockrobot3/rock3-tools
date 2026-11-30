@@ -48,7 +48,7 @@
 
 | ⑩ | `steps/10.sh`（读 contracts 快照与分母基线） | 面板覆盖率对账（门 d）：分子 = covers 申报 + applies 生效路径，分母 = 字段级五路并集；红账 0、分母下限 83，缩分母即红 |
 | ⑫ | `python3 tools/ci/audit/metrics.py`（真值 `metrics-baseline.json`） | 质量度量门：重复率 ≤3%、CC 均值 ≤2.50 / 最大 ≤8、生产函数 >80/>60/>50 行均 =0、生产 panic 落点 0、>20B 生产函数名 0、≥1000ms 长睡 0；基线只降不升 |
-| ⑬ | `steps/13.sh`（git grep + git status + 两条 audit） | 仓面卫生门：追踪文件无本机绝对路径（规则正文/回执存档仅行内代码里的反例豁免，代码外出现即红，批447）、无构建目录、源码类新件必须入册、shell `$name` 后接非 ASCII 即红、提交信息与身份无本机标识、`.rs` 的 `include_str!/include_bytes!` 相对路径必须可解析（批430：搬层后路径落空是编译期才炸的错） |
+| ⑬ | `steps/13.sh`（git grep + git status + 三条 audit） | 仓面卫生门：追踪文件无本机绝对路径（规则正文/回执存档仅行内代码里的反例豁免，判据单点 `audit/path_scan.py` 剥围栏代码块与等长反引号配对，代码外出现即红，批447）、无构建目录、源码类新件必须入册、shell `$name` 后接非 ASCII 即红、提交信息与身份无本机标识、`.rs` 的 `include_str!/include_bytes!` 相对路径必须可解析（批430：搬层后路径落空是编译期才炸的错） |
 | ⑭ | `steps/14.sh` | 装载门体量基线门（裁-13/基-38）：装配单锚函数的块行数、`read_to_string` 样板数、rr-registry 同形函数数按 `gate-size-baseline.txt` 只降不升；锚函数缺失、基线形状坏、同形函数扫面打空或计数为 0 即红（fail-closed） |
 | ⑮ | `python3 tools/ci/audit/lockio_audit.py`（先 `--self-test`） | 锁内 I/O 门：`lock·log` 同行 / 条件位临时 guard 延寿到块体 / 直调会写待落盘日志的 registry 方法（单行与跨行方法链同禁）；扫面打空即门禁失效；gate `scripts` 同源执法 |
 | ⑯ | `steps/16.sh` | 源文件行数门：每个 `.rs/.py/.sh` <500 行（铁律，2026-11-22 收紧）；按 `gate-lines-baseline.txt` 只降不升 |
@@ -68,7 +68,7 @@
 | ⑭ 装载门体量 | `steps/14.sh` | 批436：锚函数注入读表行 20>19、失锚、扫面打空/计数为 0 均红（后两例同批修） |
 | ⑮ 锁内 I/O | `audit/lockio_audit.py` | 批436：R1 临时件与 R3 跨行链（修前曾 PASS）均红；自检四负例 |
 | ⑯ 源文件行数 | `steps/16.sh` | 批439：`git add -N` 造 500 行件 → 硬线 1>0 并点名文件 |
-| ⑬ 仓面卫生 | `steps/13.sh` | 批439：`docs/status.md` 写入本机路径 → `docs/status.md:264` 点名；批447：回执里裸路径行号点名、行内代码反例放行；批430 include 路径负例 |
+| ⑬ 仓面卫生 | `steps/13.sh` ＋ `audit/path_scan.py` | 批439：`docs/status.md` 写入本机路径 → `docs/status.md:264` 点名；批447：回执里裸路径行号点名、跨行行内代码反例放行、剥除语义自检五例；批430 include 路径负例 |
 | ⑰ 发布/部署面 | `audit/release_sets.py` | 批437：临时根删装机循环 `power` → 行 50 点名；自检 13 负例 |
 | 流水线结构 | `audit/workflows_audit.py` | 批437：临时根削 `scripts` 超时 → job 级点名；自检 37 条断言 |
 | 门禁步骤清单 | `audit/gate_steps_audit.py` | 批437：清单追加 `⑳ zz` → 第 32 步缺失 |

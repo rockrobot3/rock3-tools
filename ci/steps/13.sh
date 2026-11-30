@@ -4,26 +4,29 @@
 # 由 check.sh 在启动段 source；函数读写入口的全局 fail 与 root。
 # 六个检查各成一个函数（单函数 <50 行），编排与 fail 汇总留在 rr3_step_13。
 
-# 行级豁免（批447）：规则正文与回执存档要在**反例书写**里引用被禁模式，此前整文件
-# 排除——真泄漏写进这两份文件即静默放过。改为逐行复核：剥掉行内代码后仍命中的行
-# 才保留（代码块里的示例不是真实路径，代码外的绝对路径与其它追踪文件同罪）。
-hyg_paths_keep() { # stdin: git grep 行（file:line:内容）
-  local line body
-  while IFS= read -r line; do
-    case "$line" in
-      docs/process/conventions.md:*|docs/process/conventions-receipts.md:*)
-        body="${line#*:}"; body="${body#*:}"
-        printf '%s\n' "$body" | sed -E 's/`[^`]*`//g' \
-          | grep -qE '/Users/[A-Za-z0-9._-]+/|trae_projects|C:\\\\Users\\\\' \
-          && printf '%s\n' "$line"
-        ;;
-      *) printf '%s\n' "$line" ;;
-    esac
-  done
+# 两份规则文档的窄扫（批447）：它们要在**反例书写**里引用被禁模式，此前整文件
+# 排除——真泄漏写进这两份文件即静默放过。剥除按 markdown 语义（围栏代码块整段、
+# 行内代码按等长反引号配对、可跨行），判据单点在 audit/path_scan.py：逐字符开关
+# 会在正文出现不成对字面反引号时整段错位（批447 实测）。工具失败按 fail-closed 红。
+hyg_doc_scan() {
+  local py out rc
+  command -v python3 >/dev/null 2>&1 || return 0
+  py="$root/tools/ci/audit/path_scan.py"
+  out="$(python3 "$py" 2>&1)"
+  rc=$?
+  case "$rc" in
+    0) return 0 ;;
+    1) printf '%s\n' "$out"; return 0 ;;
+    *)
+      printf 'FAIL  ⑬ 规则正文/回执窄扫失败（rc=%s）: %s\n' "$rc" \
+        "$(printf '%s' "$out" | head -2)"
+      return 3
+      ;;
+  esac
 }
 
 hyg_paths() {
-  local self hy_path hy_rc
+  local self hy_path hy_rc hy_doc hy_doc_rc
   # 步骤体自身与检测器必须排除（它们持有模式串本身）。BASH_SOURCE 在 zsh
   # source 时为空——曾因此把排除面变成"排除全部"而本地恒绿（2026-11-25 实证），
   # 故空值回落到固定路径，宁可点名也不静默放行。
@@ -34,30 +37,37 @@ hyg_paths() {
     -e '/Users/[A-Za-z0-9._-]+/' \
     -e 'trae_projects' \
     -e 'C:\\\\Users\\\\' \
-    -- . ':(exclude)'"$self" ':(exclude)'tools/ci/audit/commit_msg_audit.py \
+    -- . ':(exclude)'"$self" \
+        ':(exclude)docs/process/conventions.md' \
+        ':(exclude)docs/process/conventions-receipts.md' \
+        ':(exclude)tools/ci/audit/commit_msg_audit.py' \
+        ':(exclude)tools/ci/audit/path_scan.py' \
     2>&1)"
   hy_rc=$?
   case "$hy_rc" in
-    0)
-      hy_path="$(printf '%s\n' "$hy_path" | hyg_paths_keep | head -5)"
-      if [ -n "$hy_path" ]; then
-        printf 'FAIL  ⑬ 追踪文件含本机开发路径（规则 7-b：不得暴露本地路径）:\n%s\n' \
-          "$hy_path"
-        hyg_fail=1
-      else
-        printf 'PASS  ⑬ 追踪文件无本机开发路径（规则正文/回执仅行内代码反例豁免）\n'
-      fi
-      ;;
-    1)
-      printf 'PASS  ⑬ 追踪文件无本机开发路径（/Users/<name>/、trae_projects、C:\\Users\\）\n'
-      ;;
+    0|1) [ "$hy_rc" -eq 0 ] || hy_path="" ;;
     *)
       # 工具错误不得当"无命中"放行（fail-closed：门自己坏掉也是红）
       printf 'FAIL  ⑬ 本机路径扫描器执行失败（git grep 退出码 %s）:\n%s\n' \
         "$hy_rc" "$(printf '%s\n' "$hy_path" | head -3)"
       hyg_fail=1
+      return
       ;;
   esac
+  hy_doc="$(hyg_doc_scan)"
+  hy_doc_rc=$?
+  if [ "$hy_doc_rc" -eq 3 ]; then
+    hyg_fail=1
+    hy_doc=""
+  fi
+  hy_path="$(printf '%s\n%s\n' "$hy_path" "$hy_doc" | grep -v '^$' | head -5)"
+  if [ -n "$hy_path" ]; then
+    printf 'FAIL  ⑬ 追踪文件含本机开发路径（规则 7-b：不得暴露本地路径）:\n%s\n' \
+      "$hy_path"
+    hyg_fail=1
+  elif [ "$hyg_fail" -eq 0 ]; then
+    printf 'PASS  ⑬ 追踪文件无本机开发路径（规则正文/回执仅行内代码反例豁免）\n'
+  fi
 }
 
 hyg_build_dirs() {
