@@ -20,10 +20,12 @@ set -euo pipefail
 SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 
 # 镜像面路径（与 .github/workflows/buildroot.yml 的 push.paths 同源；两处同改）。
-# 前缀 base/os/buildroot/ 覆盖 defconfig/board/patches；其余是本轨消费的判据与产物
-# 脚本——脚本改了不跑镜像 = "判据改了没人执行"，正是本判定要关的面。
+# 前缀 base/os/buildroot/ 覆盖 defconfig/board/patches；其余是本轨消费的**判据与
+# 产物**脚本——脚本改了不跑镜像 = "判据改了没人执行"，正是本判定要关的面。
+# `log-digest.sh` 只做失败归因、不改镜像字节也不参与判据，**不在镜像面**：批455
+# 改它触发了本门（缺标记红，2026-12-01 批458 实证），属判定过宽的假红，已收窄。
 rr3_scope_hit() {
-  printf '%s\n' "$1" | grep -qE '^(base/os/buildroot/|tools/ci/platform/buildroot-image-check\.sh$|tools/ci/platform/cross-artifacts\.sh$|tools/ci/platform/buildroot-scope\.sh$|tools/ci/lib/log-digest\.sh$|tools/ci/lib/release-(tag|verify)\.sh$|tools/deploy/ota-bundle\.sh$|\.github/workflows/buildroot\.yml$)'
+  printf '%s\n' "$1" | grep -qE '^(base/os/buildroot/|tools/ci/platform/buildroot-image-check\.sh$|tools/ci/platform/cross-artifacts\.sh$|tools/ci/platform/buildroot-scope\.sh$|tools/ci/lib/release-(tag|verify)\.sh$|tools/deploy/ota-bundle\.sh$|\.github/workflows/buildroot\.yml$)'
 }
 
 # 提交信息含全量标记。
@@ -90,7 +92,7 @@ rr3_sc_case() {
 
 # 自检：临时 git 仓五例（不触网）；任一不符即整体红。
 rr3_scope_selftest() {
-  local base head doc_head fail=0 msg_plain msg_full
+  local base head doc_head tool_head fail=0 msg_plain msg_full
   RR3_SC_DIR="$(mktemp -d "${TMPDIR:-/tmp}/rr3-scope.XXXXXX")"
   # trap 在函数返回后执行，局部变量已出栈（set -u 下 unbound）——路径在此刻定格。
   trap "rm -rf '$RR3_SC_DIR'" EXIT
@@ -124,6 +126,15 @@ rr3_scope_selftest() {
   doc_head="$(git -C "$RR3_SC_DIR" rev-parse HEAD)"
   rr3_sc_case "非镜像面 → 不要求标记" 0 image=false "" \
     "$head" "$doc_head" push refs/heads/dev/hubs-01 "$msg_plain" || fail=1
+
+  # ③b 归因工具不在镜像面：只改 log-digest 不要求标记（批458 收窄的回归钉）。
+  mkdir -p "$RR3_SC_DIR/tools/ci/lib"
+  printf 'x\n' >"$RR3_SC_DIR/tools/ci/lib/log-digest.sh"
+  git -C "$RR3_SC_DIR" add -A
+  git -C "$RR3_SC_DIR" commit -qm "改失败归因工具"
+  tool_head="$(git -C "$RR3_SC_DIR" rev-parse HEAD)"
+  rr3_sc_case "归因工具改动 → 不要求标记" 0 image=false "" \
+    "$doc_head" "$tool_head" push refs/heads/dev/hubs-01 "$msg_plain" || fail=1
   rr3_sc_case "无基点 → 按触及处理" 0 image=true "" \
     "" "$doc_head" push refs/heads/dev/hubs-01 "$msg_plain" || fail=1
   rr3_sc_case "发布标签免标记" 0 image=true "" \
