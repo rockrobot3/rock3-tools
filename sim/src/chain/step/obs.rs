@@ -13,7 +13,7 @@ use rr_ipc::{
 };
 use serde_json::{json, Value};
 
-use super::{Rr3ChainFix, RR3_ACT_TOPIC_SERVO_STATE, RR3_CHAIN_OBS, RR3_SENSE_TOPIC_VAD};
+use crate::chain::{Rr3ChainFix, RR3_ACT_TOPIC_SERVO_STATE, RR3_CHAIN_OBS, RR3_SENSE_TOPIC_VAD};
 
 /// 观察者取证袋：判向档（deg/bin）与转向落角。
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
