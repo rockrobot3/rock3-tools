@@ -77,10 +77,10 @@
 | ⑤ 文档门 | `steps/5.sh` | 批442：`docs/status.md` 写断链 → `断链 docs/status.md -> nope-442.md`、fail=1；批445：代码块/行内代码里的字面链接不误报（自检十例） |
 | unsafe 注释审计 | `audit/unsafe_audit.py` | 批442：临时未注释 `unsafe` → `1 > 基线 0` 并点名 file:line |
 | 基线只降不升 | `audit/baselines_audit.py` | 批442：`hard_500 0 → 5` → `FAIL …（只降不升）`、rc=1 |
+| 提交面审计 | `audit/commit_msg_audit.py` ＋ `steps/13.sh` | 批463：临时工作树造"提交信息含本机用户目录绝对路径"的提交 → `NEW 47779aa9`、rc=1；主仓同判据 rc=0 |
 
 **尚未负例取证（排期）**：⑥ 测试接线与 ①b/④ 编译面（由真实红暴露，无独立
-负例，本地不许构建）、提交面审计（自检随 gate，真实路径负例未做）、
-release-verify 实跑（需 tag 与凭据窗口，归批345 发布窗）。
+负例，本地不许构建）、release-verify 实跑（需 tag 与凭据窗口，归批345 发布窗）。
 
 **基线只降不升审计（`baselines_audit.py`，gate `scripts` job）**：把 `tools/ci/baseline/*-baseline.*`
 与 base ref 的同名文件逐键比对——已存在的键上调即红；新键/缺键告警；未登记基线文件即红。
