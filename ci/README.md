@@ -72,7 +72,7 @@
 | ⑰ 发布/部署面 | `audit/release_sets.py` | 批437：临时根删装机循环 `power` → 行 50 点名；自检 13 负例 |
 | 流水线结构 | `audit/workflows_audit.py` | 批437：临时根削 `scripts` 超时 → job 级点名；自检 37 条断言 |
 | 门禁步骤清单 | `audit/gate_steps_audit.py` | 批437：清单追加 `⑳ zz` → 第 32 步缺失 |
-| 漂红巡检 | `ci-status.sh` ＋ `lib/ci_verdict.py` | 批440：真红 run `46409385131` 点名 2 个 job 与失败步骤；批466：真取消作业（run `46479246006` 的 `host-macos`，runner 未获取）点名并标因；批471：真取消 run `46507810837` 分类 rc=2（仅取消作业计未定、打印"覆盖未发生"），自检条数以输出为准 |
+| 漂红巡检 | `ci-status.sh` ＋ `lib/ci_verdict.py` | 批440：真红 run `46409385131` 点名 2 个 job 与失败步骤；批466：真取消作业（run `46479246006` 的 `host-macos`，runner 未获取）点名并标因；批471：真取消 run `46507810837` 分类 rc=2（仅取消作业计未定、打印"覆盖未发生"）；批479：真实 platforms run 逐腿配名打印 `CHIPS  五芯片具名腿 5/5`（缺腿夹具自检 rc=2），自检条数以输出为准 |
 | 质量度量 | `audit/metrics.py` | 批426：60 行长函数与新增 unwrap 当场红 |
 | ⑤ 文档门 | `steps/5.sh` | 批442：`docs/status.md` 写断链 → `断链 docs/status.md -> nope-442.md`、fail=1；批445：代码块/行内代码里的字面链接不误报（自检十例） |
 | unsafe 注释审计 | `audit/unsafe_audit.py` | 批442：临时未注释 `unsafe` → `1 > 基线 0` 并点名 file:line |
@@ -145,7 +145,8 @@ CI 单一事实源在 [`.github/workflows/`](../../.github/workflows)（gate / p
 先取目标分支最近 20 条 run（1 次请求），每拍必跑的四条门禁流水线
 （gate/integration/platforms/buildroot）若不在窗口里，再按 workflow 各补一条
 `per_page=1`；合并后交给判据（[lib/ci_verdict.py](lib/ci_verdict.py) 的 `--merge`，
-`--self-test` 不触网：判据六例 ＋ 合并/清单/作业级各一 ＋ 周程六例，含"两文件
+`--self-test` 不触网：判据六例 ＋ 合并/清单各一 ＋ 作业点名四 ＋ 红 run 分类三 ＋
+五芯片覆盖二 ＋ 周程六（共 24 例），含"两文件
 合并后仍判红"的跨 workflow 回归钉与"清单与仓内 workflow 集合相等"自守）：任一最新一条
 `failure` / `timed_out` /
 `action_required` / `stale` 退出 1（作业级取数证实其中有真失败作业）；任一最新一条
@@ -168,6 +169,17 @@ CI 单一事实源在 [`.github/workflows/`](../../.github/workflows)（gate / p
 "覆盖未发生，须下一拍补覆盖"——外部容量不该记成产品红，但也绝不冒充绿。取数失败、
 限额、响应不可解析或作业列表尚未更新都按"未定"附注，不改变巡检退出码（无法分类时
 保守维持红）。该取数只在有红时发生，稳态不增匿名请求。
+
+**五芯片具名腿覆盖（2026-12-01 批479）**：run 结论绿只证明"跑过的都绿"，不证明
+"该跑的都跑了"——腿被 `if:`、改名或矩阵裁剪静默跳过时，platforms 仍是 success，
+巡检与门禁一起读成绿。巡检取 platforms 最新一条 run 的 `jobs`（默认开，1 次请求；
+`--no-chips` 仅供应急省限额），按显示名前缀逐条配五条具名腿
+（`cross / 英特尔 / AMD`、`cross / 瑞芯微`、`cross / 进迭时空`、
+`esp32-gates / ESP32（classic）`、`esp32-gates / ESP32-S3`，判据在
+`ci_verdict.chip_legs`）：齐则打印 `CHIPS  五芯片具名腿 5/5`，缺一条打印
+`MISSING  <腿>` 并计未定（rc=2）——覆盖缺失既不是绿也不是产品红；取数失败或
+本分支未见 platforms run 同样计未定，绝不读成绿。默认开而非 opt-in：默认关的门
+等于不存在，本仓已有"加了检查但从不生效"的病形。
 
 **周程活性（2026-11-30 批421，判据在 [lib/ci_sched.py](lib/ci_sched.py)）**：
 `schedule:` 触发的流水线不跑不会有任何门变红——runs 列表里没有它，巡检按"本分支

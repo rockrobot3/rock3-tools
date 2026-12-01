@@ -85,6 +85,17 @@ st_classify() { # 名称 期望码 夹具（红 run 的作业响应分类，批4
   fi
 }
 
+st_chip() { # 名称 期望码 夹具（五芯片具名腿覆盖，批479）
+  local rc=0 out
+  out=$(python3 "$verdict_py" --chip-legs "$3" 2>&1) || rc=$?
+  if [ "$rc" -eq "$2" ]; then
+    printf 'PASS  self-test/%s（退出码 %d）\n' "$1" "$rc"
+  else
+    printf 'FAIL  self-test/%s（期望 %d 实得 %d：%s）\n' "$1" "$2" "$rc" "$(printf '%s' "$out" | tr '\n' '|')"
+    st_fail=1
+  fi
+}
+
 # 作业响应的红/取消点名渲染（批466）：纯函数面，自检直接调用（不触网）。
 # 字段分隔用 \x1f（非空白 IFS）——cancelled 作业的步骤列为空，制表符属 IFS 空白
 # 会被 read 折叠成单个分隔符，空列吞掉第三列（实测把"被取消"渲染成"失败步骤 cancelled"）。
@@ -115,13 +126,10 @@ red_jobs_render() { # <workflow> <head7> <jobs.json>
   done <<<"$out"
 }
 
-self_test() {
-  local d
-  d=$(mktemp -d)
-  ST_DIR="$d"
-  trap st_cleanup EXIT
-  st_fail=0
-  st_head=0123456789ab
+# 自检夹具与用例按判据面分组（每函数 <50 行）：verdict 结论面、作业/分类面、
+# 五芯片覆盖面各自独立，加例只动一处，不把编排函数撑成百行。
+st_verdict_cases() { # <夹具目录>
+  local d=$1
   printf '{"workflow_runs":[{"name":"gate","status":"completed","conclusion":"success","head_sha":"%s","created_at":"2026-01-02T00:00:00Z"},{"name":"platforms","status":"completed","conclusion":"success","head_sha":"%s","created_at":"2026-01-02T00:00:00Z"}]}' \
     "$st_head" "$st_head" >"$d/green.json"
   printf '{"workflow_runs":[{"name":"gate","status":"completed","conclusion":"success","head_sha":"%s","created_at":"2026-01-02T00:00:00Z"},{"name":"platforms","status":"in_progress","conclusion":null,"head_sha":"000000000000","created_at":"2026-01-01T00:00:00Z"}]}' \
@@ -156,33 +164,38 @@ self_test() {
   # 清单自洽（批400）：WORKFLOWS 是取数面，漏列某条流水线即对它静默失明。
   # 以仓内 .github/workflows/*.yml 为真值做集合相等（多列/漏列都红，fail-closed）。
   st_list_check
-  # 作业级点名判据（批440，批466 补取消作业）：红作业与失败步骤、绿作业不误报、
-  # 取消作业必须点名（runner 未获取时 steps 为空，不能被当成"列表尚未更新"）。
+}
+
+# 作业级点名判据（批440，批466 补取消作业）：红作业与失败步骤、绿作业不误报、
+# 取消作业必须点名（runner 未获取时 steps 为空，不能被当成"列表尚未更新"）。
+st_jobs_cases() { # <夹具目录>
+  local d=$1
   printf '{"jobs":[{"name":"conventions","conclusion":"failure","steps":[{"name":"规约门禁检查","conclusion":"failure"},{"name":"lint","conclusion":"success"}]},{"name":"scripts","conclusion":"success","steps":[]},{"name":"host-macos","conclusion":"cancelled","steps":[]}]}' \
     >"$d/jobs-red.json"
-  st_red_runs=$(python3 "$verdict_py" --red-runs "$d/red.json" 2>/dev/null)
-  case "$st_red_runs" in
+  local red_runs red_jobs render
+  red_runs=$(python3 "$verdict_py" --red-runs "$d/red.json" 2>/dev/null)
+  case "$red_runs" in
     *gate*) printf 'PASS  self-test/红 run 清单点名\n' ;;
-    *) printf 'FAIL  self-test/红 run 清单点名（实得 "%s"）\n' "$st_red_runs"; st_fail=1 ;;
+    *) printf 'FAIL  self-test/红 run 清单点名（实得 "%s"）\n' "$red_runs"; st_fail=1 ;;
   esac
-  st_red_jobs=$(python3 "$verdict_py" --red-jobs "$d/jobs-red.json" 2>/dev/null)
-  case "$st_red_jobs" in
+  red_jobs=$(python3 "$verdict_py" --red-jobs "$d/jobs-red.json" 2>/dev/null)
+  case "$red_jobs" in
     *conventions*规约门禁检查*) printf 'PASS  self-test/红作业与失败步骤点名\n' ;;
-    *) printf 'FAIL  self-test/红作业与失败步骤点名（实得 "%s"）\n' "$st_red_jobs"; st_fail=1 ;;
+    *) printf 'FAIL  self-test/红作业与失败步骤点名（实得 "%s"）\n' "$red_jobs"; st_fail=1 ;;
   esac
-  case "$st_red_jobs" in
+  case "$red_jobs" in
     *scripts*) printf 'FAIL  self-test/绿作业被误报\n'; st_fail=1 ;;
     *) printf 'PASS  self-test/绿作业不误报\n' ;;
   esac
-  case "$st_red_jobs" in
+  case "$red_jobs" in
     *host-macos*cancelled*) printf 'PASS  self-test/取消作业点名并标因\n' ;;
-    *) printf 'FAIL  self-test/取消作业点名（实得 "%s"）\n' "$st_red_jobs"; st_fail=1 ;;
+    *) printf 'FAIL  self-test/取消作业点名（实得 "%s"）\n' "$red_jobs"; st_fail=1 ;;
   esac
-  st_render=$(red_jobs_render platforms "$st_head" "$d/jobs-red.json")
-  case "$st_render" in
+  render=$(red_jobs_render platforms "$st_head" "$d/jobs-red.json")
+  case "$render" in
     *"conventions"*"失败步骤 规约门禁检查"*"host-macos 被取消"*)
       printf 'PASS  self-test/作业点名渲染（红步骤 + 取消标因）\n' ;;
-    *) printf 'FAIL  self-test/作业点名渲染（实得 "%s"）\n' "$st_render"; st_fail=1 ;;
+    *) printf 'FAIL  self-test/作业点名渲染（实得 "%s"）\n' "$render"; st_fail=1 ;;
   esac
   # 红 run 分类（批471）：有失败作业 → 真红 0；仅取消 → 覆盖未发生（2）；
   # 全绿作业 → 无可判作业（1）。把"外部取消"从红里摘出来，但仍不是绿。
@@ -193,6 +206,29 @@ self_test() {
   st_classify 红run有失败作业判红 0 "$d/jobs-red.json"
   st_classify 仅取消作业判未定 2 "$d/jobs-cancel.json"
   st_classify 全绿作业判无可判 1 "$d/jobs-clean.json"
+}
+
+# 五芯片具名腿（批479）：五条齐 → 0；缺一 → 2 并点名。run 绿只证明跑过的都绿。
+st_chips_cases() { # <夹具目录>
+  local d=$1
+  printf '{"jobs":[{"name":"cross / 英特尔 / AMD（x86_64）"},{"name":"cross / 瑞芯微（RK3566/RK3588）"},{"name":"cross / 进迭时空（SpacemiT K1/K3）"},{"name":"esp32-gates / ESP32（classic）"},{"name":"esp32-gates / ESP32-S3"},{"name":"host-macos"}]}' \
+    >"$d/jobs-chips.json"
+  printf '{"jobs":[{"name":"cross / 英特尔 / AMD（x86_64）"},{"name":"cross / 瑞芯微（RK3566/RK3588）"},{"name":"esp32-gates / ESP32（classic）"},{"name":"esp32-gates / ESP32-S3"}]}' \
+    >"$d/jobs-chips-miss.json"
+  st_chip 五芯片具名腿齐 0 "$d/jobs-chips.json"
+  st_chip 五芯片缺一条判未定 2 "$d/jobs-chips-miss.json"
+}
+
+self_test() {
+  local d
+  d=$(mktemp -d)
+  ST_DIR="$d"
+  trap st_cleanup EXIT
+  st_fail=0
+  st_head=0123456789ab
+  st_verdict_cases "$d"
+  st_jobs_cases "$d"
+  st_chips_cases "$d"
   # 周程活性判据自检（批421）：只喂夹具、不触网。
   python3 "$sched_py" --self-test || st_fail=1
   [ "$st_fail" -eq 0 ] || return 3
@@ -218,13 +254,17 @@ st_list_check() {
 
 branch="dev/hubs-01"
 repo="rockrobot3/rockrobot3"
+# 五芯片具名腿校验默认开（批479）：默认关的门等于不存在——本仓已有"加了检查但
+# 从不生效"的病形；--no-chips 只用于省匿名请求（60 次/小时）的应急场景。
+chips=1
 while [ $# -gt 0 ]; do
   case "$1" in
     --branch) branch="${2:?--branch 缺参数}"; shift 2 ;;
     --repo) repo="${2:?--repo 缺参数}"; shift 2 ;;
+    --no-chips) chips=0; shift ;;
     --self-test) self_test; exit $? ;;
     *)
-      echo "用法: $0 [--branch <名>] [--repo <owner/name>]" >&2
+      echo "用法: $0 [--branch <名>] [--repo <owner/name>] [--no-chips] [--self-test]" >&2
       exit 2
       ;;
   esac
@@ -373,6 +413,28 @@ red_jobs_note() { # <merged.json>
   done < <(python3 "$verdict_py" --red-runs "$merged" 2>/dev/null)
 }
 
+# 五芯片具名腿实测校验（批479）：run 绿只证明"跑过的都绿"，不证明"该跑的腿都
+# 跑了"——腿被 `if:` 或改名静默跳过时 platforms 仍可 success。按显示名前缀配对
+# （判据住 ci_verdict.chip_legs），缺一条即未定。取数失败同样未定，绝不读成绿。
+chip_note() { # <merged.json>；缺腿/取不到数返回 2
+  local merged=$1 rid out crc=0
+  rid=$(python3 "$verdict_py" --latest-id platforms "$merged" 2>/dev/null)
+  if [ -z "$rid" ] || ! fetch_json_soft \
+    "https://api.github.com/repos/${repo}/actions/runs/${rid}/jobs?per_page=50" \
+    "$tmpd/chip-jobs.json"; then
+    printf 'CHIPS  未见 platforms run 或作业取数失败（未定）\n'
+    return 2
+  fi
+  out=$(python3 "$verdict_py" --chip-legs "$tmpd/chip-jobs.json" 2>&1) || crc=$?
+  printf 'CHIPS  %s\n' "$(printf '%s\n' "$out" | head -1)"
+  if [ "$crc" -ne 0 ]; then
+    printf '%s\n' "$out" | sed -n '2,6p'
+    printf 'ci-status: 五芯片覆盖缺失（该跑的腿没跑）——按未定计\n'
+    return 2
+  fi
+  return 0
+}
+
 rc=0
 python3 "$verdict_py" "$tmpd/merged.json" "$qlocal" || rc=$?
 if [ "$rc" -eq 1 ]; then
@@ -382,6 +444,13 @@ if [ "$rc" -eq 1 ]; then
   # 红仅由取消作业构成 = 覆盖未发生：按未定计（rc=2），但仍不是绿（批471）。
   if [ "$rj_fail" -eq 0 ] && [ "$rj_undet" -eq 1 ]; then
     printf 'ci-status: 红仅来自取消作业（覆盖未发生）——按未定计，须下一拍补覆盖\n'
+    rc=2
+  fi
+fi
+if [ "$chips" -eq 1 ]; then
+  chip_rc=0
+  chip_note "$tmpd/merged.json" || chip_rc=$?
+  if [ "$chip_rc" -ne 0 ] && [ "$rc" -eq 0 ]; then
     rc=2
   fi
 fi

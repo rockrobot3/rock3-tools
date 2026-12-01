@@ -30,14 +30,26 @@
 `runs/{id}/jobs` 响应点名红作业与失败步骤名，**并单列 `cancelled` 作业**
 （批466：runner 未获取时 steps 为空，外部取消不得伪装成"列表尚未更新"）。
 --classify（批471）把"红 run 的作业响应"分成真失败 / 仅取消两类：只有取消时
-覆盖未发生，巡检计未定（rc=2）而不是红。三者都只是判据，取数留在 ci-status.sh，
-且仅在 rc=1 时触发（匿名限额只在红时花）。
+覆盖未发生，巡检计未定（rc=2）而不是红。--chip-legs / --latest-id（批479）补
+"五芯片具名腿实际执行"面：run 绿只证明跑过的都绿，这两条证明该跑的腿确实在
+jobs 里；取数由 ci-status 的 `--chips` opt-in，不增加稳态请求。三者都只是判据，
+取数留在 ci-status.sh，且仅在 rc=1 时触发（匿名限额只在红时花）。
 """
 
 import json
 import sys
 
 RED = {"failure", "timed_out", "action_required", "stale"}
+
+# 五芯片具名腿（批479）：显示名前缀即判据锚。改名必须同批改这里——漏改的表现是
+# "巡检报缺腿"，比"腿悄悄没了仍报绿"安全（workflows_audit 钉矩阵键，不钉显示名）。
+CHIP_LEGS = (
+    "cross / 英特尔 / AMD",
+    "cross / 瑞芯微",
+    "cross / 进迭时空",
+    "esp32-gates / ESP32（classic）",
+    "esp32-gates / ESP32-S3",
+)
 
 
 def load_runs(path):
@@ -168,6 +180,30 @@ def classify_jobs(doc):
     return 1
 
 
+def chip_legs(doc):
+    """jobs 响应 → (已见腿, 缺失腿)；按显示名前缀配对（五芯片缺一即缺失）。
+
+    run 结论绿只说明"跑过的都绿"，不说明"该跑的都跑了"——腿被 `if:` 或改名
+    静默跳过时，platforms 仍可 success。本判据补的是覆盖面（批479）。
+    """
+    if "jobs" not in doc:
+        raise ValueError(doc.get("message", "缺 jobs"))
+    names = [job.get("name") or "" for job in doc.get("jobs", [])]
+    seen, missing = [], []
+    for leg in CHIP_LEGS:
+        if any(n.startswith(leg) for n in names):
+            seen.append(leg)
+        else:
+            missing.append(leg)
+    return seen, missing
+
+
+def latest_id(name, runs):
+    """按 workflow 名取最新一条 run 的 id（空串 = 没找到）。"""
+    run = latest_by_name(runs).get(name)
+    return str(run.get("id") or "") if run else ""
+
+
 def main():
     if len(sys.argv) >= 3 and sys.argv[1] == "--merge":
         try:
@@ -209,9 +245,30 @@ def main():
             return 2
         print({0: "有真失败作业", 2: "仅取消作业（覆盖未发生）", 1: "无可判作业"}[code])
         return code
+    if len(sys.argv) == 4 and sys.argv[1] == "--latest-id":
+        try:
+            runs = load_runs(sys.argv[3])
+        except Exception as e:
+            print(f"ci-status: 响应不可解析（{e}）", file=sys.stderr)
+            return 2
+        print(latest_id(sys.argv[2], runs))
+        return 0
+    if len(sys.argv) == 3 and sys.argv[1] == "--chip-legs":
+        try:
+            with open(sys.argv[2], encoding="utf-8") as f:
+                doc = json.load(f)
+            seen, missing = chip_legs(doc)
+        except Exception as e:
+            print(f"ci-status: 作业响应不可解析（{e}）", file=sys.stderr)
+            return 2
+        print(f"五芯片具名腿 {len(seen)}/{len(CHIP_LEGS)}")
+        for leg in missing:
+            print(f"MISSING  {leg}")
+        return 0 if not missing else 2
     if len(sys.argv) != 3:
         print("用法: ci_verdict.py <runs.json> <本地头 sha|空> | --merge <runs.json>... "
-              "| --red-runs <runs.json> | --red-jobs <jobs.json> | --classify <jobs.json>",
+              "| --red-runs <runs.json> | --red-jobs <jobs.json> | --classify <jobs.json> "
+              "| --chip-legs <jobs.json> | --latest-id <workflow> <runs.json>",
               file=sys.stderr)
         return 2
     try:
