@@ -19,20 +19,20 @@
 # 缺门禁补取"等价于"逐 workflow 取最新"，而常见情况只花 1–2 次请求——匿名限额
 # 60 次/小时，逐 workflow 全取会在每次巡检 7 次请求下把频繁巡检打满。
 fetch_json() { # <url> <out> <标签> [响应头文件]
-  local ok=0 cmd=(curl -s -m 25)
+  local ok=0 err=0 cmd=(curl -s -m 25)
   # 响应头落盘用参数数组拼（不写 "${arr[@]}" 空展开：macOS bash 3.2 在 set -u 下
   # 对空数组展开会报 unbound，CI 是 bash 5、本地是 3.2，必须两边都活）。
   [ -n "${4:-}" ] && cmd+=(-D "$4")
   cmd+=("${hdr[@]}" -o "$2" "$1")
   for _ in 1 2 3; do
-    if "${cmd[@]}"; then
-      ok=1
-      break
-    fi
+    "${cmd[@]}" && { ok=1; break; }
+    err=$?
     sleep 2
   done
   if [ "$ok" != 1 ]; then
-    echo "ci-status: API 请求失败（$3，网络或限流，已重试 3 次）" >&2
+    # curl rc 一起回显（批543）：23 写盘不可写、28 超时、6 DNS、7 连接——"网络或
+    # 限流"一句话会把落盘问题也盖进去，卡住时看不出该查哪一面。
+    echo "ci-status: API 请求失败（${3}，curl rc=${err}；网络/限流/落盘，已重试 3 次）" >&2
     exit 2
   fi
 }

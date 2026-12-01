@@ -217,7 +217,12 @@ if [ -n "${GITHUB_TOKEN:-}" ]; then
 fi
 
 rr3_ok=0
-tmpd=$(mktemp -d "${TMPDIR:-/tmp}/rr3-ci-runs.XXXXXX")
+if ! tmpd=$(mktemp -d "${TMPDIR:-/tmp}/rr3-ci-runs.XXXXXX"); then
+  # 临时目录建不起来时先点名 TMPDIR（批543）：否则后续请求会把"写盘不可写"
+  # 报成"网络或限流"，卡住时查错方向。
+  printf 'ci-status: 无法创建临时目录（TMPDIR=%s），按未定计\n' "${TMPDIR:-/tmp}" >&2
+  exit 2
+fi
 trap rr3_on_exit EXIT INT TERM
 window="$tmpd/window.json"
 fetch_json "https://api.github.com/repos/${repo}/actions/runs?branch=${enc}&per_page=20" \
