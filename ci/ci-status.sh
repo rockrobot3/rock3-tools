@@ -250,6 +250,44 @@ rr3_push_state() { # <sha> <branch>
   if [ "$found" -eq 1 ]; then printf 'ahead:%s' "$base"; else printf 'unknown:'; fi
 }
 
+# 远端指针一致性（批568）：铁律要求每批推送 origin/github/gitcode 三远端并核三指针，
+# 此前靠手工 `ls-remote`。本函数把这一步并进巡检（git 协议，不占 REST 限额）：
+# 0 = 可核远端同哈希（或均未配置）；2 = 不一致、分支缺失或某远端不可达（未定）。
+# 未配置的远端跳过——浅克隆/单远端工作区不该被判红。
+rr3_remote_sync() { # <branch>
+  local b=$1 r h first="" bad=0 out=""
+  for r in origin github gitcode; do
+    git -C "$repo_root" remote get-url "$r" >/dev/null 2>&1 || continue
+    if ! h=$(git -C "$repo_root" ls-remote "$r" "refs/heads/$b" 2>/dev/null); then
+      out="$out $r=不可达"
+      bad=1
+      continue
+    fi
+    h=$(printf '%s' "$h" | cut -f1)
+    if [ -z "$h" ]; then
+      out="$out $r=缺分支"
+      bad=1
+      continue
+    fi
+    out="$out $r=${h:0:7}"
+    if [ -z "$first" ]; then
+      first=$h
+    elif [ "$h" != "$first" ]; then
+      bad=1
+    fi
+  done
+  if [ -z "$first" ]; then
+    printf 'REMOTE  无可核远端（origin/github/gitcode 均未配置）——跳过\n'
+    return 0
+  fi
+  if [ "$bad" -ne 0 ]; then
+    printf 'REMOTE  远端指针不一致：%s\n' "${out# }"
+    return 2
+  fi
+  printf 'REMOTE  三远端同哈希：%s\n' "${out# }"
+  return 0
+}
+
 branch="dev/hubs-01"
 repo="rockrobot3/rockrobot3"
 # 五芯片具名腿校验默认开（批479）：默认关的门等于不存在——本仓已有"加了检查但
@@ -431,6 +469,12 @@ fi
 if [ "$head_state" != ahead ] && ! rr3_cover_gaps "$merged"; then
   rr3_cover_note "${qlocal:0:7}" "$rr3_gaps"
   [ "$rc" -eq 0 ] && rc=2
+fi
+# 远端一致性（批568）：三远端同分支必须同指针。只把 rc=0 提到未定；已有红保持红。
+rs=0
+rr3_remote_sync "$branch" || rs=$?
+if [ "$rs" -ne 0 ] && [ "$rc" -eq 0 ]; then
+  rc=2
 fi
 rr3_ok=1
 exit "$rc"

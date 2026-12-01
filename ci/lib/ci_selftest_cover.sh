@@ -154,6 +154,38 @@ st_cover_note_cases() {
   fi
 }
 
+# 远端指针一致性（批568）：两个本地 bare 仓模拟 origin/github——同哈希放行，
+# 一远落后即点名；未配置的 gitcode 跳过（不误报）。
+st_remote_cases() { # 复用 st_gap_repo 的仓与头
+  local repo="$repo_root" base r1 r2 out rc
+  base=$(dirname "$repo")
+  r1="$base/r1.git"
+  r2="$base/r2.git"
+  git init -q --bare "$r1"
+  git init -q --bare "$r2"
+  git -C "$repo" remote add origin "$r1"
+  git -C "$repo" remote add github "$r2"
+  git -C "$repo" push -q origin "$st_c3:refs/heads/dev" 2>/dev/null
+  git -C "$repo" push -q github "$st_c3:refs/heads/dev" 2>/dev/null
+  out=$(rr3_remote_sync dev); rc=$?
+  if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -q '同哈希'; then
+    printf 'PASS  self-test/三远端同哈希放行\n'
+  else
+    printf 'FAIL  self-test/三远端同哈希放行（rc=%s 输出：%s）\n' "$rc" "$out"
+    st_fail=1
+  fi
+  git -C "$repo" push -q --force github "$st_c1:refs/heads/dev" 2>/dev/null
+  out=$(rr3_remote_sync dev); rc=$?
+  if [ "$rc" -eq 2 ] && printf '%s' "$out" | grep -q '不一致'; then
+    printf 'PASS  self-test/远端指针不一致点名\n'
+  else
+    printf 'FAIL  self-test/远端指针不一致点名（rc=%s 输出：%s）\n' "$rc" "$out"
+    st_fail=1
+  fi
+  git -C "$repo" remote remove origin
+  git -C "$repo" remote remove github
+}
+
 # 未推送识别（批545）：跟踪引用在旧头 = ahead、同头 = pushed、无引用 = unknown。
 st_push_cases() { # 复用 st_gap_repo 的仓与头
   local repo="$repo_root" got
