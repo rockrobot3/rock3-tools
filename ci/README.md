@@ -73,7 +73,7 @@
 | 流水线结构 | `audit/workflows_audit.py` | 批437：临时根削 `scripts` 超时 → job 级点名；自检 39 条断言 |
 | 镜像面清单同源 | `audit/image_scope.py`（经 workflows_audit 调用） | 批480：临时删 `buildroot.yml` 的 `tools/deploy/ota-bundle.sh` paths 项 → `镜像面清单失配：…paths 有 …scope 未覆盖`；反向删 scope 分支 → `…的镜像面有 …paths 未列`；批481：paths 与 scope 同时删该项、只留 job 引用 → `…job 引用 tools/deploy/ota-bundle.sh，paths 未列`；三向注入均精确点名，恢复后 rc=0 |
 | 门禁步骤清单 | `audit/gate_steps_audit.py` | 批437：清单追加 `⑳ zz` → 第 32 步缺失 |
-| 漂红巡检 | `ci-status.sh` ＋ `lib/ci_verdict.py` | 批440：真红 run `46409385131` 点名 2 个 job 与失败步骤；批466：真取消作业（run `46479246006` 的 `host-macos`，runner 未获取）点名并标因；批471：真取消 run `46507810837` 分类 rc=2（仅取消作业计未定、打印"覆盖未发生"）；批479：真实 platforms run 逐腿配名打印 `CHIPS  五芯片具名腿 5/5`（缺腿夹具自检 rc=2），自检条数以输出为准 |
+| 漂红巡检 | `ci-status.sh` ＋ `lib/ci_verdict.py` | 批440：真红 run `46409385131` 点名 2 个 job 与失败步骤；批466：真取消作业（run `46479246006` 的 `host-macos`，runner 未获取）点名并标因；批471：真取消 run `46507810837` 分类 rc=2（仅取消作业计未定、打印"覆盖未发生"）；批479：真实 platforms run 逐腿配名打印 `CHIPS  五芯片具名腿 5/5`（缺腿夹具自检 rc=2）；批484：真实巡检打印 `RATE  剩余 12/60（匿名）`，自检两例（头缺失明说未知），自检条数以输出为准 |
 | 质量度量 | `audit/metrics.py` | 批426：60 行长函数与新增 unwrap 当场红 |
 | ⑤ 文档门 | `steps/5.sh` | 批442：`docs/status.md` 写断链 → `断链 docs/status.md -> nope-442.md`、fail=1；批445：代码块/行内代码里的字面链接不误报（自检十例） |
 | unsafe 注释审计 | `audit/unsafe_audit.py` | 批442：临时未注释 `unsafe` → `1 > 基线 0` 并点名 file:line |
@@ -159,7 +159,10 @@ CI 单一事实源在 [`.github/workflows/`](../../.github/workflows)（gate / p
 允许由更新的本地头 run 覆盖，不能直接充当结论，批424 根因）；
 全 success 退出 0。`cancelled` 不算红（同 ref 新推送由并发组取消，由下一拍补覆盖）。
 常见巡检只花 1–2 次匿名请求（限额 60 次/小时）；逐 workflow 全取（7 次）会在频繁
-巡检下打满限额，故只在门禁流水线缺席窗口时补取。
+巡检下打满限额，故只在门禁流水线缺席窗口时补取。**限额余量**（批484）：每次巡检
+打印 `RATE  剩余 N/60（匿名）`，取自窗口响应的 `x-ratelimit-remaining` 头（零额外
+请求）；低于 10 追加一行"接近限额"提示——取数失败时先分清是限流还是网络，这是
+60 次/小时被打满过的教训（批423），余量未知时明说未知而不当满额。
 
 **红时作业级点名（2026-11-30 批440，批466 补取消作业）**：workflow 结论只说"这条腿红了"，
 而作业列表匿名可读（job 日志仍要鉴权，本脚本不碰）。退出 1 时按红 run 各取一次

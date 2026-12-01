@@ -49,6 +49,15 @@ st_chip() { # 名称 期望码 夹具（五芯片具名腿覆盖，批479）
   fi
 }
 
+st_rate() { # 名称 期望子串 响应头夹具（限额余量解析，批484）
+  local out
+  out=$(rate_note "$3")
+  case "$out" in
+    *"$2"*) printf 'PASS  self-test/%s\n' "$1" ;;
+    *) printf 'FAIL  self-test/%s（实得 "%s"）\n' "$1" "$out"; st_fail=1 ;;
+  esac
+}
+
 # 自检夹具与用例按判据面分组（每函数 <50 行）：verdict 结论面、作业/分类面、
 # 五芯片覆盖面各自独立，加例只动一处，不把编排函数撑成百行。
 st_verdict_cases() { # <夹具目录>
@@ -156,10 +165,20 @@ self_test() {
   st_verdict_cases "$d"
   st_jobs_cases "$d"
   st_chips_cases "$d"
+  st_rate_cases "$d"
   # 周程活性判据自检（批421）：只喂夹具、不触网。
   python3 "$sched_py" --self-test || st_fail=1
   [ "$st_fail" -eq 0 ] || return 3
   return 0
+}
+
+# 限额余量（批484）：头里可读 → 打印数值；头缺失 → 明说未知（不能静默当满额）。
+st_rate_cases() { # <夹具目录>
+  local d=$1
+  printf 'HTTP/2 200\r\nx-ratelimit-remaining: 47\r\n' >"$d/hdr-ok.txt"
+  printf 'HTTP/2 200\r\n' >"$d/hdr-none.txt"
+  st_rate 限额余量可读 47 "$d/hdr-ok.txt"
+  st_rate 限额余量缺失明说未知 未知 "$d/hdr-none.txt"
 }
 
 # 巡检清单与仓内 workflow 文件的集合比对（self_test 的一例，不触网）。

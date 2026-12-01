@@ -119,7 +119,7 @@ tmpd=$(mktemp -d "${TMPDIR:-/tmp}/rr3-ci-runs.XXXXXX")
 trap 'rm -rf "$tmpd"' EXIT INT TERM
 window="$tmpd/window.json"
 fetch_json "https://api.github.com/repos/${repo}/actions/runs?branch=${enc}&per_page=20" \
-  "$window" window
+  "$window" window "$tmpd/window.hdr"
 files=("$window")
 # 窗口响应必须先验形（鉴权/限流/半包都会给出可解析但缺 workflow_runs 的 JSON）：
 # 解析失败按"未定"退出，不把空集当成"各流水线都绿"。
@@ -203,6 +203,8 @@ chip_note() { # <merged.json>；缺腿/取不到数返回 2
 
 rc=0
 python3 "$verdict_py" "$tmpd/merged.json" "$qlocal" || rc=$?
+# 限额余量（批484）：只用窗口响应的头，不额外请求；取数失败时先看这一行再怀疑网络。
+rate_note "$tmpd/window.hdr"
 if [ "$rc" -eq 1 ]; then
   rj_fail=0
   rj_undet=0

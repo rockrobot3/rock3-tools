@@ -18,10 +18,14 @@
 # 的 workflow 的最新一条必在窗口内（runs 按 created_at 全局倒序），所以"窗口 +
 # 缺门禁补取"等价于"逐 workflow 取最新"，而常见情况只花 1–2 次请求——匿名限额
 # 60 次/小时，逐 workflow 全取会在每次巡检 7 次请求下把频繁巡检打满。
-fetch_json() { # <url> <out> <标签>
-  local ok=0
+fetch_json() { # <url> <out> <标签> [响应头文件]
+  local ok=0 cmd=(curl -s -m 25)
+  # 响应头落盘用参数数组拼（不写 "${arr[@]}" 空展开：macOS bash 3.2 在 set -u 下
+  # 对空数组展开会报 unbound，CI 是 bash 5、本地是 3.2，必须两边都活）。
+  [ -n "${4:-}" ] && cmd+=(-D "$4")
+  cmd+=("${hdr[@]}" -o "$2" "$1")
   for _ in 1 2 3; do
-    if curl -s -m 25 "${hdr[@]}" -o "$2" "$1"; then
+    if "${cmd[@]}"; then
       ok=1
       break
     fi
@@ -31,6 +35,22 @@ fetch_json() { # <url> <out> <标签>
     echo "ci-status: API 请求失败（$3，网络或限流，已重试 3 次）" >&2
     exit 2
   fi
+}
+
+# 限额余量（批484）：匿名 60 次/小时，打满时巡检只能报"未定"，但说不清是网络还是
+# 限额。余量就在同一次响应的 x-ratelimit-remaining 头里——落盘解析，零额外请求。
+rate_note() { # <响应头文件>
+  local n
+  n=$(grep -i '^x-ratelimit-remaining:' "$1" 2>/dev/null | tail -1 | tr -dc '0-9')
+  if [ -z "$n" ]; then
+    printf 'RATE  限额余量未知（响应头缺失，按未定看取数面）\n'
+    return 0
+  fi
+  printf 'RATE  剩余 %s/60（匿名）\n' "$n"
+  if [ "$n" -lt 10 ]; then
+    printf 'RATE  接近限额：后续取数失败先按限流解释，等下个整点重置\n'
+  fi
+  return 0
 }
 
 # 周程活性取数（批421）：已在窗口/已按门禁补取的复用，其余按 workflow 补一条
