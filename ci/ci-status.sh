@@ -80,40 +80,13 @@ for name in $GATE_WORKFLOWS; do
 done
 # 取数面与自检面下沉 lib（批482）：主文件只留判据编排与输出渲染，行数留给扩展。
 . "$ci_dir/lib/ci_fetch.sh"
+# 渲染族（批547 按职责拆分）：红 run 的作业级点名与五芯片具名腿覆盖，主脚本只留
+# 判据编排；函数体依赖上面的全局，调用时才解析。
+. "$ci_dir/lib/ci_status_notes.sh"
 . "$ci_dir/lib/ci_selftest.sh"
 # 覆盖域自检（批546 按判据拆分，守 500 行硬线）：改动面 / 逐 workflow 缺口 /
 # 未推送识别三族。编排仍在 ci_selftest.sh 的 self_test。
 . "$ci_dir/lib/ci_selftest_cover.sh"
-
-# 作业响应的红/取消点名渲染（批466）：纯函数面，自检直接调用（不触网）。
-# 字段分隔用 \x1f（非空白 IFS）——cancelled 作业的步骤列为空，制表符属 IFS 空白
-# 会被 read 折叠成单个分隔符，空列吞掉第三列（实测把"被取消"渲染成"失败步骤 cancelled"）。
-red_jobs_render() { # <workflow> <head7> <jobs.json>
-  local rname=$1 rhead=$2 jf=$3 out
-  out="$(python3 "$verdict_py" --red-jobs "$jf" 2>&1)" || {
-    printf 'RED-JOB  %s（head %s）：作业响应不可解析（%s）\n' "$rname" "$rhead" "$out"
-    return 0
-  }
-  if [ -z "$out" ]; then
-    printf 'RED-JOB  %s（head %s）：作业级未命中（可能刚转红，作业列表尚未更新）\n' \
-      "$rname" "$rhead"
-    return 0
-  fi
-  while IFS=$'\x1f' read -r jname steps concl; do
-    if [ "$concl" = "cancelled" ]; then
-      # 取消不是结论，也不许武断归因（批467）：容量未获取与上游失败连带都是
-      # cancelled，作业自身没有失败步骤；具体哪一种看 check-run 注解，别猜。
-      printf 'RED-JOB  %s（head %s）：job %s 被取消（取消不是结论：runner 未获取或上游失败连带，均非本作业失败；须下一拍补覆盖）\n' \
-        "$rname" "$rhead" "$jname"
-    elif [ -n "$steps" ]; then
-      printf 'RED-JOB  %s（head %s）：job %s 红，失败步骤 %s\n' \
-        "$rname" "$rhead" "$jname" "$steps"
-    else
-      printf 'RED-JOB  %s（head %s）：job %s 红（无失败步骤明细）\n' \
-        "$rname" "$rhead" "$jname"
-    fi
-  done <<<"$out"
-}
 
 # 补取记忆（批529）：标记文件 mtime 在 RETRY_TTL 内即"刚复核过、仍无 run"。
 # 定义在参数解析之前——`--self-test` 会直接调用它，定义滞后会让自检拿到未定义命令。
@@ -326,80 +299,7 @@ else
   rm -f "$retry_mark"
 fi
 
-# 红时作业级点名（批440）：workflow 结论只说"这条腿红了"，作业/步骤名才能直接
-# 定位。作业列表匿名可读（job 日志需鉴权，本脚本不碰），只在 rc=1 时取数；
-# 渲染住 red_jobs_render（自检可直接喂夹具，不必触网）。
-red_jobs_note() { # <merged.json>
-  local merged=$1 rid rname rhead jf
-  while IFS=$'\t' read -r rid rname rhead; do
-    [ -n "$rid" ] || {
-      printf 'RED-JOB  %s（head %s）：响应缺 run id，跳过作业级点名\n' "$rname" "$rhead"
-      continue
-    }
-    jf="$tmpd/jobs-$rid.json"
-    if ! fetch_json_soft \
-      "https://api.github.com/repos/${repo}/actions/runs/${rid}/jobs?per_page=50" "$jf"; then
-      printf 'RED-JOB  %s（head %s）：作业级取数失败（%s，未定）\n' \
-        "$rname" "$rhead" "${rr3_fetch_err:-未知}"
-      continue
-    fi
-    red_jobs_render "$rname" "$rhead" "$jf"
-    # 分类（批471）：区分"有真失败作业"与"只有取消"——后者覆盖未发生，不能算红。
-    python3 "$verdict_py" --classify "$jf" >/dev/null 2>&1
-    case $? in
-      0) rj_fail=1 ;;
-      2) rj_undet=1 ;;
-      *) rj_fail=1 ;;
-    esac
-  done < <(python3 "$verdict_py" --red-runs "$merged" 2>/dev/null)
-}
-
-# 五芯片具名腿实测校验（批479）：run 绿只证明"跑过的都绿"，不证明"该跑的腿都
-# 跑了"——腿被 `if:` 或改名静默跳过时 platforms 仍可 success。按显示名前缀配对
-# （判据住 ci_verdict.chip_legs），缺一条即未定。取数失败同样未定，绝不读成绿。
-chip_note() { # <merged.json>；缺腿/取不到数返回 2
-  local merged=$1 rid out st crc=0 phead caveat=""
-  rid=$(python3 "$verdict_py" --latest-id platforms "$merged" 2>/dev/null)
-  st=$(python3 "$verdict_py" --latest-status platforms "$merged" 2>/dev/null)
-  if [ -z "$rid" ]; then
-    printf 'CHIPS  未见 platforms run（未定）\n'
-    return 2
-  fi
-  if ! fetch_json_soft \
-    "https://api.github.com/repos/${repo}/actions/runs/${rid}/jobs?per_page=50" \
-    "$tmpd/chip-jobs.json"; then
-    printf 'CHIPS  platforms 作业取数失败（%s，未定）\n' "${rr3_fetch_err:-未知}"
-    return 2
-  fi
-  # 作业尚未展开（批530）：刚起的 run 的 jobs 列表为空，逐腿配对会把五条腿全报
-  # MISSING——"还没展开"不是"腿没跑"（一次刚起的 run 曾假报覆盖缺失）。只有 run
-  # 已收口或作业已经出现，缺腿才是真缺；收口后零作业属异常，照旧按缺腿计。
-  if [ "$st" != "completed" ] && python3 -c \
-    'import json,sys;sys.exit(0 if not json.load(open(sys.argv[1])).get("jobs") else 1)' \
-    "$tmpd/chip-jobs.json"; then
-    printf 'CHIPS  五芯片具名腿尚未展开（run status=%s，作业列表为空），覆盖未定\n' \
-      "${st:-未知}"
-    return 2
-  fi
-  out=$(python3 "$verdict_py" --chip-legs "$tmpd/chip-jobs.json" 2>&1) || crc=$?
-  # 读数归属（批537）：腿覆盖证明的是"该 run 的头"，不是本地头。paths-ignore 会在
-  # 纯文档推送时合法跳过平台腿，故不因此改退出码（COVER 已按改动面判）；但读数
-  # 必须标明旧头，免得把旧头的 5/5 当成新头覆盖。
-  phead=$(python3 "$verdict_py" --latest-head platforms "$merged" 2>/dev/null)
-  if [ -n "$qlocal" ] && [ -n "$phead" ] && [ "$phead" != "$qlocal" ]; then
-    caveat="（最新 run 在旧头 ${phead:0:7}，不代表本地头 ${qlocal:0:7}）"
-  fi
-  printf 'CHIPS  %s%s\n' "$(printf '%s\n' "$out" | head -1)" "$caveat"
-  # 最慢腿耗时（批486）：platforms 墙钟由它决定；用同一份 jobs 响应，零额外请求。
-  slow=$(python3 "$verdict_py" --slow-job "$tmpd/chip-jobs.json" 2>/dev/null)
-  [ -n "$slow" ] && printf 'SLOW  最慢腿 %s\n' "$slow"
-  if [ "$crc" -ne 0 ]; then
-    printf '%s\n' "$out" | sed -n '2,6p'
-    printf 'ci-status: 五芯片覆盖缺失（该跑的腿没跑）——按未定计\n'
-    return 2
-  fi
-  return 0
-}
+# 作业级点名与五芯片具名腿覆盖的渲染已按职责下沉 lib/ci_status_notes.sh（批547）。
 
 rc=0
 # 未推送的本地头（批545）：没有 run 是必然，不是覆盖缺口；点名后跳过补取。
