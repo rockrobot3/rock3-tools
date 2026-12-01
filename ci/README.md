@@ -396,7 +396,7 @@ scope 侧的正则分组（`release-(tag|verify)\.sh`）先展开成字面量再
 | 英特尔 / AMD（x86_64） | gate + integration 全量；`cross` x86_64 | 原生直跑 `rrd` / `rr3-ctl` | `ipct003_dump` golden | `publish` linux/amd64 镜像 | 工控真板未上（A 轨） |
 | 瑞芯微 RK3566/RK3588（aarch64） | `cross` aarch64-musl 七件；`buildroot` 全量镜像（aarch64） | alpine arm64 容器真跑 | 容器内 `ipct003_dump` golden | buildroot 镜像 artifact；`publish` linux/arm64 | 实烧/串口 shell 不在 CI |
 | 进迭时空 K1/K3（riscv64） | `cross` riscv64-gnu 七件；`riscv-image` QEMU 构建门 | `qemu-riscv64` 真跑 | qemu 内 golden 对拍（第 5 路编译期 const 已接） | `publish` linux/riscv64（并入三架构清单） | 真板环境缺（上板归板批次） |
-| ESP32（classic） | `esp32-gates`：periph-base / uart-echo / espidf-std / sentinel / act-sense | **无运行腿**（xtensa 无 qemu，运行归真板） | 编译期 const + `ipct003` 第④路 | tag release 固件 ELF（`firmware` job） | 真板运行证据不在 CI |
+| ESP32（classic） | `esp32-gates`：periph-base / espidf-std / sentinel / act-sense ＋ `esp32-uart`：uart-echo（批511 拆腿并行） | **无运行腿**（xtensa 无 qemu，运行归真板） | 编译期 const + `ipct003` 第④路 | tag release 固件 ELF（`firmware` job） | 真板运行证据不在 CI |
 | ESP32-S3 | `esp32-gates`：periph-base S3 / act-sense S3 | **无运行腿** | xtensa 编译期 | tag release 固件 ELF（`firmware` 双芯片 + ghcr） | 真板运行证据不在 CI |
 | 宿主 Windows x86_64 | `host-windows`：workspace check + test；独立工程中性子集（`mkmodule` / `rr3-codegen` / `rrctl` / `rr3-pack`） | 原生 | 由测试面覆盖 | — | 依赖 UDS/termios/HAL 实现面的独立工程按平台缺省排除（理由在缺口④） |
 | 宿主 macOS | `host-macos`：workspace 全量测试 + 独立工程测试（单腿串行，续轮二十五合并——托管 macOS 执行位紧张时第二腿会被取消并染红整个 run） | 原生 | 由测试面覆盖 | — | esp 条件工程按门禁口径排除 |

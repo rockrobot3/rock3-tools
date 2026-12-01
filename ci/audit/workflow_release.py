@@ -185,8 +185,8 @@ REQUIRED_JOBS = {
         "buildroot-assembly", "sim-assemble", "sim-chain", "matrix",
     ),
     "platforms.yml": (
-        "cross-artifacts", "riscv-image", "arm64-deb", "esp32-gates", "autonomy-face",
-        "ipct003", "host-windows", "host-macos",
+        "cross-artifacts", "riscv-image", "arm64-deb", "esp32-gates", "esp32-uart",
+        "autonomy-face", "ipct003", "host-windows", "host-macos",
     ),
     "publish.yml": (
         "build", "build-riscv64", "merge", "firmware", "distro-bundle", "release-verify",

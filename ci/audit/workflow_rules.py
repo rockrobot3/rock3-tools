@@ -129,11 +129,13 @@ JOB_STEPS = {
     "arm64-deb": ["arm64-deb-check.sh"],
     "esp32-gates": [
         "periph-base-check.sh",
-        "esp-uart-echo-check.sh",
         "espidf-std-check.sh",
         "espidf-sentinel-check.sh",
         "rr3-act-sense-espidf-check.sh",
     ],
+    # classic 的 UART 回环夹具（批511 拆腿）：入口按 job 名钉住，删/换即红；
+    # 它不产出上传制品，故只钉脚本、不钉 artifact。
+    "esp32-uart": ["esp-uart-echo-check.sh"],
     # 宿主等价面与自治/对拍腿（批493 补钉）：这四腿此前只有 job 名在场，判据命令
     # 换成 `echo` 不会红——宿主测试与跨架构对拍是本仓"非 Linux 平台也真跑"的
     # 唯一回执，入口不可静默消失。
