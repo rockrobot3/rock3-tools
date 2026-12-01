@@ -13,7 +13,9 @@
 - 另判两处 `RR3_REBOOT_OK=1` 与 `amixer -c Device sset PCM 100%`；
 - 板级 drop-in（`boards/*/etc/systemd/system/rrd.service.d/*.conf`）**不得重定义
   启动面**（批506）：drop-in 改 `ExecStart` 时 unit 文本不变，两轨对表会照旧判绿，
-  而板上真正跑的命令已经换掉——这是"对表同源"覆盖不到的盲区。
+  而板上真正跑的命令已经换掉——这是"对表同源"覆盖不到的盲区；
+- `--profile` 的装机名必须在仓内有源（`profiles/<名>`，批507）：两轨可以"同源但
+  都错"（同一个拼写错误），同源判据抓不到目标缺失。
 
 退出码：0 = 同源；1 = 有不同源项（逐条点名）；2 = 取数失败/用法错。
 """
@@ -88,19 +90,38 @@ def dropin_problems(root):
     return bad
 
 
-def self_test():
-    """两例：同源 → 0；只改出厂侧 profile → 命中一行。"""
-    unit = ("[Service]\nEnvironment=RR3_REBOOT_OK=1\n"
+def target_problems(unit_text, root):
+    """同源不等于正确：装机后的 `--profile` 目标必须在仓内有源（批507）。"""
+    trio = params_of_service(unit_text)
+    if trio is None:
+        return []  # 解析失败由 problems() 点名，这里不重复报
+    profile = Path(trio[2]).name
+    if (root / "profiles" / profile).is_file():
+        return []
+    return [f"--profile 指向 {trio[2]}，但仓内 profiles/{profile} 不存在"
+            f"（两轨同源 ≠ 两轨都对：改装配单名须同步建文件）"]
+
+
+def _unit_fixture():
+    return ("[Service]\nEnvironment=RR3_REBOOT_OK=1\n"
             f"ExecStartPre=-/usr/bin/{AMIXER}\n"
             "ExecStart=/usr/bin/rrd --socket /var/run/rock3-ipc.sock "
             "--contracts /usr/lib/rockrobot3/contracts "
             "--profile /usr/lib/rockrobot3/profiles/distro.toml\n")
-    s99 = ("\t\tif ! start-stop-daemon -S -b -m -p /var/run/rrd.pid \\\n"
-           "\t\t-x /usr/bin/rrd-supervise -- /usr/bin/rrd --socket /var/run/rock3-ipc.sock \\\n"
-           "\t\t--contracts /usr/lib/rockrobot3/contracts \\\n"
-           "\t\t--profile /usr/lib/rockrobot3/profiles/distro.toml; then\n"
-           "\t\t\texport RR3_REBOOT_OK=1\n"
-           f"\t\t\t{AMIXER} >/dev/null 2>&1\n")
+
+
+def _s99_fixture():
+    return ("\t\tif ! start-stop-daemon -S -b -m -p /var/run/rrd.pid \\\n"
+            "\t\t-x /usr/bin/rrd-supervise -- /usr/bin/rrd --socket /var/run/rock3-ipc.sock \\\n"
+            "\t\t--contracts /usr/lib/rockrobot3/contracts \\\n"
+            "\t\t--profile /usr/lib/rockrobot3/profiles/distro.toml; then\n"
+            "\t\t\texport RR3_REBOOT_OK=1\n"
+            f"\t\t\t{AMIXER} >/dev/null 2>&1\n")
+
+
+def self_test():
+    """四例：同源零误报；只改一侧被抓；drop-in 覆盖被抓；装配单缺件被抓。"""
+    unit, s99 = _unit_fixture(), _s99_fixture()
     ok = not problems(unit, s99)
     bad = problems(unit, s99.replace("profiles/distro.toml", "profiles/default.toml"))
     hit = any("--profile" in b for b in bad)
@@ -108,7 +129,9 @@ def self_test():
     print(("PASS  " if hit else "FAIL  ") + "self-test/只改出厂侧 profile 被抓")
     caught = _dropin_fixture()
     print(("PASS  " if caught else "FAIL  ") + "self-test/drop-in 重定义 ExecStart 被抓")
-    return 0 if (ok and hit and caught) else 1
+    target = _target_fixture()
+    print(("PASS  " if target else "FAIL  ") + "self-test/装配单缺件被抓")
+    return 0 if (ok and hit and caught and target) else 1
 
 
 def _dropin_fixture():
@@ -119,6 +142,19 @@ def _dropin_fixture():
         (d / "x.conf").write_text("[Service]\nExecStart=/usr/bin/rrd --socket /tmp/s\n",
                                   encoding="utf-8")
         return any("ExecStart=" in b for b in dropin_problems(Path(td)))
+
+
+def _target_fixture():
+    """临时根：装配单在场零误报；删掉后点名（同源≠都对）。"""
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        (root / "profiles").mkdir()
+        f = root / "profiles" / "distro.toml"
+        f.write_text("", encoding="utf-8")
+        ok = not target_problems(_unit_fixture(), root)
+        f.unlink()
+        hit = any("profiles/distro.toml" in b for b in target_problems(_unit_fixture(), root))
+        return ok and hit
 
 
 def main():
@@ -132,14 +168,14 @@ def main():
     except OSError as e:
         print(f"FAIL  两轨启动参数对表无法取数（{e}）", file=sys.stderr)
         return 2
-    bad = problems(unit_text, s99_text) + dropin_problems(root)
+    bad = problems(unit_text, s99_text) + dropin_problems(root) + target_problems(unit_text, root)
     for b in bad:
         print("FAIL  " + b)
     if bad:
-        print(f"FAIL  两轨启动面不同源 {len(bad)} 处（改一边须同批改另一边）")
+        print(f"FAIL  两轨启动面对表失败 {len(bad)} 处（不同源 / drop-in 覆盖 / 目标缺失）")
         return 1
     print("PASS  两轨启动参数同源（--socket/--contracts/--profile ＋ RR3_REBOOT_OK ＋ amixer；"
-          "板级 drop-in 无启动面重定义）")
+          "drop-in 无启动面重定义；--profile 目标在仓内存在）")
     return 0
 
 
