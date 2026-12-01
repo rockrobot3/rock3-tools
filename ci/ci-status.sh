@@ -41,6 +41,10 @@ STALE_DAYS=14
 # 周程取数缓存 TTL（批423）：周程以"天"为尺度，每拍重新取数是白烧匿名限额；
 # 半小时内的结果复用（缓存键含 repo，换仓不串）。
 SCHED_TTL=1800
+# 本地头补取记忆 TTL（批529）：同一头复核一轮仍零命中（文档头被 paths-ignore
+# 跳过是常态）时，5 分钟内不再重复花那 5 次匿名请求；新 run 出现后最多晚一个
+# TTL 被看见——窗口本身仍是主取数面，这条只省"明知没有还反复问"的部分。
+RETRY_TTL=300
 sched_cache="${TMPDIR:-/tmp}/rr3-ci-sched"
 mkdir -p "$sched_cache" 2>/dev/null || true
 # 带 schedule 的 workflow（以仓内文件为真值，不维护第二份名单）。
@@ -101,6 +105,16 @@ red_jobs_render() { # <workflow> <head7> <jobs.json>
         "$rname" "$rhead" "$jname"
     fi
   done <<<"$out"
+}
+
+# 补取记忆（批529）：标记文件 mtime 在 RETRY_TTL 内即"刚复核过、仍无 run"。
+# 定义在参数解析之前——`--self-test` 会直接调用它，定义滞后会让自检拿到未定义命令。
+rr3_retry_fresh() { # <标记路径>
+  [ -f "$1" ] || return 1
+  local age
+  age=$(python3 -c 'import os,sys,time;print(int(time.time()-os.path.getmtime(sys.argv[1])))' \
+    "$1" 2>/dev/null) || return 1
+  [ "$age" -lt "$RETRY_TTL" ]
 }
 
 branch="dev/hubs-01"
@@ -171,25 +185,41 @@ merged="$tmpd/merged.json"
 # 未定。提交在 30 分钟内且窗口无本地头命中时，按 workflow 各补一条 per_page=1 再
 # 合并（最多五条门禁腿的请求，仅此条件触发；文档头被 paths-ignore 跳过时补取也是
 # 空集，结果仍是未定，不会把"没跑"读成绿）。
+# 补取记忆（批529）：复核一轮仍零命中就记下 mtime，RETRY_TTL 内不再重复那 5 次
+# 请求——文档头是常态，反复问"有没有 run"纯属烧匿名限额；新 run 最多晚一个 TTL
+# 被看见（窗口仍是主取数面，这条只省重复问）。
 head_age=999999
 if [ -n "$qlocal" ]; then
   head_ts=$(git log -1 --format=%ct "$qlocal" 2>/dev/null || echo 0)
   [ "${head_ts:-0}" -gt 0 ] && head_age=$(( $(date +%s) - head_ts ))
 fi
-if [ "$head_age" -lt 1800 ] \
-  && [ "$(python3 "$verdict_py" --head-count "$qlocal" "$merged" 2>/dev/null)" = 0 ]; then
-  printf 'RETRY  本地头 %s 在窗口无 run（提交 %s 分钟前），按 workflow 逐条复核\n' \
-    "${qlocal:0:7}" "$((head_age / 60))"
-  for name in $GATE_WORKFLOWS; do
-    f="$tmpd/retry-${name}.json"
-    fetch_json \
-      "https://api.github.com/repos/${repo}/actions/workflows/${name}.yml/runs?branch=${enc}&per_page=1" \
-      "$f" "${name}复核"
-    files+=("$f")
-  done
-  if python3 "$verdict_py" --merge "${files[@]}" >"$tmpd/merged2.json"; then
-    merged="$tmpd/merged2.json"
+retry_mark="${TMPDIR:-/tmp}/rr3-ci-norun-${qlocal}"
+head_hits=$(python3 "$verdict_py" --head-count "$qlocal" "$merged" 2>/dev/null || echo x)
+if [ "$head_age" -lt 1800 ] && [ "$head_hits" = 0 ]; then
+  if rr3_retry_fresh "$retry_mark"; then
+    printf 'RETRY  本地头 %s 在 %ss 内已复核仍无 run，本轮跳过（省匿名限额）\n' \
+      "${qlocal:0:7}" "$RETRY_TTL"
+  else
+    printf 'RETRY  本地头 %s 在窗口无 run（提交 %s 分钟前），按 workflow 逐条复核\n' \
+      "${qlocal:0:7}" "$((head_age / 60))"
+    for name in $GATE_WORKFLOWS; do
+      f="$tmpd/retry-${name}.json"
+      fetch_json \
+        "https://api.github.com/repos/${repo}/actions/workflows/${name}.yml/runs?branch=${enc}&per_page=1" \
+        "$f" "${name}复核"
+      files+=("$f")
+    done
+    if python3 "$verdict_py" --merge "${files[@]}" >"$tmpd/merged2.json"; then
+      merged="$tmpd/merged2.json"
+      if [ "$(python3 "$verdict_py" --head-count "$qlocal" "$merged" 2>/dev/null || echo x)" = 0 ]; then
+        : >"$retry_mark"
+      else
+        rm -f "$retry_mark"
+      fi
+    fi
   fi
+else
+  rm -f "$retry_mark"
 fi
 
 # 红时作业级点名（批440）：workflow 结论只说"这条腿红了"，作业/步骤名才能直接

@@ -208,6 +208,7 @@ self_test() {
   st_jobs_cases "$d"
   st_chips_cases "$d"
   st_rate_cases "$d"
+  st_retry_cases "$d"
   st_slow_cases "$d"
   # 周程活性判据自检（批421）：只喂夹具、不触网。
   python3 "$sched_py" --self-test || st_fail=1
@@ -222,6 +223,28 @@ st_rate_cases() { # <夹具目录>
   printf 'HTTP/2 200\r\n' >"$d/hdr-none.txt"
   st_rate 限额余量可读 47 "$d/hdr-ok.txt"
   st_rate 限额余量缺失明说未知 未知 "$d/hdr-none.txt"
+}
+
+# 补取记忆（批529）：新建标记=新鲜（TTL 内不再复核）；mtime 拨到 TTL 外=过期。
+# 直接调主脚本里的 `rr3_retry_fresh`（真实函数，不触网）——省限额的那条路也要有判据。
+st_retry_cases() { # <夹具目录>
+  local d=$1 f="$d/retry-mark" old="$d/retry-old"
+  : >"$f"
+  if rr3_retry_fresh "$f"; then
+    printf 'PASS  self-test/补取记忆新鲜\n'
+  else
+    printf 'FAIL  self-test/补取记忆新鲜（刚复核过的标记必须挡住重复请求）\n'
+    st_fail=1
+  fi
+  : >"$old"
+  touch -t 200001010000 "$old" 2>/dev/null \
+    || python3 -c 'import os,sys;os.utime(sys.argv[1],(0,0))' "$old"
+  if rr3_retry_fresh "$old"; then
+    printf 'FAIL  self-test/补取记忆过期（TTL 外的标记必须允许再复核）\n'
+    st_fail=1
+  else
+    printf 'PASS  self-test/补取记忆过期\n'
+  fi
 }
 
 # 最慢腿耗时（批486）：起止齐全的取最长；在跑（缺 completed_at）不参与——否则
