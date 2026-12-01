@@ -118,3 +118,49 @@ st_runs_ok_cases() { # <夹具目录>
     printf 'PASS  self-test/runs错误体拒收\n'
   fi
 }
+
+# 辅助面软取数（批571）：403 不重试（白烧请求）且原因可读；200 合法体放行；
+# 200 错误体重试三次后按 json 未定。假 curl 只回状态码与夹具体，不触网。
+st_runs_soft_one() { # 名称 期望rc 期望原因|- 假curl 计数文件 输出
+  local rc=0
+  PATH="$4:$PATH" fetch_runs_soft https://example.invalid "$6" || rc=$?
+  if [ "$rc" -ne "$2" ]; then
+    printf 'FAIL  self-test/%s（期望 rc=%s 实得 %s）\n' "$1" "$2" "$rc"
+    st_fail=1
+    return 0
+  fi
+  if [ "$3" != "-" ] && [ "$rr3_fetch_err" != "$3" ]; then
+    printf 'FAIL  self-test/%s（期望原因 "%s" 实得 "%s"）\n' "$1" "$3" "$rr3_fetch_err"
+    st_fail=1
+    return 0
+  fi
+  printf 'PASS  self-test/%s\n' "$1"
+}
+
+st_runs_soft_cases() { # <夹具目录>
+  local d=$1 bin="$d/bin-runs" old="$PATH" cnt="$d/runs-calls"
+  mkdir -p "$bin"
+  hdr=(-H x)
+  # 假 curl：解析 -o 把夹具体落盘，打印状态码；每次调用记一笔。
+  st_soft_curl() { # <状态码> <体>
+    printf '#!/bin/sh\nout=""\nwhile [ $# -gt 0 ]; do\n case "$1" in -o) out="$2"; shift 2 ;; *) shift ;; esac\ndone\necho x >>"%s"\n[ -n "$out" ] && printf %%s \x27%s\x27 >"$out"\nprintf %s\n' \
+      "$cnt" "$2" "$1" >"$bin/curl"
+    chmod +x "$bin/curl"
+  }
+  : >"$cnt"
+  st_soft_curl 403 '{"message":"API rate limit exceeded"}'
+  st_runs_soft_one 限流不重试且原因可读 1 "HTTP 403（限流）" "$bin" "$cnt" "$d/soft-403.json"
+  if [ "$(wc -l <"$cnt" | tr -d ' ')" = 1 ]; then
+    printf 'PASS  self-test/限流只请求一次\n'
+  else
+    printf 'FAIL  self-test/限流只请求一次（实得 %s 次）\n' "$(wc -l <"$cnt")"
+    st_fail=1
+  fi
+  : >"$cnt"
+  st_soft_curl 200 '{"workflow_runs":[]}'
+  st_runs_soft_one 合法体放行 0 - "$bin" "$cnt" "$d/soft-ok.json"
+  : >"$cnt"
+  st_soft_curl 200 '{"oops":1}'
+  st_runs_soft_one 错误体重试后按未定 1 json "$bin" "$cnt" "$d/soft-bad.json"
+  PATH="$old"
+}

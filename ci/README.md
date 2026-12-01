@@ -14,7 +14,7 @@
 |---|---|---|
 | 根 | 入口 | `check.sh`（规约门）、`ci-status.sh`（漂红巡检）、本文 |
 | `steps/` | `check.sh` 的步骤体，由入口显式 source | `<门号>.sh` |
-| `lib/` | 公共件与巡检专用件 | `skip.sh`、`cargo-artifact.sh`、`cargo-net.sh`、`fetch.sh`、`log-digest.sh`、`release-tag.sh`、`runtime-members.sh`、`esp-env.sh`；巡检八件 `ci_verdict.py`（判据）/ `ci_sched.py`（周程）/ `ci_fetch.sh`（取数）/ `ci_status_notes.sh`（渲染族：作业级点名与五芯片覆盖，批547 拆分）/ `ci_status_remote.sh`（远端面：推送状态与三远端一致性，批569 拆分）/ `ci_selftest.sh`（自检入口与通用件）/ `ci_selftest_cover.sh`（本地头覆盖域自检，批546 拆分）/ `ci_selftest_fetch.sh`（取数域自检，批564 拆分） |
+| `lib/` | 公共件与巡检专用件 | `skip.sh`、`cargo-artifact.sh`、`cargo-net.sh`、`fetch.sh`、`log-digest.sh`、`release-tag.sh`、`runtime-members.sh`、`esp-env.sh`；巡检九件 `ci_verdict.py`（判据）/ `ci_sched.py`（周程）/ `ci_release.py`（发布面：标签触发 run 的结论，批571）/ `ci_fetch.sh`（取数）/ `ci_status_notes.sh`（渲染族：作业级点名与五芯片覆盖，批547 拆分）/ `ci_status_remote.sh`（远端面：推送状态与三远端一致性，批569 拆分）/ `ci_selftest.sh`（自检入口与通用件）/ `ci_selftest_cover.sh`（本地头覆盖域自检，批546 拆分）/ `ci_selftest_fetch.sh`（取数域自检，批564 拆分） |
 | `audit/` | 静态审计与自检（Python，同目录平铺 import） | 度量 `metrics*.py`；流水线 `workflows_audit*.py` / `workflow_*.py`；镜像面 `image_scope.py`；两轨对表 `two_track.py`；发布面 `release_sets.py`；基线 `baselines_audit.py`；门清单 `gate_steps_audit.py`；锁内 I/O `lockio_audit.py`；unsafe `unsafe_audit.py`；仓面 `include_paths.py` / `path_scan.py` / `md_prose.py` / `commit_msg_audit.py`；依赖键 `cargo_deps.py`；稳态 `ci_steady.py` |
 | `baseline/` | 棘轮基线数据（只降不升） | `gate-*-baseline.txt`、`gate_steps.txt`、`metrics-baseline.json`、`unsafe-baseline.txt` |
 | `platform/` | 工作流直调的平台腿、esp 专用门与自检 | `cross-*.sh`、`sim-*.sh`、`*-check.sh`、`matrix.sh`、`docs_gate_selftest.sh` 等 |
@@ -89,7 +89,8 @@
 | 两轨启动参数 | `audit/two_track.py`（check.sh ⑱） | 批498：真仓把 `rrd.service` 的 profile 改 `default.toml` → `--profile unit=…default.toml 出厂=…distro.toml`；出厂侧 amixer 电平改 90% → `缺 amixer 预置（amixer -c Device sset PCM 100%）`；两向注入精确点名，恢复后 rc=0。批506 补盲区：板级 drop-in（`boards/*/etc/systemd/system/rrd.service.d/*.conf`）重定义 `ExecStart`/`ExecStartPre`/`ExecStartPost` 时 unit 文本不变、对表会照旧判绿——现逐条点名 `文件:行`；真仓注入 `ExecStart=` 到 `pi4b-solo.conf` → rc=1 并精确点名，恢复后 rc=0。批507 再补"同源但都错"：`--profile` 的装机名必须在仓内有 `profiles/<名>`——两侧同时改成 `distro-bogus.toml` 时旧判据会绿，现在 rc=1 点名"仓内不存在"；自检共四例 |
 | 门禁步骤清单 | `audit/gate_steps_audit.py` | 批437：清单追加 `⑳ zz` → 第 32 步缺失 |
 | 漂红巡检 | `ci-status.sh` ＋ `lib/ci_verdict.py` | 批440：真红 run `46409385131` 点名 2 个 job 与失败步骤；批466：真取消作业（run `46479246006` 的 `host-macos`，runner 未获取）点名并标因；批471：真取消 run `46507810837` 分类 rc=2（仅取消作业计未定、打印"覆盖未发生"）；批479：真实 platforms run 逐腿配名打印 `CHIPS  五芯片具名腿 5/5`（缺腿夹具自检 rc=2）；批484：真实巡检打印 `RATE  剩余 12/60（匿名）`，自检两例（头缺失明说未知）；批486：真实巡检打印 `SLOW  最慢腿 esp32-gates / ESP32（classic）  19.1 min`（取数同 jobs 响应），自检两例（取最长/在跑不参与），自检条数以输出为准 |
-| 周程结论 | `lib/ci_sched.py` ＋ `ci-status.sh` 的 `rr3_sched_merge` | 批570：自检十例（真红/未收口/取消/失活且红时红优先）＋合流六例；真跑五条周程打印 `结论 success` 且 rc 不变——此前同一份响应只读 `created_at`，红 run 出窗口后无人判 |
+| 周程结论 | `lib/ci_sched.py` ＋ `ci-status.sh` 的 `rr3_aux_merge`（批571 起与发布面共用） | 批570：自检十例（真红/未收口/取消/失活且红时红优先）＋合流六例；真跑五条周程打印 `结论 success` 且 rc 不变——此前同一份响应只读 `created_at`，红 run 出窗口后无人判 |
+| 发布面结论 | `lib/ci_release.py` ＋ `rr3_aux_merge` | 批571：自检六例（绿/真红/取消/未收口/无 run/形状坏）＋CLI 两例；真跑打印 `REL  发布面 publish 最近 run（workflow_dispatch @ dev/hubs-01）：结论 success`——此前标签构建红无判据消费 |
 | 质量度量 | `audit/metrics.py` | 批426：60 行长函数与新增 unwrap 当场红 |
 | 稳态实时性门 | `audit/ci_steady.py`（`--summary` 由 `sim-chain.sh` 在 job 内调用） | 批487：稳态段开启而日志无「稳态摘要：」行 → `::error title=sim-chain 实时性::…判据前件缺失（fail-closed）`；`RR3_SIM_HOLD_MS=0` 只打印 `SKIP` 不判（显式关闭 ≠ 静默失效） |
 | ⑤ 文档门 | `steps/5.sh` | 批442：`docs/status.md` 写断链 → `断链 docs/status.md -> nope-442.md`、fail=1；批445：代码块/行内代码里的字面链接不误报（自检十例） |
@@ -192,15 +193,18 @@ workflow 增删改名单，本文件不抄）
 不可达点名并把 rc=0 提为 2（未定）；未配置的远端跳过。git 协议不占 REST 限额——
 这条把"每批手工核三指针"的铁律并进巡检。合并后交给判据（[lib/ci_verdict.py](lib/ci_verdict.py) 的 `--merge`，
 `--self-test` 不触网：覆盖判据、合并、清单自守、作业点名、红 run 分类、五芯片覆盖
-与周程活性/结论各面——条数以 `--self-test` 输出为准，本文件不抄；含"两文件
+与周程活性/结论、发布面结论各面——条数以 `--self-test` 输出为准，本文件不抄；含
+"两文件
 合并后仍判红"的跨 workflow 回归钉与"清单与仓内 workflow 集合相等"自守）：任一最新一条
 `failure` / `timed_out` /
 `action_required` / `stale` 退出 1（作业级取数证实其中有真失败作业）；**周程最新
 run 真红也退 1**（批570：周程判据此前只看活性，coverage 与 release-anon 的结论
-没有任何判据消费）；任一最新一条
+没有任何判据消费）；**发布面 publish 最近一条真红也退 1**（批571：标签 run 不在
+分支窗口，标签构建红会静默留在 ghcr 之外）；任一最新一条
 仍在跑、本地头没有任何 run、某条每拍腿缺本地头的 run（COVER，批536）、本地头最新
 一条被取消、红 run 的作业**全是 cancelled**
-（runner 未获取/上游连带，覆盖未发生，批471）、或周程失活/最新 run 未收口/取数失败
+（runner 未获取/上游连带，覆盖未发生，批471）、或周程失活/最新 run 未收口/取数失败、
+发布面未收口/取消/无 run/取数失败（批571）
 退出 2
 （未定不冒充绿——纯文档提交被 paths-ignore 跳过时，上一头的平台腿可能还在跑；取消只
 允许由更新的本地头 run 覆盖，不能直接充当结论，批424 根因）；
@@ -292,6 +296,18 @@ release-anon（不在每拍补取清单里）的结论就再没有任何判据�
 打空按 fail-closed 退出 2。自检覆盖（条数以 `--self-test` 输出为准）：边界 14 天
 放行、15 天失活、无 run 新入册放行、无锚点 fail-closed、真红、未收口、取消、
 失活且红时红优先、每拍门禁腿只判活性；随 `--self-test` 进 gate scripts 步。
+
+**发布面结论（2026-12-02 批571，判据在 [lib/ci_release.py](lib/ci_release.py)）**：
+publish 只由 `v*` 标签 / main / 手动触发，分支窗口永远看不到它；此前标签构建红
+没有任何判据消费（release-anon 周程验证的是"已发布制品可匿名回读"——旧标签仍可
+读，它不回答"这一次标签构建有没有成功"）。巡检每拍单独取 publish 最近一条 run
+（不加 branch 过滤，一次请求；不做缓存——发布面时间敏感，刚打标签就要看到在跑/
+红），判 conclusion：success 打 `REL  发布面 publish 最近 run（<event> @ <目标>）：
+结论 success（head …，N 天前）`；真红打 `FAIL … 真红` 并以退出码 3 交给
+`rr3_aux_merge`（→ 漂红 rc=1）；未收口/取消打 `NOTE … 未定`、无 run 按 fail-closed
+计未定（rc=2）。`<目标>` 取 `head_branch`：标签推送时即标签名，手动触发时为分支。
+自检覆盖（绿/真红/取消/未收口/无 run/形状坏）＋ CLI 两例随 `--self-test` 进 gate
+scripts 步。
 
 **为什么不是"取最近 N 条再按名分组"**（2026-11-30 批399 根因）：每拍推送产生
 gate/integration/platforms 三条 run，连续几次推送就会把小时级的 buildroot run 挤出

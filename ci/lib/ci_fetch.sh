@@ -166,3 +166,29 @@ fetch_json_soft() { # <url> <out>
   done
   return 1
 }
+
+# 软取数（runs 形状，批571）：辅助判据（发布面）专用——取不到数只该让辅助面自己
+# 未定，不能吞掉已算出的漂红结论与远端面（真跑：限额在 publish 请求处打满，整条
+# 巡检在 REMOTE 之前中止）。限流不重试（403/429 重试只是白烧请求），其余失败
+# 重试两次；原因写 rr3_fetch_err，调用方渲染成 NOTE 行。
+fetch_runs_soft() { # <url> <out>
+  local i http
+  rr3_fetch_err=""
+  for i in 1 2 3; do
+    if ! http=$(curl -s -m 25 "${hdr[@]}" -w '%{http_code}' -o "$2" "$1"); then
+      rr3_fetch_err="curl rc=$?"
+      sleep 2
+      continue
+    fi
+    case "$http" in
+    403 | 429)
+      rr3_fetch_err="HTTP ${http}（限流）"
+      return 1
+      ;;
+    esac
+    rr3_runs_ok "$2" && return 0
+    rr3_fetch_err="json"
+    sleep 2
+  done
+  return 1
+}

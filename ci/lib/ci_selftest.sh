@@ -3,7 +3,7 @@
 # ci-status 自检面（批482 从巡检主脚本下沉）：夹具全部落临时目录，不触网。
 # source 引入，不单独执行。
 #
-# 依赖主脚本的全局：verdict_py、sched_py、repo_root，以及主脚本定义的
+# 依赖主脚本的全局：verdict_py、sched_py、release_py、repo_root，以及主脚本定义的
 # red_jobs_render（st_jobs_cases 的渲染用例在调用时已定义）。
 # 自检计数不写死：条数以输出为准（夹具增删只改本文件）。
 
@@ -254,11 +254,15 @@ self_test() {
   st_fetch_soft_cases "$d"
   st_fetch_hard_cases "$d"
   st_runs_ok_cases "$d"
+  st_runs_soft_cases "$d"
   st_slow_cases "$d"
   # 周程判据自检（批421 活性；批570 补结论面）：只喂夹具、不触网。
   python3 "$sched_py" --self-test || st_fail=1
-  st_sched_merge_cases
+  st_aux_merge_cases
   st_sched_spec_cases "$d"
+  # 发布面判据（批571）：纯判据六例 + CLI 两例。
+  python3 "$release_py" --self-test || st_fail=1
+  st_release_cases "$d"
   [ "$st_fail" -eq 0 ] || return 3
   return 0
 }
@@ -304,11 +308,11 @@ st_exit_cases() {
   st_exit_map 未定2原样 0 2 2
 }
 
-# 周程判据合流（批570）：ci_sched 的 3 = 最新周程 run 真红，必须提成漂红 rc=1；
-# 1/2（失活/未收口/取数失败）只把 0 提到 2，不覆盖已有结论。
-st_sched_merge_map() { # 名称 当前rc 周程rc 期望
+# 辅助判据合流（批570 周程；批571 发布面共用）：3 = 最新 run 真红，必须提成
+# 漂红 rc=1；1/2（失活/未收口/取数失败）只把 0 提到 2，不覆盖已有结论。
+st_aux_merge_map() { # 名称 当前rc 辅助判据rc 期望
   local got
-  got=$(rr3_sched_merge "$2" "$3")
+  got=$(rr3_aux_merge "$2" "$3")
   if [ "$got" = "$4" ]; then
     printf 'PASS  self-test/%s\n' "$1"
   else
@@ -317,13 +321,34 @@ st_sched_merge_map() { # 名称 当前rc 周程rc 期望
   fi
 }
 
-st_sched_merge_cases() {
-  st_sched_merge_map 周程红提到红 0 3 1
-  st_sched_merge_map 周程红优先于未定 2 3 1
-  st_sched_merge_map 周程失活按未定 0 1 2
-  st_sched_merge_map 周程未收口按未定 0 2 2
-  st_sched_merge_map 周程绿不改结论 0 0 0
-  st_sched_merge_map 已有红不被绿覆盖 1 0 1
+st_aux_merge_cases() {
+  st_aux_merge_map 辅助真红提到红 0 3 1
+  st_aux_merge_map 辅助红优先于未定 2 3 1
+  st_aux_merge_map 辅助失活按未定 0 1 2
+  st_aux_merge_map 辅助未收口按未定 0 2 2
+  st_aux_merge_map 辅助绿不改结论 0 0 0
+  st_aux_merge_map 已有红不被绿覆盖 1 0 1
+}
+
+# 发布面判据（批571）：CLI 面一例（真红退 3）；纯判据用例在 ci_release.py 自检。
+st_rel_case() { # 名称 期望码 夹具
+  local rc=0 out
+  out=$(python3 "$release_py" "$3" 2>&1) || rc=$?
+  if [ "$rc" -eq "$2" ]; then
+    printf 'PASS  self-test/%s（退出码 %d）\n' "$1" "$rc"
+  else
+    printf 'FAIL  self-test/%s（期望 %d 实得 %d：%s）\n' "$1" "$2" "$rc" "$out"
+    st_fail=1
+  fi
+}
+
+st_release_cases() { # <夹具目录>
+  printf '{"workflow_runs":[{"event":"push","head_branch":"v0.0.8","head_sha":"a76eac4bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","status":"completed","conclusion":"failure","created_at":"2026-12-01T00:00:00Z"}]}' \
+    >"$1/rel-red.json"
+  printf '{"workflow_runs":[{"event":"push","head_branch":"v0.0.8","head_sha":"a76eac4bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","status":"completed","conclusion":"success","created_at":"2026-12-01T00:00:00Z"}]}' \
+    >"$1/rel-ok.json"
+  st_rel_case 发布面真红退3 3 "$1/rel-red.json"
+  st_rel_case 发布面绿退0 0 "$1/rel-ok.json"
 }
 
 st_sched_spec_flag() { # 名称 spec 片段 期望（1=存在）

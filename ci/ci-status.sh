@@ -13,16 +13,18 @@
 #
 # 判据（退出码；机制单点在 lib/ci_verdict.py 与 lib/ci_sched.py，与 tools/ci/README.md 同文）：
 #   0 = 各 workflow 最新一条均 success（cancelled 不落在本地头不算红：由下一拍
-#       覆盖），且各周程 workflow 的锚龄在宽限内、最新 run 结论 success
+#       覆盖），且各周程 workflow 的锚龄在宽限内、最新 run 结论 success，发布面
+#       publish 最近一条结论 success（批571）
 #   1 = 任一最新一条 failure / timed_out / action_required / stale，且作业级取数
 #       证实其中有真失败作业（脚本自身崩溃不算：统一收尾把异常 1 映射为 2，批542）；
-#       或周程最新 run 真红（批570——周程锚此前只判活性，失败 run 被挤出窗口后无人再看）
+#       或周程最新 run 真红（批570——周程锚此前只判活性，失败 run 被挤出窗口后无人再看）；
+#       或发布面 publish 最近一条真红（批571——标签构建不在分支窗口，失败无判据消费）
 #   2 = 任一最新一条仍在跑、本地头没有任何 run、某条每拍腿缺本地头的 run（COVER，
 #       批536：自该腿最新头以来的改动含非文档文件，paths-ignore 不应跳过；buildroot
 #       按 paths 白名单判，改动触达其触发面才要求覆盖，批548）、本地头
 #       最新一条被取消（取消不是结论，必须由后续推送补覆盖）、红 run 的作业全是
 #       cancelled（runner 未获取/上游连带，覆盖未发生，批471），或周程失活/最新 run
-#       未收口/取数失败（批570）
+#       未收口/取数失败（批570）、发布面未收口/取消/无 run/取数失败（批571）
 #
 # 为什么"上一头仍在跑"也报 2：纯文档提交被 paths-ignore 跳过时本地头没有 run，
 # 而上一头的平台腿可能还没跑完——只看本地头会把"未定"读成绿（2026-11-27 批172
@@ -38,6 +40,7 @@ set -u
 ci_dir="$(cd "$(dirname "$0")" && pwd)"
 verdict_py="$ci_dir/lib/ci_verdict.py"
 sched_py="$ci_dir/lib/ci_sched.py"
+release_py="$ci_dir/lib/ci_release.py"
 repo_root=$(cd "$ci_dir/../.." && pwd)
 # 周程宽限：两倍周期间隔（周一 cron + 实测 5–6h 调度延迟）；入册日也按此宽限，
 # 防"刚入册还没到第一个周期"误报（批421）。
@@ -237,10 +240,10 @@ rr3_on_exit() {
   exit "$mapped"
 }
 
-# 周程判据与漂红判据的合流（批570）：ci_sched 的 3 = 最新周程 run 真红（确证红），
-# 1/2 = 失活/未收口/取数失败（未定）。红比未定更具体：周程红一律提到 1；其余只把
-# 0 提到 2，不覆盖已有结论。纯函数，自检直接调。
-rr3_sched_merge() { # <当前 rc> <周程 rc>
+# 辅助判据与漂红判据的合流（批570 周程；批571 发布面共用）：辅助判据的 3 = 最新
+# run 真红（确证红），1/2 = 失活/未收口/取数失败（未定）。红比未定更具体：辅助红
+# 一律提到 1；其余只把 0 提到 2，不覆盖已有结论。纯函数，自检直接调。
+rr3_aux_merge() { # <当前 rc> <辅助判据 rc>
   if [ "$2" -eq 3 ]; then
     printf 1
   elif [ "$1" -ne 0 ]; then
@@ -424,7 +427,22 @@ if build_sched_spec "$sched_spec"; then
 else
   sched_rc=2
 fi
-rc=$(rr3_sched_merge "$rc" "$sched_rc")
+rc=$(rr3_aux_merge "$rc" "$sched_rc")
+# 发布面（批571）：publish 只由 v* 标签 / main / 手动触发，分支窗口永远看不到它；
+# 最近一条的结论必须有人判，否则标签构建红会静默留在 ghcr 之外（release-anon 只
+# 验证已发布制品可匿名回读，旧标签仍可读）。不做缓存：发布面时间敏感，刚打标签
+# 就要看到在跑/红。取数走软面：取不到只让发布面未定，不吞掉已算出的其余结论。
+rel_rc=0
+if fetch_runs_soft \
+  "https://api.github.com/repos/${repo}/actions/workflows/publish.yml/runs?per_page=1" \
+  "$tmpd/publish.json"; then
+  python3 "$release_py" "$tmpd/publish.json" || rel_rc=$?
+else
+  printf 'NOTE  发布面 publish 取数失败（%s）——未定，不冒充绿\n' \
+    "${rr3_fetch_err:-未知}"
+  rel_rc=2
+fi
+rc=$(rr3_aux_merge "$rc" "$rel_rc")
 # 逐头覆盖缺口（批536）：半覆盖不得读成绿——某条每拍腿的最新 run 仍停在旧头，而自
 # 该头以来的改动含非文档文件（paths-ignore 不应跳过它），说明本地头在这一条上没有
 # 结论。解释文案按缺口族分开渲染（批549：buildroot 是白名单触发面，不能套文档
