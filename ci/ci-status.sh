@@ -208,15 +208,19 @@ st_jobs_cases() { # <夹具目录>
   st_classify 全绿作业判无可判 1 "$d/jobs-clean.json"
 }
 
-# 五芯片具名腿（批479）：五条齐 → 0；缺一 → 2 并点名。run 绿只证明跑过的都绿。
+# 五芯片具名腿（批479）：五条齐 → 0；缺一条 → 2 并点名。run 绿只证明跑过的都绿。
+# 腿在列表里但 skipped（job 级 `if:` 为假）与腿不在列表同等看待：都是没执行。
 st_chips_cases() { # <夹具目录>
   local d=$1
   printf '{"jobs":[{"name":"cross / 英特尔 / AMD（x86_64）"},{"name":"cross / 瑞芯微（RK3566/RK3588）"},{"name":"cross / 进迭时空（SpacemiT K1/K3）"},{"name":"esp32-gates / ESP32（classic）"},{"name":"esp32-gates / ESP32-S3"},{"name":"host-macos"}]}' \
     >"$d/jobs-chips.json"
   printf '{"jobs":[{"name":"cross / 英特尔 / AMD（x86_64）"},{"name":"cross / 瑞芯微（RK3566/RK3588）"},{"name":"esp32-gates / ESP32（classic）"},{"name":"esp32-gates / ESP32-S3"}]}' \
     >"$d/jobs-chips-miss.json"
+  printf '{"jobs":[{"name":"cross / 英特尔 / AMD（x86_64）","conclusion":"success"},{"name":"cross / 瑞芯微（RK3566/RK3588）","conclusion":"success"},{"name":"cross / 进迭时空（SpacemiT K1/K3）","conclusion":"skipped"},{"name":"esp32-gates / ESP32（classic）","conclusion":"success"},{"name":"esp32-gates / ESP32-S3","conclusion":"success"}]}' \
+    >"$d/jobs-chips-skip.json"
   st_chip 五芯片具名腿齐 0 "$d/jobs-chips.json"
   st_chip 五芯片缺一条判未定 2 "$d/jobs-chips-miss.json"
+  st_chip 五芯片腿被条件跳过判未定 2 "$d/jobs-chips-skip.json"
 }
 
 self_test() {

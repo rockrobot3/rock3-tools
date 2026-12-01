@@ -32,8 +32,10 @@
 --classify（批471）把"红 run 的作业响应"分成真失败 / 仅取消两类：只有取消时
 覆盖未发生，巡检计未定（rc=2）而不是红。--chip-legs / --latest-id（批479）补
 "五芯片具名腿实际执行"面：run 绿只证明跑过的都绿，这两条证明该跑的腿确实在
-jobs 里；取数由 ci-status 的 `--chips` opt-in，不增加稳态请求。三者都只是判据，
-取数留在 ci-status.sh，且仅在 rc=1 时触发（匿名限额只在红时花）。
+jobs 里跑过——缺腿（不在列表）与 skipped（在列表但条件跳过）都算没跑，巡检
+计未定。取数由 ci-status 默认触发（`--no-chips` 仅在限额应急时跳过）。三组
+判据都住本模块，取数留在 ci-status.sh，作业级取数只在 rc=1 时触发（匿名限额
+只在红时花）。
 """
 
 import json
@@ -181,20 +183,26 @@ def classify_jobs(doc):
 
 
 def chip_legs(doc):
-    """jobs 响应 → (已见腿, 缺失腿)；按显示名前缀配对（五芯片缺一即缺失）。
+    """jobs 响应 → (已见腿, [(缺失腿, 原因)])；原因 ∈ {MISSING, SKIPPED}。
 
-    run 结论绿只说明"跑过的都绿"，不说明"该跑的都跑了"——腿被 `if:` 或改名
-    静默跳过时，platforms 仍可 success。本判据补的是覆盖面（批479）。
+    run 结论绿只说明"跑过的都绿"，不说明"该跑的都跑了"——腿被矩阵裁剪或改名
+    时 jobs 里没有它（MISSING）；job 级 `if:` 为假时它存在但 conclusion=skipped
+    （SKIPPED），两者都没执行。在跑（conclusion 为空）算已见：由 run verdict
+    负责"未跑完"，本判据只管"有没有这条腿"（批479）。
     """
     if "jobs" not in doc:
         raise ValueError(doc.get("message", "缺 jobs"))
-    names = [job.get("name") or "" for job in doc.get("jobs", [])]
+    jobs = doc.get("jobs", [])
     seen, missing = [], []
     for leg in CHIP_LEGS:
-        if any(n.startswith(leg) for n in names):
-            seen.append(leg)
+        concs = [j.get("conclusion") for j in jobs
+                 if (j.get("name") or "").startswith(leg)]
+        if not concs:
+            missing.append((leg, "MISSING"))
+        elif all(c == "skipped" for c in concs):
+            missing.append((leg, "SKIPPED"))
         else:
-            missing.append(leg)
+            seen.append(leg)
     return seen, missing
 
 
@@ -262,8 +270,8 @@ def main():
             print(f"ci-status: 作业响应不可解析（{e}）", file=sys.stderr)
             return 2
         print(f"五芯片具名腿 {len(seen)}/{len(CHIP_LEGS)}")
-        for leg in missing:
-            print(f"MISSING  {leg}")
+        for leg, why in missing:
+            print(f"{why}  {leg}")
         return 0 if not missing else 2
     if len(sys.argv) != 3:
         print("用法: ci_verdict.py <runs.json> <本地头 sha|空> | --merge <runs.json>... "

@@ -146,7 +146,7 @@ CI 单一事实源在 [`.github/workflows/`](../../.github/workflows)（gate / p
 （gate/integration/platforms/buildroot）若不在窗口里，再按 workflow 各补一条
 `per_page=1`；合并后交给判据（[lib/ci_verdict.py](lib/ci_verdict.py) 的 `--merge`，
 `--self-test` 不触网：判据六例 ＋ 合并/清单各一 ＋ 作业点名四 ＋ 红 run 分类三 ＋
-五芯片覆盖二 ＋ 周程六（共 24 例），含"两文件
+五芯片覆盖三 ＋ 周程六（共 25 例），含"两文件
 合并后仍判红"的跨 workflow 回归钉与"清单与仓内 workflow 集合相等"自守）：任一最新一条
 `failure` / `timed_out` /
 `action_required` / `stale` 退出 1（作业级取数证实其中有真失败作业）；任一最新一条
@@ -177,7 +177,9 @@ CI 单一事实源在 [`.github/workflows/`](../../.github/workflows)（gate / p
 （`cross / 英特尔 / AMD`、`cross / 瑞芯微`、`cross / 进迭时空`、
 `esp32-gates / ESP32（classic）`、`esp32-gates / ESP32-S3`，判据在
 `ci_verdict.chip_legs`）：齐则打印 `CHIPS  五芯片具名腿 5/5`，缺一条打印
-`MISSING  <腿>` 并计未定（rc=2）——覆盖缺失既不是绿也不是产品红；取数失败或
+`MISSING  <腿>`（不在 jobs 列表）或 `SKIPPED  <腿>`（在列表但 `conclusion=skipped`，
+job 级条件跳过）并计未定（rc=2）——两种都是"没执行"；覆盖缺失既不是绿也不是
+产品红；取数失败或
 本分支未见 platforms run 同样计未定，绝不读成绿。默认开而非 opt-in：默认关的门
 等于不存在，本仓已有"加了检查但从不生效"的病形。
 
