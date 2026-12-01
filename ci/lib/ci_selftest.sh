@@ -261,6 +261,7 @@ self_test() {
   st_exit_cases
   st_fetch_soft_cases "$d"
   st_fetch_hard_cases "$d"
+  st_runs_ok_cases "$d"
   st_slow_cases "$d"
   # 周程活性判据自检（批421）：只喂夹具、不触网。
   python3 "$sched_py" --self-test || st_fail=1
@@ -361,6 +362,26 @@ st_fetch_hard_cases() { # <夹具目录>
   else
     printf 'FAIL  self-test/硬取数200放行（rc=%s 输出：%s）\n' "$rc" "$out"
     st_fail=1
+  fi
+}
+
+# runs 响应形状校验（批552）：限流错误体不得当缓存（一次限流会被固化 30 分钟）；
+# 合法形状（含空列表）放行。纯函数，不触网。
+st_runs_ok_cases() { # <夹具目录>
+  local d=$1
+  printf '{"workflow_runs":[]}' >"$d/runs-ok.json"
+  printf '{"message":"API rate limit exceeded for 1.2.3.4."}' >"$d/runs-err.json"
+  if rr3_runs_ok "$d/runs-ok.json"; then
+    printf 'PASS  self-test/runs形状合法放行\n'
+  else
+    printf 'FAIL  self-test/runs形状合法放行\n'
+    st_fail=1
+  fi
+  if rr3_runs_ok "$d/runs-err.json"; then
+    printf 'FAIL  self-test/runs错误体拒收\n'
+    st_fail=1
+  else
+    printf 'PASS  self-test/runs错误体拒收\n'
   fi
 }
 

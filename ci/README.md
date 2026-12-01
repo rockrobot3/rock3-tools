@@ -259,9 +259,11 @@ platforms run 不在本地头时，`CHIPS` 行尾注 `（最新 run 在旧头 �
 `git log --diff-filter=A` 为锚），锚龄超过 `STALE_DAYS=14`（两倍周期间隔，含实测
 5–6 小时调度延迟）即判失活、退出 2。周程以"天"为尺度，取数结果落
 `$TMPDIR/rr3-ci-sched/` 缓存 30 分钟（批423：每拍重取是白烧匿名限额，实测巡检
-与人工 curl 叠加会把 60 次/小时打满）；缓存键含 repo。`schedule` 探测打空按
-fail-closed 退出 2。自检六例（边界 14 天放行、15 天失活、无 run 新入册放行、
-无锚点 fail-closed）随 `--self-test` 进 gate scripts 步。
+与人工 curl 叠加会把 60 次/小时打满）；缓存键含 repo。缓存与写入都先验形
+（含 `workflow_runs` 列表，批552）：限流错误体不进缓存，坏缓存当场丢弃重取——
+否则一次限流会被固化半小时，配额恢复后仍每拍报"周程取数失败"。`schedule` 探测
+打空按 fail-closed 退出 2。自检六例（边界 14 天放行、15 天失活、无 run 新入册
+放行、无锚点 fail-closed）随 `--self-test` 进 gate scripts 步。
 
 **为什么不是"取最近 N 条再按名分组"**（2026-11-30 批399 根因）：每拍推送产生
 gate/integration/platforms 三条 run，连续几次推送就会把小时级的 buildroot run 挤出

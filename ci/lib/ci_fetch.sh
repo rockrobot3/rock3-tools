@@ -61,6 +61,17 @@ rate_note() { # <响应头文件>
   return 0
 }
 
+# runs 响应形状校验（批552）：缓存与取数结果必须含 `workflow_runs` 列表。限流时
+# GitHub 仍可能回 200/403 的错误体（`{"message":"API rate limit exceeded"}`），
+# 旧实现在此写缓存——一次限流被固化 30 分钟，后续每拍都判"周程取数失败"，即使
+# 配额早已恢复。形状不对即不写缓存，坏缓存当场删掉。
+rr3_runs_ok() { # <json>；0 = 含 workflow_runs 列表
+  python3 -c 'import json, sys
+with open(sys.argv[1], encoding="utf-8") as f:
+    d = json.load(f)
+sys.exit(0 if isinstance(d.get("workflow_runs"), list) else 1)' "$1" 2>/dev/null
+}
+
 # 周程活性取数（批421）：已在窗口/已按门禁补取的复用，其余按 workflow 补一条
 # （schedule 一律在默认分支上跑，不带 branch 过滤）。
 build_sched_spec() { # <out>
@@ -77,7 +88,8 @@ build_sched_spec() { # <out>
     cf="$sched_cache/${repo//\//_}-${name}.json"
     if [ ! -f "$f" ]; then
       if [ -f "$cf" ] && [ "$(python3 -c 'import os,sys,time
-print(int(time.time()-os.path.getmtime(sys.argv[1])))' "$cf")" -lt "$SCHED_TTL" ]; then
+print(int(time.time()-os.path.getmtime(sys.argv[1])))' "$cf")" -lt "$SCHED_TTL" ] \
+        && rr3_runs_ok "$cf"; then
         cp "$cf" "$f"
       else
         fetch_json \
@@ -85,8 +97,11 @@ print(int(time.time()-os.path.getmtime(sys.argv[1])))' "$cf")" -lt "$SCHED_TTL" 
           "$f" "${name}周程"
         # 缓存落盘靠 rename 原子替换（批425）：直接 cp 到目标时，写入中断会留下
         # 半截 JSON，下一拍读缓存即"响应不可解析"——缓存设施不该制造新的未定。
-        if cp "$f" "$cf.tmp" 2>/dev/null; then
+        # 写前先验形（批552）：错误体不进缓存，坏缓存同时清掉。
+        if rr3_runs_ok "$f" && cp "$f" "$cf.tmp" 2>/dev/null; then
           mv "$cf.tmp" "$cf" 2>/dev/null || true
+        else
+          rm -f "$cf"
         fi
       fi
     fi
