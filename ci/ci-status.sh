@@ -15,7 +15,7 @@
 #   0 = 各 workflow 最新一条均 success（cancelled 不落在本地头不算红：由下一拍
 #       覆盖），且各周程 workflow 的锚龄在宽限内
 #   1 = 任一最新一条 failure / timed_out / action_required / stale，且作业级取数
-#       证实其中有真失败作业
+#       证实其中有真失败作业（脚本自身崩溃不算：统一收尾把异常 1 映射为 2，批542）
 #   2 = 任一最新一条仍在跑、本地头没有任何 run、某条每拍腿缺本地头的 run（COVER，
 #       批536：自该腿最新头以来的改动含非文档文件，paths-ignore 不应跳过）、本地头
 #       最新一条被取消（取消不是结论，必须由后续推送补覆盖）、红 run 的作业全是
@@ -168,6 +168,29 @@ rr3_cover_gaps() { # <merged.json>
   [ -z "$rr3_gaps" ]
 }
 
+# 异常退出映射（批542）：巡检的 rc=1 只该表示"确证红"。脚本自身崩掉（`set -u`
+# 报未绑定变量、子命令异常等）也会以 1 退出——那会被读成漂红、误导归因（批537
+# 的 hdr 遮蔽实测过一次）。判据：收口标志未置位且原码为 1 → 2（未定）；其余原码
+# 原样。纯函数，自检直接调。
+rr3_exit_code() { # <收口标志 0/1> <原退出码>
+  if [ "$1" -eq 0 ] && [ "$2" -eq 1 ]; then
+    printf 2
+  else
+    printf '%s' "$2"
+  fi
+}
+
+# EXIT/INT/TERM 统一收尾：清临时目录 → 必要时把异常 1 映射为未定 → 以映射码退出。
+rr3_on_exit() {
+  local rc=$? mapped
+  [ -n "${tmpd:-}" ] && rm -rf "$tmpd"
+  mapped=$(rr3_exit_code "${rr3_ok:-0}" "$rc")
+  if [ "$mapped" != "$rc" ]; then
+    printf 'ci-status: 巡检脚本异常退出（原码 %s 不是判据结论），按未定计——原因见上方 stderr\n' "$rc" >&2
+  fi
+  exit "$mapped"
+}
+
 branch="dev/hubs-01"
 repo="rockrobot3/rockrobot3"
 # 五芯片具名腿校验默认开（批479）：默认关的门等于不存在——本仓已有"加了检查但
@@ -193,8 +216,9 @@ if [ -n "${GITHUB_TOKEN:-}" ]; then
   hdr+=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
 fi
 
+rr3_ok=0
 tmpd=$(mktemp -d "${TMPDIR:-/tmp}/rr3-ci-runs.XXXXXX")
-trap 'rm -rf "$tmpd"' EXIT INT TERM
+trap rr3_on_exit EXIT INT TERM
 window="$tmpd/window.json"
 fetch_json "https://api.github.com/repos/${repo}/actions/runs?branch=${enc}&per_page=20" \
   "$window" window "$tmpd/window.hdr"
@@ -383,4 +407,5 @@ if ! rr3_cover_gaps "$merged"; then
     "${qlocal:0:7}" "${rr3_gaps# }"
   [ "$rc" -eq 0 ] && rc=2
 fi
+rr3_ok=1
 exit "$rc"

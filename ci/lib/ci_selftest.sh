@@ -334,6 +334,7 @@ self_test() {
   st_chips_cases "$d"
   st_rate_cases "$d"
   st_retry_cases "$d"
+  st_exit_cases
   st_slow_cases "$d"
   # 周程活性判据自检（批421）：只喂夹具、不触网。
   python3 "$sched_py" --self-test || st_fail=1
@@ -370,6 +371,25 @@ st_retry_cases() { # <夹具目录>
   else
     printf 'PASS  self-test/补取记忆过期\n'
   fi
+}
+
+# 异常退出映射（批542）：巡检 rc=1 只该是"确证红"；脚本自身崩溃的 1 必须按未定。
+st_exit_map() { # 名称 收口标志 原码 期望
+  local got
+  got=$(rr3_exit_code "$2" "$3")
+  if [ "$got" = "$4" ]; then
+    printf 'PASS  self-test/%s\n' "$1"
+  else
+    printf 'FAIL  self-test/%s（期望 %s 实得 "%s"）\n' "$1" "$4" "$got"
+    st_fail=1
+  fi
+}
+
+st_exit_cases() {
+  st_exit_map 异常退出1按未定 0 1 2
+  st_exit_map 判据红保持红 1 1 1
+  st_exit_map 正常绿保持绿 1 0 0
+  st_exit_map 未定2原样 0 2 2
 }
 
 # 最慢腿耗时（批486）：起止齐全的取最长；在跑（缺 completed_at）不参与——否则
