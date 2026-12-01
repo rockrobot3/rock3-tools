@@ -93,10 +93,28 @@ GATE_STEPS = {
     "alsa": ["-p rr-hal --features alsa"],
     "ota-bundle": ["tools/deploy/ota-bundle.sh"],
     "scripts": [
+        # 逐件自检入口（批491 补全）：原先只钉四个主审计，其余自检被删后 job 依旧
+        # 绿——删一条 `--self-test` 步骤 = 该判据件从此无人守，与本清单目的相反。
+        # 新增判据自检须同批登记（README 台账同纪律）。
         "tools/ci/audit/workflows_audit.py",
         "tools/ci/audit/metrics.py",
         "tools/ci/audit/release_sets.py",
         "tools/ci/audit/gate_steps_audit.py",
+        "tools/ci/audit/unsafe_audit.py",
+        "tools/ci/audit/baselines_audit.py",
+        "tools/ci/audit/commit_msg_audit.py",
+        "tools/ci/audit/path_scan.py",
+        "tools/ci/audit/lockio_audit.py",
+        "tools/ci/audit/cargo_deps.py",
+        "tools/ci/lib/skip.sh",
+        "tools/ci/lib/release-tag.sh",
+        "tools/ci/lib/release-verify.sh",
+        "tools/ci/lib/log-digest.sh",
+        "tools/ci/ci-status.sh",
+        "tools/ci/platform/docs_gate_selftest.sh",
+        "tools/ci/platform/bundle-contract.sh",
+        "tools/ci/platform/manifest-platforms.py",
+        "base/os/buildroot/board/radxa-zero3/rrd-supervise.sh",
     ],
 }
 # 覆盖率观测面（批293）：两个 job 的产物靠 upload-artifact 落地，而该 action 默认

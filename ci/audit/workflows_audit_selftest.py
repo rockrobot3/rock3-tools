@@ -328,6 +328,9 @@ def self_test():
     # 镜像面准入 job 未钉反例（批490）：buildroot 夹具只有 release，scope 缺席——
     # scope 是"漏 marker 必红"的唯一执法点，删掉它必须被结构审计点名。
     cases.append(("buildroot 缺 scope 被抓", any("缺 job scope" in b for b in bad)))
+    # 自检步骤被删反例（批491）：bad5 的 scripts 只跑四个主审计，缺 ci-status 等
+    # 逐件自检——扩表后必须被点名（删一条 --self-test 步骤 = 判据件无人守）。
+    cases.append(("自检步骤被删被抓", any("缺判据入口 tools/ci/ci-status.sh" in b for b in bad5)))
     for name, ok in cases:
         print(("PASS  " if ok else "FAIL  ") + name)
     return 0 if all(ok for _, ok in cases) else 1
