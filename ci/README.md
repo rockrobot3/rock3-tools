@@ -75,6 +75,7 @@
 | 门禁步骤清单 | `audit/gate_steps_audit.py` | 批437：清单追加 `⑳ zz` → 第 32 步缺失 |
 | 漂红巡检 | `ci-status.sh` ＋ `lib/ci_verdict.py` | 批440：真红 run `46409385131` 点名 2 个 job 与失败步骤；批466：真取消作业（run `46479246006` 的 `host-macos`，runner 未获取）点名并标因；批471：真取消 run `46507810837` 分类 rc=2（仅取消作业计未定、打印"覆盖未发生"）；批479：真实 platforms run 逐腿配名打印 `CHIPS  五芯片具名腿 5/5`（缺腿夹具自检 rc=2）；批484：真实巡检打印 `RATE  剩余 12/60（匿名）`，自检两例（头缺失明说未知）；批486：真实巡检打印 `SLOW  最慢腿 esp32-gates / ESP32（classic）  19.1 min`（取数同 jobs 响应），自检两例（取最长/在跑不参与），自检条数以输出为准 |
 | 质量度量 | `audit/metrics.py` | 批426：60 行长函数与新增 unwrap 当场红 |
+| 稳态实时性门 | `audit/ci_steady.py`（`--summary` 由 `sim-chain.sh` 在 job 内调用） | 批487：稳态段开启而日志无「稳态摘要：」行 → `::error title=sim-chain 实时性::…判据前件缺失（fail-closed）`；`RR3_SIM_HOLD_MS=0` 只打印 `SKIP` 不判（显式关闭 ≠ 静默失效） |
 | ⑤ 文档门 | `steps/5.sh` | 批442：`docs/status.md` 写断链 → `断链 docs/status.md -> nope-442.md`、fail=1；批445：代码块/行内代码里的字面链接不误报（自检十例） |
 | unsafe 注释审计 | `audit/unsafe_audit.py` | 批442：临时未注释 `unsafe` → `1 > 基线 0` 并点名 file:line |
 | 基线只降不升 | `audit/baselines_audit.py` | 批442：`hard_500 0 → 5` → `FAIL …（只降不升）`、rc=1 |
@@ -112,7 +113,10 @@ check-run、读 annotations 打出一行稳态摘要（since / 续命峰值 / �
 慢写 / 落盘峰值 / `boot_max`）；`--assert` 按定稿阈值判该摘要（缺键/越界退 3），
 `--summary` 判本地摘要文件（`sim-chain.sh` 在 job 内用它做硬门，不依赖注解上传时序）。
 job 日志匿名 403，注解是唯一无需凭据的取数通道；**取不到数值即非 0 退出**——不拿
-"没查到"当"健康"。
+"没查到"当"健康"。同一纪律在 job 内（批487）：`sim-chain.sh` 的实时性硬门只在
+`RR3_SIM_HOLD_MS=0`（显式关闭稳态段）时打印 `SKIP` 并跳过；**稳态段开启而日志无
+「稳态摘要：」行即红**（fail-closed）——旧实现按"摘要为空就跳过"，摘要一旦因 sim
+改动或输出截断消失，整道实时性门静默变绿。
 
 **每步跑多少条测试不在本文件登记**：唯一落点是
 [`docs/process/conventions.md`](../../docs/process/conventions.md) §2（含两平台条数为何不等的

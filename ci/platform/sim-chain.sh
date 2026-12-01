@@ -62,8 +62,16 @@ fi
 # 上传时序）。越界即红：since/peak ≤300ms（心跳 200ms 的 1.5×）、冷启动 ≤500ms、
 # fd/wr/slow=0；log_max_us 只观测不判（共享 runner 落盘峰值长尾，slow 计数已按
 # 50ms 慢写线执法）。
-# 关闭稳态段（RR3_SIM_HOLD_MS=0）时无摘要，显式跳过——不把"没测"伪装成"健康"。
-if [ -n "$summary" ]; then
+# 关闭稳态段（RR3_SIM_HOLD_MS=0）时无摘要，显式跳过并点名；**其余情况摘要缺失
+# 即红**（批487 fail-closed）：sim 该打印「稳态摘要：」却没打印 = 实时性判据的
+# 前件缺失——旧实现直接 `if [ -n "$summary" ]` 跳过，摘要一旦因 sim 改动或输出
+# 截断而消失，整道实时性门静默变绿（"没测"伪装成"健康"），正是本门最该防的形态。
+if [ "$hold_ms" = "0" ]; then
+        echo "SKIP  稳态段显式关闭（RR3_SIM_HOLD_MS=0）——实时性门不执行"
+elif [ -z "$summary" ]; then
+        echo "::error title=sim-chain 实时性::稳态段已开启（hold=${hold_ms}ms）但日志无「稳态摘要：」行——实时性判据前件缺失（fail-closed）"
+        exit 1
+else
         # 失败注解必须带越界明细：job 日志匿名 403，注解是唯一公开取数面——只写
         # 通用阈值等于把"到底哪项超了、超到多少"留在不可读的日志里。多行会被
         # 拆条并只留前 10 条，故明细压成单行（换行 → 分号）。
