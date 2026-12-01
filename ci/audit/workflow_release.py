@@ -7,7 +7,7 @@
 
 import re
 
-from workflow_common import jobs_of
+from workflow_common import jobs_of, live_needle
 from workflow_graph import needs_of
 
 # 发布运行面十件（rrd + 六模块 + 三工具）：镜像根按名装这十件，少编任何一件
@@ -20,18 +20,25 @@ PUBLISH_TOOLS = (
 )
 
 
-def runtime_problems(joined, rel):
-    """发布构建清单：rrd + 六模块 + 三工具逐名在场。"""
+def runtime_problems(block, rel):
+    """发布构建清单：rrd + 六模块 + 三工具逐名在场（活行口径，批541）。"""
     bad = []
-    if "-p rrd" not in joined:
+    if not live_needle(block, "-p rrd"):
         bad.append(f"{rel} build 缺 -p rrd（运行面十件之一）")
-    m = re.search(r"for m in ([\w ]+); do", joined)
+    # 模块环从活行解析：注释掉的 for 行不算模块在场，seen 为空会逐名报缺。
+    m = None
+    for line in block:
+        if line.lstrip().startswith("#"):
+            continue
+        m = re.search(r"for m in ([\w ]+); do", line)
+        if m:
+            break
     seen = set(m.group(1).split()) if m else set()
     for mod in PUBLISH_MODULES:
         if mod not in seen:
             bad.append(f"{rel} build 运行面缺模块 {mod}（六模块清单被削）")
     for path in PUBLISH_TOOLS:
-        if path not in joined:
+        if not live_needle(block, path):
             bad.append(f"{rel} build 缺 {path}（运行面工具件被削）")
     return bad
 
@@ -61,7 +68,6 @@ def release_problems(text, rel):
 
 def build_problems(block, rel):
     """原生双架构腿：amd64/arm64 矩阵 + 装机面两段冒烟 + 运行面十件。"""
-    joined = "\n".join(block)
     bad = []
     for needle in (
         "arch: amd64",
@@ -70,22 +76,23 @@ def build_problems(block, rel):
         "platform: linux/arm64",
         "ubuntu-24.04-arm",
     ):
-        if needle not in joined:
+        if not live_needle(block, needle):
             bad.append(f"{rel} build 矩阵缺 {needle}（原生发布腿缩水）")
     for needle in ("stage-image.sh", "image-smoke.sh file", "image-smoke.sh run"):
-        if needle not in joined:
+        if not live_needle(block, needle):
             bad.append(f"{rel} build 缺 {needle}（发布镜像未按装机面验证）")
-    bad.extend(runtime_problems(joined, rel))
+    bad.extend(runtime_problems(block, rel))
     return bad
 
 
 def riscv_problems(block, rel):
     """riscv 腿：构建路径单点复用 + 推送机制二选一（判据是"必须真推送"）。"""
-    joined = "\n".join(block)
     bad = []
-    if "build-riscv-image.sh" not in joined:
+    if not live_needle(block, "build-riscv-image.sh"):
         bad.append(f"{rel} build-riscv64 未复用 build-riscv-image.sh（发布路径分叉）")
-    if "docker push" not in joined and "build-riscv-image.sh --push" not in joined:
+    if not live_needle(block, "docker push") and not live_needle(
+        block, "build-riscv-image.sh --push"
+    ):
         bad.append(f"{rel} build-riscv64 未推送（需 docker push 或 build-riscv-image.sh --push）")
     return bad
 
@@ -96,11 +103,10 @@ def merge_problems(block, rel):
     for dep in ("build", "build-riscv64"):
         if dep not in needs_of(block):
             bad.append(f"{rel} merge.needs 缺 {dep}（少一条腿就合并 = 少架构发布）")
-    joined = "\n".join(block)
     for arch in ("amd64", "arm64", "riscv64"):
-        if f"-{arch}" not in joined:
+        if not live_needle(block, f"-{arch}"):
             bad.append(f"{rel} merge 未合并 {arch} 单架构镜像")
-    if "image-smoke.sh file" not in joined:
+    if not live_needle(block, "image-smoke.sh file"):
         bad.append(f"{rel} merge 缺 image-smoke（合并清单未验证可拉取）")
     return bad
 
@@ -109,13 +115,13 @@ def firmware_problems(block, rel):
     """固件腿：双芯片档、ghcr 托管与资产集（双 ELF/bootloader/分区表/说明/sha256）。"""
     joined = "\n".join(block)
     bad = []
-    if "rockrobot3-firmware" not in joined:
+    if not live_needle(block, "rockrobot3-firmware"):
         bad.append(f"{rel} firmware 未推 rockrobot3-firmware（正式制品必须进 ghcr）")
     if not re.search(r"^\s+packages:\s*write\s*$", joined, re.M):
         bad.append(f"{rel} firmware 缺 packages: write（无法推 ghcr）")
-    if "xtensa-esp32s3-espidf" not in joined:
+    if not live_needle(block, "xtensa-esp32s3-espidf"):
         bad.append(f"{rel} firmware 未构建 S3 目标（双芯片覆盖缺失）")
-    if "MCU=esp32s3" not in joined or "--features esp32s3" not in joined:
+    if not live_needle(block, "MCU=esp32s3") or not live_needle(block, "--features esp32s3"):
         bad.append(f"{rel} firmware S3 档缺 MCU/feature（芯片档漂移）")
     # 资产契约（2026-11-22）：ELF 不内嵌 bootloader/分区表，espflash 自带的引导
     # 镜像与 app 的 IDF 版本不保证一致——发布集缺一即红。
@@ -128,7 +134,7 @@ def firmware_problems(block, rel):
         "FLASHING.md",
         "firmware-sha256.txt",
     ):
-        if asset not in joined:
+        if not live_needle(block, asset):
             bad.append(f"{rel} firmware 资产缺 {asset}（发布集不完整）")
     return bad
 
@@ -137,10 +143,10 @@ def verify_problems(block, rel):
     """齐套巡检腿（批179）：总账必须覆盖本流水线三类，且等三条产出腿都完成。"""
     joined = "\n".join(block)
     bad = []
-    if "release-verify.sh" not in joined:
+    if not live_needle(block, "release-verify.sh"):
         bad.append(f"{rel} release-verify 未复用 tools/ci/lib/release-verify.sh（判据分叉）")
     for cls in ("image", "firmware", "distro"):
-        if cls not in joined:
+        if not live_needle(block, cls):
             bad.append(f"{rel} release-verify 类别缺 {cls}（本流水线产出未进总账）")
     for dep in ("merge", "firmware", "distro-bundle"):
         if dep not in needs_of(block):
@@ -155,19 +161,19 @@ def distro_problems(block, rel):
     joined = "\n".join(block)
     bad = []
     for needle in ("pack-bundle.sh", "bundle-contract.sh"):
-        if needle not in joined:
+        if not live_needle(block, needle):
             bad.append(f"{rel} distro-bundle 缺 {needle}（发布包未按 A10 契约验证）")
-    if "rockrobot3-distro" not in joined:
+    if not live_needle(block, "rockrobot3-distro"):
         bad.append(f"{rel} distro-bundle 未推 rockrobot3-distro（正式制品必须进 ghcr）")
-    if "oras push" not in joined:
+    if not live_needle(block, "oras push"):
         bad.append(f"{rel} distro-bundle 缺 oras push（ghcr 制品未发布）")
-    if "distro-sha256.txt" not in joined:
+    if not live_needle(block, "distro-sha256.txt"):
         bad.append(f"{rel} distro-bundle 缺 sha256 清单（release 资产不完整）")
     if not re.search(r"^\s+packages:\s*write\s*$", joined, re.M):
         bad.append(f"{rel} distro-bundle 缺 packages: write（无法推 ghcr）")
     if not re.search(r"^\s+contents:\s*write\s*$", joined, re.M):
         bad.append(f"{rel} distro-bundle 缺 contents: write（无法传 release 资产）")
-    if "startsWith(github.ref, 'refs/tags/v')" not in joined:
+    if not live_needle(block, "startsWith(github.ref, 'refs/tags/v')"):
         bad.append(f"{rel} distro-bundle 必须 tag 门（v* 才发布）")
     return bad
 
@@ -215,7 +221,7 @@ GHCR_ARTIFACTS = {
 # 镜像面三条 job 的判据入口（批492）：job 名 → 必须出现的命令片段。
 # 为什么需要：`image` 把 `buildroot-image-check.sh` 换成 `echo` 时，job 名、超时、
 # paths 与镜像面三源判等全都不动——镜像照样"构建成功"而内容断言消失。needle 带
-# `bash ` 前缀与参数，避免被同 job 内的注释文字命中（注释里也提这些脚本名）。
+# `bash ` 前缀与参数锚到命令形状；注释行由 `live_needle` 统一排除（批541）。
 BUILDROOT_STEPS = {
     "scope": ("buildroot-scope.sh --self-test", "buildroot-scope.sh --base"),
     "image": ("bash tools/ci/platform/buildroot-image-check.sh",),
@@ -233,9 +239,8 @@ def buildroot_steps_problems(text, rel):
         return []
     bad = []
     for name, block in jobs_of(text):
-        joined = "\n".join(block)
         for needle in BUILDROOT_STEPS.get(name, ()):
-            if needle not in joined:
+            if not live_needle(block, needle):
                 bad.append(f"{rel} job {name} 缺判据入口 {needle}（镜像面覆盖静默消失）")
     return bad
 
@@ -245,13 +250,14 @@ def anon_problems(text, rel):
     if rel.name != "release-anon.yml":
         return []
     bad = []
-    if "release-verify.sh" not in text:
+    lines = text.splitlines()
+    if not live_needle(lines, "release-verify.sh"):
         bad.append(f"{rel} 未复用 tools/ci/lib/release-verify.sh（判据分叉）")
-    if "--with-signature" not in text:
+    if not live_needle(lines, "--with-signature"):
         bad.append(f"{rel} 缺 --with-signature（签名面无人验证）")
-    if "--classes image,firmware" not in text:
+    if not live_needle(lines, "--classes image,firmware"):
         bad.append(f"{rel} 类别必须 image,firmware（正式制品面被削）")
-    if "--tag auto" not in text:
+    if not live_needle(lines, "--tag auto"):
         bad.append(f"{rel} 必须 --tag auto（固定 tag 会随版本推进失真）")
     # 周程触发被删只剩手动：workflow 仍 active、runs 永远 0，最隐蔽的失效形态。
     if not re.search(r"^  schedule:\s*$", text, re.M):
@@ -273,20 +279,20 @@ def release_artifacts_problems(text, rel):
     joined = "\n".join(block)
     bad = []
     for name in names:
-        if name not in joined:
+        if not live_needle(block, name):
             bad.append(f"{rel} job {job} 未推 {name}（正式制品必须进 ghcr）")
         # 标签口径 v<VER>：v0.0.8 首发时此处曾漏 v（推成 0.0.8），发布后才发现——
         # 名字在场不等于标签合规，口径漂移必须由门当场拦。
-        elif f"{name}:v${{VER}}" not in joined:
+        elif not live_needle(block, f"{name}:v${{VER}}"):
             bad.append(f"{rel} job {job} 的 {name} 标签必须 v<VER>（曾漏 v 推成无前缀）")
-    if "oras push" not in joined:
+    if not live_needle(block, "oras push"):
         bad.append(f"{rel} job {job} 缺 oras push（ghcr 制品未发布）")
-    if "release-verify.sh" not in joined:
+    if not live_needle(block, "release-verify.sh"):
         bad.append(f"{rel} job {job} 未接 release-verify.sh（推完无齐套判据）")
     if not re.search(r"^\s+packages:\s*write\s*$", joined, re.M):
         bad.append(f"{rel} job {job} 缺 packages: write（无法推 ghcr）")
-    if "startsWith(github.ref, 'refs/tags/v')" not in joined:
+    if not live_needle(block, "startsWith(github.ref, 'refs/tags/v')"):
         bad.append(f"{rel} job {job} 必须 tag 门（v* 才发布）")
-    if "docker/login-action" not in joined:
+    if not live_needle(block, "docker/login-action"):
         bad.append(f"{rel} job {job} 缺 ghcr 登录步骤")
     return bad

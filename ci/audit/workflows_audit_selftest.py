@@ -4,6 +4,7 @@
 
 import pathlib
 
+from workflow_release import distro_problems
 from workflow_rules import JOB_STEPS, MAX_JOBS, audit, chip_problems, paths_ignore_problems
 
 
@@ -413,6 +414,23 @@ def self_test():
     perr = paths_ignore_problems(trig, pathlib.Path("hosts.yml"))
     cases.append(("注释掉的 paths-ignore 不算跳过面",
                   any("push 触发缺 paths-ignore" in b for b in perr)))
+    # 发布面同一口径（批541）：注释掉的出包步骤不算在场，活行口径已下沉到
+    # workflow_common.live_needle，结构面与发布面共用。
+    blk = [
+        "    runs-on: ubuntu-latest",
+        "    steps:",
+        "      # - run: bash tools/deploy/pack-bundle.sh",
+        "      - run: bash tools/ci/platform/bundle-contract.sh",
+        "      - run: oras push ghcr.io/o/rockrobot3-distro:v${VER}",
+        "      - run: echo rockrobot3-distro distro-sha256.txt",
+        "    permissions:",
+        "      packages: write",
+        "      contents: write",
+        "    if: startsWith(github.ref, 'refs/tags/v')",
+    ]
+    derr = distro_problems(blk, pathlib.Path("publish.yml"))
+    cases.append(("注释掉的发布步骤不算在场",
+                  any("pack-bundle.sh" in b for b in derr)))
     for name, ok in cases:
         print(("PASS  " if ok else "FAIL  ") + name)
     return 0 if all(ok for _, ok in cases) else 1

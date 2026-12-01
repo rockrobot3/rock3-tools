@@ -32,6 +32,12 @@ def has_key(block, key, value=None):
     return False
 
 
+def live_needle(block, needle):
+    """针必须落在**非注释行**上（批540/541）：步骤被 `#` 注释掉时子串仍在文本里，
+    旧实现照样判 PASS——"步骤已死、审计仍绿"。结构面与发布面共用这一份口径。"""
+    return any(needle in line and not line.lstrip().startswith("#") for line in block)
+
+
 def jobs_of(text):
     """返回 [(job 名, 块行)]——jobs: 之后的 2 空格键为 job 边界。"""
     jobs, name, buf = [], None, []

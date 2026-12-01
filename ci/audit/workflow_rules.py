@@ -24,7 +24,7 @@
 import re
 
 import image_scope
-from workflow_common import has_key, jobs_of, step_block, top_block, trigger_block
+from workflow_common import has_key, jobs_of, live_needle, step_block, top_block, trigger_block
 from workflow_graph import graph_problems
 from workflow_release import (
     REQUIRED_JOBS,
@@ -185,12 +185,6 @@ def step_problems(rel, jobs):
     return bad
 
 
-def _live_needle(block, needle):
-    """针必须落在**非注释行**上（批540）：步骤被 `#` 注释掉时子串仍在文本里，旧实现
-    照样判 PASS——"步骤已死、审计仍绿"的盲区。YAML/shell 注释行一律不算在场。"""
-    return any(needle in line and not line.lstrip().startswith("#") for line in block)
-
-
 def paths_ignore_problems(text, rel):
     """integration/platforms/hosts 的 push/PR 必须跳过纯文档（文档门在 gate）。
 
@@ -209,7 +203,7 @@ def paths_ignore_problems(text, rel):
             continue
         block = trigger_block(lines, idx)
         missing = [k for k in ("paths-ignore", "docs/**", "**.md")
-                   if not _live_needle(block, k)]
+                   if not live_needle(block, k)]
         if missing:
             bad.append(f"{rel} {trig} 触发缺 {', '.join(missing)}（纯文档应跳过）")
     return bad
@@ -307,17 +301,17 @@ def chip_problems(text, rel):
             bad.append(f"{rel} 缺 job {job}（五芯片验证面被删）")
             continue
         for needle in needles:
-            if not _live_needle(block, needle):
+            if not live_needle(block, needle):
                 bad.append(f"{rel} job {job} 缺 {needle}（五芯片覆盖不得缩水）")
         for script in JOB_STEPS.get(job, []):
-            if not _live_needle(block, script):
+            if not live_needle(block, script):
                 bad.append(f"{rel} job {job} 缺验证步骤 {script}（矩阵腿名存实亡）")
     for job, needles in JOB_STEPS.items():
         block = jobs.get(job)
         if job in CHIP_MATRIX or block is None:
             continue
         for script in needles:
-            if not _live_needle(block, script):
+            if not live_needle(block, script):
                 bad.append(f"{rel} job {job} 缺验证步骤 {script}（判据入口被削）")
     return bad
 
@@ -331,7 +325,7 @@ def _entry_problems(text, rel, table, kind, note):
         if block is None:
             continue
         for needle in needles:
-            if not _live_needle(block, needle):
+            if not live_needle(block, needle):
                 bad.append(f"{rel} job {job} 缺{kind} {needle}（{note}）")
     return bad
 
