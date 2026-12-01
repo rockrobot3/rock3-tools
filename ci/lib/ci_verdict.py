@@ -239,21 +239,22 @@ def latest_id(name, runs):
 
 
 def slow_job(doc):
-    """jobs 响应 → (最慢作业名, 分钟, 未完成作业数)；空名 = 无可判。
+    """jobs 响应 → (最慢作业名, 分钟, 未完成作业名列表)；空名 = 无可判。
 
     用途是把"流水线流畅度"变成每拍可见（批486）：platforms 的墙钟由最慢腿决定，
     而最慢腿此前只在作业页面可见。ESP32 腿实测 18 分钟、注解 `cargo_cache=hit`
     且 `target=4.6G`——慢在编译量本身而非缓存失效，故不缓存 target 树（4.6 GB
     上传下载净亏）也不拆 job（每 job 重编依赖翻倍）。
-    第三个数（批526）是"这个值是否终值"的信号：run 未收口时最慢腿可能还在跑，
-    半程读数会随着腿陆续完成而抬升——调用方据此标注，读者不会把中间值当墙钟。
+    第三项（批526 计数，批531 点名）是"这个值是否终值、还差谁"的信号：run 未收口
+    时最慢腿可能还在跑，半程读数会随腿陆续完成而抬升；把未完成作业名一并带回，
+    读者一眼知道卡在哪条腿，不必再翻作业页面。
     """
     best = ("", 0.0)
-    pending = 0
+    pending = []
     for job in doc.get("jobs", []):
         start, end = job.get("started_at"), job.get("completed_at")
         if not start or not end:
-            pending += 1
+            pending.append(job.get("name") or "?")
             continue
         try:
             minutes = (_parse_utc(end) - _parse_utc(start)).total_seconds() / 60
@@ -355,8 +356,14 @@ def main():
             print(f"ci-status: 作业响应不可解析（{e}）", file=sys.stderr)
             return 2
         if name:
-            tail = f"（run 未收口：另有 {pending} 个作业未完成，此值为已完成作业的最大值）" \
-                if pending else ""
+            tail = ""
+            if pending:
+                listed = "、".join(pending[:3])
+                more = f" 等 {len(pending)} 个" if len(pending) > 3 else ""
+                tail = (
+                    f"（run 未收口：另有 {len(pending)} 个作业未完成：{listed}{more}；"
+                    "此值为已完成作业的最大值）"
+                )
             print(f"{name}  {minutes:.1f} min{tail}")
         return 0
     if len(sys.argv) != 3:

@@ -274,6 +274,7 @@ st_slow_cases() { # <夹具目录>
   st_slow 最慢腿取最长 18.1 "$d/jobs-slow.json"
   st_slow 在跑作业不参与 - "$d/jobs-slow-none.json"
   st_slow 未收口标记 未收口 "$d/jobs-slow.json"
+  st_slow 未收口点名 still-running "$d/jobs-slow.json"
   st_slow_not 已收口无标记 未收口 "$d/jobs-slow-done.json"
 }
 
