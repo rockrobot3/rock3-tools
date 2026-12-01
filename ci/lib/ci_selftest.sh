@@ -270,12 +270,16 @@ self_test() {
 }
 
 # 限额余量（批484）：头里可读 → 打印数值；头缺失 → 明说未知（不能静默当满额）。
+# 接近限额时重置时刻取响应头真值（批560）：有 reset 即打印，无则退回整点提示。
 st_rate_cases() { # <夹具目录>
   local d=$1
   printf 'HTTP/2 200\r\nx-ratelimit-remaining: 47\r\n' >"$d/hdr-ok.txt"
   printf 'HTTP/2 200\r\n' >"$d/hdr-none.txt"
+  printf 'HTTP/2 200\r\nx-ratelimit-remaining: 3\r\nx-ratelimit-reset: 1764741600\r\n' \
+    >"$d/hdr-low.txt"
   st_rate 限额余量可读 47 "$d/hdr-ok.txt"
   st_rate 限额余量缺失明说未知 未知 "$d/hdr-none.txt"
+  st_rate 接近限额给重置时刻 下一次重置 "$d/hdr-low.txt"
 }
 
 # 补取记忆（批529）：新建标记=新鲜（TTL 内不再复核）；mtime 拨到 TTL 外=过期。

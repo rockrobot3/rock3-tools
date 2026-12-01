@@ -47,8 +47,10 @@ fetch_json() { # <url> <out> <标签> [响应头文件]
 
 # 限额余量（批484）：匿名 60 次/小时，打满时巡检只能报"未定"，但说不清是网络还是
 # 限额。余量就在同一次响应的 x-ratelimit-remaining 头里——落盘解析，零额外请求。
+# 接近限额时再读 x-ratelimit-reset（批560）：重置时刻是响应头真值，比"下个整点"
+# 精确（GitHub 按滚动窗口/账号时刻算，不保证整点）；macOS 走 -r、GNU 走 -d。
 rate_note() { # <响应头文件>
-  local n
+  local n reset at
   n=$(grep -i '^x-ratelimit-remaining:' "$1" 2>/dev/null | tail -1 | tr -dc '0-9')
   if [ -z "$n" ]; then
     printf 'RATE  限额余量未知（响应头缺失，按未定看取数面）\n'
@@ -56,7 +58,16 @@ rate_note() { # <响应头文件>
   fi
   printf 'RATE  剩余 %s/60（匿名）\n' "$n"
   if [ "$n" -lt 10 ]; then
-    printf 'RATE  接近限额：后续取数失败先按限流解释，等下个整点重置\n'
+    reset=$(grep -i '^x-ratelimit-reset:' "$1" 2>/dev/null | tail -1 | tr -dc '0-9')
+    at=""
+    if [ -n "$reset" ]; then
+      at=$(date -r "$reset" +%H:%M 2>/dev/null || date -d "@$reset" +%H:%M 2>/dev/null)
+    fi
+    if [ -n "$at" ]; then
+      printf 'RATE  接近限额：下一次重置 %s（响应头真值）\n' "$at"
+    else
+      printf 'RATE  接近限额：后续取数失败先按限流解释，等下个整点重置\n'
+    fi
   fi
   return 0
 }
