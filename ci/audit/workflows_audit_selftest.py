@@ -325,6 +325,9 @@ def self_test():
     cases.append(("镜像面 paths 多于 scope 被抓", any("镜像面清单失配" in b and "未覆盖" in b for b in bad7)))
     cases.append(("镜像面 job 引用脚本未列 paths 被抓",
                   any("job 引用 tools/deploy/ota-bundle.sh" in b for b in bad8)))
+    # 镜像面准入 job 未钉反例（批490）：buildroot 夹具只有 release，scope 缺席——
+    # scope 是"漏 marker 必红"的唯一执法点，删掉它必须被结构审计点名。
+    cases.append(("buildroot 缺 scope 被抓", any("缺 job scope" in b for b in bad)))
     for name, ok in cases:
         print(("PASS  " if ok else "FAIL  ") + name)
     return 0 if all(ok for _, ok in cases) else 1

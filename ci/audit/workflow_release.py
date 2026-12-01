@@ -191,7 +191,11 @@ REQUIRED_JOBS = {
     "publish.yml": (
         "build", "build-riscv64", "merge", "firmware", "distro-bundle", "release-verify",
     ),
-    "buildroot.yml": ("dtb-backport", "image", "release"),
+    # 钉的是"覆盖契约"而不是全部 job：新增 job 不强制入册，但**承载覆盖判据的
+    # job 必须入册**（删掉即覆盖面消失）。scope 是镜像面准入的唯一执法点（批351，
+    # 漏 [buildroot-full] 直接红），此前未钉——删掉它审计不红，属覆盖契约缺口
+    # （2026-12-01 批490 补钉）。
+    "buildroot.yml": ("scope", "dtb-backport", "image", "release"),
     # 观测面同样受覆盖契约约束（2026-11-27 批90）：coverage 非阻断，但"两个 job 都消失"
     # 属于验证面静默停跑——非阻断 ≠ 可以被悄悄摘掉。
     "coverage.yml": ("workspace", "independent"),
