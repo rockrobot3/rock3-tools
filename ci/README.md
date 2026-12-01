@@ -179,6 +179,10 @@ workflow 增删改名单，本文件不抄）
 （未定不冒充绿——纯文档提交被 paths-ignore 跳过时，上一头的平台腿可能还在跑；取消只
 允许由更新的本地头 run 覆盖，不能直接充当结论，批424 根因）；
 全 success 退出 0。`cancelled` 不算红（同 ref 新推送由并发组取消，由下一拍补覆盖）。
+**未收口状态**（批534）：`RUNNING` 行在头部注记状态——`queued` 打印
+`（queued：尚未分配 runner）`，与 `in_progress` 分开：前者等 runner 容量，后者在跑
+（耗时看 `SLOW`），其余非 `in_progress` 状态回显原词；两种卡法处置入口不同，不能
+同形显示。
 常见巡检只花 1–2 次匿名请求（限额 60 次/小时）；逐 workflow 全取（7 次）会在频繁
 巡检下打满限额，故只在门禁流水线缺席窗口时补取。**限额余量**（批484）：每次巡检
 打印 `RATE  剩余 N/60（匿名）`，取自窗口响应的 `x-ratelimit-remaining` 头（零额外
@@ -188,7 +192,9 @@ workflow 增删改名单，本文件不抄）
 请求）——platforms 的墙钟由最慢腿决定；run 未收口时同一行带
 `（run 未收口：另有 N 个作业未完成：<腿名…>；此值为已完成作业的最大值）`
 （批526 加标记，批531 点名到腿——卡在哪条腿不必再翻作业页面），
-半程读数不会被当成终值；ESP32 两腿实测 8–19 分钟而
+半程读数不会被当成终值；未完成里若有 `status=queued` 的作业，追加
+`；其中 N 个仍在排队（runner 未分配）`（批534，等容量不等于编译慢）；已收口但
+无起止的 skipped 作业没有执行，不再计入"未完成"。ESP32 两腿实测 8–19 分钟而
 `cargo_cache=hit`、`target=4.6G`，慢在编译量本身，故**不缓存 target 树**
 （4.6 GB 上传下载净亏）也**不拆 job**（每个 job 要重编依赖，编译量翻倍）；耗时
 异常（如突然 >30 分钟）从此每拍可见。
@@ -289,7 +295,7 @@ buildroot 用 `log-digest`（`br-*`/`stage-build`/`ota-build`）与逐点 `::err
 | 知道流水线、不知哪个 job/步骤 | `RED-JOB  <workflow>（head）：job <名> 红，失败步骤 <名>` | 巡检（`runs/{id}/jobs`） |
 | job 被取消 | `RED-JOB … 被取消（取消不是结论…）`；全是取消则打印"覆盖未发生"并 rc=2；**恢复面写在末行**（批517，批519 改派生）：手动 dispatch 点名的流水线（名单＝带 `workflow_dispatch` 的门禁腿，dispatch 不走 paths 过滤），或下一次触达其路径的推送——纯文档推送不会触发带 `paths-ignore` 的那几条（现为 integration/platforms/hosts） | 同上 |
 | 巡检自己取不到数 | `RATE  剩余 N/60` 或 `限额余量未知` | 窗口响应头（零额外请求） |
-| platforms 慢 | `SLOW  最慢腿 <名> N.N min`（run 未收口时带"另有 N 个作业未完成：<腿名…>"） | 同一份 jobs 响应 |
+| platforms 慢 | `SLOW  最慢腿 <名> N.N min`（run 未收口时带"另有 N 个作业未完成：<腿名…>"；有 queued 作业时再带"其中 N 个仍在排队"） | 同一份 jobs 响应 |
 | 五芯片腿没跑 | `CHIPS  五芯片具名腿 N/5` ＋ `MISSING`/`SKIPPED` 行；run 刚起时打印"尚未展开（作业列表为空），覆盖未定"（批530，不是缺腿） | 同上 |
 | integration 腿红 | `title=<腿>::` 的 `::error` 注解（`guarded-run` → `log-digest`，错误行＋3 行上下文，900 字符内） | check-run annotations |
 | buildroot 红 | `title=br-*/stage-build/ota-build/dtb-*` 注解 | 同上 |

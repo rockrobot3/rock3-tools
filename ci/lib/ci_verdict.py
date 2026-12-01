@@ -37,7 +37,9 @@ jobs 里跑过——缺腿（不在列表）与 skipped（在列表但条件跳�
 （批486）从同一份 jobs 响应取最慢作业的耗时，把"流水线流畅度"变成每拍可见——
 platforms 的墙钟由最慢腿决定（ESP32 腿实测 18 分钟且 `cargo_cache=hit`，慢在
 `target=4.6G` 的编译量本身）。三组判据都住本模块，取数留在 ci-status.sh，
-作业级取数只在 rc=1 时触发（匿名限额只在红时花）。
+作业级取数只在 rc=1 时触发（匿名限额只在红时花）。批534 补两处"卡法"信息：
+verdict 的未收口行注记 `status`（queued = 尚未分配 runner），slow-job 在未完成
+作业里单列仍在排队的个数——"等容量"与"编译慢"处置入口不同，不能同形显示。
 """
 
 import datetime
@@ -86,6 +88,19 @@ def mark(run):
     return "CANCELLED"
 
 
+def pending_note(run):
+    """未收口 run 的状态注记（批534）：queued 点名 runner 未分配，其余非 in_progress
+    回显原词。为什么单列："还在跑"与"还没人接单"都是未定，但卡法不同——前者看
+    SLOW 的最慢腿，后者是 runner 容量，处置入口不同；只打 RUNNING 会让两者同形。
+    """
+    st = run.get("status") or "?"
+    if st in ("completed", "in_progress"):
+        return ""
+    if st == "queued":
+        return " （queued：尚未分配 runner）"
+    return f" （status={st}）"
+
+
 def verdict(runs, local):
     latest = latest_by_name(runs)
     lines, has_red, has_pending, same_head = [], 0, 0, 0
@@ -101,7 +116,7 @@ def verdict(runs, local):
         tag = "  <- 本地头" if on_head else ""
         lines.append(
             f"{mark(run):9} {name:12} conclusion={(run.get('conclusion') or '-'):12}"
-            f" head={(run.get('head_sha') or '')[:7]}{tag}"
+            f" head={(run.get('head_sha') or '')[:7]}{tag}{pending_note(run)}"
         )
     if local and same_head == 0:
         lines.append(f"ci-status: 本地头 {local[:7]} 尚无 run（刚推送或全被 paths-ignore 跳过）")
@@ -239,7 +254,7 @@ def latest_id(name, runs):
 
 
 def slow_job(doc):
-    """jobs 响应 → (最慢作业名, 分钟, 未完成作业名列表)；空名 = 无可判。
+    """jobs 响应 → (最慢作业名, 分钟, 未完成作业名列表, 其中仍在排队的个数)。
 
     用途是把"流水线流畅度"变成每拍可见（批486）：platforms 的墙钟由最慢腿决定，
     而最慢腿此前只在作业页面可见。ESP32 腿实测 18 分钟、注解 `cargo_cache=hit`
@@ -248,13 +263,20 @@ def slow_job(doc):
     第三项（批526 计数，批531 点名）是"这个值是否终值、还差谁"的信号：run 未收口
     时最慢腿可能还在跑，半程读数会随腿陆续完成而抬升；把未完成作业名一并带回，
     读者一眼知道卡在哪条腿，不必再翻作业页面。
+    第四项（批534）：未完成 ≠ 已在跑——`status=queued` 是 runner 还没分配（容量），
+    与"编译慢"是两种卡法，只看耗时无法区分，故把排队数单列。已收口但没有起止
+    时间的作业（skipped）不算未完成：它没有执行，不该出现在"还差谁"里。
     """
     best = ("", 0.0)
     pending = []
+    queued = 0
     for job in doc.get("jobs", []):
         start, end = job.get("started_at"), job.get("completed_at")
         if not start or not end:
-            pending.append(job.get("name") or "?")
+            if job.get("status") != "completed":
+                pending.append(job.get("name") or "?")
+                if job.get("status") == "queued":
+                    queued += 1
             continue
         try:
             minutes = (_parse_utc(end) - _parse_utc(start)).total_seconds() / 60
@@ -262,7 +284,7 @@ def slow_job(doc):
             continue
         if minutes > best[1]:
             best = (job.get("name") or "", minutes)
-    return best[0], best[1], pending
+    return best[0], best[1], pending, queued
 
 
 def _parse_utc(text):
@@ -351,7 +373,7 @@ def main():
         try:
             with open(sys.argv[2], encoding="utf-8") as f:
                 doc = json.load(f)
-            name, minutes, pending = slow_job(doc)
+            name, minutes, pending, queued = slow_job(doc)
         except Exception as e:
             print(f"ci-status: 作业响应不可解析（{e}）", file=sys.stderr)
             return 2
@@ -360,8 +382,9 @@ def main():
             if pending:
                 listed = "、".join(pending[:3])
                 more = " 等" if len(pending) > 3 else ""
+                wait = f"；其中 {queued} 个仍在排队（runner 未分配）" if queued else ""
                 tail = (
-                    f"（run 未收口：另有 {len(pending)} 个作业未完成：{listed}{more}；"
+                    f"（run 未收口：另有 {len(pending)} 个作业未完成：{listed}{more}{wait}；"
                     "此值为已完成作业的最大值）"
                 )
             print(f"{name}  {minutes:.1f} min{tail}")

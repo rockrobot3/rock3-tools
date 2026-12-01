@@ -98,6 +98,24 @@ st_status() { # 名称 workflow 期望 夹具
   fi
 }
 
+# 未收口状态注记（批534）：queued 必须点名"runner 未分配"；in_progress 不刷这行字
+# （在跑看 SLOW，排队看容量，两种卡法不同形）。"-" = 期望输出里没有排队注记。
+st_verdict_note() { # 名称 期望子串|- 夹具
+  local out
+  out=$(python3 "$verdict_py" "$3" "$st_head" 2>&1)
+  if [ "$2" = "-" ]; then
+    case "$out" in
+      *queued*) printf 'FAIL  self-test/%s（不该出现排队注记：%s）\n' "$1" "$out"; st_fail=1 ;;
+      *) printf 'PASS  self-test/%s\n' "$1" ;;
+    esac
+    return 0
+  fi
+  case "$out" in
+    *"$2"*) printf 'PASS  self-test/%s\n' "$1" ;;
+    *) printf 'FAIL  self-test/%s（实得 "%s"）\n' "$1" "$out"; st_fail=1 ;;
+  esac
+}
+
 # 本地头命中计数（批525）：0 = 窗口与补取都没命中，调用方据此决定是否复核。
 st_count() { # 名称 期望 夹具
   local out
@@ -152,6 +170,16 @@ st_verdict_cases() { # <夹具目录>
   # 清单自洽（批400）：WORKFLOWS 是取数面，漏列某条流水线即对它静默失明。
   # 以仓内 .github/workflows/*.yml 为真值做集合相等（多列/漏列都红，fail-closed）。
   st_list_check
+}
+
+# 未收口状态注记（批534）：queued 与 in_progress 都计未定，但行上必须能分开——
+# 前者等 runner 容量，后者在跑（耗时看 SLOW）。
+st_pending_cases() { # <夹具目录>
+  local d=$1
+  printf '{"workflow_runs":[{"name":"gate","status":"completed","conclusion":"success","head_sha":"%s","created_at":"2026-01-02T00:00:00Z"},{"name":"platforms","status":"queued","conclusion":null,"head_sha":"%s","created_at":"2026-01-02T00:00:00Z"}]}' \
+    "$st_head" "$st_head" >"$d/run-queued.json"
+  st_verdict_note queued点名runner未分配 "（queued：尚未分配 runner）" "$d/run-queued.json"
+  st_verdict_note 在跑不刷排队注记 - "$d/old-pending.json"
 }
 
 # 作业级点名判据（批440，批466 补取消作业）：红作业与失败步骤、绿作业不误报、
@@ -219,6 +247,7 @@ self_test() {
   st_fail=0
   st_head=0123456789ab
   st_verdict_cases "$d"
+  st_pending_cases "$d"
   st_jobs_cases "$d"
   st_chips_cases "$d"
   st_rate_cases "$d"
@@ -274,13 +303,21 @@ st_slow_cases() { # <夹具目录>
   # 截断形状（批532）：4 个未完成时只列前三个 + "等"，不得再重复写总数。
   printf '{"jobs":[{"name":"p1","started_at":"2026-01-02T00:00:00Z","completed_at":null},{"name":"p2","started_at":"2026-01-02T00:00:00Z","completed_at":null},{"name":"p3","started_at":"2026-01-02T00:00:00Z","completed_at":null},{"name":"p4","started_at":"2026-01-02T00:00:00Z","completed_at":null},{"name":"done","started_at":"2026-01-02T00:00:00Z","completed_at":"2026-01-02T00:01:00Z"}]}' \
     >"$d/jobs-slow-many.json"
+  # 排队 vs 慢编译（批534）：未完成里 queued 的个数单列；已收口但无起止的 skipped
+  # 作业没有执行，不算"未完成"（旧实现按缺 completed_at 会把它列进去）。
+  printf '{"jobs":[{"name":"done","status":"completed","started_at":"2026-01-02T00:00:00Z","completed_at":"2026-01-02T00:01:30Z"},{"name":"waiting-runner","status":"queued"}]}' \
+    >"$d/jobs-slow-queued.json"
+  printf '{"jobs":[{"name":"done","status":"completed","started_at":"2026-01-02T00:00:00Z","completed_at":"2026-01-02T00:01:30Z"},{"name":"skip-me","status":"completed","conclusion":"skipped"}]}' \
+    >"$d/jobs-slow-skip.json"
   st_slow 最慢腿取最长 18.1 "$d/jobs-slow.json"
   st_slow 在跑作业不参与 - "$d/jobs-slow-none.json"
   st_slow 未收口标记 未收口 "$d/jobs-slow.json"
   st_slow 未收口点名 still-running "$d/jobs-slow.json"
   st_slow 未收口截断点名 "p3 等" "$d/jobs-slow-many.json"
+  st_slow 未完成单列排队数 "仍在排队" "$d/jobs-slow-queued.json"
   st_slow_not 截断不重复计数 "等 4 个" "$d/jobs-slow-many.json"
   st_slow_not 已收口无标记 未收口 "$d/jobs-slow-done.json"
+  st_slow_not 跳过作业不算未完成 未完成 "$d/jobs-slow-skip.json"
 }
 
 # 巡检清单与仓内 workflow 文件的集合比对（self_test 的一例，不触网）。
