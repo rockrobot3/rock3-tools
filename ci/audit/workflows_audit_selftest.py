@@ -119,8 +119,8 @@ def _write_limits(wf):
     )
 
 
-def _write_platforms(wf):
-    """写入 platforms/gate/buildroot 平台与门禁夹具。"""
+def _write_platforms(wf, root):
+    """写入 platforms/gate/buildroot 平台与门禁夹具（含镜像面 scope 脚本同源件）。"""
     (wf / "platforms.yml").write_text(
         "name: platforms\non:\n  push:\n    branches: [main]\n"
         "permissions:\n  contents: read\n"
@@ -137,14 +137,29 @@ def _write_platforms(wf):
         "    steps:\n      - uses: actions/checkout@v7\n",
         encoding="utf-8",
     )
+    # 镜像面两份清单同源夹具（批480）：paths 两项与 scope 正则两项逐项对齐，
+    # 缺任一侧的负例在 self_test 里另加。
+    br_paths = (
+        "    paths:\n"
+        '      - "base/os/buildroot/**"\n'
+        '      - ".github/workflows/buildroot.yml"\n'
+    )
     (wf / "buildroot.yml").write_text(
-        "name: br\non:\n  push:\n    tags: [\"v*\"]\n"
+        "name: br\non:\n  push:\n    tags: [\"v*\"]\n" + br_paths +
         "permissions:\n  contents: read\n"
         "concurrency:\n  group: br\njobs:\n"
         "  release:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
         "    if: startsWith(github.ref, 'refs/tags/v')\n"
         "    permissions:\n      contents: read\n      packages: write\n"
         "    steps:\n      - run: oras push ghcr.io/o/rockrobot3-ota:v${VER}\n",
+        encoding="utf-8",
+    )
+    platform = root / "tools" / "ci" / "platform"
+    platform.mkdir(parents=True)
+    (platform / "buildroot-scope.sh").write_text(
+        "#!/usr/bin/env bash\nrr3_scope_hit() {\n"
+        "  printf '%s\\n' \"$1\" | grep -qE "
+        "'^(base/os/buildroot/|\\.github/workflows/buildroot\\.yml$)'\n}\n",
         encoding="utf-8",
     )
 
@@ -197,11 +212,14 @@ def self_test():
         _write_bad(wf)
         _write_flows(wf)
         _write_limits(wf)
-        _write_platforms(wf)
+        _write_platforms(wf, root)
         bad = audit(root)
         # 标签口径负例（批284）：同一 job 把 v<VER> 改回 <VER>，必须被当场点名。
         (wf / "buildroot.yml").write_text(
             "name: br\non:\n  push:\n    tags: [\"v*\"]\n"
+            "    paths:\n"
+            '      - "base/os/buildroot/**"\n'
+            '      - ".github/workflows/buildroot.yml"\n'
             "permissions:\n  contents: read\n"
             "concurrency:\n  group: br\njobs:\n"
             "  release:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
@@ -266,6 +284,15 @@ def self_test():
             encoding="utf-8",
         )
         bad6 = audit(root)
+        # 镜像面清单失配负例（批480）：scope 正则只剩 workflow 文件一项，paths 仍两项
+        # ——必须点名"paths 有而 scope 未覆盖"（该路径改动将不触发镜像面判定）。
+        (root / "tools" / "ci" / "platform" / "buildroot-scope.sh").write_text(
+            "#!/usr/bin/env bash\nrr3_scope_hit() {\n"
+            "  printf '%s\\n' \"$1\" | grep -qE "
+            "'^(\\.github/workflows/buildroot\\.yml$)'\n}\n",
+            encoding="utf-8",
+        )
+        bad7 = audit(root)
 
     cases = _cases(bad)
     cases.append(("制品标签漏 v 被抓", any("标签必须 v<VER>" in b for b in bad2)))
@@ -275,6 +302,7 @@ def self_test():
     cases.append(("匿名回读缺周程被抓", any("缺 schedule" in b for b in bad4)))
     cases.append(("门禁主线入口被削被抓", any("缺判据入口 tools/ci/check.sh" in b for b in bad5)))
     cases.append(("覆盖率入口被削被抓", any("缺覆盖率入口 cargo llvm-cov --locked --workspace" in b for b in bad6)))
+    cases.append(("镜像面 paths 多于 scope 被抓", any("镜像面清单失配" in b and "未覆盖" in b for b in bad7)))
     for name, ok in cases:
         print(("PASS  " if ok else "FAIL  ") + name)
     return 0 if all(ok for _, ok in cases) else 1

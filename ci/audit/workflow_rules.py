@@ -23,6 +23,7 @@
 
 import re
 
+import image_scope
 from workflow_common import has_key, jobs_of, step_block, top_block, trigger_block
 from workflow_graph import graph_problems
 from workflow_release import (
@@ -312,6 +313,10 @@ def workflow_problems(path, root):
     bad.extend(step_problems(rel, jobs))
     bad.extend(graph_problems(rel, jobs))
     bad.extend(policy_problems(text, rel))
+    if rel.name == "buildroot.yml":
+        # 镜像面清单双源判等（批480）：paths 与 scope 正则手工维护，漂移会让
+        # "改了镜像面却没跑镜像"静默复发——判据住 image_scope.py。
+        bad.extend(image_scope.problems(root))
     return bad
 
 
