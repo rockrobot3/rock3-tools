@@ -126,6 +126,7 @@ COVERAGE_STEPS = {
 }
 JOB_STEPS = {
     "cross-artifacts": [
+        # 构建与 golden：腿的最小存在面。
         "cross-artifacts.sh",
         "ipct003_dump",
         # 目标 ISA 单测（批538）：矩阵腿里唯一"真跑测试"的步骤（native 腿不参与）。
@@ -133,6 +134,14 @@ JOB_STEPS = {
         # 流水线仍绿，而"交叉腿跑过单测"没有任何回执。条件一并与脚本同钉。
         "cross-tests.sh",
         "matrix.mode != 'native'",
+        # 其余五条判据步骤（批539）：golden 逐字节对拍 / aarch64 包契约 / 装机器
+        # 负例 / 目标 ISA 执行冒烟 / 七件产物上传。这些步骤此前只活在 workflow 文本
+        # 里，删掉任一条 run 仍绿而对应证据消失；逐条入锚，删一即点名。
+        "contracts/golden/event-header-128.hex",
+        "bundle-contract.sh",
+        "install-bundle.sh",
+        "用法: rrd",
+        "name: artifacts-${{ matrix.triple }}",
     ],
     "arm64-deb": ["arm64-deb-check.sh"],
     "esp32-gates": [

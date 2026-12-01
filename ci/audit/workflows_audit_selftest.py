@@ -4,7 +4,7 @@
 
 import pathlib
 
-from workflow_rules import MAX_JOBS, audit, chip_problems
+from workflow_rules import JOB_STEPS, MAX_JOBS, audit, chip_problems
 
 
 def _write_good(wf):
@@ -96,6 +96,15 @@ def _write_flows(wf):
         "    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
         "    steps:\n      - run: echo no-op\n",
         encoding="utf-8",
+    )
+
+
+def _chip_leg(needles):
+    """造一条含全部针的矩阵腿文本（chip_problems 只认 platforms.yml 的文本面）。"""
+    steps = "".join(f"      - run: echo {n}\n" for n in needles)
+    return (
+        "jobs:\n  cross-artifacts:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    steps:\n" + steps
     )
 
 
@@ -371,24 +380,23 @@ def self_test():
                       for b in bad9)))
     cases.append(("平台腿入口正确不误报",
                   not any("job ipct003 缺验证步骤" in b for b in bad9)))
-    # 目标 ISA 单测锚（批538）：cross-tests.sh 与门条件一并钉住——删脚本或把条件改成
-    # native-only，腿名仍在、流水线仍绿，而"交叉腿跑过单测"没有任何回执。
-    leg = (
-        "jobs:\n  cross-artifacts:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
-        "    steps:\n"
-        "      - run: bash tools/ci/platform/cross-artifacts.sh x y z\n"
-        "      - run: bash tools/ci/platform/ipct003_dump\n"
-        "      - run: x86_64-unknown-linux-gnu aarch64-unknown-linux-musl riscv64gc-unknown-linux-gnu\n"
-    )
-    miss = chip_problems(leg, pathlib.Path("platforms.yml"))
-    cases.append(("ISA 单测步骤被删被抓",
-                  any("缺验证步骤 cross-tests.sh" in b for b in miss)))
-    full = leg + (
-        "      - if: matrix.mode != 'native'\n"
-        "        run: bash tools/ci/platform/cross-tests.sh x y z\n"
-    )
-    ok = chip_problems(full, pathlib.Path("platforms.yml"))
-    cases.append(("ISA 单测步骤在场不误报", not any("cross-tests.sh" in b for b in ok)))
+    # 矩阵腿验证步骤逐针（批539）：JOB_STEPS["cross-artifacts"] 的每一根针都必须
+    # "删了会红"。完整腿文本 + 逐针移除，直接调真判据 chip_problems（只认
+    # platforms.yml）；针表 import 自 workflow_rules，扩表自动纳入本测。
+    triples = [
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-musl",
+        "riscv64gc-unknown-linux-gnu",
+    ]
+    pins = JOB_STEPS["cross-artifacts"]
+    full = _chip_leg(triples + pins)
+    cases.append(("完整矩阵腿零步骤误报",
+                  not any("缺验证步骤" in b
+                          for b in chip_problems(full, pathlib.Path("platforms.yml")))))
+    for pin in pins:
+        errs = chip_problems(full.replace(pin, "REMOVED"), pathlib.Path("platforms.yml"))
+        cases.append((f"矩阵腿步骤被删被抓：{pin}",
+                      any(f"缺验证步骤 {pin}" in b for b in errs)))
     for name, ok in cases:
         print(("PASS  " if ok else "FAIL  ") + name)
     return 0 if all(ok for _, ok in cases) else 1
