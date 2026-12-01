@@ -241,43 +241,58 @@ rr3_remote_lookup() {
 	awk -F'\t' -v p="$2" '$1 == p { print $2; exit }' "$1"
 }
 
+# 远端摘要清单（批555 从 verify 抽出）：成功时把临时文件路径写 stdout；失败退 2。
+rr3_remote_digests() { # <target> <root> <list>
+	local target=$1 root=$2 list=$3 digests
+	digests="$(mktemp)" || return 2
+	if ! rr3_remote_fetch "$target" "$root" "$list" "$digests"; then
+		rm -f "$digests"
+		echo "远端不可达：${target}（ssh 传输失败）——无法判定漂移，按未定处理" >&2
+		return 2
+	fi
+	printf '%s' "$digests"
+}
+
+# 单件比对（批555 抽出）：输出 PASS/DRIFT/MISS 行，返回 1 = 漂移或缺件。
+rr3_cmp_one() { # <repo> <root> <mode> <digests> <repo_rel> <inst_rel> <kou>
+	local repo=$1 root=$2 mode=$3 digests=$4 repo_rel=$5 inst_rel=$6 kou=$7
+	local repo_p inst_p a b
+	repo_p="$repo/$repo_rel"
+	inst_p="$(rr3_inst_path "$root" "$inst_rel")"
+	a="$(rr3_hash_local "$repo_p" "$kou")"
+	if [ "$mode" = remote ]; then
+		b="$(rr3_remote_lookup "$digests" "$inst_p")"
+	else
+		if [ -f "$inst_p" ]; then b="$(rr3_hash_local "$inst_p" "$kou")"; else b=""; fi
+	fi
+	if [ -z "$b" ] || [ "$b" = MISS ]; then
+		printf 'MISS  %s  装机缺件（%s）\n' "$repo_rel" "$inst_p"
+		return 1
+	elif [ "$a" != "$b" ]; then
+		printf 'DRIFT %s  仓=%s 装机=%s\n' "$repo_rel" "${a:0:12}" "${b:0:12}"
+		return 1
+	fi
+	printf 'PASS  %s  sha=%s\n' "$repo_rel" "${a:0:12}"
+	return 0
+}
+
 # 逐件比对（实现单点；调用方只管结果）
 verify() {
 	local repo="$1" mode="$2" target="$3" root="$4" profile="${5:-}"
-	local drift=0 checked=0 list repo_rel inst_rel kou repo_p inst_p a b digests=""
+	local drift=0 checked=0 list repo_rel inst_rel kou digests=""
 
 	if [ -n "$profile" ]; then
 		rr3_profile_guard "$repo" "$profile" || return 2
 	fi
 	list="$(rr3_deploy_manifest "$repo" "$profile")"
 	if [ "$mode" = remote ]; then
-		digests="$(mktemp)" || return 2
-		if ! rr3_remote_fetch "$target" "$root" "$list" "$digests"; then
-			rm -f "$digests"
-			echo "远端不可达：${target}（ssh 传输失败）——无法判定漂移，按未定处理" >&2
-			return 2
-		fi
+		digests="$(rr3_remote_digests "$target" "$root" "$list")" || return 2
 	fi
 	while IFS='|' read -r repo_rel inst_rel kou; do
 		[ -n "$repo_rel" ] || continue
-		repo_p="$repo/$repo_rel"
-		inst_p="$(rr3_inst_path "$root" "$inst_rel")"
 		checked=$((checked + 1))
-		a="$(rr3_hash_local "$repo_p" "$kou")"
-		if [ "$mode" = remote ]; then
-			b="$(rr3_remote_lookup "$digests" "$inst_p")"
-		else
-			if [ -f "$inst_p" ]; then b="$(rr3_hash_local "$inst_p" "$kou")"; else b=""; fi
-		fi
-		if [ -z "$b" ] || [ "$b" = MISS ]; then
-			printf 'MISS  %s  装机缺件（%s）\n' "$repo_rel" "$inst_p"
-			drift=$((drift + 1))
-		elif [ "$a" != "$b" ]; then
-			printf 'DRIFT %s  仓=%s 装机=%s\n' "$repo_rel" "${a:0:12}" "${b:0:12}"
-			drift=$((drift + 1))
-		else
-			printf 'PASS  %s  sha=%s\n' "$repo_rel" "${a:0:12}"
-		fi
+		rr3_cmp_one "$repo" "$root" "$mode" "$digests" "$repo_rel" "$inst_rel" "$kou" \
+			|| drift=$((drift + 1))
 	done <<EOF
 $list
 EOF

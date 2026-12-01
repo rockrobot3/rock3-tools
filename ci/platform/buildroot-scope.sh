@@ -90,56 +90,58 @@ rr3_sc_case() {
   return 0
 }
 
+# 自检仓与提交信息（批555 从 selftest 抽出）：四个头与两份提交信息一次建好，
+# 路径/头写 RR3_SC_* 全局——trap 在函数返回后执行，局部变量已出栈。
+rr3_sc_repo() {
+  RR3_SC_DIR="$(mktemp -d "${TMPDIR:-/tmp}/rr3-scope.XXXXXX")"
+  trap "rm -rf '$RR3_SC_DIR'" EXIT
+  local d=$RR3_SC_DIR
+  git -C "$d" init -q
+  git -C "$d" config user.email selftest@example.invalid
+  git -C "$d" config user.name selftest
+  mkdir -p "$d/base/os/buildroot"
+  printf 'a\n' >"$d/base/os/buildroot/defconfig"
+  git -C "$d" add -A
+  git -C "$d" commit -qm base
+  RR3_SC_BASE="$(git -C "$d" rev-parse HEAD)"
+  printf 'b\n' >>"$d/base/os/buildroot/defconfig"
+  git -C "$d" add -A
+  git -C "$d" commit -qm "改镜像面"
+  RR3_SC_HEAD="$(git -C "$d" rev-parse HEAD)"
+  RR3_SC_MSG_PLAIN="$d/msg-plain.txt"
+  RR3_SC_MSG_FULL="$d/msg-full.txt"
+  printf '改镜像面\n' >"$RR3_SC_MSG_PLAIN"
+  printf '改镜像面 [buildroot-full]\n' >"$RR3_SC_MSG_FULL"
+  printf 'doc\n' >"$d/README.md"
+  git -C "$d" add -A
+  git -C "$d" commit -qm "只改文档"
+  RR3_SC_DOC_HEAD="$(git -C "$d" rev-parse HEAD)"
+  mkdir -p "$d/tools/ci/lib"
+  printf 'x\n' >"$d/tools/ci/lib/log-digest.sh"
+  git -C "$d" add -A
+  git -C "$d" commit -qm "改失败归因工具"
+  RR3_SC_TOOL_HEAD="$(git -C "$d" rev-parse HEAD)"
+}
+
 # 自检：临时 git 仓五例（不触网）；任一不符即整体红。
 rr3_scope_selftest() {
-  local base head doc_head tool_head fail=0 msg_plain msg_full
-  RR3_SC_DIR="$(mktemp -d "${TMPDIR:-/tmp}/rr3-scope.XXXXXX")"
-  # trap 在函数返回后执行，局部变量已出栈（set -u 下 unbound）——路径在此刻定格。
-  trap "rm -rf '$RR3_SC_DIR'" EXIT
-  git -C "$RR3_SC_DIR" init -q
-  git -C "$RR3_SC_DIR" config user.email selftest@example.invalid
-  git -C "$RR3_SC_DIR" config user.name selftest
-  mkdir -p "$RR3_SC_DIR/base/os/buildroot"
-  printf 'a\n' >"$RR3_SC_DIR/base/os/buildroot/defconfig"
-  git -C "$RR3_SC_DIR" add -A
-  git -C "$RR3_SC_DIR" commit -qm base
-  base="$(git -C "$RR3_SC_DIR" rev-parse HEAD)"
-  printf 'b\n' >>"$RR3_SC_DIR/base/os/buildroot/defconfig"
-  git -C "$RR3_SC_DIR" add -A
-  git -C "$RR3_SC_DIR" commit -qm "改镜像面"
-  head="$(git -C "$RR3_SC_DIR" rev-parse HEAD)"
-  msg_plain="$RR3_SC_DIR/msg-plain.txt"
-  msg_full="$RR3_SC_DIR/msg-full.txt"
-  printf '改镜像面\n' >"$msg_plain"
-  printf '改镜像面 [buildroot-full]\n' >"$msg_full"
-
+  local fail=0
+  rr3_sc_repo
   # ① 镜像面 + 无标记 → 红并点名；② 有标记 → 放行。
   rr3_sc_case "镜像面漏标记 → 红" 1 image=true br-full-required \
-    "$base" "$head" push refs/heads/dev/hubs-01 "$msg_plain" || fail=1
+    "$RR3_SC_BASE" "$RR3_SC_HEAD" push refs/heads/dev/hubs-01 "$RR3_SC_MSG_PLAIN" || fail=1
   rr3_sc_case "镜像面带标记 → 放行" 0 image=true "" \
-    "$base" "$head" push refs/heads/dev/hubs-01 "$msg_full" || fail=1
-
-  # ③ 非镜像面 → image=false；④ 无基点 → 按触及处理；⑤ 发布标签免标记。
-  printf 'doc\n' >"$RR3_SC_DIR/README.md"
-  git -C "$RR3_SC_DIR" add -A
-  git -C "$RR3_SC_DIR" commit -qm "只改文档"
-  doc_head="$(git -C "$RR3_SC_DIR" rev-parse HEAD)"
+    "$RR3_SC_BASE" "$RR3_SC_HEAD" push refs/heads/dev/hubs-01 "$RR3_SC_MSG_FULL" || fail=1
+  # ③ 非镜像面 → image=false；③b 归因工具不在镜像面（批458 收窄的回归钉）。
   rr3_sc_case "非镜像面 → 不要求标记" 0 image=false "" \
-    "$head" "$doc_head" push refs/heads/dev/hubs-01 "$msg_plain" || fail=1
-
-  # ③b 归因工具不在镜像面：只改 log-digest 不要求标记（批458 收窄的回归钉）。
-  mkdir -p "$RR3_SC_DIR/tools/ci/lib"
-  printf 'x\n' >"$RR3_SC_DIR/tools/ci/lib/log-digest.sh"
-  git -C "$RR3_SC_DIR" add -A
-  git -C "$RR3_SC_DIR" commit -qm "改失败归因工具"
-  tool_head="$(git -C "$RR3_SC_DIR" rev-parse HEAD)"
+    "$RR3_SC_HEAD" "$RR3_SC_DOC_HEAD" push refs/heads/dev/hubs-01 "$RR3_SC_MSG_PLAIN" || fail=1
   rr3_sc_case "归因工具改动 → 不要求标记" 0 image=false "" \
-    "$doc_head" "$tool_head" push refs/heads/dev/hubs-01 "$msg_plain" || fail=1
+    "$RR3_SC_DOC_HEAD" "$RR3_SC_TOOL_HEAD" push refs/heads/dev/hubs-01 "$RR3_SC_MSG_PLAIN" || fail=1
+  # ④ 无基点 → 按触及处理；⑤ 发布标签免标记。
   rr3_sc_case "无基点 → 按触及处理" 0 image=true "" \
-    "" "$doc_head" push refs/heads/dev/hubs-01 "$msg_plain" || fail=1
+    "" "$RR3_SC_DOC_HEAD" push refs/heads/dev/hubs-01 "$RR3_SC_MSG_PLAIN" || fail=1
   rr3_sc_case "发布标签免标记" 0 image=true "" \
-    "$base" "$head" push refs/tags/v0.0.9 "$msg_plain" || fail=1
-
+    "$RR3_SC_BASE" "$RR3_SC_HEAD" push refs/tags/v0.0.9 "$RR3_SC_MSG_PLAIN" || fail=1
   return "$fail"
 }
 
