@@ -271,10 +271,15 @@ st_slow_cases() { # <夹具目录>
     >"$d/jobs-slow-none.json"
   printf '{"jobs":[{"name":"only","started_at":"2026-01-02T00:00:00Z","completed_at":"2026-01-02T00:01:30Z"}]}' \
     >"$d/jobs-slow-done.json"
+  # 截断形状（批532）：4 个未完成时只列前三个 + "等"，不得再重复写总数。
+  printf '{"jobs":[{"name":"p1","started_at":"2026-01-02T00:00:00Z","completed_at":null},{"name":"p2","started_at":"2026-01-02T00:00:00Z","completed_at":null},{"name":"p3","started_at":"2026-01-02T00:00:00Z","completed_at":null},{"name":"p4","started_at":"2026-01-02T00:00:00Z","completed_at":null},{"name":"done","started_at":"2026-01-02T00:00:00Z","completed_at":"2026-01-02T00:01:00Z"}]}' \
+    >"$d/jobs-slow-many.json"
   st_slow 最慢腿取最长 18.1 "$d/jobs-slow.json"
   st_slow 在跑作业不参与 - "$d/jobs-slow-none.json"
   st_slow 未收口标记 未收口 "$d/jobs-slow.json"
   st_slow 未收口点名 still-running "$d/jobs-slow.json"
+  st_slow 未收口截断点名 "p3 等" "$d/jobs-slow-many.json"
+  st_slow_not 截断不重复计数 "等 4 个" "$d/jobs-slow-many.json"
   st_slow_not 已收口无标记 未收口 "$d/jobs-slow-done.json"
 }
 

@@ -359,7 +359,7 @@ def main():
             tail = ""
             if pending:
                 listed = "、".join(pending[:3])
-                more = f" 等 {len(pending)} 个" if len(pending) > 3 else ""
+                more = " 等" if len(pending) > 3 else ""
                 tail = (
                     f"（run 未收口：另有 {len(pending)} 个作业未完成：{listed}{more}；"
                     "此值为已完成作业的最大值）"
