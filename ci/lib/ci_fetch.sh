@@ -19,7 +19,7 @@
 # 缺门禁补取"等价于"逐 workflow 取最新"，而常见情况只花 1–2 次请求——匿名限额
 # 60 次/小时，逐 workflow 全取会在每次巡检 7 次请求下把频繁巡检打满。
 fetch_json() { # <url> <out> <标签> [响应头文件]
-  local ok=0 err=0 code="" cmd=(curl -s -m 25)
+  local ok=0 err=0 code="" reset at cmd=(curl -s -m 25)
   # 响应头落盘用参数数组拼（不写 "${arr[@]}" 空展开：macOS bash 3.2 在 set -u 下
   # 对空数组展开会报 unbound，CI 是 bash 5、本地是 3.2，必须两边都活）。
   [ -n "${4:-}" ] && cmd+=(-D "$4")
@@ -39,7 +39,21 @@ fetch_json() { # <url> <out> <标签> [响应头文件]
   fi
   case "$code" in
   403 | 429)
-    echo "ci-status: API 限流（${3}，HTTP ${code}；匿名限额 60/h，等下个整点重置）" >&2
+    # 限流当下就给出重置时刻（批561）：403 响应同样带 x-ratelimit-reset，而
+    # `rate_note` 只在正常收口时读它——最需要这个数字的时刻反而看不到。
+    reset=""
+    at=""
+    if [ -n "${4:-}" ] && [ -f "${4:-}" ]; then
+      reset=$(grep -i '^x-ratelimit-reset:' "$4" 2>/dev/null | tail -1 | tr -dc '0-9')
+    fi
+    if [ -n "$reset" ]; then
+      at=$(date -r "$reset" +%H:%M 2>/dev/null || date -d "@$reset" +%H:%M 2>/dev/null)
+    fi
+    if [ -n "$at" ]; then
+      echo "ci-status: API 限流（${3}，HTTP ${code}；下一次重置 ${at}，见响应头）" >&2
+    else
+      echo "ci-status: API 限流（${3}，HTTP ${code}；匿名限额 60/h，等下个整点重置）" >&2
+    fi
     exit 2
     ;;
   esac

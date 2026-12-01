@@ -367,6 +367,30 @@ st_fetch_hard_cases() { # <夹具目录>
     printf 'FAIL  self-test/硬取数200放行（rc=%s 输出：%s）\n' "$rc" "$out"
     st_fail=1
   fi
+  # 403 带响应头（批561）：限流当下就该打印重置时刻，而不是只给整点提示——
+  # 最需要这个数字的时刻（已打满）恰恰走不到正常收口的 rate_note。
+  cat >"$bin/curl" <<'SH'
+#!/bin/sh
+hdr=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -D) hdr="$2"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+if [ -n "$hdr" ]; then
+  printf 'HTTP/2 403\r\nx-ratelimit-remaining: 0\r\nx-ratelimit-reset: 1764741600\r\n' >"$hdr"
+fi
+printf 403
+SH
+  chmod +x "$bin/curl"
+  out=$(PATH="$bin:$PATH" fetch_json https://example.invalid "$d/hard.json" 探针 "$d/hard.hdr" 2>&1); rc=$?
+  if [ "$rc" -eq 2 ] && printf '%s' "$out" | grep -q '下一次重置'; then
+    printf 'PASS  self-test/限流时给重置时刻\n'
+  else
+    printf 'FAIL  self-test/限流时给重置时刻（rc=%s 输出：%s）\n' "$rc" "$out"
+    st_fail=1
+  fi
 }
 
 # runs 响应形状校验（批552）：限流错误体不得当缓存（一次限流会被固化 30 分钟）；
