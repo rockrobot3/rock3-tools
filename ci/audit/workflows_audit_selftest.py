@@ -4,7 +4,7 @@
 
 import pathlib
 
-from workflow_rules import JOB_STEPS, MAX_JOBS, audit, chip_problems
+from workflow_rules import JOB_STEPS, MAX_JOBS, audit, chip_problems, paths_ignore_problems
 
 
 def _write_good(wf):
@@ -397,6 +397,22 @@ def self_test():
         errs = chip_problems(full.replace(pin, "REMOVED"), pathlib.Path("platforms.yml"))
         cases.append((f"矩阵腿步骤被删被抓：{pin}",
                       any(f"缺验证步骤 {pin}" in b for b in errs)))
+    # 注释掉的步骤不算在场（批540）：旧实现按子串判，`# - run: … cross-tests.sh`
+    # 仍在文本里就会 PASS——"步骤已死、审计仍绿"。
+    pin = "cross-tests.sh"
+    commented = full.replace(f"      - run: echo {pin}", f"      # - run: echo {pin}")
+    errs = chip_problems(commented, pathlib.Path("platforms.yml"))
+    cases.append((f"注释掉的步骤不算在场：{pin}",
+                  any(f"缺验证步骤 {pin}" in b for b in errs)))
+    # 注释掉的 paths-ignore 同理：跳过面审计也必须只认活行。
+    trig = (
+        "on:\n  push:\n"
+        "    # paths-ignore: [\"docs/**\", \"**.md\"]\n"
+        "  pull_request:\n    # paths-ignore: [\"docs/**\", \"**.md\"]\n"
+    )
+    perr = paths_ignore_problems(trig, pathlib.Path("hosts.yml"))
+    cases.append(("注释掉的 paths-ignore 不算跳过面",
+                  any("push 触发缺 paths-ignore" in b for b in perr)))
     for name, ok in cases:
         print(("PASS  " if ok else "FAIL  ") + name)
     return 0 if all(ok for _, ok in cases) else 1

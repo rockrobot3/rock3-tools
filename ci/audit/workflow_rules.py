@@ -185,6 +185,12 @@ def step_problems(rel, jobs):
     return bad
 
 
+def _live_needle(block, needle):
+    """针必须落在**非注释行**上（批540）：步骤被 `#` 注释掉时子串仍在文本里，旧实现
+    照样判 PASS——"步骤已死、审计仍绿"的盲区。YAML/shell 注释行一律不算在场。"""
+    return any(needle in line and not line.lstrip().startswith("#") for line in block)
+
+
 def paths_ignore_problems(text, rel):
     """integration/platforms/hosts 的 push/PR 必须跳过纯文档（文档门在 gate）。
 
@@ -201,8 +207,9 @@ def paths_ignore_problems(text, rel):
         if idx is None:
             bad.append(f"{rel} 缺 {trig} 触发")
             continue
-        joined = "\n".join(trigger_block(lines, idx))
-        missing = [k for k in ("paths-ignore", "docs/**", "**.md") if k not in joined]
+        block = trigger_block(lines, idx)
+        missing = [k for k in ("paths-ignore", "docs/**", "**.md")
+                   if not _live_needle(block, k)]
         if missing:
             bad.append(f"{rel} {trig} 触发缺 {', '.join(missing)}（纯文档应跳过）")
     return bad
@@ -299,20 +306,18 @@ def chip_problems(text, rel):
         if block is None:
             bad.append(f"{rel} 缺 job {job}（五芯片验证面被删）")
             continue
-        joined = "\n".join(block)
         for needle in needles:
-            if needle not in joined:
+            if not _live_needle(block, needle):
                 bad.append(f"{rel} job {job} 缺 {needle}（五芯片覆盖不得缩水）")
         for script in JOB_STEPS.get(job, []):
-            if script not in joined:
+            if not _live_needle(block, script):
                 bad.append(f"{rel} job {job} 缺验证步骤 {script}（矩阵腿名存实亡）")
     for job, needles in JOB_STEPS.items():
         block = jobs.get(job)
         if job in CHIP_MATRIX or block is None:
             continue
-        joined = "\n".join(block)
         for script in needles:
-            if script not in joined:
+            if not _live_needle(block, script):
                 bad.append(f"{rel} job {job} 缺验证步骤 {script}（判据入口被削）")
     return bad
 
@@ -325,9 +330,8 @@ def _entry_problems(text, rel, table, kind, note):
         block = jobs.get(job)
         if block is None:
             continue
-        joined = "\n".join(block)
         for needle in needles:
-            if needle not in joined:
+            if not _live_needle(block, needle):
                 bad.append(f"{rel} job {job} 缺{kind} {needle}（{note}）")
     return bad
 
