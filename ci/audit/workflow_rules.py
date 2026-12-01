@@ -125,7 +125,15 @@ COVERAGE_STEPS = {
     "independent": ["cargo llvm-cov --locked --manifest-path"],
 }
 JOB_STEPS = {
-    "cross-artifacts": ["cross-artifacts.sh", "ipct003_dump"],
+    "cross-artifacts": [
+        "cross-artifacts.sh",
+        "ipct003_dump",
+        # 目标 ISA 单测（批538）：矩阵腿里唯一"真跑测试"的步骤（native 腿不参与）。
+        # 此前只钉构建与 golden 对拍——删掉它或把条件改成 native-only，腿名仍在、
+        # 流水线仍绿，而"交叉腿跑过单测"没有任何回执。条件一并与脚本同钉。
+        "cross-tests.sh",
+        "matrix.mode != 'native'",
+    ],
     "arm64-deb": ["arm64-deb-check.sh"],
     "esp32-gates": [
         "periph-base-check.sh",

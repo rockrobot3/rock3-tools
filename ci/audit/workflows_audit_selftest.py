@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""流水线结构审计自检夹具：37 条断言（与规则核分离，保持单文件 <500 行）。"""
+"""流水线结构审计自检夹具（与规则核分离，保持单文件 <500 行）；断言条数以输出为准。"""
 
 import pathlib
 
-from workflow_rules import MAX_JOBS, audit
+from workflow_rules import MAX_JOBS, audit, chip_problems
 
 
 def _write_good(wf):
@@ -213,7 +213,7 @@ def _cases(bad):
 
 
 def self_test():
-    """建临时夹具跑 audit 并逐条打印 37 条断言结果。"""
+    """建临时夹具跑 audit 并逐条打印断言结果（条数以输出为准）。"""
     import tempfile
 
     with tempfile.TemporaryDirectory() as td:
@@ -371,6 +371,24 @@ def self_test():
                       for b in bad9)))
     cases.append(("平台腿入口正确不误报",
                   not any("job ipct003 缺验证步骤" in b for b in bad9)))
+    # 目标 ISA 单测锚（批538）：cross-tests.sh 与门条件一并钉住——删脚本或把条件改成
+    # native-only，腿名仍在、流水线仍绿，而"交叉腿跑过单测"没有任何回执。
+    leg = (
+        "jobs:\n  cross-artifacts:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    steps:\n"
+        "      - run: bash tools/ci/platform/cross-artifacts.sh x y z\n"
+        "      - run: bash tools/ci/platform/ipct003_dump\n"
+        "      - run: x86_64-unknown-linux-gnu aarch64-unknown-linux-musl riscv64gc-unknown-linux-gnu\n"
+    )
+    miss = chip_problems(leg, pathlib.Path("platforms.yml"))
+    cases.append(("ISA 单测步骤被删被抓",
+                  any("缺验证步骤 cross-tests.sh" in b for b in miss)))
+    full = leg + (
+        "      - if: matrix.mode != 'native'\n"
+        "        run: bash tools/ci/platform/cross-tests.sh x y z\n"
+    )
+    ok = chip_problems(full, pathlib.Path("platforms.yml"))
+    cases.append(("ISA 单测步骤在场不误报", not any("cross-tests.sh" in b for b in ok)))
     for name, ok in cases:
         print(("PASS  " if ok else "FAIL  ") + name)
     return 0 if all(ok for _, ok in cases) else 1
