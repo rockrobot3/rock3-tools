@@ -193,6 +193,9 @@ chip_note() { # <merged.json>；缺腿/取不到数返回 2
   fi
   out=$(python3 "$verdict_py" --chip-legs "$tmpd/chip-jobs.json" 2>&1) || crc=$?
   printf 'CHIPS  %s\n' "$(printf '%s\n' "$out" | head -1)"
+  # 最慢腿耗时（批486）：platforms 墙钟由它决定；用同一份 jobs 响应，零额外请求。
+  slow=$(python3 "$verdict_py" --slow-job "$tmpd/chip-jobs.json" 2>/dev/null)
+  [ -n "$slow" ] && printf 'SLOW  最慢腿 %s\n' "$slow"
   if [ "$crc" -ne 0 ]; then
     printf '%s\n' "$out" | sed -n '2,6p'
     printf 'ci-status: 五芯片覆盖缺失（该跑的腿没跑）——按未定计\n'

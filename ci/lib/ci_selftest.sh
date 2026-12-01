@@ -58,6 +58,24 @@ st_rate() { # 名称 期望子串 响应头夹具（限额余量解析，批484�
   esac
 }
 
+st_slow() { # 名称 期望子串|- 夹具（最慢作业耗时，批486；"-" = 期望无输出）
+  local out
+  out=$(python3 "$verdict_py" --slow-job "$3" 2>&1)
+  if [ "$2" = "-" ]; then
+    if [ -z "$out" ]; then
+      printf 'PASS  self-test/%s\n' "$1"
+    else
+      printf 'FAIL  self-test/%s（期望空，实得 "%s"）\n' "$1" "$out"
+      st_fail=1
+    fi
+    return 0
+  fi
+  case "$out" in
+    *"$2"*) printf 'PASS  self-test/%s\n' "$1" ;;
+    *) printf 'FAIL  self-test/%s（实得 "%s"）\n' "$1" "$out"; st_fail=1 ;;
+  esac
+}
+
 # 自检夹具与用例按判据面分组（每函数 <50 行）：verdict 结论面、作业/分类面、
 # 五芯片覆盖面各自独立，加例只动一处，不把编排函数撑成百行。
 st_verdict_cases() { # <夹具目录>
@@ -166,6 +184,7 @@ self_test() {
   st_jobs_cases "$d"
   st_chips_cases "$d"
   st_rate_cases "$d"
+  st_slow_cases "$d"
   # 周程活性判据自检（批421）：只喂夹具、不触网。
   python3 "$sched_py" --self-test || st_fail=1
   [ "$st_fail" -eq 0 ] || return 3
@@ -179,6 +198,18 @@ st_rate_cases() { # <夹具目录>
   printf 'HTTP/2 200\r\n' >"$d/hdr-none.txt"
   st_rate 限额余量可读 47 "$d/hdr-ok.txt"
   st_rate 限额余量缺失明说未知 未知 "$d/hdr-none.txt"
+}
+
+# 最慢腿耗时（批486）：起止齐全的取最长；在跑（缺 completed_at）不参与——否则
+# 一个 in_progress 作业会被算成"0 分钟"而把真慢腿压掉。
+st_slow_cases() { # <夹具目录>
+  local d=$1
+  printf '{"jobs":[{"name":"fast","started_at":"2026-01-02T00:00:00Z","completed_at":"2026-01-02T00:02:00Z"},{"name":"esp32-gates / ESP32（classic）","started_at":"2026-01-02T00:00:00Z","completed_at":"2026-01-02T00:18:06Z"},{"name":"still-running","started_at":"2026-01-02T00:00:00Z","completed_at":null}]}' \
+    >"$d/jobs-slow.json"
+  printf '{"jobs":[{"name":"still-running","started_at":"2026-01-02T00:00:00Z","completed_at":null}]}' \
+    >"$d/jobs-slow-none.json"
+  st_slow 最慢腿取最长 18.1 "$d/jobs-slow.json"
+  st_slow 在跑作业不参与 - "$d/jobs-slow-none.json"
 }
 
 # 巡检清单与仓内 workflow 文件的集合比对（self_test 的一例，不触网）。

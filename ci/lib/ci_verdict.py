@@ -33,11 +33,14 @@
 覆盖未发生，巡检计未定（rc=2）而不是红。--chip-legs / --latest-id（批479）补
 "五芯片具名腿实际执行"面：run 绿只证明跑过的都绿，这两条证明该跑的腿确实在
 jobs 里跑过——缺腿（不在列表）与 skipped（在列表但条件跳过）都算没跑，巡检
-计未定。取数由 ci-status 默认触发（`--no-chips` 仅在限额应急时跳过）。三组
-判据都住本模块，取数留在 ci-status.sh，作业级取数只在 rc=1 时触发（匿名限额
-只在红时花）。
+计未定。取数由 ci-status 默认触发（`--no-chips` 仅在限额应急时跳过）。--slow-job
+（批486）从同一份 jobs 响应取最慢作业的耗时，把"流水线流畅度"变成每拍可见——
+platforms 的墙钟由最慢腿决定（ESP32 腿实测 18 分钟且 `cargo_cache=hit`，慢在
+`target=4.6G` 的编译量本身）。三组判据都住本模块，取数留在 ci-status.sh，
+作业级取数只在 rc=1 时触发（匿名限额只在红时花）。
 """
 
+import datetime
 import json
 import sys
 
@@ -212,6 +215,33 @@ def latest_id(name, runs):
     return str(run.get("id") or "") if run else ""
 
 
+def slow_job(doc):
+    """jobs 响应 → (最慢作业名, 分钟)；只算已完成且起止齐全者，空串 = 无可判。
+
+    用途是把"流水线流畅度"变成每拍可见（批486）：platforms 的墙钟由最慢腿决定，
+    而最慢腿此前只在作业页面可见。ESP32 腿实测 18 分钟、注解 `cargo_cache=hit`
+    且 `target=4.6G`——慢在编译量本身而非缓存失效，故不缓存 target 树（4.6 GB
+    上传下载净亏）也不拆 job（每 job 重编依赖翻倍）。
+    """
+    best = ("", 0.0)
+    for job in doc.get("jobs", []):
+        start, end = job.get("started_at"), job.get("completed_at")
+        if not start or not end:
+            continue
+        try:
+            minutes = (_parse_utc(end) - _parse_utc(start)).total_seconds() / 60
+        except ValueError:
+            continue
+        if minutes > best[1]:
+            best = (job.get("name") or "", minutes)
+    return best
+
+
+def _parse_utc(text):
+    """GitHub 时间戳（`%Y-%m-%dT%H:%M:%SZ`）→ datetime；坏格式抛 ValueError。"""
+    return datetime.datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ")
+
+
 def main():
     if len(sys.argv) >= 3 and sys.argv[1] == "--merge":
         try:
@@ -273,10 +303,21 @@ def main():
         for leg, why in missing:
             print(f"{why}  {leg}")
         return 0 if not missing else 2
+    if len(sys.argv) == 3 and sys.argv[1] == "--slow-job":
+        try:
+            with open(sys.argv[2], encoding="utf-8") as f:
+                doc = json.load(f)
+            name, minutes = slow_job(doc)
+        except Exception as e:
+            print(f"ci-status: 作业响应不可解析（{e}）", file=sys.stderr)
+            return 2
+        if name:
+            print(f"{name}  {minutes:.1f} min")
+        return 0
     if len(sys.argv) != 3:
         print("用法: ci_verdict.py <runs.json> <本地头 sha|空> | --merge <runs.json>... "
               "| --red-runs <runs.json> | --red-jobs <jobs.json> | --classify <jobs.json> "
-              "| --chip-legs <jobs.json> | --latest-id <workflow> <runs.json>",
+              "| --chip-legs <jobs.json> | --slow-job <jobs.json> | --latest-id <workflow> <runs.json>",
               file=sys.stderr)
         return 2
     try:
