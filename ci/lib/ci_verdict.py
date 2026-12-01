@@ -40,6 +40,9 @@ platforms 的墙钟由最慢腿决定（ESP32 腿实测 18 分钟且 `cargo_cach
 作业级取数只在 rc=1 时触发（匿名限额只在红时花）。批534 补两处"卡法"信息：
 verdict 的未收口行注记 `status`（queued = 尚未分配 runner），slow-job 在未完成
 作业里单列仍在排队的个数——"等容量"与"编译慢"处置入口不同，不能同形显示。
+--latest-head（批536）取某 workflow 最新一条 run 的 head：巡检逐条核对"本地头
+是否已在该 workflow 上留下 run"，取代"数本地头共有几条 run"的粗口径——索引按
+workflow 分别滞后时，后者会把半覆盖读成覆盖。
 """
 
 import datetime
@@ -152,16 +155,16 @@ def red_runs(runs):
     return sorted(out)
 
 
-def head_count(runs, sha):
-    """本地头在合并响应里的 run 条数（批525）。
+def latest_head(name, runs):
+    """某 workflow 最新一条 run 的 head_sha（空串 = 没有该 workflow 的 run）。
 
-    为什么需要单独一问：runs 列表的索引在推送后可能落后（实测同一条分支的窗口
-    响应与按 workflow 响应能差数分钟），窗口判据会读成"本地头尚无 run"——按未定
-    计虽不假绿，却把"已经跑完的红"拖成未定。调用方据此决定是否按 workflow 复核。
+    用途（批536）：判断本地头是否已在该 workflow 上留下 run，还是仍停在上一头。
+    逐 workflow 取数而不是数"本地头共有几条 run"：索引按 workflow 分别滞后（实测
+    同一次推送里 hosts 已落本地头，gate/platforms/integration 仍停在旧头），总数
+    非零会把半覆盖读成覆盖。
     """
-    if not sha:
-        return 0
-    return sum(1 for run in runs if run.get("head_sha") == sha)
+    run = latest_by_name(runs).get(name)
+    return (run.get("head_sha") or "") if run else ""
 
 
 def latest_status(runs, name):
@@ -333,13 +336,13 @@ def main():
             return 2
         print({0: "有真失败作业", 2: "仅取消作业（覆盖未发生）", 1: "无可判作业"}[code])
         return code
-    if len(sys.argv) == 4 and sys.argv[1] == "--head-count":
+    if len(sys.argv) == 4 and sys.argv[1] == "--latest-head":
         try:
             runs = load_runs(sys.argv[3])
         except Exception as e:
             print(f"ci-status: 响应不可解析（{e}）", file=sys.stderr)
             return 2
-        print(head_count(runs, sys.argv[2]))
+        print(latest_head(sys.argv[2], runs))
         return 0
     if len(sys.argv) == 4 and sys.argv[1] == "--latest-status":
         try:
@@ -393,7 +396,7 @@ def main():
         print("用法: ci_verdict.py <runs.json> <本地头 sha|空> | --merge <runs.json>... "
               "| --red-runs <runs.json> | --red-jobs <jobs.json> | --classify <jobs.json> "
               "| --chip-legs <jobs.json> | --slow-job <jobs.json> | --latest-id <workflow> <runs.json> "
-              "| --head-count <sha> <runs.json> | --latest-status <workflow> <runs.json>",
+              "| --latest-head <workflow> <runs.json> | --latest-status <workflow> <runs.json>",
               file=sys.stderr)
         return 2
     try:

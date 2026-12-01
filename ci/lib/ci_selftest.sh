@@ -116,14 +116,94 @@ st_verdict_note() { # 名称 期望子串|- 夹具
   esac
 }
 
-# 本地头命中计数（批525）：0 = 窗口与补取都没命中，调用方据此决定是否复核。
-st_count() { # 名称 期望 夹具
+# 最新 run 的 head（批536）：逐 workflow 判"本地头有没有留下 run"，取代数总数——
+# 索引按 workflow 分别滞后，总数非零会把半覆盖读成覆盖。
+st_latest_head() { # 名称 workflow 期望 夹具
   local out
-  out=$(python3 "$verdict_py" --head-count "$st_head" "$3" 2>&1)
-  if [ "$out" = "$2" ]; then
+  out=$(python3 "$verdict_py" --latest-head "$2" "$4" 2>&1)
+  if [ "$out" = "$3" ]; then
     printf 'PASS  self-test/%s\n' "$1"
   else
-    printf 'FAIL  self-test/%s（期望 %s，实得 "%s"）\n' "$1" "$2" "$out"
+    printf 'FAIL  self-test/%s（期望 %s，实得 "%s"）\n' "$1" "$3" "$out"
+    st_fail=1
+  fi
+}
+
+# 改动面判据（批536）：docs/** 与 *.md 全忽略 = 该 workflow 缺席合法；任一非文档
+# 文件 = 它该跑。方向保守：多出来的忽略模式会让本判据要求"该跑"（不假绿）。
+st_cover_cases() { # <夹具目录>
+  local d=$1
+  printf 'docs/a.md\nREADME.md\n' >"$d/files-docs.txt"
+  printf 'docs/a.md\nbase/runtime/rrd/src/cli.rs\n' >"$d/files-code.txt"
+  if rr3_only_docs <"$d/files-docs.txt"; then
+    printf 'PASS  self-test/纯文档改动缺席合法\n'
+  else
+    printf 'FAIL  self-test/纯文档改动缺席合法（非文档判定）\n'
+    st_fail=1
+  fi
+  if rr3_only_docs <"$d/files-code.txt"; then
+    printf 'FAIL  self-test/非文档改动要求该腿有 run（被判成纯文档）\n'
+    st_fail=1
+  else
+    printf 'PASS  self-test/非文档改动要求该腿有 run\n'
+  fi
+}
+
+# 覆盖缺口用的真 git 仓（批536）：c1 文档、c2 代码、c3 文档。三个头写进全局
+# st_c1/st_c2/st_c3——用例要按"停在哪个头"造三种组合。
+st_gap_repo() { # <目录>
+  local repo="$1/gitrepo"
+  repo_root="$repo"
+  git init -q "$repo"
+  git -C "$repo" config user.email gate@test
+  git -C "$repo" config user.name gate
+  printf 'doc\n' >"$repo/a.md"
+  git -C "$repo" add . && git -C "$repo" commit -qm one
+  st_c1=$(git -C "$repo" rev-parse HEAD)
+  printf 'code\n' >"$repo/x.rs"
+  git -C "$repo" add . && git -C "$repo" commit -qm two
+  st_c2=$(git -C "$repo" rev-parse HEAD)
+  printf 'doc2\n' >"$repo/b.md"
+  git -C "$repo" add . && git -C "$repo" commit -qm three
+  st_c3=$(git -C "$repo" rev-parse HEAD)
+}
+
+# 逐 workflow 覆盖缺口（批536）：真 git 仓上验三种组合——纯文档跨过旧头不算缺口、
+# 跨过代码提交必须点名、无过滤的 gate 停在旧头必报缺口（paths-ignore 不适用于它）。
+st_gap_json() { # <文件> <gate 头> <其余三腿头>
+  printf '{"workflow_runs":[{"name":"gate","status":"completed","conclusion":"success","head_sha":"%s"},{"name":"hosts","status":"completed","conclusion":"success","head_sha":"%s"},{"name":"integration","status":"completed","conclusion":"success","head_sha":"%s"},{"name":"platforms","status":"completed","conclusion":"success","head_sha":"%s"}]}' \
+    "$2" "$3" "$3" "$3" >"$1"
+}
+
+st_gap_cases() { # <夹具目录>
+  local d=$1
+  st_gap_repo "$d"
+  qlocal=$st_c3
+  st_gap_json "$d/runs-gap-docs.json" "$st_c3" "$st_c2"
+  if rr3_cover_gaps "$d/runs-gap-docs.json"; then
+    printf 'PASS  self-test/纯文档跨过旧头不算缺口\n'
+  else
+    printf 'FAIL  self-test/纯文档跨过旧头不算缺口（实得缺口：%s）\n' "${rr3_gaps# }"
+    st_fail=1
+  fi
+  st_gap_json "$d/runs-gap-code.json" "$st_c3" "$st_c1"
+  if rr3_cover_gaps "$d/runs-gap-code.json"; then
+    printf 'FAIL  self-test/跨过代码提交报缺口（被判成无缺口）\n'
+    st_fail=1
+  elif [ "${rr3_gaps# }" = "hosts integration platforms" ]; then
+    printf 'PASS  self-test/跨过代码提交报缺口\n'
+  else
+    printf 'FAIL  self-test/跨过代码提交报缺口（实得缺口：%s）\n' "${rr3_gaps# }"
+    st_fail=1
+  fi
+  st_gap_json "$d/runs-gap-gate.json" "$st_c2" "$st_c2"
+  if rr3_cover_gaps "$d/runs-gap-gate.json"; then
+    printf 'FAIL  self-test/无过滤的gate停旧头必报缺口（被判成无缺口）\n'
+    st_fail=1
+  elif [ "${rr3_gaps# }" = "gate" ]; then
+    printf 'PASS  self-test/无过滤的gate停旧头必报缺口\n'
+  else
+    printf 'FAIL  self-test/无过滤的gate停旧头必报缺口（实得缺口：%s）\n' "${rr3_gaps# }"
     st_fail=1
   fi
 }
@@ -151,8 +231,8 @@ st_verdict_cases() { # <夹具目录>
   st_case 本地头被取消报未定 2 "$d/cancel-head.json"
   st_case 旧头取消不误报 0 "$d/cancel-old.json"
   st_case 本地头无run报未定 2 "$d/no-head.json"
-  st_count "头内 run 计数" 2 "$d/green.json"
-  st_count "头内无 run 计零" 0 "$d/no-head.json"
+  st_latest_head 最新run头可读 platforms "$st_head" "$d/green.json"
+  st_latest_head 无该workflow回空 buildroot "" "$d/green.json"
   st_status 最新状态完成 platforms completed "$d/green.json"
   st_status 在跑状态 platforms in_progress "$d/old-pending.json"
   # 合并模式回归钉（批399）：gate 绿 + buildroot 红两文件合并后必须仍判红——
@@ -248,6 +328,8 @@ self_test() {
   st_head=0123456789ab
   st_verdict_cases "$d"
   st_pending_cases "$d"
+  st_cover_cases "$d"
+  st_gap_cases "$d"
   st_jobs_cases "$d"
   st_chips_cases "$d"
   st_rate_cases "$d"

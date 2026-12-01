@@ -162,19 +162,23 @@ workflow 增删改名单，本文件不抄）
 [ci-status.sh](ci-status.sh) 把"每拍核对漂红"固化成一条只读命令（批482 按职责下沉：
 主脚本只留编排与渲染，取数住 [lib/ci_fetch.sh](lib/ci_fetch.sh)、自检夹具住
 [lib/ci_selftest.sh](lib/ci_selftest.sh)、判据住 `lib/ci_verdict.py`／`lib/ci_sched.py`，
-主文件只留扩展余量）：**两级取数**——先取目标分支最近 20 条 run（1 次请求），每拍必跑的四条门禁流水线
-（gate/integration/platforms/buildroot）若不在窗口里，再按 workflow 各补一条
-`per_page=1`；**本地头补取**（批525）——分支 runs 列表的索引在推送后可能落后数分钟，
-提交在 30 分钟内且窗口对本地头零命中时，再按 workflow 各补一条并重新合并（打印
-`RETRY  本地头 … 按 workflow 逐条复核`；文档头的补取是空集，仍按未定计，不会把"没跑"
-读成绿）；复核仍零命中则记一笔 300s 记忆（批529），期内再问直接打印"本轮跳过（省匿名
+主文件只留扩展余量）：**两级取数**——先取目标分支最近 20 条 run（1 次请求），每拍必跑的五条门禁流水线
+（gate/integration/platforms/buildroot/hosts）若不在窗口里，再按 workflow 各补一条
+`per_page=1`。**逐 workflow 覆盖缺口**（批536，取代批525 的"本地头共有几条 run"）：
+每拍腿的最新 run 不在本地头时，按 `git diff <该头> <本地头>` 判改动面——全为
+`docs/**` 或 `*.md` 则缺席合法（paths-ignore 会跳过它），否则记缺口并打印
+`COVER  本地头 … 缺 … 的 run`（rc 由 0 提为 2）；gate 无 paths-ignore，停在旧头
+永远算缺口。提交 30 分钟内且有缺口时先按 workflow 各补一条并重新合并（打印
+`RETRY  本地头 … 覆盖不全（缺 …）`）——索引按 workflow 分别滞后，只数总数会把半覆盖
+读成覆盖；复核仍有缺口则记一笔 300s 记忆（批529），期内再问直接打印"本轮跳过（省匿名
 限额）"，新 run 最多晚一个 TTL 被看见（窗口仍是主取数面）；合并后交给判据（[lib/ci_verdict.py](lib/ci_verdict.py) 的 `--merge`，
 `--self-test` 不触网：覆盖判据、合并、清单自守、作业点名、红 run 分类、五芯片覆盖
 与周程活性各面——条数以 `--self-test` 输出为准，本文件不抄；含"两文件
 合并后仍判红"的跨 workflow 回归钉与"清单与仓内 workflow 集合相等"自守）：任一最新一条
 `failure` / `timed_out` /
 `action_required` / `stale` 退出 1（作业级取数证实其中有真失败作业）；任一最新一条
-仍在跑、本地头没有任何 run、本地头最新一条被取消、红 run 的作业**全是 cancelled**
+仍在跑、本地头没有任何 run、某条每拍腿缺本地头的 run（COVER，批536）、本地头最新
+一条被取消、红 run 的作业**全是 cancelled**
 （runner 未获取/上游连带，覆盖未发生，批471）、或周程活性判据失活/取数失败退出 2
 （未定不冒充绿——纯文档提交被 paths-ignore 跳过时，上一头的平台腿可能还在跑；取消只
 允许由更新的本地头 run 覆盖，不能直接充当结论，批424 根因）；

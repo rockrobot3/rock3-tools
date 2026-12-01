@@ -16,9 +16,10 @@
 #       覆盖），且各周程 workflow 的锚龄在宽限内
 #   1 = 任一最新一条 failure / timed_out / action_required / stale，且作业级取数
 #       证实其中有真失败作业
-#   2 = 任一最新一条仍在跑、本地头没有任何 run、本地头最新一条被取消（取消不是
-#       结论，必须由后续推送补覆盖）、红 run 的作业全是 cancelled（runner 未获取/
-#       上游连带，覆盖未发生，批471），或周程失活/周程取数失败（批421/424）
+#   2 = 任一最新一条仍在跑、本地头没有任何 run、某条每拍腿缺本地头的 run（COVER，
+#       批536：自该腿最新头以来的改动含非文档文件，paths-ignore 不应跳过）、本地头
+#       最新一条被取消（取消不是结论，必须由后续推送补覆盖）、红 run 的作业全是
+#       cancelled（runner 未获取/上游连带，覆盖未发生，批471），或周程失活/取数失败
 #
 # 为什么"上一头仍在跑"也报 2：纯文档提交被 paths-ignore 跳过时本地头没有 run，
 # 而上一头的平台腿可能还没跑完——只看本地头会把"未定"读成绿（2026-11-27 批172
@@ -62,6 +63,10 @@ WORKFLOWS="buildroot.yml coverage.yml gate.yml hosts.yml integration.yml platfor
 # hosts（批518 从 platforms 分出）同样是每拍腿：纯文档头被 paths-ignore 跳过时，
 # 不补取就会把"宿主面未跑"读成绿。
 GATE_WORKFLOWS="gate integration platforms buildroot hosts"
+# 逐头覆盖面的判据集（批536）：这四条在每次非文档推送上都该留下 run——gate 无
+# paths-ignore；其余三条的 paths-ignore 只跳过 docs/** 与 **.md。buildroot 走
+# paths 白名单（只在其触发路径变更时跑），不在"每拍腿"里，不能按同一规则要求。
+PER_PUSH_WORKFLOWS="gate hosts integration platforms"
 # 恢复面清单（批519）：从工作流文件派生，不维护第二份名单——批518 把 hosts 单列成
 # 册时，末行文案还硬写着"gate/integration/platforms"，新增的门禁腿就不在恢复面里。
 # DISPATCHABLE＝带 workflow_dispatch 的（dispatch 不受 paths 过滤）；
@@ -115,6 +120,52 @@ rr3_retry_fresh() { # <标记路径>
   age=$(python3 -c 'import os,sys,time;print(int(time.time()-os.path.getmtime(sys.argv[1])))' \
     "$1" 2>/dev/null) || return 1
   [ "$age" -lt "$RETRY_TTL" ]
+}
+
+# 改动面是否全为文档（批536）：三条 paths-ignore 都钉在 docs/** 与 **.md（工作流
+# 审计把这三份的该键钉成同一口径）。只认这两个模式——若某条 workflow 另加了忽略
+# 模式，本函数会判"该跑"（保守：宁可多要一条 run，不把覆盖读成绿）。从 stdin 读
+# 文件列表；0 = 全是文档。
+rr3_only_docs() {
+  local f
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    case "$f" in
+      docs/*|*.md) ;;
+      *) return 1 ;;
+    esac
+  done
+  return 0
+}
+
+# 逐 workflow 的本地头覆盖缺口（批536）：最新 run 不在本地头时，只有"自该头到本地头
+# 的改动全被 paths-ignore 覆盖"才算缺席合法。gate 无过滤、永远该跑；三条带过滤的以
+# docs/** 与 **.md 为界（见 rr3_only_docs）。缺口名写入 rr3_gaps（空格分隔）。
+# 返回 0 = 无缺口。为什么逐条而不是数"本地头共有几条 run"：索引按 workflow 分别
+# 滞后，实测同一次推送里 hosts 已落本地头、gate/integration/platforms 仍停在旧头；
+# 总数非零会把这种半覆盖读成覆盖（旧 rc=0 的假绿窗口就在这里）。仓外/无本地头时
+# 不作判（返回 0），保持原口径。定义在参数解析之前：自检要直接调它（造真 git 仓）。
+rr3_cover_gaps() { # <merged.json>
+  local merged=$1 w h files
+  rr3_gaps=""
+  [ -n "$qlocal" ] || return 0
+  for w in $PER_PUSH_WORKFLOWS; do
+    h=$(python3 "$verdict_py" --latest-head "$w" "$merged" 2>/dev/null || echo x)
+    [ "$h" = "$qlocal" ] && continue
+    if [ -z "$h" ] || [ "$h" = "x" ] \
+      || ! git -C "$repo_root" merge-base --is-ancestor "$h" "$qlocal" 2>/dev/null; then
+      rr3_gaps="$rr3_gaps $w"
+      continue
+    fi
+    files=$(git -C "$repo_root" diff --name-only "$h" "$qlocal" 2>/dev/null) || {
+      rr3_gaps="$rr3_gaps $w"
+      continue
+    }
+    if [ "$w" = gate ] || ! printf '%s\n' "$files" | rr3_only_docs; then
+      rr3_gaps="$rr3_gaps $w"
+    fi
+  done
+  [ -z "$rr3_gaps" ]
 }
 
 branch="dev/hubs-01"
@@ -180,28 +231,25 @@ if ! python3 "$verdict_py" --merge "${files[@]}" >"$tmpd/merged.json"; then
 fi
 merged="$tmpd/merged.json"
 
-# 本地头补取（批525）：分支 runs 列表的索引在推送后可能落后数分钟，窗口"看不见"
-# 刚起的 run，判据会读成"本地头尚无 run"——按未定计不假绿，但会把已跑完的红拖成
-# 未定。提交在 30 分钟内且窗口无本地头命中时，按 workflow 各补一条 per_page=1 再
-# 合并（最多五条门禁腿的请求，仅此条件触发；文档头被 paths-ignore 跳过时补取也是
-# 空集，结果仍是未定，不会把"没跑"读成绿）。
-# 补取记忆（批529）：复核一轮仍零命中就记下 mtime，RETRY_TTL 内不再重复那 5 次
-# 请求——文档头是常态，反复问"有没有 run"纯属烧匿名限额；新 run 最多晚一个 TTL
-# 被看见（窗口仍是主取数面，这条只省重复问）。
+# 本地头补取（批525，批536 改为逐 workflow 缺口驱动）：分支 runs 列表的索引在推送后
+# 可能落后数分钟，窗口"看不见"刚起的 run。补取只在"提交 30 分钟内且逐 workflow 有
+# 缺口"时触发，按 workflow 各补一条 per_page=1 再合并（最多五条门禁腿的请求）。
+# 纯文档推送不会产生缺口：三条带 paths-ignore 的 workflow 缺席合法，gate 仍须有一条。
+# 补取记忆（批529）：复核一轮仍缺就记 mtime，RETRY_TTL 内不再重复请求。
 head_age=999999
 if [ -n "$qlocal" ]; then
   head_ts=$(git log -1 --format=%ct "$qlocal" 2>/dev/null || echo 0)
   [ "${head_ts:-0}" -gt 0 ] && head_age=$(( $(date +%s) - head_ts ))
 fi
-retry_mark="${TMPDIR:-/tmp}/rr3-ci-norun-${qlocal}"
-head_hits=$(python3 "$verdict_py" --head-count "$qlocal" "$merged" 2>/dev/null || echo x)
-if [ "$head_age" -lt 1800 ] && [ "$head_hits" = 0 ]; then
+retry_mark="${TMPDIR:-/tmp}/rr3-ci-gap-${qlocal}"
+if rr3_cover_gaps "$merged"; then gaps_rc=0; else gaps_rc=2; fi
+if [ "$head_age" -lt 1800 ] && [ "$gaps_rc" -ne 0 ]; then
   if rr3_retry_fresh "$retry_mark"; then
-    printf 'RETRY  本地头 %s 在 %ss 内已复核仍无 run，本轮跳过（省匿名限额）\n' \
-      "${qlocal:0:7}" "$RETRY_TTL"
+    printf 'RETRY  本地头 %s 在 %ss 内已复核仍缺 %s，本轮跳过（省匿名限额）\n' \
+      "${qlocal:0:7}" "$RETRY_TTL" "${rr3_gaps# }"
   else
-    printf 'RETRY  本地头 %s 在窗口无 run（提交 %s 分钟前），按 workflow 逐条复核\n' \
-      "${qlocal:0:7}" "$((head_age / 60))"
+    printf 'RETRY  本地头 %s 覆盖不全（缺 %s；提交 %s 分钟前），按 workflow 逐条复核\n' \
+      "${qlocal:0:7}" "${rr3_gaps# }" "$((head_age / 60))"
     for name in $GATE_WORKFLOWS; do
       f="$tmpd/retry-${name}.json"
       fetch_json \
@@ -211,10 +259,10 @@ if [ "$head_age" -lt 1800 ] && [ "$head_hits" = 0 ]; then
     done
     if python3 "$verdict_py" --merge "${files[@]}" >"$tmpd/merged2.json"; then
       merged="$tmpd/merged2.json"
-      if [ "$(python3 "$verdict_py" --head-count "$qlocal" "$merged" 2>/dev/null || echo x)" = 0 ]; then
-        : >"$retry_mark"
-      else
+      if rr3_cover_gaps "$merged"; then
         rm -f "$retry_mark"
+      else
+        : >"$retry_mark"
       fi
     fi
   fi
@@ -319,5 +367,13 @@ else
 fi
 if [ "$sched_rc" -ne 0 ] && [ "$rc" -eq 0 ]; then
   rc=2
+fi
+# 逐头覆盖缺口（批536）：半覆盖不得读成绿——某条每拍腿的最新 run 仍停在旧头，而自
+# 该头以来的改动含非文档文件（paths-ignore 不应跳过它），说明本地头在这一条上没有
+# 结论。只把 rc=0 提到未定；已有红（1）保持红，红比"缺覆盖"更具体。
+if ! rr3_cover_gaps "$merged"; then
+  printf 'COVER  本地头 %s 缺 %s 的 run（自各自最新头以来的改动含非文档文件，paths-ignore 不应跳过），覆盖未定\n' \
+    "${qlocal:0:7}" "${rr3_gaps# }"
+  [ "$rc" -eq 0 ] && rc=2
 fi
 exit "$rc"
