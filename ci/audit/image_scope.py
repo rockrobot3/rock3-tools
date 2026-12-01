@@ -26,6 +26,8 @@ REF_RE = re.compile(r"(?:bash\s+)?((?:tools|base)/[A-Za-z0-9_./-]+\.sh)")
 # 引用但有意不在触发面的脚本：必须带理由，否则路径漂移会静默放过。
 REF_EXEMPT = {
     "tools/ci/lib/log-digest.sh": "只做失败归因、不改镜像字节也不参与判据（批458 收窄）",
+    "tools/ci/platform/buildroot-scope.sh":
+        "准入判据只决定是否跑镜像、不改镜像字节；自检由 gate scripts 每次跑（批557）",
 }
 MAX_EXPAND = 64
 

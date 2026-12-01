@@ -19,13 +19,14 @@ set -euo pipefail
 # 自检时子壳会 cd 进临时仓：入口必须用绝对路径，相对 `$0` 在切换目录后失效。
 SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 
-# 镜像面路径（与 .github/workflows/buildroot.yml 的 push.paths 同源；两处同改）。
-# 前缀 base/os/buildroot/ 覆盖 defconfig/board/patches；其余是本轨消费的**判据与
-# 产物**脚本——脚本改了不跑镜像 = "判据改了没人执行"，正是本判定要关的面。
-# `log-digest.sh` 只做失败归因、不改镜像字节也不参与判据，**不在镜像面**：批455
-# 改它触发了本门（缺标记红，2026-12-01 批458 实证），属判定过宽的假红，已收窄。
+# 镜像输入面路径（与 .github/workflows/buildroot.yml 的 push.paths 同源；两处同改）。
+# 前缀 base/os/buildroot/ 覆盖 defconfig/board/patches；其余是本轨消费的**产物与
+# 发布**脚本——脚本改了不跑镜像 = "判据改了没人执行"，正是本判定要关的面。
+# 本脚本自身**不在**集内（批557）：准入判据只决定"是否跑镜像"、不改镜像字节，其
+# 自检由 gate 的 scripts 腿每次跑；`log-digest.sh` 只做失败归因，同样不在镜像面
+# （批455/458）。
 rr3_scope_hit() {
-  printf '%s\n' "$1" | grep -qE '^(base/os/buildroot/|tools/ci/platform/buildroot-image-check\.sh$|tools/ci/platform/cross-artifacts\.sh$|tools/ci/platform/buildroot-scope\.sh$|tools/ci/lib/release-(tag|verify)\.sh$|tools/deploy/ota-bundle\.sh$|\.github/workflows/buildroot\.yml$)'
+  printf '%s\n' "$1" | grep -qE '^(base/os/buildroot/|tools/ci/platform/buildroot-image-check\.sh$|tools/ci/platform/cross-artifacts\.sh$|tools/ci/lib/release-(tag|verify)\.sh$|tools/deploy/ota-bundle\.sh$|\.github/workflows/buildroot\.yml$)'
 }
 
 # 提交信息含全量标记。
@@ -121,6 +122,11 @@ rr3_sc_repo() {
   git -C "$d" add -A
   git -C "$d" commit -qm "改失败归因工具"
   RR3_SC_TOOL_HEAD="$(git -C "$d" rev-parse HEAD)"
+  mkdir -p "$d/tools/ci/platform"
+  printf 'y\n' >"$d/tools/ci/platform/buildroot-scope.sh"
+  git -C "$d" add -A
+  git -C "$d" commit -qm "改准入判据自检"
+  RR3_SC_SCOPE_HEAD="$(git -C "$d" rev-parse HEAD)"
 }
 
 # 自检：临时 git 仓五例（不触网）；任一不符即整体红。
@@ -137,6 +143,9 @@ rr3_scope_selftest() {
     "$RR3_SC_HEAD" "$RR3_SC_DOC_HEAD" push refs/heads/dev/hubs-01 "$RR3_SC_MSG_PLAIN" || fail=1
   rr3_sc_case "归因工具改动 → 不要求标记" 0 image=false "" \
     "$RR3_SC_DOC_HEAD" "$RR3_SC_TOOL_HEAD" push refs/heads/dev/hubs-01 "$RR3_SC_MSG_PLAIN" || fail=1
+  # ③c 准入判据脚本自身不在镜像面（批557）：正确性由 gate 的 --self-test 守。
+  rr3_sc_case "准入判据改动 → 不要求标记" 0 image=false "" \
+    "$RR3_SC_TOOL_HEAD" "$RR3_SC_SCOPE_HEAD" push refs/heads/dev/hubs-01 "$RR3_SC_MSG_PLAIN" || fail=1
   # ④ 无基点 → 按触及处理；⑤ 发布标签免标记。
   rr3_sc_case "无基点 → 按触及处理" 0 image=true "" \
     "" "$RR3_SC_DOC_HEAD" push refs/heads/dev/hubs-01 "$RR3_SC_MSG_PLAIN" || fail=1
