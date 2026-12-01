@@ -261,6 +261,30 @@ buildroot 轨的 `stage-build`/`br-defconfig`/`br-uboot`/`br-build`/`ota-build`
 check.sh / supply / clippy / alsa / ota-build 各步也用同一入口，`--head` 用于
 "命令级错误在前、逐项 FAIL 在后"的日志（供给审计）。
 
+### 失败归因速查（2026-12-01 批494 审计后立）
+
+"卡住了先看哪一行"的单页入口；每一档都不需要凭据（job 日志匿名 403，注解是
+唯一公开通道）。审计结论：integration 八个 job **全部**有归因（七条判据腿经
+`guarded-run` → `log-digest`，`matrix` 出数腿自压 `title=matrix::` 末 4 条 FAIL），
+buildroot 用 `log-digest`（`br-*`/`stage-build`/`ota-build`）与逐点 `::error`，
+**无归因缺口**。
+
+| 症状 | 先看哪一行 | 取数面 |
+|---|---|---|
+| 不知道哪条流水线红 | `ci-status.sh` 输出的 `OK / RUNNING / RED` 列表 | 巡检（匿名 runs 列表） |
+| 知道流水线、不知哪个 job/步骤 | `RED-JOB  <workflow>（head）：job <名> 红，失败步骤 <名>` | 巡检（`runs/{id}/jobs`） |
+| job 被取消 | `RED-JOB … 被取消（取消不是结论…）`；全是取消则打印"覆盖未发生"并 rc=2 | 同上 |
+| 巡检自己取不到数 | `RATE  剩余 N/60` 或 `限额余量未知` | 窗口响应头（零额外请求） |
+| platforms 慢 | `SLOW  最慢腿 <名> N.N min` | 同一份 jobs 响应 |
+| 五芯片腿没跑 | `CHIPS  五芯片具名腿 N/5` ＋ `MISSING`/`SKIPPED` 行 | 同上 |
+| integration 腿红 | `title=<腿>::` 的 `::error` 注解（`guarded-run` → `log-digest`，错误行＋3 行上下文，900 字符内） | check-run annotations |
+| buildroot 红 | `title=br-*/stage-build/ota-build/dtb-*` 注解 | 同上 |
+| 改镜像面漏 `[buildroot-full]` | `title=br-full-required`（附补法） | 同上 |
+| 发布面缺件/签名 | `title=release-anon::匿名回读失败：…`（前 5 条 FAIL 压成一行） | 同上 |
+| 稳态越界 | `title=sim-chain 实时性::…`（越界项＋实值，单行） | 同上 |
+| 装机面漂移 | `verify-board-config` 的 DRIFT 行；脚本意外退出由 ERR trap 点名命令与行号 | job 输出/注解 |
+| 不确定"这条腿有没有被判据覆盖" | `python3 tools/ci/audit/workflows_audit.py --root .`（44 条自检 ＋ 真仓审计） | 本地，秒级 |
+
 ## unsafe 注释审计入口：`unsafe_audit.py`
 
 [unsafe_audit.py](audit/unsafe_audit.py) 静态扫描 `base/`、`modules/`、`tools/` 的生产面
