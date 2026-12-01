@@ -13,14 +13,16 @@
 #
 # 判据（退出码；机制单点在 lib/ci_verdict.py 与 lib/ci_sched.py，与 tools/ci/README.md 同文）：
 #   0 = 各 workflow 最新一条均 success（cancelled 不落在本地头不算红：由下一拍
-#       覆盖），且各周程 workflow 的锚龄在宽限内
+#       覆盖），且各周程 workflow 的锚龄在宽限内、最新 run 结论 success
 #   1 = 任一最新一条 failure / timed_out / action_required / stale，且作业级取数
-#       证实其中有真失败作业（脚本自身崩溃不算：统一收尾把异常 1 映射为 2，批542）
+#       证实其中有真失败作业（脚本自身崩溃不算：统一收尾把异常 1 映射为 2，批542）；
+#       或周程最新 run 真红（批570——周程锚此前只判活性，失败 run 被挤出窗口后无人再看）
 #   2 = 任一最新一条仍在跑、本地头没有任何 run、某条每拍腿缺本地头的 run（COVER，
 #       批536：自该腿最新头以来的改动含非文档文件，paths-ignore 不应跳过；buildroot
 #       按 paths 白名单判，改动触达其触发面才要求覆盖，批548）、本地头
 #       最新一条被取消（取消不是结论，必须由后续推送补覆盖）、红 run 的作业全是
-#       cancelled（runner 未获取/上游连带，覆盖未发生，批471），或周程失活/取数失败
+#       cancelled（runner 未获取/上游连带，覆盖未发生，批471），或周程失活/最新 run
+#       未收口/取数失败（批570）
 #
 # 为什么"上一头仍在跑"也报 2：纯文档提交被 paths-ignore 跳过时本地头没有 run，
 # 而上一头的平台腿可能还没跑完——只看本地头会把"未定"读成绿（2026-11-27 批172
@@ -235,6 +237,21 @@ rr3_on_exit() {
   exit "$mapped"
 }
 
+# 周程判据与漂红判据的合流（批570）：ci_sched 的 3 = 最新周程 run 真红（确证红），
+# 1/2 = 失活/未收口/取数失败（未定）。红比未定更具体：周程红一律提到 1；其余只把
+# 0 提到 2，不覆盖已有结论。纯函数，自检直接调。
+rr3_sched_merge() { # <当前 rc> <周程 rc>
+  if [ "$2" -eq 3 ]; then
+    printf 1
+  elif [ "$1" -ne 0 ]; then
+    printf '%s' "$1"
+  elif [ "$2" -ne 0 ]; then
+    printf 2
+  else
+    printf 0
+  fi
+}
+
 # 推送状态与三远端一致性已按职责下沉 lib/ci_status_remote.sh（批569）。
 
 branch="dev/hubs-01"
@@ -407,9 +424,7 @@ if build_sched_spec "$sched_spec"; then
 else
   sched_rc=2
 fi
-if [ "$sched_rc" -ne 0 ] && [ "$rc" -eq 0 ]; then
-  rc=2
-fi
+rc=$(rr3_sched_merge "$rc" "$sched_rc")
 # 逐头覆盖缺口（批536）：半覆盖不得读成绿——某条每拍腿的最新 run 仍停在旧头，而自
 # 该头以来的改动含非文档文件（paths-ignore 不应跳过它），说明本地头在这一条上没有
 # 结论。解释文案按缺口族分开渲染（批549：buildroot 是白名单触发面，不能套文档

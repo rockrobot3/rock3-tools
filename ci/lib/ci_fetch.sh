@@ -99,9 +99,12 @@ sys.exit(0 if isinstance(d.get("workflow_runs"), list) else 1)' "$1" 2>/dev/null
 }
 
 # 周程活性取数（批421）：已在窗口/已按门禁补取的复用，其余按 workflow 补一条
-# （schedule 一律在默认分支上跑，不带 branch 过滤）。
+# （schedule 一律在默认分支上跑，不带 branch 过滤）。「verdict」位（批570）标出
+# 是否判结论：每拍门禁腿（GATE_WORKFLOWS）的最新 run 已由漂红判据逐拍判定，周程面
+# 只判活性——否则推送触发的在跑 run 会被渲染成"周程未收口"（真跑抓到过）；只有
+# 巡检不逐拍覆盖的周程（coverage/release-anon 等）才需要在这里补结论判定。
 build_sched_spec() { # <out>
-  local out=$1 name f added first=1
+  local out=$1 name f added first=1 judge_conc
   : >"$out"
   if [ -z "${SCHEDULED// /}" ]; then
     echo "ci-status: 周程清单打空（schedule 探测失效，fail-closed）" >&2
@@ -133,8 +136,11 @@ print(int(time.time()-os.path.getmtime(sys.argv[1])))' "$cf")" -lt "$SCHED_TTL" 
     fi
     added=$(git -C "$repo_root" log --diff-filter=A --format=%cI -1 -- \
       ".github/workflows/${name}.yml" | tail -1)
+    judge_conc=1
+    case " $GATE_WORKFLOWS " in *" $name "*) judge_conc=0 ;; esac
     [ "$first" -eq 1 ] || printf ',' >>"$out"
-    printf '{"name":"%s","runs":"%s","added":"%s"}' "$name" "$f" "$added" >>"$out"
+    printf '{"name":"%s","runs":"%s","added":"%s","verdict":%d}' \
+      "$name" "$f" "$added" "$judge_conc" >>"$out"
     first=0
   done
   printf ']}' >>"$out"

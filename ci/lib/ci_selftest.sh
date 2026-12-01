@@ -255,8 +255,10 @@ self_test() {
   st_fetch_hard_cases "$d"
   st_runs_ok_cases "$d"
   st_slow_cases "$d"
-  # 周程活性判据自检（批421）：只喂夹具、不触网。
+  # 周程判据自检（批421 活性；批570 补结论面）：只喂夹具、不触网。
   python3 "$sched_py" --self-test || st_fail=1
+  st_sched_merge_cases
+  st_sched_spec_cases "$d"
   [ "$st_fail" -eq 0 ] || return 3
   return 0
 }
@@ -300,6 +302,63 @@ st_exit_cases() {
   st_exit_map 判据红保持红 1 1 1
   st_exit_map 正常绿保持绿 1 0 0
   st_exit_map 未定2原样 0 2 2
+}
+
+# 周程判据合流（批570）：ci_sched 的 3 = 最新周程 run 真红，必须提成漂红 rc=1；
+# 1/2（失活/未收口/取数失败）只把 0 提到 2，不覆盖已有结论。
+st_sched_merge_map() { # 名称 当前rc 周程rc 期望
+  local got
+  got=$(rr3_sched_merge "$2" "$3")
+  if [ "$got" = "$4" ]; then
+    printf 'PASS  self-test/%s\n' "$1"
+  else
+    printf 'FAIL  self-test/%s（期望 %s 实得 "%s"）\n' "$1" "$4" "$got"
+    st_fail=1
+  fi
+}
+
+st_sched_merge_cases() {
+  st_sched_merge_map 周程红提到红 0 3 1
+  st_sched_merge_map 周程红优先于未定 2 3 1
+  st_sched_merge_map 周程失活按未定 0 1 2
+  st_sched_merge_map 周程未收口按未定 0 2 2
+  st_sched_merge_map 周程绿不改结论 0 0 0
+  st_sched_merge_map 已有红不被绿覆盖 1 0 1
+}
+
+st_sched_spec_flag() { # 名称 spec 片段 期望（1=存在）
+  local got=0
+  grep -q "$2" "$3" && got=1
+  if [ "$got" -eq "$4" ]; then
+    printf 'PASS  self-test/%s\n' "$1"
+  else
+    printf 'FAIL  self-test/%s（期望 %s 实得 %s）\n' "$1" "$4" "$got"
+    st_fail=1
+  fi
+}
+
+# 周程取数清单的 verdict 位（批570）：每拍门禁腿置 0（结论由漂红判据逐拍判），
+# 其余周程置 1。夹具文件已存在即不走取数（fetch_json 不触网）。
+st_sched_spec_cases() { # <夹具目录>
+  local d=$1 sd="$d/sched-spec" spec old_tmpd="${tmpd:-}" \
+    old_sched="$SCHEDULED" old_gate="$GATE_WORKFLOWS"
+  mkdir -p "$sd"
+  printf '{"workflow_runs":[]}' >"$sd/gate.json"
+  cp "$sd/gate.json" "$sd/release-anon.json"
+  tmpd="$sd"
+  SCHEDULED="gate release-anon"
+  GATE_WORKFLOWS="gate"
+  spec="$sd/spec.json"
+  if build_sched_spec "$spec"; then
+    st_sched_spec_flag 门禁腿只判活性 '"name":"gate"[^}]*"verdict":0' "$spec" 1
+    st_sched_spec_flag 非门禁周程判结论 '"name":"release-anon"[^}]*"verdict":1' "$spec" 1
+  else
+    printf 'FAIL  self-test/周程取数清单生成\n'
+    st_fail=1
+  fi
+  tmpd="$old_tmpd"
+  SCHEDULED="$old_sched"
+  GATE_WORKFLOWS="$old_gate"
 }
 
 # 取数域自检（限额/软取数/硬取数/runs 形状）已按职责下沉 lib/ci_selftest_fetch.sh（批564）。

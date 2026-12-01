@@ -89,6 +89,7 @@
 | 两轨启动参数 | `audit/two_track.py`（check.sh ⑱） | 批498：真仓把 `rrd.service` 的 profile 改 `default.toml` → `--profile unit=…default.toml 出厂=…distro.toml`；出厂侧 amixer 电平改 90% → `缺 amixer 预置（amixer -c Device sset PCM 100%）`；两向注入精确点名，恢复后 rc=0。批506 补盲区：板级 drop-in（`boards/*/etc/systemd/system/rrd.service.d/*.conf`）重定义 `ExecStart`/`ExecStartPre`/`ExecStartPost` 时 unit 文本不变、对表会照旧判绿——现逐条点名 `文件:行`；真仓注入 `ExecStart=` 到 `pi4b-solo.conf` → rc=1 并精确点名，恢复后 rc=0。批507 再补"同源但都错"：`--profile` 的装机名必须在仓内有 `profiles/<名>`——两侧同时改成 `distro-bogus.toml` 时旧判据会绿，现在 rc=1 点名"仓内不存在"；自检共四例 |
 | 门禁步骤清单 | `audit/gate_steps_audit.py` | 批437：清单追加 `⑳ zz` → 第 32 步缺失 |
 | 漂红巡检 | `ci-status.sh` ＋ `lib/ci_verdict.py` | 批440：真红 run `46409385131` 点名 2 个 job 与失败步骤；批466：真取消作业（run `46479246006` 的 `host-macos`，runner 未获取）点名并标因；批471：真取消 run `46507810837` 分类 rc=2（仅取消作业计未定、打印"覆盖未发生"）；批479：真实 platforms run 逐腿配名打印 `CHIPS  五芯片具名腿 5/5`（缺腿夹具自检 rc=2）；批484：真实巡检打印 `RATE  剩余 12/60（匿名）`，自检两例（头缺失明说未知）；批486：真实巡检打印 `SLOW  最慢腿 esp32-gates / ESP32（classic）  19.1 min`（取数同 jobs 响应），自检两例（取最长/在跑不参与），自检条数以输出为准 |
+| 周程结论 | `lib/ci_sched.py` ＋ `ci-status.sh` 的 `rr3_sched_merge` | 批570：自检十例（真红/未收口/取消/失活且红时红优先）＋合流六例；真跑五条周程打印 `结论 success` 且 rc 不变——此前同一份响应只读 `created_at`，红 run 出窗口后无人判 |
 | 质量度量 | `audit/metrics.py` | 批426：60 行长函数与新增 unwrap 当场红 |
 | 稳态实时性门 | `audit/ci_steady.py`（`--summary` 由 `sim-chain.sh` 在 job 内调用） | 批487：稳态段开启而日志无「稳态摘要：」行 → `::error title=sim-chain 实时性::…判据前件缺失（fail-closed）`；`RR3_SIM_HOLD_MS=0` 只打印 `SKIP` 不判（显式关闭 ≠ 静默失效） |
 | ⑤ 文档门 | `steps/5.sh` | 批442：`docs/status.md` 写断链 → `断链 docs/status.md -> nope-442.md`、fail=1；批445：代码块/行内代码里的字面链接不误报（自检十例） |
@@ -191,13 +192,16 @@ workflow 增删改名单，本文件不抄）
 不可达点名并把 rc=0 提为 2（未定）；未配置的远端跳过。git 协议不占 REST 限额——
 这条把"每批手工核三指针"的铁律并进巡检。合并后交给判据（[lib/ci_verdict.py](lib/ci_verdict.py) 的 `--merge`，
 `--self-test` 不触网：覆盖判据、合并、清单自守、作业点名、红 run 分类、五芯片覆盖
-与周程活性各面——条数以 `--self-test` 输出为准，本文件不抄；含"两文件
+与周程活性/结论各面——条数以 `--self-test` 输出为准，本文件不抄；含"两文件
 合并后仍判红"的跨 workflow 回归钉与"清单与仓内 workflow 集合相等"自守）：任一最新一条
 `failure` / `timed_out` /
-`action_required` / `stale` 退出 1（作业级取数证实其中有真失败作业）；任一最新一条
+`action_required` / `stale` 退出 1（作业级取数证实其中有真失败作业）；**周程最新
+run 真红也退 1**（批570：周程判据此前只看活性，coverage 与 release-anon 的结论
+没有任何判据消费）；任一最新一条
 仍在跑、本地头没有任何 run、某条每拍腿缺本地头的 run（COVER，批536）、本地头最新
 一条被取消、红 run 的作业**全是 cancelled**
-（runner 未获取/上游连带，覆盖未发生，批471）、或周程活性判据失活/取数失败退出 2
+（runner 未获取/上游连带，覆盖未发生，批471）、或周程失活/最新 run 未收口/取数失败
+退出 2
 （未定不冒充绿——纯文档提交被 paths-ignore 跳过时，上一头的平台腿可能还在跑；取消只
 允许由更新的本地头 run 覆盖，不能直接充当结论，批424 根因）；
 全 success 退出 0。`cancelled` 不算红（同 ref 新推送由并发组取消，由下一拍补覆盖）。
@@ -263,18 +267,31 @@ platforms run 不在本地头时，`CHIPS` 行尾注 `（最新 run 在旧头 �
 展开"不是"腿没跑"，一次 pending 的 run 曾假报五条 MISSING。默认开而非 opt-in：
 默认关的门等于不存在，本仓已有"加了检查但从不生效"的病形。
 
-**周程活性（2026-11-30 批421，判据在 [lib/ci_sched.py](lib/ci_sched.py)）**：
+**周程活性与结论（2026-11-30 批421 立；2026-12-02 批570 补结论面，判据在
+[lib/ci_sched.py](lib/ci_sched.py)）**：
 `schedule:` 触发的流水线不跑不会有任何门变红——runs 列表里没有它，巡检按"本分支
 无新 run"放过；GitHub 还会在仓库长期无活动后停用 schedule，失活是静默的。故对仓内
 每个带 `schedule:` 的 workflow 取最新一条 run 作锚（从未跑过则以工作流入册日
 `git log --diff-filter=A` 为锚），锚龄超过 `STALE_DAYS=14`（两倍周期间隔，含实测
-5–6 小时调度延迟）即判失活、退出 2。周程以"天"为尺度，取数结果落
+5–6 小时调度延迟）即判失活、退出 2。
+**结论面（批570 根因）**：周程取数本已拿到 `workflow_runs`，但旧判据只读
+`created_at`——一条真红的周程 run 被连续推送挤出 20 条窗口后，coverage /
+release-anon（不在每拍补取清单里）的结论就再没有任何判据消费，巡检把"上周边红了"
+报成 `OK 周程 … 最近 run 7 天前`。现同一份响应里判 conclusion：`success` 在 OK 行
+尾注 `结论 success`；`failure`/`timed_out`/`action_required`/`stale` 单列
+`FAIL 周程 … 最新 run 真红` 并以退出码 3 交给巡检合流（→ 漂红 rc=1）；未收口与
+`cancelled` 不是结论，打 `NOTE … 未定，不冒充绿` 并退 2；失活与红同时出现时红优先
+（红比失活更具体）。结论面只对**巡检不逐拍覆盖**的周程开启（主脚本按
+`GATE_WORKFLOWS` 置 `verdict:false`）：gate/hosts/platforms 的最新 run 已由漂红
+判据逐拍判定，周程面重复判会把推送触发的在跑 run 渲染成"周程未收口"（首跑实测
+抓到），故只判活性；无此标注的周程按 fail-closed 照判。周程以"天"为尺度，取数结果落
 `$TMPDIR/rr3-ci-sched/` 缓存 30 分钟（批423：每拍重取是白烧匿名限额，实测巡检
 与人工 curl 叠加会把 60 次/小时打满）；缓存键含 repo。缓存与写入都先验形
 （含 `workflow_runs` 列表，批552）：限流错误体不进缓存，坏缓存当场丢弃重取——
 否则一次限流会被固化半小时，配额恢复后仍每拍报"周程取数失败"。`schedule` 探测
-打空按 fail-closed 退出 2。自检六例（边界 14 天放行、15 天失活、无 run 新入册
-放行、无锚点 fail-closed）随 `--self-test` 进 gate scripts 步。
+打空按 fail-closed 退出 2。自检覆盖（条数以 `--self-test` 输出为准）：边界 14 天
+放行、15 天失活、无 run 新入册放行、无锚点 fail-closed、真红、未收口、取消、
+失活且红时红优先、每拍门禁腿只判活性；随 `--self-test` 进 gate scripts 步。
 
 **为什么不是"取最近 N 条再按名分组"**（2026-11-30 批399 根因）：每拍推送产生
 gate/integration/platforms 三条 run，连续几次推送就会把小时级的 buildroot run 挤出
