@@ -10,13 +10,17 @@
 只解析两侧文本，不执行、不构建：
 - unit 侧取 `ExecStart=` 的三参数串（一行）；
 - 出厂侧取 S99rrd heredoc 里的 rrd 调用（跨行，先用续行符拼接）；
-- 另判两处 `RR3_REBOOT_OK=1` 与 `amixer -c Device sset PCM 100%`。
+- 另判两处 `RR3_REBOOT_OK=1` 与 `amixer -c Device sset PCM 100%`；
+- 板级 drop-in（`boards/*/etc/systemd/system/rrd.service.d/*.conf`）**不得重定义
+  启动面**（批506）：drop-in 改 `ExecStart` 时 unit 文本不变，两轨对表会照旧判绿，
+  而板上真正跑的命令已经换掉——这是"对表同源"覆盖不到的盲区。
 
 退出码：0 = 同源；1 = 有不同源项（逐条点名）；2 = 取数失败/用法错。
 """
 
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 UNIT = Path("base/os/distro/units/rrd.service")
@@ -24,6 +28,8 @@ S99 = Path("base/os/buildroot/board/radxa-zero3/post-build.sh")
 TRIO = re.compile(r"--socket\s+([^\s;]+)\s+--contracts\s+([^\s;]+)\s+--profile\s+([^\s;]+)")
 AMIXER = "amixer -c Device sset PCM 100%"
 REBOOT = "RR3_REBOOT_OK=1"
+DROP_GLOB = "base/os/distro/boards/*/etc/systemd/system/rrd.service.d/*.conf"
+OVERRIDE = ("ExecStart=", "ExecStartPre=", "ExecStartPost=")
 
 
 def _joined(text):
@@ -68,6 +74,20 @@ def _load(root):
             (root / S99).read_text(encoding="utf-8"))
 
 
+def dropin_problems(root):
+    """板级 drop-in 重定义启动面 → 对表失效（unit 文本没变，跑的命令变了）。"""
+    bad = []
+    for p in sorted(root.glob(DROP_GLOB)):
+        for no, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+            s = line.strip()
+            if not s or s.startswith("#") or not s.startswith(OVERRIDE):
+                continue
+            key = s.split("=", 1)[0]
+            bad.append(f"{p.relative_to(root)}:{no} drop-in 重定义 {key}=（unit 文本不变，"
+                       f"两轨对表失效；改启动面须同批评审）")
+    return bad
+
+
 def self_test():
     """两例：同源 → 0；只改出厂侧 profile → 命中一行。"""
     unit = ("[Service]\nEnvironment=RR3_REBOOT_OK=1\n"
@@ -86,7 +106,19 @@ def self_test():
     hit = any("--profile" in b for b in bad)
     print(("PASS  " if ok else "FAIL  ") + "self-test/两轨同源夹具零误报")
     print(("PASS  " if hit else "FAIL  ") + "self-test/只改出厂侧 profile 被抓")
-    return 0 if (ok and hit) else 1
+    caught = _dropin_fixture()
+    print(("PASS  " if caught else "FAIL  ") + "self-test/drop-in 重定义 ExecStart 被抓")
+    return 0 if (ok and hit and caught) else 1
+
+
+def _dropin_fixture():
+    """临时根造一份重定义 ExecStart 的 drop-in，判它被抓（不触真仓）。"""
+    with tempfile.TemporaryDirectory() as td:
+        d = Path(td) / "base/os/distro/boards/x/etc/systemd/system/rrd.service.d"
+        d.mkdir(parents=True)
+        (d / "x.conf").write_text("[Service]\nExecStart=/usr/bin/rrd --socket /tmp/s\n",
+                                  encoding="utf-8")
+        return any("ExecStart=" in b for b in dropin_problems(Path(td)))
 
 
 def main():
@@ -100,13 +132,14 @@ def main():
     except OSError as e:
         print(f"FAIL  两轨启动参数对表无法取数（{e}）", file=sys.stderr)
         return 2
-    bad = problems(unit_text, s99_text)
+    bad = problems(unit_text, s99_text) + dropin_problems(root)
     for b in bad:
         print("FAIL  " + b)
     if bad:
         print(f"FAIL  两轨启动面不同源 {len(bad)} 处（改一边须同批改另一边）")
         return 1
-    print("PASS  两轨启动参数同源（--socket/--contracts/--profile ＋ RR3_REBOOT_OK ＋ amixer）")
+    print("PASS  两轨启动参数同源（--socket/--contracts/--profile ＋ RR3_REBOOT_OK ＋ amixer；"
+          "板级 drop-in 无启动面重定义）")
     return 0
 
 
