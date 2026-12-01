@@ -213,8 +213,10 @@ if [ "$rc" -eq 1 ]; then
   rj_undet=0
   red_jobs_note "$tmpd/merged.json"
   # 红仅由取消作业构成 = 覆盖未发生：按未定计（rc=2），但仍不是绿（批471）。
+  # 恢复面写全（批517）：三条门禁流水线都带 workflow_dispatch，手动 dispatch 与
+  # "下一次非文档推送"等效；纯文档推送不会触发 platforms，等它自然补覆盖是空等。
   if [ "$rj_fail" -eq 0 ] && [ "$rj_undet" -eq 1 ]; then
-    printf 'ci-status: 红仅来自取消作业（覆盖未发生）——按未定计，须下一拍补覆盖\n'
+    printf 'ci-status: 红仅来自取消作业（覆盖未发生）——按未定计；恢复面：手动 dispatch（gate/integration/platforms 均带 workflow_dispatch）或下一次非文档推送（纯文档推送不会触发 platforms）\n'
     rc=2
   fi
 fi
