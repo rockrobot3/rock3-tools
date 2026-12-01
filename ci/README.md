@@ -26,8 +26,9 @@
 ① Python 同目录 import（`from workflow_common import …` 不含 `.py`）；② 动态名拼接
 （`platforms.yml` 用 `${{ matrix.chip }}-periph-base-check.sh` 调
 `esp32s3-periph-base-check.sh`）。故审计死入口时必须同时搜**模块名**与
-`*-periph-base-check` 这类**后缀模式**。实审 99 件入口（`tools/ci/**`、
-`tools/deploy/*`、`tools/*.sh`）结果为**零死件**：5 个"代码面零命中"逐个裁定为
+`*-periph-base-check` 这类**后缀模式**。实审覆盖 `tools/ci/**` 与 `tools/deploy/*`
+的全部追踪入口（`git ls-files` 口径；件数以命令输出为准，不抄数字），结果为
+**零死件**：5 个"代码面零命中"逐个裁定为
 2 例 import 误报、1 例动态拼接、2 例 README 登记的真板手动工具
 （`audio-rec.sh` 音频收流、`console-log.py` 串口采集）。
 
@@ -141,7 +142,8 @@ job 日志匿名 403，注解是唯一无需凭据的取数通道；**取不到�
    在输出里同时出现行首的 `running N tests`（N≥1）与 `test result: ok. N passed`（N≥1）
    才判 PASS，封死"过滤器笔误/测试集改名"造成的静默放行。
 
-CI 单一事实源在 [`.github/workflows/`](../../.github/workflows)（gate / platforms / integration / publish 四条）
+CI 单一事实源在 [`.github/workflows/`](../../.github/workflows)（目录本身即清单——
+workflow 增删改名单，本文件不抄）
 （R30 裁定，2026-10-11：atomgit 无流水线功能，CI 改走 GitHub Actions；R27 时代
 `.gitcode/workflows/` 路径作废，`.gitcode/` 已删除），本脚本才是实际门禁。
 **合入前必须本地跑绿**，退出码非 0 即不合入。
@@ -160,11 +162,11 @@ CI 单一事实源在 [`.github/workflows/`](../../.github/workflows)（gate / p
 [ci-status.sh](ci-status.sh) 把"每拍核对漂红"固化成一条只读命令（批482 按职责下沉：
 主脚本只留编排与渲染，取数住 [lib/ci_fetch.sh](lib/ci_fetch.sh)、自检夹具住
 [lib/ci_selftest.sh](lib/ci_selftest.sh)、判据住 `lib/ci_verdict.py`／`lib/ci_sched.py`，
-主文件 233 行留扩展余量）：**两级取数**——先取目标分支最近 20 条 run（1 次请求），每拍必跑的四条门禁流水线
+主文件只留扩展余量）：**两级取数**——先取目标分支最近 20 条 run（1 次请求），每拍必跑的四条门禁流水线
 （gate/integration/platforms/buildroot）若不在窗口里，再按 workflow 各补一条
 `per_page=1`；合并后交给判据（[lib/ci_verdict.py](lib/ci_verdict.py) 的 `--merge`，
-`--self-test` 不触网：判据六例 ＋ 合并/清单各一 ＋ 作业点名四 ＋ 红 run 分类三 ＋
-五芯片覆盖三 ＋ 周程六（共 25 例），含"两文件
+`--self-test` 不触网：覆盖判据、合并、清单自守、作业点名、红 run 分类、五芯片覆盖
+与周程活性各面——条数以 `--self-test` 输出为准，本文件不抄；含"两文件
 合并后仍判红"的跨 workflow 回归钉与"清单与仓内 workflow 集合相等"自守）：任一最新一条
 `failure` / `timed_out` /
 `action_required` / `stale` 退出 1（作业级取数证实其中有真失败作业）；任一最新一条
@@ -328,13 +330,13 @@ job 定义 ≤10；integration/platforms 的 push/PR 必须 `paths-ignore` 含 `
 好例 + 缺并发/缺超时/版本漂移/needs 悬空/needs 成环/push 无范围/工具链未钉版/
 缓存缺参/paths-ignore 缺失/publish 可取消/job 超限/continue-on-error/缺 permissions/
 芯片矩阵缩水/芯片 job 缺失/芯片验证步骤缺失/riscv 镜像腿缺失/发布面缺腿/发布矩阵缺 arm64/
-发布镜像冒烟缺失/门禁 job 缩水/固件缺 S3/制品面缺名/制品标签漏 v/匿名回读命令与周程被削/集成与门禁入口空转/覆盖率入口被削等三十七条断言，gate 的 `scripts` job
+发布镜像冒烟缺失/门禁 job 缩水/固件缺 S3/制品面缺名/制品标签漏 v/匿名回读命令与周程被削/集成与门禁入口空转/覆盖率入口被削等断言族（条数以 `--self-test` 输出为准），gate 的 `scripts` job
 先自检后执法。
 **作业覆盖契约**：gate / integration / platforms / publish / buildroot / coverage /
 release-anon 的 job 名全部按 `REQUIRED_JOBS` 钉住（删名即红、整文件删也红，改名须同批
 评审）；coverage 两腿的**覆盖率入口**按名钉住（`cargo llvm-cov` 被换掉 = 数据静默
 消失，upload-artifact 默认只在缺文件时告警）；gate 主线各 job 的**判据入口**也按名钉住（conventions→`check.sh`、
-supply→`supply-audit.sh --strict`、ota-bundle→`ota-bundle.sh`、scripts→四个审计、
+supply→`supply-audit.sh --strict`、ota-bundle→`ota-bundle.sh`、scripts→逐件自检（`GATE_STEPS` 表）、
 release/alsa 的 cargo 判据——入口被换掉即红，整套门禁不得空转）；集成腿的**验证脚本**按名钉住（distro-smoke / install-smoke / ota-sign /
 rk3566-onboard / buildroot-assembly / sim-assemble / sim-chain——step 换成 echo 即红）；`release-anon` 的**命令**也按判据钉住（必须复用 `release-verify.sh`、带
 `--with-signature`、`--tag auto`、`--classes image,firmware`——只删类别或改固定 tag
@@ -361,7 +363,8 @@ firmware 必须带 `packages: write`、推 `rockrobot3-firmware`，且 S3 目标
 （`pack-bundle.sh` / `pack-arm64.sh` 必须派生并保留 brain 例外，出现字面量清单即红）；
 并核真值面成对——`modules/rr3-*` 的 `Cargo.toml` 与 `module.toml` 缺一即点名。
 判据是**集合相等**而非包含：新增模块不入选发布集必须显式改策略，不许默默漏件。
-`python3 tools/ci/audit/release_sets.py [--root DIR]`；`--self-test` 给 1 正例 + 8 负例。
+`python3 tools/ci/audit/release_sets.py [--root DIR]`；`--self-test` 给正例与负例族
+（条数以输出为准）。
 门位：check.sh ⑰（本地与 gate `conventions` 同源执法），自检与即时执法另在 gate
 `scripts` job 跑一遍（不编译，秒级），失败归因不再混进度量门。
 
@@ -377,8 +380,9 @@ firmware 必须带 `packages: write`、推 `rockrobot3-firmware`，且 S3 目标
 scope 侧的正则分组（`release-(tag|verify)\.sh`）先展开成字面量再比，任一侧解析为空
 即 fail-closed。豁免表 `REF_EXEMPT` 必须带理由（现只有 `log-digest.sh`：只做失败
 归因、不改镜像字节也不参与判据，批458 裁定）。门位：`workflows_audit.py --root .`
-在 gate `scripts` job（gate 全量触发，改任何一边都当场红）；自检 39 条含 paths 多、
-scope 多、引用漏列三个负例。
+在 gate `scripts` job（gate 全量触发，改任何一边都当场红）；本脚本自身**没有**
+`--self-test`，判据负例（paths 多、scope 多、引用漏列三类）住
+[workflows_audit_selftest.py](audit/workflows_audit_selftest.py)，随同一 job 跑。
 
 ## 平台覆盖矩阵（2026-11-17 首立，按 workflow 事实源抄录）
 
