@@ -86,6 +86,18 @@ st_slow_not() { # 名称 不应出现的子串 夹具
   esac
 }
 
+# 最新 run 状态（批530）：未收口 + 零作业 与 真缺腿 的分界靠它。
+st_status() { # 名称 workflow 期望 夹具
+  local out
+  out=$(python3 "$verdict_py" --latest-status "$2" "$4" 2>&1)
+  if [ "$out" = "$3" ]; then
+    printf 'PASS  self-test/%s\n' "$1"
+  else
+    printf 'FAIL  self-test/%s（期望 %s，实得 "%s"）\n' "$1" "$3" "$out"
+    st_fail=1
+  fi
+}
+
 # 本地头命中计数（批525）：0 = 窗口与补取都没命中，调用方据此决定是否复核。
 st_count() { # 名称 期望 夹具
   local out
@@ -123,6 +135,8 @@ st_verdict_cases() { # <夹具目录>
   st_case 本地头无run报未定 2 "$d/no-head.json"
   st_count "头内 run 计数" 2 "$d/green.json"
   st_count "头内无 run 计零" 0 "$d/no-head.json"
+  st_status 最新状态完成 platforms completed "$d/green.json"
+  st_status 在跑状态 platforms in_progress "$d/old-pending.json"
   # 合并模式回归钉（批399）：gate 绿 + buildroot 红两文件合并后必须仍判红——
   # 这正是"逐 workflow 取最新"要保住的跨 workflow 覆盖（单请求窗口曾把长跑丢掉）。
   printf '{"workflow_runs":[{"name":"gate","status":"completed","conclusion":"success","head_sha":"%s","created_at":"2026-01-02T00:00:00Z"}]}' \

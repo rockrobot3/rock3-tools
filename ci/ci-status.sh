@@ -253,12 +253,23 @@ red_jobs_note() { # <merged.json>
 # 跑了"——腿被 `if:` 或改名静默跳过时 platforms 仍可 success。按显示名前缀配对
 # （判据住 ci_verdict.chip_legs），缺一条即未定。取数失败同样未定，绝不读成绿。
 chip_note() { # <merged.json>；缺腿/取不到数返回 2
-  local merged=$1 rid out crc=0
+  local merged=$1 rid out st crc=0
   rid=$(python3 "$verdict_py" --latest-id platforms "$merged" 2>/dev/null)
+  st=$(python3 "$verdict_py" --latest-status platforms "$merged" 2>/dev/null)
   if [ -z "$rid" ] || ! fetch_json_soft \
     "https://api.github.com/repos/${repo}/actions/runs/${rid}/jobs?per_page=50" \
     "$tmpd/chip-jobs.json"; then
     printf 'CHIPS  未见 platforms run 或作业取数失败（未定）\n'
+    return 2
+  fi
+  # 作业尚未展开（批530）：刚起的 run 的 jobs 列表为空，逐腿配对会把五条腿全报
+  # MISSING——"还没展开"不是"腿没跑"（一次刚起的 run 曾假报覆盖缺失）。只有 run
+  # 已收口或作业已经出现，缺腿才是真缺；收口后零作业属异常，照旧按缺腿计。
+  if [ "$st" != "completed" ] && python3 -c \
+    'import json,sys;sys.exit(0 if not json.load(open(sys.argv[1])).get("jobs") else 1)' \
+    "$tmpd/chip-jobs.json"; then
+    printf 'CHIPS  五芯片具名腿尚未展开（run status=%s，作业列表为空），覆盖未定\n' \
+      "${st:-未知}"
     return 2
   fi
   out=$(python3 "$verdict_py" --chip-legs "$tmpd/chip-jobs.json" 2>&1) || crc=$?

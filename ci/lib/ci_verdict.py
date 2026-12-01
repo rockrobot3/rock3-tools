@@ -149,6 +149,17 @@ def head_count(runs, sha):
     return sum(1 for run in runs if run.get("head_sha") == sha)
 
 
+def latest_status(runs, name):
+    """某 workflow 最新一条 run 的 status（空串 = 没有该 workflow 的 run）。
+
+    用途（批530）：刚起的 run 的 jobs 列表可能还是空的——逐腿配对会把五条腿全报
+    MISSING，"还没展开"被读成"腿没跑"。调用方据此把"未收口且零作业"与"真缺腿"
+    分开；收口后仍零作业属异常，照旧按缺腿计。
+    """
+    run = latest_by_name(runs).get(name)
+    return (run.get("status") or "") if run else ""
+
+
 def red_jobs(doc):
     """jobs 响应 → (job 名, [失败步骤名], 结论)；收红与取消两类。
 
@@ -307,6 +318,14 @@ def main():
             return 2
         print(head_count(runs, sys.argv[2]))
         return 0
+    if len(sys.argv) == 4 and sys.argv[1] == "--latest-status":
+        try:
+            runs = load_runs(sys.argv[3])
+        except Exception as e:
+            print(f"ci-status: 响应不可解析（{e}）", file=sys.stderr)
+            return 2
+        print(latest_status(runs, sys.argv[2]))
+        return 0
     if len(sys.argv) == 4 and sys.argv[1] == "--latest-id":
         try:
             runs = load_runs(sys.argv[3])
@@ -344,7 +363,7 @@ def main():
         print("用法: ci_verdict.py <runs.json> <本地头 sha|空> | --merge <runs.json>... "
               "| --red-runs <runs.json> | --red-jobs <jobs.json> | --classify <jobs.json> "
               "| --chip-legs <jobs.json> | --slow-job <jobs.json> | --latest-id <workflow> <runs.json> "
-              "| --head-count <sha> <runs.json>",
+              "| --head-count <sha> <runs.json> | --latest-status <workflow> <runs.json>",
               file=sys.stderr)
         return 2
     try:

@@ -214,8 +214,11 @@ workflow 增删改名单，本文件不抄）
 `MISSING  <腿>`（不在 jobs 列表）或 `SKIPPED  <腿>`（在列表但 `conclusion=skipped`，
 job 级条件跳过）并计未定（rc=2）——两种都是"没执行"；覆盖缺失既不是绿也不是
 产品红；取数失败或
-本分支未见 platforms run 同样计未定，绝不读成绿。默认开而非 opt-in：默认关的门
-等于不存在，本仓已有"加了检查但从不生效"的病形。
+本分支未见 platforms run 同样计未定，绝不读成绿。**刚起的 run 作业尚未展开**时
+（`status != completed` 且 jobs 列表为空，批530）打印
+`CHIPS  五芯片具名腿尚未展开（run status=…，作业列表为空），覆盖未定`——"还没
+展开"不是"腿没跑"，一次 pending 的 run 曾假报五条 MISSING。默认开而非 opt-in：
+默认关的门等于不存在，本仓已有"加了检查但从不生效"的病形。
 
 **周程活性（2026-11-30 批421，判据在 [lib/ci_sched.py](lib/ci_sched.py)）**：
 `schedule:` 触发的流水线不跑不会有任何门变红——runs 列表里没有它，巡检按"本分支
@@ -286,7 +289,7 @@ buildroot 用 `log-digest`（`br-*`/`stage-build`/`ota-build`）与逐点 `::err
 | job 被取消 | `RED-JOB … 被取消（取消不是结论…）`；全是取消则打印"覆盖未发生"并 rc=2；**恢复面写在末行**（批517，批519 改派生）：手动 dispatch 点名的流水线（名单＝带 `workflow_dispatch` 的门禁腿，dispatch 不走 paths 过滤），或下一次触达其路径的推送——纯文档推送不会触发带 `paths-ignore` 的那几条（现为 integration/platforms/hosts） | 同上 |
 | 巡检自己取不到数 | `RATE  剩余 N/60` 或 `限额余量未知` | 窗口响应头（零额外请求） |
 | platforms 慢 | `SLOW  最慢腿 <名> N.N min`（run 未收口时带"另有 N 个作业未完成"） | 同一份 jobs 响应 |
-| 五芯片腿没跑 | `CHIPS  五芯片具名腿 N/5` ＋ `MISSING`/`SKIPPED` 行 | 同上 |
+| 五芯片腿没跑 | `CHIPS  五芯片具名腿 N/5` ＋ `MISSING`/`SKIPPED` 行；run 刚起时打印"尚未展开（作业列表为空），覆盖未定"（批530，不是缺腿） | 同上 |
 | integration 腿红 | `title=<腿>::` 的 `::error` 注解（`guarded-run` → `log-digest`，错误行＋3 行上下文，900 字符内） | check-run annotations |
 | buildroot 红 | `title=br-*/stage-build/ota-build/dtb-*` 注解 | 同上 |
 | 改镜像面漏 `[buildroot-full]` | `title=br-full-required`（附补法） | 同上 |
