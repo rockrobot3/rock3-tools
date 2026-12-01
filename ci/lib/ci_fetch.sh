@@ -18,8 +18,19 @@
 # 的 workflow 的最新一条必在窗口内（runs 按 created_at 全局倒序），所以"窗口 +
 # 缺门禁补取"等价于"逐 workflow 取最新"，而常见情况只花 1–2 次请求——匿名限额
 # 60 次/小时，逐 workflow 全取会在每次巡检 7 次请求下把频繁巡检打满。
+# 限额重置时刻单点（批562）：读响应头的 x-ratelimit-reset，按本机时区给 HH:MM；
+# 头缺失/不可解析返回 1（调用方退回兜底文案）。两处消费（403 分支与 rate_note）
+# 共用这一份解析，macOS 走 -r、GNU 走 -d。
+rr3_reset_at() { # <响应头文件>
+  local reset
+  [ -n "${1:-}" ] && [ -f "${1:-}" ] || return 1
+  reset=$(grep -i '^x-ratelimit-reset:' "$1" 2>/dev/null | tail -1 | tr -dc '0-9')
+  [ -n "$reset" ] || return 1
+  date -r "$reset" +%H:%M 2>/dev/null || date -d "@$reset" +%H:%M 2>/dev/null
+}
+
 fetch_json() { # <url> <out> <标签> [响应头文件]
-  local ok=0 err=0 code="" reset at cmd=(curl -s -m 25)
+  local ok=0 err=0 code="" at cmd=(curl -s -m 25)
   # 响应头落盘用参数数组拼（不写 "${arr[@]}" 空展开：macOS bash 3.2 在 set -u 下
   # 对空数组展开会报 unbound，CI 是 bash 5、本地是 3.2，必须两边都活）。
   [ -n "${4:-}" ] && cmd+=(-D "$4")
@@ -41,14 +52,8 @@ fetch_json() { # <url> <out> <标签> [响应头文件]
   403 | 429)
     # 限流当下就给出重置时刻（批561）：403 响应同样带 x-ratelimit-reset，而
     # `rate_note` 只在正常收口时读它——最需要这个数字的时刻反而看不到。
-    reset=""
-    at=""
-    if [ -n "${4:-}" ] && [ -f "${4:-}" ]; then
-      reset=$(grep -i '^x-ratelimit-reset:' "$4" 2>/dev/null | tail -1 | tr -dc '0-9')
-    fi
-    if [ -n "$reset" ]; then
-      at=$(date -r "$reset" +%H:%M 2>/dev/null || date -d "@$reset" +%H:%M 2>/dev/null)
-    fi
+    # 解析单点在 rr3_reset_at（批562）。
+    at=$(rr3_reset_at "${4:-}" 2>/dev/null || true)
     if [ -n "$at" ]; then
       echo "ci-status: API 限流（${3}，HTTP ${code}；下一次重置 ${at}，见响应头）" >&2
     else
@@ -64,7 +69,7 @@ fetch_json() { # <url> <out> <标签> [响应头文件]
 # 接近限额时再读 x-ratelimit-reset（批560）：重置时刻是响应头真值，比"下个整点"
 # 精确（GitHub 按滚动窗口/账号时刻算，不保证整点）；macOS 走 -r、GNU 走 -d。
 rate_note() { # <响应头文件>
-  local n reset at
+  local n at
   n=$(grep -i '^x-ratelimit-remaining:' "$1" 2>/dev/null | tail -1 | tr -dc '0-9')
   if [ -z "$n" ]; then
     printf 'RATE  限额余量未知（响应头缺失，按未定看取数面）\n'
@@ -72,11 +77,7 @@ rate_note() { # <响应头文件>
   fi
   printf 'RATE  剩余 %s/60（匿名）\n' "$n"
   if [ "$n" -lt 10 ]; then
-    reset=$(grep -i '^x-ratelimit-reset:' "$1" 2>/dev/null | tail -1 | tr -dc '0-9')
-    at=""
-    if [ -n "$reset" ]; then
-      at=$(date -r "$reset" +%H:%M 2>/dev/null || date -d "@$reset" +%H:%M 2>/dev/null)
-    fi
+    at=$(rr3_reset_at "$1" 2>/dev/null || true)
     if [ -n "$at" ]; then
       printf 'RATE  接近限额：下一次重置 %s（响应头真值）\n' "$at"
     else
