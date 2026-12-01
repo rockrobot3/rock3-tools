@@ -122,7 +122,7 @@ def verdict(runs, local):
             f" head={(run.get('head_sha') or '')[:7]}{tag}{pending_note(run)}"
         )
     if local and same_head == 0:
-        lines.append(f"ci-status: 本地头 {local[:7]} 尚无 run（刚推送或全被 paths-ignore 跳过）")
+        lines.append(f"ci-status: 本地头 {local[:7]} 尚无 run（未推送、刚推送或全被 paths-ignore 跳过）")
     if cancel_on_head:
         lines.append("ci-status: 本地头最新一条被取消——取消不是结论，等后续推送补覆盖")
     code = 1 if has_red else (

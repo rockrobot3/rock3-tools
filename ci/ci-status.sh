@@ -191,6 +191,23 @@ rr3_on_exit() {
   exit "$mapped"
 }
 
+# 本地头是否已推送（批545）：Actions 只为已推送的提交建 run；本地 HEAD 领先全部
+# 远端跟踪引用时，"尚无 run"的真相是"未推送"，按 workflow 补取纯属白烧限额。用
+# refs/remotes/*/<branch> 判（不触网）：任一等于 HEAD 即已推送；全在旧头 → ahead；
+# 无跟踪引用 → unknown（不能武断说未推送）。输出 `<state>:<远端头>`——状态与头一起
+# 走 stdout，调用方一次命令替换取全（函数内赋值出不了子 shell）。
+rr3_push_state() { # <sha> <branch>
+  local ref sha found=0 base=""
+  while read -r ref; do
+    [ -n "$ref" ] || continue
+    found=1
+    sha=$(git -C "$repo_root" rev-parse --verify -q "$ref" 2>/dev/null) || continue
+    [ -n "$base" ] || base=$sha
+    [ "$sha" = "$1" ] && { printf 'pushed:%s' "$1"; return 0; }
+  done < <(git -C "$repo_root" for-each-ref --format='%(refname)' "refs/remotes/*/$2" 2>/dev/null)
+  if [ "$found" -eq 1 ]; then printf 'ahead:%s' "$base"; else printf 'unknown:'; fi
+}
+
 branch="dev/hubs-01"
 repo="rockrobot3/rockrobot3"
 # 五芯片具名腿校验默认开（批479）：默认关的门等于不存在——本仓已有"加了检查但
@@ -210,6 +227,13 @@ while [ $# -gt 0 ]; do
 done
 
 qlocal=$(git rev-parse HEAD 2>/dev/null || true)
+head_state=""
+rr3_remote_sha=""
+if [ -n "$qlocal" ]; then
+  rr3_push=$(rr3_push_state "$qlocal" "$branch")
+  head_state=${rr3_push%%:*}
+  rr3_remote_sha=${rr3_push#*:}
+fi
 enc=$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1],safe=""))' "$branch")
 hdr=(-H "Accept: application/vnd.github+json")
 if [ -n "${GITHUB_TOKEN:-}" ]; then
@@ -272,7 +296,7 @@ if [ -n "$qlocal" ]; then
 fi
 retry_mark="${TMPDIR:-/tmp}/rr3-ci-gap-${qlocal}"
 if rr3_cover_gaps "$merged"; then gaps_rc=0; else gaps_rc=2; fi
-if [ "$head_age" -lt 1800 ] && [ "$gaps_rc" -ne 0 ]; then
+if [ "$head_age" -lt 1800 ] && [ "$gaps_rc" -ne 0 ] && [ "$head_state" != ahead ]; then
   if rr3_retry_fresh "$retry_mark"; then
     printf 'RETRY  本地头 %s 在 %ss 内已复核仍缺 %s，本轮跳过（省匿名限额）\n' \
       "${qlocal:0:7}" "$RETRY_TTL" "${rr3_gaps# }"
@@ -375,6 +399,11 @@ chip_note() { # <merged.json>；缺腿/取不到数返回 2
 }
 
 rc=0
+# 未推送的本地头（批545）：没有 run 是必然，不是覆盖缺口；点名后跳过补取。
+if [ "$head_state" = ahead ]; then
+  printf 'UNPUSHED  本地头 %s 尚未推送到任何远端（跟踪引用在 %s）；本拍跳过补取，推送后再核\n' \
+    "${qlocal:0:7}" "${rr3_remote_sha:0:7}"
+fi
 python3 "$verdict_py" "$merged" "$qlocal" || rc=$?
 # 限额余量（批484）：只用窗口响应的头，不额外请求；取数失败时先看这一行再怀疑网络。
 rate_note "$tmpd/window.hdr"
@@ -411,8 +440,9 @@ if [ "$sched_rc" -ne 0 ] && [ "$rc" -eq 0 ]; then
 fi
 # 逐头覆盖缺口（批536）：半覆盖不得读成绿——某条每拍腿的最新 run 仍停在旧头，而自
 # 该头以来的改动含非文档文件（paths-ignore 不应跳过它），说明本地头在这一条上没有
-# 结论。只把 rc=0 提到未定；已有红（1）保持红，红比"缺覆盖"更具体。
-if ! rr3_cover_gaps "$merged"; then
+# 结论。只把 rc=0 提到未定；已有红（1）保持红，红比"缺覆盖"更具体。未推送的本地头
+# 已由 UNPUSHED 点名，这里不再重复报缺口（批545）。
+if [ "$head_state" != ahead ] && ! rr3_cover_gaps "$merged"; then
   printf 'COVER  本地头 %s 缺 %s 的 run（自各自最新头以来的改动含非文档文件，paths-ignore 不应跳过），覆盖未定\n' \
     "${qlocal:0:7}" "${rr3_gaps# }"
   [ "$rc" -eq 0 ] && rc=2

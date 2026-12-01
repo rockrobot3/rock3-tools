@@ -208,6 +208,35 @@ st_gap_cases() { # <夹具目录>
   fi
 }
 
+# 未推送识别（批545）：跟踪引用在旧头 = ahead、同头 = pushed、无引用 = unknown。
+st_push_cases() { # 复用 st_gap_repo 的仓与头
+  local repo="$repo_root" got
+  git -C "$repo" update-ref refs/remotes/test/dev "$st_c2"
+  got=$(rr3_push_state "$st_c3" dev)
+  if [ "${got%%:*}" = ahead ] && [ "${got#*:}" = "$st_c2" ]; then
+    printf 'PASS  self-test/本地头领先远端判未推送\n'
+  else
+    printf 'FAIL  self-test/本地头领先远端判未推送（%s）\n' "$got"
+    st_fail=1
+  fi
+  git -C "$repo" update-ref refs/remotes/test/dev "$st_c3"
+  got=$(rr3_push_state "$st_c3" dev)
+  if [ "${got%%:*}" = pushed ]; then
+    printf 'PASS  self-test/跟踪引用同头判已推送\n'
+  else
+    printf 'FAIL  self-test/跟踪引用同头判已推送（%s）\n' "$got"
+    st_fail=1
+  fi
+  git -C "$repo" update-ref -d refs/remotes/test/dev
+  got=$(rr3_push_state "$st_c3" dev)
+  if [ "${got%%:*}" = unknown ]; then
+    printf 'PASS  self-test/无跟踪引用判未知\n'
+  else
+    printf 'FAIL  self-test/无跟踪引用判未知（%s）\n' "$got"
+    st_fail=1
+  fi
+}
+
 # 自检夹具与用例按判据面分组（每函数 <50 行）：verdict 结论面、作业/分类面、
 # 五芯片覆盖面各自独立，加例只动一处，不把编排函数撑成百行。
 st_verdict_cases() { # <夹具目录>
@@ -330,6 +359,7 @@ self_test() {
   st_pending_cases "$d"
   st_cover_cases "$d"
   st_gap_cases "$d"
+  st_push_cases
   st_jobs_cases "$d"
   st_chips_cases "$d"
   st_rate_cases "$d"
