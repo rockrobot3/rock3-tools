@@ -258,6 +258,16 @@ def chip_problems(text, rel):
     JOB_STEPS 的遍历面必须覆盖全部键（批493 根因）：宿主等价面/自治/对拍腿不在
     CHIP_MATRIX 里，此前只按 CHIP_MATRIX 遍历 ⇒ 给它们补的表永远不被检查。
     """
+    if rel.name == "hosts.yml":
+        # 宿主两腿已独立成册（批518）：判据入口不能因为"job 不在 platforms.yml"而失去
+        # 检查（原遍历会 block is None 静默跳过——那正是"补了表却永不生效"的旧病）。
+        return _entry_problems(
+            text,
+            rel,
+            {j: JOB_STEPS[j] for j in ("host-windows", "host-macos")},
+            "验证步骤",
+            "宿主腿判据入口被削",
+        )
     if rel.name != "platforms.yml":
         return []
     jobs = dict(jobs_of(text))
