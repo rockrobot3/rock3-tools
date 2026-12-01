@@ -332,8 +332,65 @@ def _expect(bad, needle, label):
     return False
 
 
+def _mutation_cases(root, base):
+    """七条清单漂移负例：各改一处 token，必须逐条点名（批437 起）。"""
+    ok = True
+    cases = (
+        ("publish.yml", "power", "publish.yml", "发布循环漏件"),
+        ("stage-image.sh", "sense", "stage-image.sh", "镜像装机漏件"),
+        ("image-smoke.sh", "connect", "image-smoke.sh", "起齐循环漏件"),
+        ("pack-arm64.sh", "brain", "pack-arm64.sh", "派生脚本失去 brain 例外"),
+        ("pack-bundle.sh", "brain", "pack-bundle.sh", "派生脚本失去 brain 例外"),
+        ("buildroot.yml", "brain", "brain 装配步", "rock3 镜像缺 brain 专属步"),
+        ("distro.toml", "brain", "发布策略", "distro 装配单与发布策略漂移"),
+    )
+    for name, token, needle, label in cases:
+        root_m = _mutate(root, pathlib.Path(base) / f"m-{name}", name, token)
+        ok &= _expect(check(root_m), needle, label)
+    return ok
+
+
+def _special_cases(root, base):
+    """六条机制负例：槽位清单被拆、断言脱钩、新模块未入策略（两断言）、缺 module.toml、阈值遮蔽。"""
+    ok = True
+    # 批356 机制负例：装配与断言都吃装配单槽位清单——任一环被拆即红。
+    root_s = _copy(root, pathlib.Path(base) / "slots-gone")
+    f = root_s / ".github/workflows/buildroot.yml"
+    f.write_text(
+        f.read_text(encoding="utf-8").replace("--print-slots", "--no-slots"),
+        encoding="utf-8",
+    )
+    ok &= _expect(check(root_s), "print-slots", "镜像装配退回手抄")
+    root_d = _copy(root, pathlib.Path(base) / "assert-detached")
+    f = root_d / ".github/workflows/buildroot.yml"
+    f.write_text(
+        f.read_text(encoding="utf-8").replace(
+            "/tmp/br-out/host /tmp/rr3-slots.txt", "/tmp/br-out/host"
+        ),
+        encoding="utf-8",
+    )
+    ok &= _expect(check(root_d), "镜像断言未吃槽位清单", "断言集与装配集脱钩")
+    root_g = _fixture(pathlib.Path(base) / "new-mod",
+                      ("act", "brain", "connect", "interact", "sense", "power", "guard"))
+    bad_g = check(root_g)
+    ok &= _expect(bad_g, "发布策略", "新增模块未入发布策略")
+    ok &= _expect(bad_g, "同批改三处", "漂移报错自带改法")
+    root_p = _copy(root, pathlib.Path(base) / "pair")
+    (root_p / "modules" / "rr3-ghost").mkdir(parents=True, exist_ok=True)
+    (root_p / "modules" / "rr3-ghost" / "Cargo.toml").write_text(
+        '[package]\nname = "rr3-ghost"\n', encoding="utf-8")
+    ok &= _expect(check(root_p), "缺 module.toml", "模块 crate 漏写 module.toml")
+    root_c = _copy(root, pathlib.Path(base) / "masked")
+    f = root_c / "tools/deploy/image-smoke.sh"
+    f.write_text(f.read_text(encoding="utf-8").replace(
+        '[ "$n" -eq 6 ] && ok=1',
+        '[ "$n" -eq 9 ] && ok=1\n[ "$unrelated" -eq 6 ]'), encoding="utf-8")
+    ok &= _expect(check(root_c), "起齐断言", "阈值漂移被无关 -eq 6 遮蔽")
+    return ok
+
+
 def selftest():
-    """正例（夹具应零问题）+ 五条负例（各改一处，必须被点名）。"""
+    """正例（夹具应零问题）+ 十三条负例（各改一处，必须被点名）。"""
     ok = True
     with tempfile.TemporaryDirectory() as base:
         root = _fixture(pathlib.Path(base) / "ok")
@@ -343,51 +400,8 @@ def selftest():
             ok = False
         else:
             print("PASS  自检：正例零问题")
-        cases = (
-            ("publish.yml", "power", "publish.yml", "发布循环漏件"),
-            ("stage-image.sh", "sense", "stage-image.sh", "镜像装机漏件"),
-            ("image-smoke.sh", "connect", "image-smoke.sh", "起齐循环漏件"),
-            ("pack-arm64.sh", "brain", "pack-arm64.sh", "派生脚本失去 brain 例外"),
-            ("pack-bundle.sh", "brain", "pack-bundle.sh", "派生脚本失去 brain 例外"),
-            ("buildroot.yml", "brain", "brain 装配步", "rock3 镜像缺 brain 专属步"),
-            ("distro.toml", "brain", "发布策略", "distro 装配单与发布策略漂移"),
-        )
-        for name, token, needle, label in cases:
-            root_m = _mutate(root, pathlib.Path(base) / f"m-{name}", name, token)
-            ok &= _expect(check(root_m), needle, label)
-        # 批356 机制负例：装配与断言都吃装配单槽位清单——任一环被拆即红。
-        root_s = _copy(root, pathlib.Path(base) / "slots-gone")
-        f = root_s / ".github/workflows/buildroot.yml"
-        f.write_text(
-            f.read_text(encoding="utf-8").replace("--print-slots", "--no-slots"),
-            encoding="utf-8",
-        )
-        ok &= _expect(check(root_s), "print-slots", "镜像装配退回手抄")
-        root_d = _copy(root, pathlib.Path(base) / "assert-detached")
-        f = root_d / ".github/workflows/buildroot.yml"
-        f.write_text(
-            f.read_text(encoding="utf-8").replace(
-                "/tmp/br-out/host /tmp/rr3-slots.txt", "/tmp/br-out/host"
-            ),
-            encoding="utf-8",
-        )
-        ok &= _expect(check(root_d), "镜像断言未吃槽位清单", "断言集与装配集脱钩")
-        root_g = _fixture(pathlib.Path(base) / "new-mod",
-                          ("act", "brain", "connect", "interact", "sense", "power", "guard"))
-        bad_g = check(root_g)
-        ok &= _expect(bad_g, "发布策略", "新增模块未入发布策略")
-        ok &= _expect(bad_g, "同批改三处", "漂移报错自带改法")
-        root_p = _copy(root, pathlib.Path(base) / "pair")
-        (root_p / "modules" / "rr3-ghost").mkdir(parents=True, exist_ok=True)
-        (root_p / "modules" / "rr3-ghost" / "Cargo.toml").write_text(
-            '[package]\nname = "rr3-ghost"\n', encoding="utf-8")
-        ok &= _expect(check(root_p), "缺 module.toml", "模块 crate 漏写 module.toml")
-        root_c = _copy(root, pathlib.Path(base) / "masked")
-        f = root_c / "tools/deploy/image-smoke.sh"
-        f.write_text(f.read_text(encoding="utf-8").replace(
-            '[ "$n" -eq 6 ] && ok=1',
-            '[ "$n" -eq 9 ] && ok=1\n[ "$unrelated" -eq 6 ]'), encoding="utf-8")
-        ok &= _expect(check(root_c), "起齐断言", "阈值漂移被无关 -eq 6 遮蔽")
+        ok &= _mutation_cases(root, base)
+        ok &= _special_cases(root, base)
     print("PASS  发布面清单自检通过（1 正例 / 13 负例）" if ok else "FAIL  发布面清单自检未通过")
     return 0 if ok else 1
 

@@ -118,48 +118,51 @@ def run(root):
     return files, total_locks, hits
 
 
+# 自检夹具（批554 数据与断言分离）：好例 + R1/R2/R3 四负例 + 测试块不参与。
+_ST_CASES = {
+    "good.rs": (
+        "fn f() {\n"
+        "    let v = rr3_lock(&m).rr3_reg_x();\n"
+        "    if !rr3_lock(&m).rr3_reg_lp_is_set() {\n"
+        "        return;\n"
+        "    }\n"
+        "    rr3_log(\"ok\");\n"
+        "}\n",
+        set(),
+    ),
+    "r1.rs": (
+        "fn f() { rr3_lock(&m).rr3_reg_x(); rr3_log(\"boom\"); }\n",
+        {"R1"},
+    ),
+    "r2.rs": (
+        "fn f() {\n    if rr3_lock(&m).rr3_reg_x() {\n        rr3_log(\"boom\");\n    }\n}\n",
+        {"R2"},
+    ),
+    "r3.rs": (
+        "fn f() { rr3_lock(&m).rr3_reg_fanout(&frame, 1); }\n",
+        {"R3"},
+    ),
+    "r3m.rs": (
+        "fn f() {\n    rr3_lock(&m)\n        .rr3_reg_fanout(&frame, 1);\n}\n",
+        {"R3"},
+    ),
+    "t.rs": (
+        "#[cfg(test)]\nmod tests {\n    fn f() { rr3_lock(&m).rr3_reg_x(); rr3_log(\"x\"); }\n}\n",
+        set(),
+    ),
+}
+
+
 def self_test():
-    cases = {
-        "good.rs": (
-            "fn f() {\n"
-            "    let v = rr3_lock(&m).rr3_reg_x();\n"
-            "    if !rr3_lock(&m).rr3_reg_lp_is_set() {\n"
-            "        return;\n"
-            "    }\n"
-            "    rr3_log(\"ok\");\n"
-            "}\n",
-            set(),
-        ),
-        "r1.rs": (
-            "fn f() { rr3_lock(&m).rr3_reg_x(); rr3_log(\"boom\"); }\n",
-            {"R1"},
-        ),
-        "r2.rs": (
-            "fn f() {\n    if rr3_lock(&m).rr3_reg_x() {\n        rr3_log(\"boom\");\n    }\n}\n",
-            {"R2"},
-        ),
-        "r3.rs": (
-            "fn f() { rr3_lock(&m).rr3_reg_fanout(&frame, 1); }\n",
-            {"R3"},
-        ),
-        "r3m.rs": (
-            "fn f() {\n    rr3_lock(&m)\n        .rr3_reg_fanout(&frame, 1);\n}\n",
-            {"R3"},
-        ),
-        "t.rs": (
-            "#[cfg(test)]\nmod tests {\n    fn f() { rr3_lock(&m).rr3_reg_x(); rr3_log(\"x\"); }\n}\n",
-            set(),
-        ),
-    }
     with tempfile.TemporaryDirectory() as d:
         root = pathlib.Path(d)
-        for name, (text, _) in cases.items():
+        for name, (text, _) in _ST_CASES.items():
             (root / name).write_text(text, encoding="utf-8")
         files, locks, hits = run(root)
         got = {(h[0].name, h[2]) for h in hits}
-        want = {(name, rule) for name, (_, rules) in cases.items() for rule in rules}
-        if len(files) != len(cases) or locks != 6:
-            print(f"self-test FAIL: 扫面 {len(files)} 文件 / {locks} 处 lock（期望 {len(cases)} / 6）")
+        want = {(name, rule) for name, (_, rules) in _ST_CASES.items() for rule in rules}
+        if len(files) != len(_ST_CASES) or locks != 6:
+            print(f"self-test FAIL: 扫面 {len(files)} 文件 / {locks} 处 lock（期望 {len(_ST_CASES)} / 6）")
             return 1
         if got != want:
             print(f"self-test FAIL: 违规集 {sorted(got)} ≠ 期望 {sorted(want)}")
