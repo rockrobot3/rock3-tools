@@ -14,7 +14,7 @@
 |---|---|---|
 | 根 | 入口 | `check.sh`（规约门）、`ci-status.sh`（漂红巡检）、本文 |
 | `steps/` | `check.sh` 的步骤体，由入口显式 source | `<门号>.sh` |
-| `lib/` | 被 ≥3 处共用的公共件 | `skip.sh`、`cargo-artifact.sh`、`cargo-net.sh`、`log-digest.sh`、`release-tag.sh`、`runtime-members.sh` |
+| `lib/` | 公共件与巡检专用件 | `skip.sh`、`cargo-artifact.sh`、`cargo-net.sh`、`fetch.sh`、`log-digest.sh`、`release-tag.sh`、`runtime-members.sh`、`esp-env.sh`；巡检四件 `ci_verdict.py`（判据）/ `ci_sched.py`（周程）/ `ci_fetch.sh`（取数）/ `ci_selftest.sh`（自检） |
 | `audit/` | 静态审计与自检（Python，同目录平铺 import） | 度量 `metrics*.py`；流水线 `workflows_audit*.py` / `workflow_*.py`；发布面 `release_sets.py`；基线 `baselines_audit.py`；门清单 `gate_steps_audit.py`；锁内 I/O `lockio_audit.py`；unsafe `unsafe_audit.py`；仓面 `include_paths.py` / `path_scan.py` / `md_prose.py` / `commit_msg_audit.py`；依赖键 `cargo_deps.py`；稳态 `ci_steady.py` |
 | `baseline/` | 棘轮基线数据（只降不升） | `gate-*-baseline.txt`、`gate_steps.txt`、`metrics-baseline.json`、`unsafe-baseline.txt` |
 | `platform/` | 工作流直调的平台腿、esp 专用门与自检 | `cross-*.sh`、`sim-*.sh`、`*-check.sh`、`matrix.sh`、`docs_gate_selftest.sh` 等 |
@@ -142,8 +142,10 @@ CI 单一事实源在 [`.github/workflows/`](../../.github/workflows)（gate / p
 
 ## CI 漂红巡检入口：`ci-status.sh`
 
-[ci-status.sh](ci-status.sh) 把"每拍核对漂红"固化成一条只读命令：**两级取数**——
-先取目标分支最近 20 条 run（1 次请求），每拍必跑的四条门禁流水线
+[ci-status.sh](ci-status.sh) 把"每拍核对漂红"固化成一条只读命令（批482 按职责下沉：
+主脚本只留编排与渲染，取数住 [lib/ci_fetch.sh](lib/ci_fetch.sh)、自检夹具住
+[lib/ci_selftest.sh](lib/ci_selftest.sh)、判据住 `lib/ci_verdict.py`／`lib/ci_sched.py`，
+主文件 233 行留扩展余量）：**两级取数**——先取目标分支最近 20 条 run（1 次请求），每拍必跑的四条门禁流水线
 （gate/integration/platforms/buildroot）若不在窗口里，再按 workflow 各补一条
 `per_page=1`；合并后交给判据（[lib/ci_verdict.py](lib/ci_verdict.py) 的 `--merge`，
 `--self-test` 不触网：判据六例 ＋ 合并/清单各一 ＋ 作业点名四 ＋ 红 run 分类三 ＋

@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# ci-status 取数面（批482 从巡检主脚本下沉）：只做 GitHub REST 取数与周程取数缓存，
+# 判据不在这里（住 lib/ci_verdict.py 与 lib/ci_sched.py）。source 引入，不单独执行。
+#
+# 依赖主脚本在 source 后、调用前设好的全局（函数体在调用时解析，定义时不求值）：
+#   hdr         请求头数组（Accept + 可选 Authorization）
+#   repo        owner/name
+#   tmpd        本拍临时目录（响应落盘处）
+#   sched_cache 周程取数缓存目录
+#   SCHEDULED   带 schedule 的 workflow 名清单（仓内文件为真值）
+#   SCHED_TTL   缓存 TTL（秒）
+#   STALE_DAYS  周程宽限（天）
+#   repo_root   仓根（`git log -1 -- 路径` 取入册日）
+
+# 两级取数（批401）：先取一次该分支最近 20 条 run（1 次请求）；门禁流水线
+# （GATE_WORKFLOWS）若不在窗口里，再按 workflow 各补一条 per_page=1。窗口内出现
+# 的 workflow 的最新一条必在窗口内（runs 按 created_at 全局倒序），所以"窗口 +
+# 缺门禁补取"等价于"逐 workflow 取最新"，而常见情况只花 1–2 次请求——匿名限额
+# 60 次/小时，逐 workflow 全取会在每次巡检 7 次请求下把频繁巡检打满。
+fetch_json() { # <url> <out> <标签>
+  local ok=0
+  for _ in 1 2 3; do
+    if curl -s -m 25 "${hdr[@]}" -o "$2" "$1"; then
+      ok=1
+      break
+    fi
+    sleep 2
+  done
+  if [ "$ok" != 1 ]; then
+    echo "ci-status: API 请求失败（$3，网络或限流，已重试 3 次）" >&2
+    exit 2
+  fi
+}
+
+# 周程活性取数（批421）：已在窗口/已按门禁补取的复用，其余按 workflow 补一条
+# （schedule 一律在默认分支上跑，不带 branch 过滤）。
+build_sched_spec() { # <out>
+  local out=$1 name f added first=1
+  : >"$out"
+  if [ -z "${SCHEDULED// /}" ]; then
+    echo "ci-status: 周程清单打空（schedule 探测失效，fail-closed）" >&2
+    return 1
+  fi
+  printf '{"days":%s,"now":"%s","items":[' "$STALE_DAYS" \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$out"
+  for name in $SCHEDULED; do
+    f="$tmpd/${name}.json"
+    cf="$sched_cache/${repo//\//_}-${name}.json"
+    if [ ! -f "$f" ]; then
+      if [ -f "$cf" ] && [ "$(python3 -c 'import os,sys,time
+print(int(time.time()-os.path.getmtime(sys.argv[1])))' "$cf")" -lt "$SCHED_TTL" ]; then
+        cp "$cf" "$f"
+      else
+        fetch_json \
+          "https://api.github.com/repos/${repo}/actions/workflows/${name}.yml/runs?per_page=1" \
+          "$f" "${name}周程"
+        # 缓存落盘靠 rename 原子替换（批425）：直接 cp 到目标时，写入中断会留下
+        # 半截 JSON，下一拍读缓存即"响应不可解析"——缓存设施不该制造新的未定。
+        if cp "$f" "$cf.tmp" 2>/dev/null; then
+          mv "$cf.tmp" "$cf" 2>/dev/null || true
+        fi
+      fi
+    fi
+    added=$(git -C "$repo_root" log --diff-filter=A --format=%cI -1 -- \
+      ".github/workflows/${name}.yml" | tail -1)
+    [ "$first" -eq 1 ] || printf ',' >>"$out"
+    printf '{"name":"%s","runs":"%s","added":"%s"}' "$name" "$f" "$added" >>"$out"
+    first=0
+  done
+  printf ']}' >>"$out"
+}
+
+# 软取数（批440）：红已有结论，作业级点名是增益信息——取数失败只返回非零，
+# 由调用方按"未定"附注，不改变巡检退出码。
+fetch_json_soft() { # <url> <out>
+  local i
+  for i in 1 2 3; do
+    if curl -s -m 25 "${hdr[@]}" -o "$2" "$1" \
+      && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert isinstance(d.get("jobs"), list)' "$2" 2>/dev/null; then
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
