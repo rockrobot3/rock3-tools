@@ -1,0 +1,316 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""流水线结构审计自检夹具（批553 从 workflows_audit_selftest.py 按职责拆出）：
+写夹具与负例轮次，断言组装仍在自检入口。同目录平铺 import，不单独执行。"""
+
+import pathlib
+
+from workflow_rules import MAX_JOBS, audit
+
+
+def _write_good(wf):
+    """写入 good.yml 零误报夹具。"""
+    (wf / "good.yml").write_text(
+        "name: good\non:\n  push:\n    branches: [main]\n"
+        "permissions:\n  contents: read\n"
+        "concurrency:\n  group: g\njobs:\n"
+        "  a:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    steps:\n      - uses: actions/checkout@v7\n"
+        "      - uses: dtolnay/rust-toolchain@stable\n"
+        '        with:\n          toolchain: "1.100.0"\n'
+        "      - uses: Swatinem/rust-cache@v2\n"
+        "        with:\n          workspaces: base/runtime\n",
+        encoding="utf-8",
+    )
+
+
+def _write_bad(wf):
+    """写入 bad.yml 常规违规夹具。"""
+    (wf / "bad.yml").write_text(
+        "name: bad\non:\n  push:\njobs:\n  b:\n    runs-on: ubuntu-latest\n"
+        "    needs: [nope]\n"
+        "    steps:\n      - uses: actions/checkout@v5\n"
+        "      - uses: dtolnay/rust-toolchain@stable\n"
+        "      - uses: Swatinem/rust-cache@v2\n"
+        "      - run: echo hi\n        continue-on-error: true\n",
+        encoding="utf-8",
+    )
+
+
+def _write_flows(wf):
+    """写入 noperm/integration/publish 流程夹具。"""
+    (wf / "noperm.yml").write_text(
+        "name: noperm\non:\n  push:\n    branches: [main]\n"
+        "concurrency:\n  group: n\njobs:\n"
+        "  a:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    steps:\n      - uses: actions/checkout@v7\n",
+        encoding="utf-8",
+    )
+    (wf / "integration.yml").write_text(
+        "name: integ\non:\n  push:\n    branches: [main]\n  pull_request:\n"
+        "concurrency:\n  group: i\njobs:\n"
+        "  a:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    steps:\n      - uses: actions/checkout@v7\n"
+        # 集成腿负例（批289）：distro-smoke 换成 echo，其余腿保留脚本——只有它该被点名。
+        "  distro-smoke:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    steps:\n      - run: echo no-op\n"
+        "  install-smoke:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    steps:\n      - run: bash tools/ci/platform/install-smoke.sh\n"
+        "  ota-sign:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    steps:\n      - run: bash tools/ci/platform/ota-sign-smoke.sh\n"
+        "  rk3566-onboard:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    steps:\n      - run: bash tools/ci/platform/rk3566-onboard-check.sh\n"
+        "  buildroot-assembly:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    steps:\n      - run: bash tools/ci/platform/buildroot-assembly-smoke.sh\n"
+        "  sim-assemble:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    steps:\n      - run: bash tools/ci/platform/sim-assemble.sh\n"
+        "  sim-chain:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    steps:\n      - run: bash tools/ci/platform/sim-chain.sh\n",
+        encoding="utf-8",
+    )
+    (wf / "publish.yml").write_text(
+        "name: pub\non:\n  push:\n    tags: [\"v*\"]\n"
+        "concurrency:\n  group: p\n  cancel-in-progress: true\njobs:\n"
+        "  a:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    steps:\n      - uses: actions/checkout@v7\n"
+        "  build:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    strategy:\n      matrix:\n        include:\n"
+        "          - arch: amd64\n            platform: linux/amd64\n"
+        "    steps:\n      - uses: actions/checkout@v7\n"
+        "      - run: |\n"
+        "          cargo build -q --locked --release -p rrd\n"
+        "          for m in act brain connect interact power; do\n"
+        '            cargo build -q --locked --release --manifest-path "modules/rr3-$m/Cargo.toml"\n'
+        "          done\n"
+        "          cargo build -q --locked --release --manifest-path tools/rrctl/Cargo.toml\n"
+        "          cargo build -q --locked --release --manifest-path base/ota/rr3-ota-ctl/Cargo.toml\n"
+        "          cargo build -q --locked --release --manifest-path tools/rr3-pack/Cargo.toml\n"
+        "  firmware:\n    if: startsWith(github.ref, 'refs/tags/v')\n"
+        "    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    steps:\n      - run: echo classic\n"
+        # distro 腿故意只留出包一步（缺契约断言/双载体托管/sha256）：新判据要有靶子。
+        "  distro-bundle:\n    if: startsWith(github.ref, 'refs/tags/v')\n"
+        "    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    steps:\n      - run: bash tools/deploy/pack-bundle.sh\n"
+        # 总账腿同样只留空壳（不接 release-verify.sh、不声明三类）：判据要有靶子。
+        "  release-verify:\n    if: startsWith(github.ref, 'refs/tags/v')\n"
+        "    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    steps:\n      - run: echo no-op\n",
+        encoding="utf-8",
+    )
+
+
+def _chip_leg(needles):
+    """造一条含全部针的矩阵腿文本（chip_problems 只认 platforms.yml 的文本面）。"""
+    steps = "".join(f"      - run: echo {n}\n" for n in needles)
+    return (
+        "jobs:\n  cross-artifacts:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    steps:\n" + steps
+    )
+
+
+def _write_limits(wf):
+    """写入 big/cycle 规模与成环夹具。"""
+    many = "".join(
+        f"  j{i}:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        for i in range(MAX_JOBS + 1)
+    )
+    (wf / "big.yml").write_text(
+        "name: big\non:\n  push:\n    branches: [main]\n"
+        "concurrency:\n  group: b\njobs:\n" + many,
+        encoding="utf-8",
+    )
+    (wf / "cycle.yml").write_text(
+        "name: cyc\non:\n  push:\n    branches: [main]\n"
+        "concurrency:\n  group: c\njobs:\n"
+        "  a:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    needs: [b]\n"
+        "  b:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    needs: [a]\n",
+        encoding="utf-8",
+    )
+
+
+def _write_platforms(wf, root):
+    """写入 platforms/gate/buildroot 平台与门禁夹具（含镜像面 scope 脚本同源件）。"""
+    (wf / "platforms.yml").write_text(
+        "name: platforms\non:\n  push:\n    branches: [main]\n"
+        "permissions:\n  contents: read\n"
+        "concurrency:\n  group: p\njobs:\n"
+        "  cross-artifacts:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    steps:\n      - run: echo x86_64-unknown-linux-gnu\n",
+        encoding="utf-8",
+    )
+    # hosts 夹具（批524）：**故意不带 paths-ignore**——纯文档跳过面必须被点名。
+    # 批518 把它从 platforms 拆出时只搬了 job，没搬这条约束，删掉也不会有判据报警。
+    (wf / "hosts.yml").write_text(
+        "name: hosts\non:\n  push:\n    branches: [main]\n"
+        "permissions:\n  contents: read\n"
+        "concurrency:\n  group: h\njobs:\n"
+        "  host-windows:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    steps:\n      - run: echo ok\n",
+        encoding="utf-8",
+    )
+    (wf / "gate.yml").write_text(
+        "name: g\non:\n  push:\n    branches: [main]\n"
+        "permissions:\n  contents: read\n"
+        "concurrency:\n  group: g\njobs:\n"
+        "  lint:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    steps:\n      - uses: actions/checkout@v7\n",
+        encoding="utf-8",
+    )
+    # 镜像面两份清单同源夹具（批480）：paths 两项与 scope 正则两项逐项对齐，
+    # 缺任一侧的负例在 self_test 里另加。
+    br_paths = (
+        "    paths:\n"
+        '      - "base/os/buildroot/**"\n'
+        '      - ".github/workflows/buildroot.yml"\n'
+    )
+    (wf / "buildroot.yml").write_text(
+        "name: br\non:\n  push:\n    tags: [\"v*\"]\n" + br_paths +
+        "permissions:\n  contents: read\n"
+        "concurrency:\n  group: br\njobs:\n"
+        "  release:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    if: startsWith(github.ref, 'refs/tags/v')\n"
+        "    permissions:\n      contents: read\n      packages: write\n"
+        "    steps:\n      - run: oras push ghcr.io/o/rockrobot3-ota:v${VER}\n",
+        encoding="utf-8",
+    )
+    platform = root / "tools" / "ci" / "platform"
+    platform.mkdir(parents=True)
+    (platform / "buildroot-scope.sh").write_text(
+        "#!/usr/bin/env bash\nrr3_scope_hit() {\n"
+        "  printf '%s\\n' \"$1\" | grep -qE "
+        "'^(base/os/buildroot/|\\.github/workflows/buildroot\\.yml$)'\n}\n",
+        encoding="utf-8",
+    )
+
+
+def _tag_anon_sched_bads(root, wf):
+    """bad2..bad4：制品标签口径、匿名回读命令、周程触发（顺序覆盖同一文件）。"""
+    # 标签口径负例（批284）：同一 job 把 v<VER> 改回 <VER>，必须被当场点名。
+    (wf / "buildroot.yml").write_text(
+        "name: br\non:\n  push:\n    tags: [\"v*\"]\n"
+        "    paths:\n"
+        '      - "base/os/buildroot/**"\n'
+        '      - ".github/workflows/buildroot.yml"\n'
+        "permissions:\n  contents: read\n"
+        "concurrency:\n  group: br\njobs:\n"
+        "  release:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    if: startsWith(github.ref, 'refs/tags/v')\n"
+        "    permissions:\n      contents: read\n      packages: write\n"
+        "    steps:\n      - run: oras push ghcr.io/o/rockrobot3-ota:${VER}\n",
+        encoding="utf-8",
+    )
+    bad2 = audit(root)
+    # 匿名回读命令负例（批286）：丢签名、砍类别、固定 tag——三者都必须被点名。
+    (wf / "release-anon.yml").write_text(
+        "name: release-anon\non:\n  schedule:\n    - cron: \"0 3 * * 1\"\n"
+        "permissions:\n  contents: read\nconcurrency:\n  group: a\n"
+        "  cancel-in-progress: true\njobs:\n"
+        "  anon:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    steps:\n      - run: bash tools/ci/lib/release-verify.sh --tag v0.0.8 --classes image\n",
+        encoding="utf-8",
+    )
+    bad3 = audit(root)
+    # 周程触发负例（批287）：删 schedule 只剩手动，必须点名（runs 永远 0 的隐蔽失效）。
+    (wf / "release-anon.yml").write_text(
+        "name: release-anon\non:\n  workflow_dispatch:\n"
+        "permissions:\n  contents: read\nconcurrency:\n  group: a\n"
+        "  cancel-in-progress: true\njobs:\n"
+        "  anon:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    steps:\n      - run: bash tools/ci/lib/release-verify.sh --tag auto "
+        "--with-signature --classes image,firmware\n",
+        encoding="utf-8",
+    )
+    bad4 = audit(root)
+    return bad2, bad3, bad4
+
+
+def _gate_cov_bads(root, wf):
+    """bad5..bad6：门禁主线入口与覆盖率入口被换，各只点名被换的那条。"""
+    # 门禁主线入口负例（批291）：conventions 换成 echo，其余 job 保留判据入口。
+    (wf / "gate.yml").write_text(
+        "name: g\non:\n  push:\n    branches: [main]\n"
+        "permissions:\n  contents: read\nconcurrency:\n  group: g\njobs:\n"
+        "  conventions:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    steps:\n      - run: echo no-op\n"
+        "  release:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    steps:\n      - run: cargo test --locked --release --workspace\n"
+        "  supply:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    steps:\n      - run: bash tools/ci/platform/supply-audit.sh --strict\n"
+        "  alsa:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    steps:\n      - run: cargo check -p rr-hal --features alsa\n"
+        "  ota-bundle:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    steps:\n      - run: bash tools/deploy/ota-bundle.sh\n"
+        "  scripts:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    steps:\n      - run: |\n"
+        "          python3 tools/ci/audit/workflows_audit.py\n"
+        "          python3 tools/ci/audit/metrics.py\n"
+        "          python3 tools/ci/audit/release_sets.py\n"
+        "          python3 tools/ci/audit/gate_steps_audit.py\n",
+        encoding="utf-8",
+    )
+    bad5 = audit(root)
+    # 覆盖率入口负例（批293）：workspace 换成 echo，independent 保留——只该点名前者。
+    (wf / "coverage.yml").write_text(
+        "name: coverage\non:\n  push:\n    branches: [main]\n"
+        "permissions:\n  contents: read\nconcurrency:\n  group: cov\njobs:\n"
+        "  workspace:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    steps:\n      - run: echo no-op\n"
+        "  independent:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    steps:\n      - run: cargo llvm-cov --locked --manifest-path tools/x/Cargo.toml\n",
+        encoding="utf-8",
+    )
+    bad6 = audit(root)
+    return bad5, bad6
+
+
+def _image_platform_bads(root, wf):
+    """bad7..bad9：镜像面清单/引用面与平台腿判据入口（顺序覆盖，不可重排）。"""
+    # 镜像面清单失配负例（批480）：scope 正则只剩 workflow 文件一项，paths 仍两项
+    # ——必须点名"paths 有而 scope 未覆盖"（该路径改动将不触发镜像面判定）。
+    (root / "tools" / "ci" / "platform" / "buildroot-scope.sh").write_text(
+        "#!/usr/bin/env bash\nrr3_scope_hit() {\n"
+        "  printf '%s\\n' \"$1\" | grep -qE "
+        "'^(\\.github/workflows/buildroot\\.yml$)'\n}\n",
+        encoding="utf-8",
+    )
+    bad7 = audit(root)
+    # 镜像面引用面负例（批481）：paths/scope 已同集，但 job 引用了
+    # tools/deploy/ota-bundle.sh 而 paths 未列——脚本改了不触发镜像。
+    (wf / "buildroot.yml").write_text(
+        "name: br\non:\n  push:\n    tags: [\"v*\"]\n"
+        "    paths:\n"
+        '      - "base/os/buildroot/**"\n'
+        "permissions:\n  contents: read\n"
+        "concurrency:\n  group: br\njobs:\n"
+        "  release:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    if: startsWith(github.ref, 'refs/tags/v')\n"
+        "    permissions:\n      contents: read\n      packages: write\n"
+        "    steps:\n      - run: bash tools/deploy/ota-bundle.sh\n",
+        encoding="utf-8",
+    )
+    (root / "tools" / "ci" / "platform" / "buildroot-scope.sh").write_text(
+        "#!/usr/bin/env bash\nrr3_scope_hit() {\n"
+        "  printf '%s\\n' \"$1\" | grep -qE '^(base/os/buildroot/)'\n}\n",
+        encoding="utf-8",
+    )
+    bad8 = audit(root)
+    # 平台腿判据入口被换反例（批493）：autonomy-face 换成 echo，其余三腿入口
+    # 正确——只该点名它（宿主/自治/对拍腿此前只有 job 名在场）。
+    (wf / "platforms.yml").write_text(
+        "name: platforms\non:\n  push:\n    branches: [main]\n"
+        "permissions:\n  contents: read\n"
+        "concurrency:\n  group: p\njobs:\n"
+        "  host-macos:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    steps:\n      - run: cargo test --locked --workspace\n"
+        "      - run: cargo test --locked -q --manifest-path tools/sim/Cargo.toml\n"
+        "  host-windows:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    steps:\n      - run: cargo check --locked --workspace\n"
+        "  autonomy-face:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    steps:\n      - run: echo no-op\n"
+        "  ipct003:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    steps:\n      - run: bash tools/ci/platform/ipct003.sh --strict\n",
+        encoding="utf-8",
+    )
+    bad9 = audit(root)
+    return bad7, bad8, bad9
