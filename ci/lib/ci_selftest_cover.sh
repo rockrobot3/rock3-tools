@@ -37,6 +37,9 @@ st_gap_repo() { # <目录>
   git init -q "$repo"
   git -C "$repo" config user.email gate@test
   git -C "$repo" config user.name gate
+  # 显式钉默认口径（批565）：非 ASCII 路径会被 quotepath 转义成引号串，
+  # 覆盖判据必须能按 docs/* 识别中文文档——自检仓固定这个默认值才能钉住修复。
+  git -C "$repo" config core.quotepath true
   printf 'doc\n' >"$repo/a.md"
   git -C "$repo" add . && git -C "$repo" commit -qm one
   st_c1=$(git -C "$repo" rev-parse HEAD)
@@ -44,6 +47,7 @@ st_gap_repo() { # <目录>
   git -C "$repo" add . && git -C "$repo" commit -qm two
   st_c2=$(git -C "$repo" rev-parse HEAD)
   printf 'doc2\n' >"$repo/b.md"
+  printf 'doc-cn\n' >"$repo/文档.md"
   git -C "$repo" add . && git -C "$repo" commit -qm three
   st_c3=$(git -C "$repo" rev-parse HEAD)
 }

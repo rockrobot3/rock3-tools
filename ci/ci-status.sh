@@ -123,7 +123,9 @@ rr3_only_docs() {
 # 触达或不可判（fail-closed：宁可要求一条 run，不把覆盖读成绿）；1 = 确定不触达。
 rr3_touch_wf() { # <workflow.yml> <from> <to>
   local wf=$1 from=$2 to=$3 files pf rc
-  files=$(git -C "$repo_root" diff --name-only "$from" "$to" 2>/dev/null) || return 0
+  # core.quotepath=false：默认 git 会给非 ASCII 路径加引号并转义（"docs/…\346…"），
+  # 下游按 docs/* 判文档会失配——中文文档被当成代码（批565 真跑抓到）。
+  files=$(git -C "$repo_root" -c core.quotepath=false diff --name-only "$from" "$to" 2>/dev/null) || return 0
   [ -n "$files" ] || return 1
   pf=$(mktemp "${TMPDIR:-/tmp}/rr3-wfpaths.XXXXXX") || return 0
   if ! python3 - "$wf" >"$pf" <<'PY'
@@ -188,7 +190,7 @@ rr3_cover_gaps() { # <merged.json>
       rr3_gaps="$rr3_gaps $w"
       continue
     fi
-    files=$(git -C "$repo_root" diff --name-only "$h" "$qlocal" 2>/dev/null) || {
+    files=$(git -C "$repo_root" -c core.quotepath=false diff --name-only "$h" "$qlocal" 2>/dev/null) || {
       rr3_gaps="$rr3_gaps $w"
       continue
     }
