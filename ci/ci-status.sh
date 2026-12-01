@@ -312,7 +312,8 @@ red_jobs_note() { # <merged.json>
     jf="$tmpd/jobs-$rid.json"
     if ! fetch_json_soft \
       "https://api.github.com/repos/${repo}/actions/runs/${rid}/jobs?per_page=50" "$jf"; then
-      printf 'RED-JOB  %s（head %s）：作业级取数失败（限额/网络，未定）\n' "$rname" "$rhead"
+      printf 'RED-JOB  %s（head %s）：作业级取数失败（%s，未定）\n' \
+        "$rname" "$rhead" "${rr3_fetch_err:-未知}"
       continue
     fi
     red_jobs_render "$rname" "$rhead" "$jf"
@@ -333,10 +334,14 @@ chip_note() { # <merged.json>；缺腿/取不到数返回 2
   local merged=$1 rid out st crc=0 phead caveat=""
   rid=$(python3 "$verdict_py" --latest-id platforms "$merged" 2>/dev/null)
   st=$(python3 "$verdict_py" --latest-status platforms "$merged" 2>/dev/null)
-  if [ -z "$rid" ] || ! fetch_json_soft \
+  if [ -z "$rid" ]; then
+    printf 'CHIPS  未见 platforms run（未定）\n'
+    return 2
+  fi
+  if ! fetch_json_soft \
     "https://api.github.com/repos/${repo}/actions/runs/${rid}/jobs?per_page=50" \
     "$tmpd/chip-jobs.json"; then
-    printf 'CHIPS  未见 platforms run 或作业取数失败（未定）\n'
+    printf 'CHIPS  platforms 作业取数失败（%s，未定）\n' "${rr3_fetch_err:-未知}"
     return 2
   fi
   # 作业尚未展开（批530）：刚起的 run 的 jobs 列表为空，逐腿配对会把五条腿全报

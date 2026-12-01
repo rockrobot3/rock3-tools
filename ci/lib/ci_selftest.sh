@@ -335,6 +335,7 @@ self_test() {
   st_rate_cases "$d"
   st_retry_cases "$d"
   st_exit_cases
+  st_fetch_soft_cases "$d"
   st_slow_cases "$d"
   # 周程活性判据自检（批421）：只喂夹具、不触网。
   python3 "$sched_py" --self-test || st_fail=1
@@ -390,6 +391,27 @@ st_exit_cases() {
   st_exit_map 判据红保持红 1 1 1
   st_exit_map 正常绿保持绿 1 0 0
   st_exit_map 未定2原样 0 2 2
+}
+
+# 软取数失败原因（批544）：假 curl 退 23，rr3_fetch_err 必须带 curl rc；调用方
+# 把它带进 RED-JOB/CHIPS 行，红时也能分清限流、网络与响应形状。
+st_fetch_soft_cases() { # <夹具目录>
+  local d=$1 bin="$d/bin" old="$PATH"
+  mkdir -p "$bin"
+  printf '#!/bin/sh\nexit 23\n' >"$bin/curl"
+  chmod +x "$bin/curl"
+  hdr=(-H x)
+  PATH="$bin:$PATH"
+  if fetch_json_soft https://example.invalid "$d/out.json"; then
+    printf 'FAIL  self-test/软取数失败返回非零\n'
+    st_fail=1
+  elif [ "$rr3_fetch_err" = "curl rc=23" ]; then
+    printf 'PASS  self-test/软取数失败原因可读\n'
+  else
+    printf 'FAIL  self-test/软取数失败原因可读（实得 "%s"）\n' "$rr3_fetch_err"
+    st_fail=1
+  fi
+  PATH="$old"
 }
 
 # 最慢腿耗时（批486）：起止齐全的取最长；在跑（缺 completed_at）不参与——否则
