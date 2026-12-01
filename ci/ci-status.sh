@@ -88,6 +88,9 @@ done
 # 覆盖域自检（批546 按判据拆分，守 500 行硬线）：改动面 / 逐 workflow 缺口 /
 # 未推送识别三族。编排仍在 ci_selftest.sh 的 self_test。
 . "$ci_dir/lib/ci_selftest_cover.sh"
+# 取数域自检（批564 按判据拆分，守 500 行硬线）：限额余量/重置时刻、软取数失败
+# 原因、硬取数限流归因、runs 响应形状四族。
+. "$ci_dir/lib/ci_selftest_fetch.sh"
 
 # 补取记忆（批529）：标记文件 mtime 在 RETRY_TTL 内即"刚复核过、仍无 run"。
 # 定义在参数解析之前——`--self-test` 会直接调用它，定义滞后会让自检拿到未定义命令。

@@ -14,7 +14,7 @@
 |---|---|---|
 | 根 | 入口 | `check.sh`（规约门）、`ci-status.sh`（漂红巡检）、本文 |
 | `steps/` | `check.sh` 的步骤体，由入口显式 source | `<门号>.sh` |
-| `lib/` | 公共件与巡检专用件 | `skip.sh`、`cargo-artifact.sh`、`cargo-net.sh`、`fetch.sh`、`log-digest.sh`、`release-tag.sh`、`runtime-members.sh`、`esp-env.sh`；巡检六件 `ci_verdict.py`（判据）/ `ci_sched.py`（周程）/ `ci_fetch.sh`（取数）/ `ci_status_notes.sh`（渲染族：作业级点名与五芯片覆盖，批547 拆分）/ `ci_selftest.sh`（自检入口与通用件）/ `ci_selftest_cover.sh`（本地头覆盖域自检，批546 拆分） |
+| `lib/` | 公共件与巡检专用件 | `skip.sh`、`cargo-artifact.sh`、`cargo-net.sh`、`fetch.sh`、`log-digest.sh`、`release-tag.sh`、`runtime-members.sh`、`esp-env.sh`；巡检七件 `ci_verdict.py`（判据）/ `ci_sched.py`（周程）/ `ci_fetch.sh`（取数）/ `ci_status_notes.sh`（渲染族：作业级点名与五芯片覆盖，批547 拆分）/ `ci_selftest.sh`（自检入口与通用件）/ `ci_selftest_cover.sh`（本地头覆盖域自检，批546 拆分）/ `ci_selftest_fetch.sh`（取数域自检，批564 拆分） |
 | `audit/` | 静态审计与自检（Python，同目录平铺 import） | 度量 `metrics*.py`；流水线 `workflows_audit*.py` / `workflow_*.py`；镜像面 `image_scope.py`；两轨对表 `two_track.py`；发布面 `release_sets.py`；基线 `baselines_audit.py`；门清单 `gate_steps_audit.py`；锁内 I/O `lockio_audit.py`；unsafe `unsafe_audit.py`；仓面 `include_paths.py` / `path_scan.py` / `md_prose.py` / `commit_msg_audit.py`；依赖键 `cargo_deps.py`；稳态 `ci_steady.py` |
 | `baseline/` | 棘轮基线数据（只降不升） | `gate-*-baseline.txt`、`gate_steps.txt`、`metrics-baseline.json`、`unsafe-baseline.txt` |
 | `platform/` | 工作流直调的平台腿、esp 专用门与自检 | `cross-*.sh`、`sim-*.sh`、`*-check.sh`、`matrix.sh`、`docs_gate_selftest.sh` 等 |
@@ -38,7 +38,9 @@
 `5`（文档门）、`6`（测试接线）、`7`（§13 静态断言五门）、`8`（件级判据三门）、
 `9d`/`9e`（生成物一致性 / 行程真值单点）、`9y`（跨平台可编面）、`9a`（角色覆盖）、
 `9n`/`9c`/`9r`/`9z`（四个静态门）、`9w`（依赖面禁令）、`10`（门 d 面板覆盖率）、
-`13`（仓面卫生门）、`14`（装载门体量基线）、`16`（源文件行数门）。
+`13`（仓面卫生门）、`14`（装载门体量基线）、`16`（源文件行数门）、`17`（发布/
+部署面清单对拍）、`18`（两轨启动参数对表）——20 件与 `check.sh` 的 source 行一一
+对应（批563 复核）。
 
 | 步 | 命令 | 覆盖 |
 |---|---|---|
@@ -62,7 +64,7 @@
 | ⑭ | `steps/14.sh` | 装载门体量基线门（裁-13/基-38）：装配单锚函数的块行数、`read_to_string` 样板数、rr-registry 同形函数数按 `gate-size-baseline.txt` 只降不升；锚函数缺失、基线形状坏、同形函数扫面打空或计数为 0 即红（fail-closed） |
 | ⑮ | `python3 tools/ci/audit/lockio_audit.py`（先 `--self-test`） | 锁内 I/O 门：`lock·log` 同行 / 条件位临时 guard 延寿到块体 / 直调会写待落盘日志的 registry 方法（单行与跨行方法链同禁）；扫面打空即门禁失效；gate `scripts` 同源执法 |
 | ⑯ | `steps/16.sh` | 源文件行数门：每个 `.rs/.py/.sh` <500 行（铁律，2026-11-22 收紧）；按 `gate-lines-baseline.txt` 只降不升 |
-| ⑰ | `python3 tools/ci/audit/release_sets.py`（自检在 gate `scripts`） | 发布/部署面清单对拍：仓内真值（`modules/rr3-*/module.toml`）/ 发布策略（`PUBLISH_MODULES` + publish.yml 构建循环）/ 镜像（stage-image 两处装机 + image-smoke 起齐与阈值）/ 板侧派生（pack-bundle、pack-arm64 走 `runtime-members` 且留 brain 例外）必须同一集合；缺/多逐项点名 |
+| ⑰ | `steps/17.sh`（`python3 tools/ci/audit/release_sets.py`，自检在 gate `scripts`） | 发布/部署面清单对拍：仓内真值（`modules/rr3-*/module.toml`）/ 发布策略（`PUBLISH_MODULES` + publish.yml 构建循环）/ 镜像（stage-image 两处装机 + image-smoke 起齐与阈值）/ 板侧派生（pack-bundle、pack-arm64 走 `runtime-members` 且留 brain 例外）必须同一集合；缺/多逐项点名 |
 | ⑱ | `python3 tools/ci/audit/two_track.py --self-test` ＋ `--root .`（`steps/18.sh`） | 两轨启动参数对表（批498）：出厂轨 S99rrd（`post-build.sh` heredoc）与发行版轨 `rrd.service` 的 `--socket/--contracts/--profile` 三参数、`RR3_REBOOT_OK=1`、`amixer -c Device sset PCM 100%` 必须同源——批469–476 的对表是一次性人工动作，只改一边此前不会红（buildroot 断言只核 S99rrd 自身接线串）；自检两例随步执行 |
 
 ## 机制取证台账（2026-11-30 批441）
@@ -82,7 +84,7 @@
 | ⑬ 仓面卫生 | `steps/13.sh` ＋ `audit/path_scan.py` | 批439：`docs/status.md` 写入本机路径 → `docs/status.md:264` 点名；批447：回执里裸路径行号点名、跨行行内代码反例放行、剥除语义自检五例；批430 include 路径负例 |
 | ⑰ 发布/部署面 | `audit/release_sets.py` | 批437：临时根删装机循环 `power` → 行 50 点名；自检 13 负例 |
 | 流水线结构 | `audit/workflows_audit.py` | 批437：临时根削 `scripts` 超时 → job 级点名；批490：真仓删 buildroot 的 `scope` job 并把 `image` 的 `needs` 摘掉 → `缺 job scope（覆盖契约被削，改表须同批评审）` 独立命中（needs 悬空检查在摘 needs 后失效，这正是补钉的理由）；批491：scripts job 的 19 条逐件自检全部入册，真仓删 `ci-status.sh --self-test` 一行 → `job scripts 缺判据入口 tools/ci/ci-status.sh（门禁空转）`；批492：buildroot 三条 job 的判据入口入册（scope 双命令 / image 的 `buildroot-image-check.sh` / release 的 `release-tag.sh`＋`oras push`＋`release-verify.sh`），真仓把 image 的判据命令换成 `echo` → `job image 缺判据入口 bash tools/ci/platform/buildroot-image-check.sh（镜像面覆盖静默消失）`；批493：宿主/自治/对拍四腿（host-macos / host-windows / autonomy-face / ipct003）判据入口入册，**并修遍历面根因**（`JOB_STEPS` 原只随 `CHIP_MATRIX` 遍历，新表项永不被检查），真仓把 `autonomy-face` 换 `echo` → 点名一条，其余三腿不误报；恢复后 rc=0；条数以 `--self-test` 输出为准；批538：矩阵腿补钉目标 ISA 单测步骤（`cross-tests.sh` 与 `matrix.mode != 'native'`），自检正反两例（删步骤被抓 / 在场不误报）；批539：矩阵腿其余五条判据步骤（golden 对拍 / 包契约 / 装机负例 / 执行冒烟 / 产物上传）逐条入锚，自检改为"完整腿零误报 + 逐针移除必点名"（针表 import 自规则核，扩表自动纳入）；批540：锚只认活行——被 `#` 注释掉的步骤不算在场（自检两例：注释 step 仍点名、注释 paths-ignore 仍点名）；批541：活行口径下沉 `workflow_common.live_needle` 并覆盖发布面（build / riscv / merge / firmware / release-verify / distro / buildroot 入口 / 匿名回读），自检一例（注释出包步骤仍点名） |
-| 镜像面清单同源 | `audit/image_scope.py`（经 workflows_audit 调用） | 批480：临时删 `buildroot.yml` 的 `tools/deploy/ota-bundle.sh` paths 项 → `镜像面清单失配：…paths 有 …scope 未覆盖`；反向删 scope 分支 → `…的镜像面有 …paths 未列`；批481：paths 与 scope 同时删该项、只留 job 引用 → `…job 引用 tools/deploy/ota-bundle.sh，paths 未列`；三向注入均精确点名，恢复后 rc=0 |
+| 镜像面清单同源 | `audit/image_scope.py`（经 workflows_audit 调用） | 批480：临时删 `buildroot.yml` 的 `tools/deploy/ota-bundle.sh` paths 项 → `镜像面清单失配：…paths 有 …scope 未覆盖`；反向删 scope 分支 → `…的镜像面有 …paths 未列`；批481：paths 与 scope 同时删该项、只留 job 引用 → `…job 引用 tools/deploy/ota-bundle.sh，paths 未列`；三向注入均精确点名，恢复后 rc=0；批557：`buildroot-scope.sh` 移出触发面后经 `REF_EXEMPT`（带理由）放行、真仓审计 PASS，批555 漏 marker 的 scope 真红（gate 点名）为负例实证 |
 | 两轨启动参数 | `audit/two_track.py`（check.sh ⑱） | 批498：真仓把 `rrd.service` 的 profile 改 `default.toml` → `--profile unit=…default.toml 出厂=…distro.toml`；出厂侧 amixer 电平改 90% → `缺 amixer 预置（amixer -c Device sset PCM 100%）`；两向注入精确点名，恢复后 rc=0。批506 补盲区：板级 drop-in（`boards/*/etc/systemd/system/rrd.service.d/*.conf`）重定义 `ExecStart`/`ExecStartPre`/`ExecStartPost` 时 unit 文本不变、对表会照旧判绿——现逐条点名 `文件:行`；真仓注入 `ExecStart=` 到 `pi4b-solo.conf` → rc=1 并精确点名，恢复后 rc=0。批507 再补"同源但都错"：`--profile` 的装机名必须在仓内有 `profiles/<名>`——两侧同时改成 `distro-bogus.toml` 时旧判据会绿，现在 rc=1 点名"仓内不存在"；自检共四例 |
 | 门禁步骤清单 | `audit/gate_steps_audit.py` | 批437：清单追加 `⑳ zz` → 第 32 步缺失 |
 | 漂红巡检 | `ci-status.sh` ＋ `lib/ci_verdict.py` | 批440：真红 run `46409385131` 点名 2 个 job 与失败步骤；批466：真取消作业（run `46479246006` 的 `host-macos`，runner 未获取）点名并标因；批471：真取消 run `46507810837` 分类 rc=2（仅取消作业计未定、打印"覆盖未发生"）；批479：真实 platforms run 逐腿配名打印 `CHIPS  五芯片具名腿 5/5`（缺腿夹具自检 rc=2）；批484：真实巡检打印 `RATE  剩余 12/60（匿名）`，自检两例（头缺失明说未知）；批486：真实巡检打印 `SLOW  最慢腿 esp32-gates / ESP32（classic）  19.1 min`（取数同 jobs 响应），自检两例（取最长/在跑不参与），自检条数以输出为准 |
