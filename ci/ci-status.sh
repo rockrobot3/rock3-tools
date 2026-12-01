@@ -81,6 +81,9 @@ done
 # 取数面与自检面下沉 lib（批482）：主文件只留判据编排与输出渲染，行数留给扩展。
 . "$ci_dir/lib/ci_fetch.sh"
 . "$ci_dir/lib/ci_selftest.sh"
+# 覆盖域自检（批546 按判据拆分，守 500 行硬线）：改动面 / 逐 workflow 缺口 /
+# 未推送识别三族。编排仍在 ci_selftest.sh 的 self_test。
+. "$ci_dir/lib/ci_selftest_cover.sh"
 
 # 作业响应的红/取消点名渲染（批466）：纯函数面，自检直接调用（不触网）。
 # 字段分隔用 \x1f（非空白 IFS）——cancelled 作业的步骤列为空，制表符属 IFS 空白
