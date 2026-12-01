@@ -58,6 +58,17 @@ WORKFLOWS="buildroot.yml coverage.yml gate.yml hosts.yml integration.yml platfor
 # hosts（批518 从 platforms 分出）同样是每拍腿：纯文档头被 paths-ignore 跳过时，
 # 不补取就会把"宿主面未跑"读成绿。
 GATE_WORKFLOWS="gate integration platforms buildroot hosts"
+# 恢复面清单（批519）：从工作流文件派生，不维护第二份名单——批518 把 hosts 单列成
+# 册时，末行文案还硬写着"gate/integration/platforms"，新增的门禁腿就不在恢复面里。
+# DISPATCHABLE＝带 workflow_dispatch 的（dispatch 不受 paths 过滤）；
+# DOC_IGNORED＝带 paths-ignore 的（纯文档推送不会触发它，等自然补覆盖是空等）。
+DISPATCHABLE=""
+DOC_IGNORED=""
+for name in $GATE_WORKFLOWS; do
+  wf="$repo_root/.github/workflows/${name}.yml"
+  grep -q '^  workflow_dispatch:' "$wf" && DISPATCHABLE="$DISPATCHABLE $name"
+  grep -q 'paths-ignore' "$wf" && DOC_IGNORED="$DOC_IGNORED $name"
+done
 # 取数面与自检面下沉 lib（批482）：主文件只留判据编排与输出渲染，行数留给扩展。
 . "$ci_dir/lib/ci_fetch.sh"
 . "$ci_dir/lib/ci_selftest.sh"
@@ -215,10 +226,12 @@ if [ "$rc" -eq 1 ]; then
   rj_undet=0
   red_jobs_note "$tmpd/merged.json"
   # 红仅由取消作业构成 = 覆盖未发生：按未定计（rc=2），但仍不是绿（批471）。
-  # 恢复面写全（批517）：三条门禁流水线都带 workflow_dispatch，手动 dispatch 与
-  # "下一次非文档推送"等效；纯文档推送不会触发 platforms，等它自然补覆盖是空等。
+  # 恢复面写全（批517 起，批519 改派生）：带 dispatch 的流水线可手动补覆盖，
+  # dispatch 不走 paths 过滤；纯文档推送不会触发带 paths-ignore 的那几条，等自然
+  # 补覆盖是空等。名单从工作流文件派生，新增腿不会漏（批518 hosts 即被漏过）。
   if [ "$rj_fail" -eq 0 ] && [ "$rj_undet" -eq 1 ]; then
-    printf 'ci-status: 红仅来自取消作业（覆盖未发生）——按未定计；恢复面：手动 dispatch（gate/integration/platforms 均带 workflow_dispatch）或下一次非文档推送（纯文档推送不会触发 platforms）\n'
+    printf 'ci-status: 红仅来自取消作业（覆盖未发生）——按未定计；恢复面：对上面点名的流水线手动 dispatch（%s 均带 workflow_dispatch，不走 paths 过滤），或下一次触达其路径的推送（纯文档推送不会触发 %s）\n' \
+      "${DISPATCHABLE# }" "${DOC_IGNORED# }"
     rc=2
   fi
 fi
