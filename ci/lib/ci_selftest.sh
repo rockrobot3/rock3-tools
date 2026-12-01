@@ -76,6 +76,16 @@ st_slow() { # 名称 期望子串|- 夹具（最慢作业耗时，批486；"-" =
   esac
 }
 
+# 未收口标记的反例面（批526）：全收口的夹具不得带"未收口"字样。
+st_slow_not() { # 名称 不应出现的子串 夹具
+  local out
+  out=$(python3 "$verdict_py" --slow-job "$3" 2>&1)
+  case "$out" in
+    *"$2"*) printf 'FAIL  self-test/%s（不该出现 "%s"：%s）\n' "$1" "$2" "$out"; st_fail=1 ;;
+    *) printf 'PASS  self-test/%s\n' "$1" ;;
+  esac
+}
+
 # 本地头命中计数（批525）：0 = 窗口与补取都没命中，调用方据此决定是否复核。
 st_count() { # 名称 期望 夹具
   local out
@@ -222,8 +232,12 @@ st_slow_cases() { # <夹具目录>
     >"$d/jobs-slow.json"
   printf '{"jobs":[{"name":"still-running","started_at":"2026-01-02T00:00:00Z","completed_at":null}]}' \
     >"$d/jobs-slow-none.json"
+  printf '{"jobs":[{"name":"only","started_at":"2026-01-02T00:00:00Z","completed_at":"2026-01-02T00:01:30Z"}]}' \
+    >"$d/jobs-slow-done.json"
   st_slow 最慢腿取最长 18.1 "$d/jobs-slow.json"
   st_slow 在跑作业不参与 - "$d/jobs-slow-none.json"
+  st_slow 未收口标记 未收口 "$d/jobs-slow.json"
+  st_slow_not 已收口无标记 未收口 "$d/jobs-slow-done.json"
 }
 
 # 巡检清单与仓内 workflow 文件的集合比对（self_test 的一例，不触网）。
