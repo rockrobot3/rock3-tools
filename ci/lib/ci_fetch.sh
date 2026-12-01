@@ -19,13 +19,15 @@
 # 缺门禁补取"等价于"逐 workflow 取最新"，而常见情况只花 1–2 次请求——匿名限额
 # 60 次/小时，逐 workflow 全取会在每次巡检 7 次请求下把频繁巡检打满。
 fetch_json() { # <url> <out> <标签> [响应头文件]
-  local ok=0 err=0 cmd=(curl -s -m 25)
+  local ok=0 err=0 code="" cmd=(curl -s -m 25)
   # 响应头落盘用参数数组拼（不写 "${arr[@]}" 空展开：macOS bash 3.2 在 set -u 下
   # 对空数组展开会报 unbound，CI 是 bash 5、本地是 3.2，必须两边都活）。
   [ -n "${4:-}" ] && cmd+=(-D "$4")
-  cmd+=("${hdr[@]}" -o "$2" "$1")
+  # HTTP 状态走 stdout（body 仍落 -o 文件）：403/429 是限流，必须单独点名——否则
+  # 错误体被当成 runs 响应，报成"响应不可解析/合并失败"，卡住时查错方向（批551）。
+  cmd+=("${hdr[@]}" -w '%{http_code}' -o "$2" "$1")
   for _ in 1 2 3; do
-    "${cmd[@]}" && { ok=1; break; }
+    code=$("${cmd[@]}") && { ok=1; break; }
     err=$?
     sleep 2
   done
@@ -35,6 +37,12 @@ fetch_json() { # <url> <out> <标签> [响应头文件]
     echo "ci-status: API 请求失败（${3}，curl rc=${err}；网络/限流/落盘，已重试 3 次）" >&2
     exit 2
   fi
+  case "$code" in
+  403 | 429)
+    echo "ci-status: API 限流（${3}，HTTP ${code}；匿名限额 60/h，等下个整点重置）" >&2
+    exit 2
+    ;;
+  esac
 }
 
 # 限额余量（批484）：匿名 60 次/小时，打满时巡检只能报"未定"，但说不清是网络还是

@@ -260,6 +260,7 @@ self_test() {
   st_retry_cases "$d"
   st_exit_cases
   st_fetch_soft_cases "$d"
+  st_fetch_hard_cases "$d"
   st_slow_cases "$d"
   # 周程活性判据自检（批421）：只喂夹具、不触网。
   python3 "$sched_py" --self-test || st_fail=1
@@ -336,6 +337,31 @@ st_fetch_soft_cases() { # <夹具目录>
     st_fail=1
   fi
   PATH="$old"
+}
+
+# 硬取数限流归因（批551）：403/429 必须在取数层点名"限流"并退 2，不能漏到
+# "响应不可解析/合并失败"；200 一例证明不误报。假 curl 只回状态码，不触网。
+st_fetch_hard_cases() { # <夹具目录>
+  local d=$1 bin="$d/bin" out rc
+  mkdir -p "$bin"
+  printf '#!/bin/sh\nprintf 403\n' >"$bin/curl"
+  chmod +x "$bin/curl"
+  hdr=(-H x)
+  out=$(PATH="$bin:$PATH" fetch_json https://example.invalid "$d/hard.json" 探针 2>&1); rc=$?
+  if [ "$rc" -eq 2 ] && printf '%s' "$out" | grep -q 'API 限流（探针，HTTP 403'; then
+    printf 'PASS  self-test/硬取数403点名限流\n'
+  else
+    printf 'FAIL  self-test/硬取数403点名限流（rc=%s 输出：%s）\n' "$rc" "$out"
+    st_fail=1
+  fi
+  printf '#!/bin/sh\nprintf 200\n' >"$bin/curl"
+  out=$(PATH="$bin:$PATH" fetch_json https://example.invalid "$d/hard.json" 探针 2>&1); rc=$?
+  if [ "$rc" -eq 0 ]; then
+    printf 'PASS  self-test/硬取数200放行\n'
+  else
+    printf 'FAIL  self-test/硬取数200放行（rc=%s 输出：%s）\n' "$rc" "$out"
+    st_fail=1
+  fi
 }
 
 # 最慢腿耗时（批486）：起止齐全的取最长；在跑（缺 completed_at）不参与——否则

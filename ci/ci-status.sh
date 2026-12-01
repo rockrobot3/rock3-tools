@@ -366,6 +366,10 @@ if [ "$head_age" -lt 1800 ] && [ "$gaps_rc" -ne 0 ] && [ "$head_state" != ahead 
       else
         : >"$retry_mark"
       fi
+    else
+      # 复核合并失败原先静默沿用首次结果：读者只看到旧缺口，却不知道为什么复核
+      # 没生效（限流时的错误体正是这条路径，批551）。
+      printf 'RETRY  复核响应合并失败（沿用首次结果，原因见上）\n' >&2
     fi
   fi
 else
