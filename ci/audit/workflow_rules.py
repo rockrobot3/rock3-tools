@@ -29,6 +29,7 @@ from workflow_graph import graph_problems
 from workflow_release import (
     REQUIRED_JOBS,
     anon_problems,
+    buildroot_steps_problems,
     release_artifacts_problems,
     release_problems,
 )
@@ -335,6 +336,8 @@ def workflow_problems(path, root):
         # 镜像面清单双源判等（批480）：paths 与 scope 正则手工维护，漂移会让
         # "改了镜像面却没跑镜像"静默复发——判据住 image_scope.py。
         bad.extend(image_scope.problems(root))
+        # 三条 job 的判据入口按名钉住（批492）：入口换成 echo 时 job 仍绿。
+        bad.extend(buildroot_steps_problems(text, rel))
     return bad
 
 

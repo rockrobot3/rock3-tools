@@ -331,6 +331,10 @@ def self_test():
     # 自检步骤被删反例（批491）：bad5 的 scripts 只跑四个主审计，缺 ci-status 等
     # 逐件自检——扩表后必须被点名（删一条 --self-test 步骤 = 判据件无人守）。
     cases.append(("自检步骤被删被抓", any("缺判据入口 tools/ci/ci-status.sh" in b for b in bad5)))
+    # 镜像面 job 判据入口被换反例（批492）：bad8 的 buildroot 夹具只有 release 且
+    # 内跑 ota-bundle，缺 release-tag / oras / release-verify 三个入口。
+    cases.append(("镜像面 job 判据入口被削被抓",
+                  any("job release 缺判据入口" in b for b in bad8)))
     for name, ok in cases:
         print(("PASS  " if ok else "FAIL  ") + name)
     return 0 if all(ok for _, ok in cases) else 1

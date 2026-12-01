@@ -209,6 +209,33 @@ GHCR_ARTIFACTS = {
     "buildroot.yml": ("release", ("rockrobot3-ota", "rockrobot3-buildroot")),
 }
 
+# 镜像面三条 job 的判据入口（批492）：job 名 → 必须出现的命令片段。
+# 为什么需要：`image` 把 `buildroot-image-check.sh` 换成 `echo` 时，job 名、超时、
+# paths 与镜像面三源判等全都不动——镜像照样"构建成功"而内容断言消失。needle 带
+# `bash ` 前缀与参数，避免被同 job 内的注释文字命中（注释里也提这些脚本名）。
+BUILDROOT_STEPS = {
+    "scope": ("buildroot-scope.sh --self-test", "buildroot-scope.sh --base"),
+    "image": ("bash tools/ci/platform/buildroot-image-check.sh",),
+    "release": (
+        "bash tools/ci/lib/release-tag.sh",
+        "oras push",
+        "bash tools/ci/lib/release-verify.sh --tag",
+    ),
+}
+
+
+def buildroot_steps_problems(text, rel):
+    """buildroot 三条 job 的判据入口按名钉住：入口被换掉 = 镜像面判据空转。"""
+    if rel.name != "buildroot.yml":
+        return []
+    bad = []
+    for name, block in jobs_of(text):
+        joined = "\n".join(block)
+        for needle in BUILDROOT_STEPS.get(name, ()):
+            if needle not in joined:
+                bad.append(f"{rel} job {name} 缺判据入口 {needle}（镜像面覆盖静默消失）")
+    return bad
+
 
 def anon_problems(text, rel):
     """匿名回读面：周程是"公开可下载"的唯一周期判据，命令被削弱 = 覆盖静默消失。"""
