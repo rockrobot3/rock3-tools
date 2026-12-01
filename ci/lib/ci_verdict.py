@@ -167,12 +167,13 @@ def latest_head(name, runs):
     return (run.get("head_sha") or "") if run else ""
 
 
-def latest_status(runs, name):
+def latest_status(name, runs):
     """某 workflow 最新一条 run 的 status（空串 = 没有该 workflow 的 run）。
 
     用途（批530）：刚起的 run 的 jobs 列表可能还是空的——逐腿配对会把五条腿全报
     MISSING，"还没展开"被读成"腿没跑"。调用方据此把"未收口且零作业"与"真缺腿"
-    分开；收口后仍零作业属异常，照旧按缺腿计。
+    分开；收口后仍零作业属异常，照旧按缺腿计。参数序与 latest_head/latest_id 统一
+    （批550 顺手收口：三件同形）。
     """
     run = latest_by_name(runs).get(name)
     return (run.get("status") or "") if run else ""
@@ -295,118 +296,164 @@ def _parse_utc(text):
     return datetime.datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ")
 
 
-def main():
-    if len(sys.argv) >= 3 and sys.argv[1] == "--merge":
-        try:
-            runs = merge(sys.argv[2:])
-        except Exception as e:
-            print(f"ci-status: 响应不可解析（{e}）", file=sys.stderr)
-            return 2
-        print(json.dumps({"workflow_runs": runs}, ensure_ascii=False))
-        return 0
-    if len(sys.argv) == 3 and sys.argv[1] == "--red-runs":
-        try:
-            runs = load_runs(sys.argv[2])
-        except Exception as e:
-            print(f"ci-status: 响应不可解析（{e}）", file=sys.stderr)
-            return 2
-        for rid, name, head in red_runs(runs):
-            print(f"{rid}\t{name}\t{head}")
-        return 0
-    if len(sys.argv) == 3 and sys.argv[1] == "--red-jobs":
-        try:
-            with open(sys.argv[2], encoding="utf-8") as f:
-                doc = json.load(f)
-            jobs = red_jobs(doc)
-        except Exception as e:
-            print(f"ci-status: 作业响应不可解析（{e}）", file=sys.stderr)
-            return 2
-        # 字段分隔用 \x1f（非空白）：cancelled 作业的步骤列为空，制表符属 IFS
-        # 空白会被 shell 的 read 折叠，空列吞掉第三列（批466 实测）。
-        for name, steps, conc in jobs:
-            print(f"{name}\x1f{','.join(steps)}\x1f{conc}")
-        return 0
-    if len(sys.argv) == 3 and sys.argv[1] == "--classify":
-        try:
-            with open(sys.argv[2], encoding="utf-8") as f:
-                doc = json.load(f)
-            code = classify_jobs(doc)
-        except Exception as e:
-            print(f"ci-status: 作业响应不可解析（{e}）", file=sys.stderr)
-            return 2
-        print({0: "有真失败作业", 2: "仅取消作业（覆盖未发生）", 1: "无可判作业"}[code])
-        return code
-    if len(sys.argv) == 4 and sys.argv[1] == "--latest-head":
-        try:
-            runs = load_runs(sys.argv[3])
-        except Exception as e:
-            print(f"ci-status: 响应不可解析（{e}）", file=sys.stderr)
-            return 2
-        print(latest_head(sys.argv[2], runs))
-        return 0
-    if len(sys.argv) == 4 and sys.argv[1] == "--latest-status":
-        try:
-            runs = load_runs(sys.argv[3])
-        except Exception as e:
-            print(f"ci-status: 响应不可解析（{e}）", file=sys.stderr)
-            return 2
-        print(latest_status(runs, sys.argv[2]))
-        return 0
-    if len(sys.argv) == 4 and sys.argv[1] == "--latest-id":
-        try:
-            runs = load_runs(sys.argv[3])
-        except Exception as e:
-            print(f"ci-status: 响应不可解析（{e}）", file=sys.stderr)
-            return 2
-        print(latest_id(sys.argv[2], runs))
-        return 0
-    if len(sys.argv) == 3 and sys.argv[1] == "--chip-legs":
-        try:
-            with open(sys.argv[2], encoding="utf-8") as f:
-                doc = json.load(f)
-            seen, missing = chip_legs(doc)
-        except Exception as e:
-            print(f"ci-status: 作业响应不可解析（{e}）", file=sys.stderr)
-            return 2
-        print(f"五芯片具名腿 {len(seen)}/{len(CHIP_LEGS)}")
-        for leg, why in missing:
-            print(f"{why}  {leg}")
-        return 0 if not missing else 2
-    if len(sys.argv) == 3 and sys.argv[1] == "--slow-job":
-        try:
-            with open(sys.argv[2], encoding="utf-8") as f:
-                doc = json.load(f)
-            name, minutes, pending, queued = slow_job(doc)
-        except Exception as e:
-            print(f"ci-status: 作业响应不可解析（{e}）", file=sys.stderr)
-            return 2
-        if name:
-            tail = ""
-            if pending:
-                listed = "、".join(pending[:3])
-                more = " 等" if len(pending) > 3 else ""
-                wait = f"；其中 {queued} 个仍在排队（runner 未分配）" if queued else ""
-                tail = (
-                    f"（run 未收口：另有 {len(pending)} 个作业未完成：{listed}{more}{wait}；"
-                    "此值为已完成作业的最大值）"
-                )
-            print(f"{name}  {minutes:.1f} min{tail}")
-        return 0
-    if len(sys.argv) != 3:
-        print("用法: ci_verdict.py <runs.json> <本地头 sha|空> | --merge <runs.json>... "
-              "| --red-runs <runs.json> | --red-jobs <jobs.json> | --classify <jobs.json> "
-              "| --chip-legs <jobs.json> | --slow-job <jobs.json> | --latest-id <workflow> <runs.json> "
-              "| --latest-head <workflow> <runs.json> | --latest-status <workflow> <runs.json>",
-              file=sys.stderr)
-        return 2
+def _usage():
+    """用法（未知/缺参时打印，退出码 2 与判据的"未定"一致）。"""
+    print(
+        "用法: ci_verdict.py <runs.json> <本地头 sha|空> | --merge <runs.json>... "
+        "| --red-runs <runs.json> | --red-jobs <jobs.json> | --classify <jobs.json> "
+        "| --chip-legs <jobs.json> | --slow-job <jobs.json> | --latest-id <workflow> <runs.json> "
+        "| --latest-head <workflow> <runs.json> | --latest-status <workflow> <runs.json>",
+        file=sys.stderr,
+    )
+    return 2
+
+
+def _runs(path):
+    """runs 类响应：解析失败统一报"响应不可解析"并交回 None（调用方按未定返回 2）。"""
     try:
-        runs = load_runs(sys.argv[1])
+        return load_runs(path)
+    except Exception as e:
+        print(f"ci-status: 响应不可解析（{e}）", file=sys.stderr)
+        return None
+
+
+def _jobs(path, fn):
+    """作业类响应：读 JSON 并套 fn（点名/分类/腿覆盖/耗时），任一步失败交回 None。
+
+    为什么把计算也包进 try：形状坏的响应可能通过 JSON 解析却在遍历时抛（jobs 不是
+    列表等），原 main 的九个分支各自包一份，行为在此收成一处。
+    """
+    try:
+        with open(path, encoding="utf-8") as f:
+            return fn(json.load(f))
+    except Exception as e:
+        print(f"ci-status: 作业响应不可解析（{e}）", file=sys.stderr)
+        return None
+
+
+def _cmd_merge(paths):
+    """合并多份 runs 响应为一份（保持每 workflow 的最新一条可见）。"""
+    try:
+        runs = merge(paths)
     except Exception as e:
         print(f"ci-status: 响应不可解析（{e}）", file=sys.stderr)
         return 2
-    lines, code = verdict(runs, sys.argv[2])
+    print(json.dumps({"workflow_runs": runs}, ensure_ascii=False))
+    return 0
+
+
+def _cmd_red_runs(path):
+    """红 run 清单：每行 run_id / workflow / head7（作业级点名的输入）。"""
+    runs = _runs(path)
+    if runs is None:
+        return 2
+    for rid, name, head in red_runs(runs):
+        print(f"{rid}\t{name}\t{head}")
+    return 0
+
+
+def _cmd_red_jobs(path):
+    """红/取消作业点名：字段分隔用 \\x1f（非空白）——cancelled 作业的步骤列为空，
+    制表符属 IFS 空白会被 shell 的 read 折叠，空列吞掉第三列（批466 实测）。"""
+    jobs = _jobs(path, red_jobs)
+    if jobs is None:
+        return 2
+    for name, steps, conc in jobs:
+        print(f"{name}\x1f{','.join(steps)}\x1f{conc}")
+    return 0
+
+
+def _cmd_classify(path):
+    """红 run 的作业分类：0=有真失败、2=仅取消、1=无可判作业（退出码即分类）。"""
+    code = _jobs(path, classify_jobs)
+    if code is None:
+        return 2
+    print({0: "有真失败作业", 2: "仅取消作业（覆盖未发生）", 1: "无可判作业"}[code])
+    return code
+
+
+def _cmd_chip_legs(path):
+    """五芯片具名腿覆盖：齐则 0，缺则 2 并逐条点名。"""
+    got = _jobs(path, chip_legs)
+    if got is None:
+        return 2
+    seen, missing = got
+    print(f"五芯片具名腿 {len(seen)}/{len(CHIP_LEGS)}")
+    for leg, why in missing:
+        print(f"{why}  {leg}")
+    return 0 if not missing else 2
+
+
+def _cmd_slow_job(path):
+    """最慢腿耗时行（含未收口尾注，批486/526/534）。"""
+    got = _jobs(path, slow_job)
+    if got is None:
+        return 2
+    name, minutes, pending, queued = got
+    if name:
+        print(f"{name}  {minutes:.1f} min{_pending_tail(pending, queued)}")
+    return 0
+
+
+def _pending_tail(pending, queued):
+    """慢腿行的未收口尾注：还差谁、是否含排队——两种卡法（编译慢/容量）不同形。"""
+    if not pending:
+        return ""
+    listed = "、".join(pending[:3])
+    more = " 等" if len(pending) > 3 else ""
+    wait = f"；其中 {queued} 个仍在排队（runner 未分配）" if queued else ""
+    return (
+        f"（run 未收口：另有 {len(pending)} 个作业未完成：{listed}{more}{wait}；"
+        "此值为已完成作业的最大值）"
+    )
+
+
+def _cmd_latest(fn, name, path):
+    """--latest-{head,status,id} 共用：按名取最新一条的某个字段。"""
+    runs = _runs(path)
+    if runs is None:
+        return 2
+    print(fn(name, runs))
+    return 0
+
+
+def _cmd_verdict(path, local):
+    """默认面：各 workflow 最新一条的结论行 + 退出码（0 绿 / 1 红 / 2 未定）。"""
+    runs = _runs(path)
+    if runs is None:
+        return 2
+    lines, code = verdict(runs, local)
     print("\n".join(lines))
     return code
+
+
+_LATEST_FNS = {
+    "--latest-head": latest_head,
+    "--latest-status": latest_status,
+    "--latest-id": latest_id,
+}
+
+_ONE_ARG = {
+    "--red-runs": _cmd_red_runs,
+    "--red-jobs": _cmd_red_jobs,
+    "--classify": _cmd_classify,
+    "--chip-legs": _cmd_chip_legs,
+    "--slow-job": _cmd_slow_job,
+}
+
+
+def main():
+    """只做路由（批550：原 112 行九分支拆为每子命令一个短处理器）。"""
+    cmd, args = (sys.argv[1], sys.argv[2:]) if len(sys.argv) > 1 else ("", [])
+    if cmd == "--merge" and args:
+        return _cmd_merge(args)
+    if cmd in _ONE_ARG and len(args) == 1:
+        return _ONE_ARG[cmd](args[0])
+    if cmd in _LATEST_FNS and len(args) == 2:
+        return _cmd_latest(_LATEST_FNS[cmd], args[0], args[1])
+    if cmd and not cmd.startswith("--") and len(args) == 1:
+        return _cmd_verdict(cmd, args[0])
+    return _usage()
 
 
 if __name__ == "__main__":
