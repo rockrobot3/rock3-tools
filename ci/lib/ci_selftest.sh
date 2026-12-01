@@ -76,6 +76,18 @@ st_slow() { # 名称 期望子串|- 夹具（最慢作业耗时，批486；"-" =
   esac
 }
 
+# 本地头命中计数（批525）：0 = 窗口与补取都没命中，调用方据此决定是否复核。
+st_count() { # 名称 期望 夹具
+  local out
+  out=$(python3 "$verdict_py" --head-count "$st_head" "$3" 2>&1)
+  if [ "$out" = "$2" ]; then
+    printf 'PASS  self-test/%s\n' "$1"
+  else
+    printf 'FAIL  self-test/%s（期望 %s，实得 "%s"）\n' "$1" "$2" "$out"
+    st_fail=1
+  fi
+}
+
 # 自检夹具与用例按判据面分组（每函数 <50 行）：verdict 结论面、作业/分类面、
 # 五芯片覆盖面各自独立，加例只动一处，不把编排函数撑成百行。
 st_verdict_cases() { # <夹具目录>
@@ -99,6 +111,8 @@ st_verdict_cases() { # <夹具目录>
   st_case 本地头被取消报未定 2 "$d/cancel-head.json"
   st_case 旧头取消不误报 0 "$d/cancel-old.json"
   st_case 本地头无run报未定 2 "$d/no-head.json"
+  st_count "头内 run 计数" 2 "$d/green.json"
+  st_count "头内无 run 计零" 0 "$d/no-head.json"
   # 合并模式回归钉（批399）：gate 绿 + buildroot 红两文件合并后必须仍判红——
   # 这正是"逐 workflow 取最新"要保住的跨 workflow 覆盖（单请求窗口曾把长跑丢掉）。
   printf '{"workflow_runs":[{"name":"gate","status":"completed","conclusion":"success","head_sha":"%s","created_at":"2026-01-02T00:00:00Z"}]}' \

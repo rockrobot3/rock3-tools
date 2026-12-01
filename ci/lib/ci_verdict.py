@@ -137,6 +137,18 @@ def red_runs(runs):
     return sorted(out)
 
 
+def head_count(runs, sha):
+    """本地头在合并响应里的 run 条数（批525）。
+
+    为什么需要单独一问：runs 列表的索引在推送后可能落后（实测同一条分支的窗口
+    响应与按 workflow 响应能差数分钟），窗口判据会读成"本地头尚无 run"——按未定
+    计虽不假绿，却把"已经跑完的红"拖成未定。调用方据此决定是否按 workflow 复核。
+    """
+    if not sha:
+        return 0
+    return sum(1 for run in runs if run.get("head_sha") == sha)
+
+
 def red_jobs(doc):
     """jobs 响应 → (job 名, [失败步骤名], 结论)；收红与取消两类。
 
@@ -283,6 +295,14 @@ def main():
             return 2
         print({0: "有真失败作业", 2: "仅取消作业（覆盖未发生）", 1: "无可判作业"}[code])
         return code
+    if len(sys.argv) == 4 and sys.argv[1] == "--head-count":
+        try:
+            runs = load_runs(sys.argv[3])
+        except Exception as e:
+            print(f"ci-status: 响应不可解析（{e}）", file=sys.stderr)
+            return 2
+        print(head_count(runs, sys.argv[2]))
+        return 0
     if len(sys.argv) == 4 and sys.argv[1] == "--latest-id":
         try:
             runs = load_runs(sys.argv[3])
@@ -317,7 +337,8 @@ def main():
     if len(sys.argv) != 3:
         print("用法: ci_verdict.py <runs.json> <本地头 sha|空> | --merge <runs.json>... "
               "| --red-runs <runs.json> | --red-jobs <jobs.json> | --classify <jobs.json> "
-              "| --chip-legs <jobs.json> | --slow-job <jobs.json> | --latest-id <workflow> <runs.json>",
+              "| --chip-legs <jobs.json> | --slow-job <jobs.json> | --latest-id <workflow> <runs.json> "
+              "| --head-count <sha> <runs.json>",
               file=sys.stderr)
         return 2
     try:

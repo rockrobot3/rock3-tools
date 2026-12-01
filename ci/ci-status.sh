@@ -164,6 +164,33 @@ if ! python3 "$verdict_py" --merge "${files[@]}" >"$tmpd/merged.json"; then
   echo "ci-status: 响应合并失败（见上）" >&2
   exit 2
 fi
+merged="$tmpd/merged.json"
+
+# 本地头补取（批525）：分支 runs 列表的索引在推送后可能落后数分钟，窗口"看不见"
+# 刚起的 run，判据会读成"本地头尚无 run"——按未定计不假绿，但会把已跑完的红拖成
+# 未定。提交在 30 分钟内且窗口无本地头命中时，按 workflow 各补一条 per_page=1 再
+# 合并（最多五条门禁腿的请求，仅此条件触发；文档头被 paths-ignore 跳过时补取也是
+# 空集，结果仍是未定，不会把"没跑"读成绿）。
+head_age=999999
+if [ -n "$qlocal" ]; then
+  head_ts=$(git log -1 --format=%ct "$qlocal" 2>/dev/null || echo 0)
+  [ "${head_ts:-0}" -gt 0 ] && head_age=$(( $(date +%s) - head_ts ))
+fi
+if [ "$head_age" -lt 1800 ] \
+  && [ "$(python3 "$verdict_py" --head-count "$qlocal" "$merged" 2>/dev/null)" = 0 ]; then
+  printf 'RETRY  本地头 %s 在窗口无 run（提交 %s 分钟前），按 workflow 逐条复核\n' \
+    "${qlocal:0:7}" "$((head_age / 60))"
+  for name in $GATE_WORKFLOWS; do
+    f="$tmpd/retry-${name}.json"
+    fetch_json \
+      "https://api.github.com/repos/${repo}/actions/workflows/${name}.yml/runs?branch=${enc}&per_page=1" \
+      "$f" "${name}复核"
+    files+=("$f")
+  done
+  if python3 "$verdict_py" --merge "${files[@]}" >"$tmpd/merged2.json"; then
+    merged="$tmpd/merged2.json"
+  fi
+fi
 
 # 红时作业级点名（批440）：workflow 结论只说"这条腿红了"，作业/步骤名才能直接
 # 定位。作业列表匿名可读（job 日志需鉴权，本脚本不碰），只在 rc=1 时取数；
@@ -218,13 +245,13 @@ chip_note() { # <merged.json>；缺腿/取不到数返回 2
 }
 
 rc=0
-python3 "$verdict_py" "$tmpd/merged.json" "$qlocal" || rc=$?
+python3 "$verdict_py" "$merged" "$qlocal" || rc=$?
 # 限额余量（批484）：只用窗口响应的头，不额外请求；取数失败时先看这一行再怀疑网络。
 rate_note "$tmpd/window.hdr"
 if [ "$rc" -eq 1 ]; then
   rj_fail=0
   rj_undet=0
-  red_jobs_note "$tmpd/merged.json"
+  red_jobs_note "$merged"
   # 红仅由取消作业构成 = 覆盖未发生：按未定计（rc=2），但仍不是绿（批471）。
   # 恢复面写全（批517 起，批519 改派生）：带 dispatch 的流水线可手动补覆盖，
   # dispatch 不走 paths 过滤；纯文档推送不会触发带 paths-ignore 的那几条，等自然
@@ -237,7 +264,7 @@ if [ "$rc" -eq 1 ]; then
 fi
 if [ "$chips" -eq 1 ]; then
   chip_rc=0
-  chip_note "$tmpd/merged.json" || chip_rc=$?
+  chip_note "$merged" || chip_rc=$?
   if [ "$chip_rc" -ne 0 ] && [ "$rc" -eq 0 ]; then
     rc=2
   fi

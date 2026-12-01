@@ -164,7 +164,10 @@ workflow 增删改名单，本文件不抄）
 [lib/ci_selftest.sh](lib/ci_selftest.sh)、判据住 `lib/ci_verdict.py`／`lib/ci_sched.py`，
 主文件只留扩展余量）：**两级取数**——先取目标分支最近 20 条 run（1 次请求），每拍必跑的四条门禁流水线
 （gate/integration/platforms/buildroot）若不在窗口里，再按 workflow 各补一条
-`per_page=1`；合并后交给判据（[lib/ci_verdict.py](lib/ci_verdict.py) 的 `--merge`，
+`per_page=1`；**本地头补取**（批525）——分支 runs 列表的索引在推送后可能落后数分钟，
+提交在 30 分钟内且窗口对本地头零命中时，再按 workflow 各补一条并重新合并（打印
+`RETRY  本地头 … 按 workflow 逐条复核`；文档头的补取是空集，仍按未定计，不会把"没跑"
+读成绿）；合并后交给判据（[lib/ci_verdict.py](lib/ci_verdict.py) 的 `--merge`，
 `--self-test` 不触网：覆盖判据、合并、清单自守、作业点名、红 run 分类、五芯片覆盖
 与周程活性各面——条数以 `--self-test` 输出为准，本文件不抄；含"两文件
 合并后仍判红"的跨 workflow 回归钉与"清单与仓内 workflow 集合相等"自守）：任一最新一条
