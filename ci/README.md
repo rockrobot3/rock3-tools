@@ -225,7 +225,10 @@ workflow 增删改名单，本文件不抄）
 `MISSING  <腿>`（不在 jobs 列表）或 `SKIPPED  <腿>`（在列表但 `conclusion=skipped`，
 job 级条件跳过）并计未定（rc=2）——两种都是"没执行"；覆盖缺失既不是绿也不是
 产品红；取数失败或
-本分支未见 platforms run 同样计未定，绝不读成绿。**刚起的 run 作业尚未展开**时
+本分支未见 platforms run 同样计未定，绝不读成绿。**读数归属**（批537）：最新
+platforms run 不在本地头时，`CHIPS` 行尾注 `（最新 run 在旧头 …，不代表本地头 …）`
+——纯文档推送会合法跳过平台腿，覆盖由 `COVER` 按改动面判；这行只负责不让旧头的
+5/5 冒充新头。**刚起的 run 作业尚未展开**时
 （`status != completed` 且 jobs 列表为空，批530）打印
 `CHIPS  五芯片具名腿尚未展开（run status=…，作业列表为空），覆盖未定`——"还没
 展开"不是"腿没跑"，一次 pending 的 run 曾假报五条 MISSING。默认开而非 opt-in：

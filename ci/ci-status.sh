@@ -250,7 +250,7 @@ if [ "$head_age" -lt 1800 ] && [ "$gaps_rc" -ne 0 ]; then
   else
     printf 'RETRY  本地头 %s 覆盖不全（缺 %s；提交 %s 分钟前），按 workflow 逐条复核\n' \
       "${qlocal:0:7}" "${rr3_gaps# }" "$((head_age / 60))"
-    for name in $GATE_WORKFLOWS; do
+    for name in $PER_PUSH_WORKFLOWS; do
       f="$tmpd/retry-${name}.json"
       fetch_json \
         "https://api.github.com/repos/${repo}/actions/workflows/${name}.yml/runs?branch=${enc}&per_page=1" \
@@ -301,7 +301,7 @@ red_jobs_note() { # <merged.json>
 # 跑了"——腿被 `if:` 或改名静默跳过时 platforms 仍可 success。按显示名前缀配对
 # （判据住 ci_verdict.chip_legs），缺一条即未定。取数失败同样未定，绝不读成绿。
 chip_note() { # <merged.json>；缺腿/取不到数返回 2
-  local merged=$1 rid out st crc=0
+  local merged=$1 rid out st crc=0 phead caveat=""
   rid=$(python3 "$verdict_py" --latest-id platforms "$merged" 2>/dev/null)
   st=$(python3 "$verdict_py" --latest-status platforms "$merged" 2>/dev/null)
   if [ -z "$rid" ] || ! fetch_json_soft \
@@ -321,7 +321,14 @@ chip_note() { # <merged.json>；缺腿/取不到数返回 2
     return 2
   fi
   out=$(python3 "$verdict_py" --chip-legs "$tmpd/chip-jobs.json" 2>&1) || crc=$?
-  printf 'CHIPS  %s\n' "$(printf '%s\n' "$out" | head -1)"
+  # 读数归属（批537）：腿覆盖证明的是"该 run 的头"，不是本地头。paths-ignore 会在
+  # 纯文档推送时合法跳过平台腿，故不因此改退出码（COVER 已按改动面判）；但读数
+  # 必须标明旧头，免得把旧头的 5/5 当成新头覆盖。
+  phead=$(python3 "$verdict_py" --latest-head platforms "$merged" 2>/dev/null)
+  if [ -n "$qlocal" ] && [ -n "$phead" ] && [ "$phead" != "$qlocal" ]; then
+    caveat="（最新 run 在旧头 ${phead:0:7}，不代表本地头 ${qlocal:0:7}）"
+  fi
+  printf 'CHIPS  %s%s\n' "$(printf '%s\n' "$out" | head -1)" "$caveat"
   # 最慢腿耗时（批486）：platforms 墙钟由它决定；用同一份 jobs 响应，零额外请求。
   slow=$(python3 "$verdict_py" --slow-job "$tmpd/chip-jobs.json" 2>/dev/null)
   [ -n "$slow" ] && printf 'SLOW  最慢腿 %s\n' "$slow"
