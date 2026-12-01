@@ -3,10 +3,11 @@
 # 巡检自检的"本地头覆盖"域（批546 从 ci_selftest.sh 按判据拆出，守 500 行硬线）：
 # 改动面判据、逐 workflow 覆盖缺口、未推送本地头识别三族。source 引入，不单独执行。
 #
-# 依赖主脚本与自检入口的全局：rr3_only_docs / rr3_cover_gaps / rr3_push_state
-# （被判函数）、repo_root、qlocal、rr3_gaps、st_fail（结果累加）、st_c1..st_c3
-# （st_gap_repo 造出的三个头）。编排仍在 ci_selftest.sh 的 self_test：本文件只提供
-# 夹具与用例函数，不决定调用顺序（st_gap_cases 必须先于 st_push_cases 跑）。
+# 依赖主脚本与自检入口的全局：rr3_only_docs / rr3_touch_wf / rr3_cover_gaps /
+# rr3_push_state（被判函数）、repo_root、qlocal、rr3_gaps、st_fail（结果累加）、
+# st_c1..st_c5（st_gap_repo 与 st_buildroot_cases 造出的头）。编排仍在
+# ci_selftest.sh 的 self_test：本文件只提供夹具与用例函数，不决定调用顺序
+# （st_buildroot_cases 依赖 st_gap_cases 造好的仓与头）。
 
 # 改动面判据（批536）：docs/** 与 *.md 全忽略 = 该 workflow 缺席合法；任一非文档
 # 文件 = 它该跑。方向保守：多出来的忽略模式会让本判据要求"该跑"（不假绿）。
@@ -83,6 +84,47 @@ st_gap_cases() { # <夹具目录>
     printf 'PASS  self-test/无过滤的gate停旧头必报缺口\n'
   else
     printf 'FAIL  self-test/无过滤的gate停旧头必报缺口（实得缺口：%s）\n' "${rr3_gaps# }"
+    st_fail=1
+  fi
+}
+
+# buildroot 的路径感知缺口（批548）：白名单触发面只在其 paths 变更时跑，停在旧头
+# 不能一律算缺口。真 git 仓上两例——触达触发面的提交必须点名，纯文档提交缺席合法。
+# 工作流文件本身在 c4 新增（它列在自己的 paths 里，diff c1→c4 必触达）。
+st_buildroot_cases() { # 复用 st_gap_repo 的仓，再追加 c4（工作流）/ c5（文档）
+  local repo="$repo_root" d=$1
+  mkdir -p "$repo/.github/workflows"
+  cat >"$repo/.github/workflows/buildroot.yml" <<'YML'
+on:
+  push:
+    paths:
+      - "base/os/buildroot/**"
+      - ".github/workflows/buildroot.yml"
+YML
+  git -C "$repo" add . && git -C "$repo" commit -qm four
+  st_c4=$(git -C "$repo" rev-parse HEAD)
+  printf 'doc3\n' >"$repo/notes.md"
+  git -C "$repo" add . && git -C "$repo" commit -qm five
+  st_c5=$(git -C "$repo" rev-parse HEAD)
+  qlocal=$st_c4
+  printf '{"workflow_runs":[{"name":"gate","status":"completed","conclusion":"success","head_sha":"%s"},{"name":"hosts","status":"completed","conclusion":"success","head_sha":"%s"},{"name":"integration","status":"completed","conclusion":"success","head_sha":"%s"},{"name":"platforms","status":"completed","conclusion":"success","head_sha":"%s"},{"name":"buildroot","status":"completed","conclusion":"success","head_sha":"%s"}]}' \
+    "$st_c4" "$st_c4" "$st_c4" "$st_c4" "$st_c1" >"$d/runs-br-hit.json"
+  if rr3_cover_gaps "$d/runs-br-hit.json"; then
+    printf 'FAIL  self-test/buildroot触达触发面报缺口（被判成无缺口）\n'
+    st_fail=1
+  elif [ "${rr3_gaps# }" = "buildroot" ]; then
+    printf 'PASS  self-test/buildroot触达触发面报缺口\n'
+  else
+    printf 'FAIL  self-test/buildroot触达触发面报缺口（实得缺口：%s）\n' "${rr3_gaps# }"
+    st_fail=1
+  fi
+  qlocal=$st_c5
+  printf '{"workflow_runs":[{"name":"gate","status":"completed","conclusion":"success","head_sha":"%s"},{"name":"hosts","status":"completed","conclusion":"success","head_sha":"%s"},{"name":"integration","status":"completed","conclusion":"success","head_sha":"%s"},{"name":"platforms","status":"completed","conclusion":"success","head_sha":"%s"},{"name":"buildroot","status":"completed","conclusion":"success","head_sha":"%s"}]}' \
+    "$st_c5" "$st_c5" "$st_c5" "$st_c5" "$st_c4" >"$d/runs-br-doc.json"
+  if rr3_cover_gaps "$d/runs-br-doc.json"; then
+    printf 'PASS  self-test/buildroot纯文档跨旧头不算缺口\n'
+  else
+    printf 'FAIL  self-test/buildroot纯文档跨旧头不算缺口（实得缺口：%s）\n' "${rr3_gaps# }"
     st_fail=1
   fi
 }
