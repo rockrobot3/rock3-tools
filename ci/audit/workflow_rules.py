@@ -134,6 +134,13 @@ JOB_STEPS = {
         "espidf-sentinel-check.sh",
         "rr3-act-sense-espidf-check.sh",
     ],
+    # 宿主等价面与自治/对拍腿（批493 补钉）：这四腿此前只有 job 名在场，判据命令
+    # 换成 `echo` 不会红——宿主测试与跨架构对拍是本仓"非 Linux 平台也真跑"的
+    # 唯一回执，入口不可静默消失。
+    "host-macos": ["cargo test --locked --workspace", "cargo test --locked -q --manifest-path"],
+    "host-windows": ["cargo check --locked --workspace"],
+    "autonomy-face": ["tools/ci/platform/autonomy-face.sh"],
+    "ipct003": ["tools/ci/platform/ipct003.sh --strict"],
 }
 
 
@@ -244,7 +251,11 @@ def policy_problems(text, rel):
 
 
 def chip_problems(text, rel):
-    """五芯片验证面：platforms.yml 的矩阵腿缺一条即红，腿内验证步骤缺一即红。"""
+    """五芯片验证面：矩阵腿缺一条即红，腿内验证步骤缺一即红。
+
+    JOB_STEPS 的遍历面必须覆盖全部键（批493 根因）：宿主等价面/自治/对拍腿不在
+    CHIP_MATRIX 里，此前只按 CHIP_MATRIX 遍历 ⇒ 给它们补的表永远不被检查。
+    """
     if rel.name != "platforms.yml":
         return []
     jobs = dict(jobs_of(text))
@@ -261,6 +272,14 @@ def chip_problems(text, rel):
         for script in JOB_STEPS.get(job, []):
             if script not in joined:
                 bad.append(f"{rel} job {job} 缺验证步骤 {script}（矩阵腿名存实亡）")
+    for job, needles in JOB_STEPS.items():
+        block = jobs.get(job)
+        if job in CHIP_MATRIX or block is None:
+            continue
+        joined = "\n".join(block)
+        for script in needles:
+            if script not in joined:
+                bad.append(f"{rel} job {job} 缺验证步骤 {script}（判据入口被削）")
     return bad
 
 

@@ -313,6 +313,24 @@ def self_test():
             encoding="utf-8",
         )
         bad8 = audit(root)
+        # 平台腿判据入口被换反例（批493）：autonomy-face 换成 echo，其余三腿入口
+        # 正确——只该点名它（宿主/自治/对拍腿此前只有 job 名在场）。
+        (wf / "platforms.yml").write_text(
+            "name: platforms\non:\n  push:\n    branches: [main]\n"
+            "permissions:\n  contents: read\n"
+            "concurrency:\n  group: p\njobs:\n"
+            "  host-macos:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+            "    steps:\n      - run: cargo test --locked --workspace\n"
+            "      - run: cargo test --locked -q --manifest-path tools/sim/Cargo.toml\n"
+            "  host-windows:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+            "    steps:\n      - run: cargo check --locked --workspace\n"
+            "  autonomy-face:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+            "    steps:\n      - run: echo no-op\n"
+            "  ipct003:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+            "    steps:\n      - run: bash tools/ci/platform/ipct003.sh --strict\n",
+            encoding="utf-8",
+        )
+        bad9 = audit(root)
 
     cases = _cases(bad)
     cases.append(("制品标签漏 v 被抓", any("标签必须 v<VER>" in b for b in bad2)))
@@ -335,6 +353,12 @@ def self_test():
     # 内跑 ota-bundle，缺 release-tag / oras / release-verify 三个入口。
     cases.append(("镜像面 job 判据入口被削被抓",
                   any("job release 缺判据入口" in b for b in bad8)))
+    # 平台腿判据入口（批493）：只点名被换掉的那条，其余三腿入口正确不误报。
+    cases.append(("平台腿判据入口被削被抓",
+                  any("job autonomy-face 缺验证步骤 tools/ci/platform/autonomy-face.sh" in b
+                      for b in bad9)))
+    cases.append(("平台腿入口正确不误报",
+                  not any("job ipct003 缺验证步骤" in b for b in bad9)))
     for name, ok in cases:
         print(("PASS  " if ok else "FAIL  ") + name)
     return 0 if all(ok for _, ok in cases) else 1
