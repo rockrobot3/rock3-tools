@@ -421,8 +421,10 @@ firmware 必须带 `packages: write`、推 `rockrobot3-firmware`，且 S3 目标
 漏标记完全静默（批350 run `46179219176` 只跑 dtb 仍 success 的假绿形态换层复发）。
 判据是集合差：paths 与 scope 双向、引用面正向（引用 − paths − 豁免表）；
 scope 侧的正则分组（`release-(tag|verify)\.sh`）先展开成字面量再比，任一侧解析为空
-即 fail-closed。豁免表 `REF_EXEMPT` 必须带理由（现只有 `log-digest.sh`：只做失败
-归因、不改镜像字节也不参与判据，批458 裁定）。门位：`workflows_audit.py --root .`
+即 fail-closed。豁免表 `REF_EXEMPT` 必须带理由：`log-digest.sh`（只做失败归因、
+不改镜像字节也不参与判据，批458）与 `buildroot-scope.sh`（准入判据只决定是否跑
+镜像、不改镜像字节；七例自检由 gate `scripts` 每次跑，批557 移出触发面）。
+门位：`workflows_audit.py --root .`
 在 gate `scripts` job（gate 全量触发，改任何一边都当场红）；本脚本自身**没有**
 `--self-test`，判据负例（paths 多、scope 多、引用漏列三类）住
 [workflows_audit_selftest.py](audit/workflows_audit_selftest.py)，随同一 job 跑。
