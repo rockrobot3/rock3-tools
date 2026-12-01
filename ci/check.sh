@@ -134,6 +134,7 @@ mod_lang() {
 . "$root/tools/ci/steps/14.sh"
 . "$root/tools/ci/steps/16.sh"
 . "$root/tools/ci/steps/17.sh"
+. "$root/tools/ci/steps/18.sh"
 
 step "① workspace 编译"
 run sh -c 'cd base/runtime && cargo check --locked --all-targets --workspace'
@@ -435,6 +436,9 @@ fi
 # 判据是集合相等：新增模块不入选发布集必须显式改策略，不许默默漏。
 step "⑰ 发布/部署面清单对拍（真值 / 发布策略 / 镜像 / 板侧派生）"
 rr3_step_17
+
+step "⑱ 两轨启动参数对表（S99rrd ↔ rrd.service）"
+rr3_step_18
 
 printf '\n=== 汇总 ===\n'
 if [ "$fail" -eq 0 ]; then

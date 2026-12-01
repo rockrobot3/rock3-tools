@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""两轨启动参数对表（批498）：出厂轨 S99rrd 与发行版轨 rrd.service 必须同源。
+
+为什么需要：批469–476 把两轨的启动面（三参数 `--socket/--contracts/--profile`、
+`RR3_REBOOT_OK=1`、amixer 电平预置）逐项对平，但**对表是一次性人工动作**——
+只改一边时流水线不会红（buildroot 断言只核 S99rrd 自己的接线串，unit 侧无人对账）。
+"两轨注入约定同源"是 ADR-0013 的纪律，本判据把它变成每拍机判。
+
+只解析两侧文本，不执行、不构建：
+- unit 侧取 `ExecStart=` 的三参数串（一行）；
+- 出厂侧取 S99rrd heredoc 里的 rrd 调用（跨行，先用续行符拼接）；
+- 另判两处 `RR3_REBOOT_OK=1` 与 `amixer -c Device sset PCM 100%`。
+
+退出码：0 = 同源；1 = 有不同源项（逐条点名）；2 = 取数失败/用法错。
+"""
+
+import re
+import sys
+from pathlib import Path
+
+UNIT = Path("base/os/distro/units/rrd.service")
+S99 = Path("base/os/buildroot/board/radxa-zero3/post-build.sh")
+TRIO = re.compile(r"--socket\s+([^\s;]+)\s+--contracts\s+([^\s;]+)\s+--profile\s+([^\s;]+)")
+AMIXER = "amixer -c Device sset PCM 100%"
+REBOOT = "RR3_REBOOT_OK=1"
+
+
+def _joined(text):
+    """续行符拼接：shell 多行命令先并成一行再匹配（`\\\\\\n` → 空格）。"""
+    return text.replace("\\\n", " ")
+
+
+def params_of_service(text):
+    """unit 文本 → 三参数元组（找不到返回 None）。"""
+    m = TRIO.search(_joined(text))
+    return m.groups() if m else None
+
+
+def params_of_s99(text):
+    """post-build.sh 文本 → S99rrd 的三参数元组（找不到返回 None）。"""
+    m = TRIO.search(_joined(text))
+    return m.groups() if m else None
+
+
+def problems(unit_text, s99_text):
+    """两轨对表：三参数逐一判等，外加两个启动标志。"""
+    bad = []
+    up, sp = params_of_service(unit_text), params_of_s99(s99_text)
+    if up is None:
+        bad.append(f"{UNIT} 解析不到 --socket/--contracts/--profile 三参数")
+    if sp is None:
+        bad.append(f"{S99} 解析不到 S99rrd 的 --socket/--contracts/--profile 三参数")
+    if up and sp and up != sp:
+        for name, a, b in zip(("--socket", "--contracts", "--profile"), up, sp):
+            if a != b:
+                bad.append(f"两轨启动参数不同源：{name} unit={a} 出厂={b}")
+    for label, text in ((str(UNIT), unit_text), (str(S99), s99_text)):
+        if REBOOT not in _joined(text):
+            bad.append(f"{label} 缺 {REBOOT}（重启执行面两轨不同源）")
+        if AMIXER not in _joined(text):
+            bad.append(f"{label} 缺 amixer 预置（{AMIXER}）")
+    return bad
+
+
+def _load(root):
+    return ((root / UNIT).read_text(encoding="utf-8"),
+            (root / S99).read_text(encoding="utf-8"))
+
+
+def self_test():
+    """两例：同源 → 0；只改出厂侧 profile → 命中一行。"""
+    unit = ("[Service]\nEnvironment=RR3_REBOOT_OK=1\n"
+            f"ExecStartPre=-/usr/bin/{AMIXER}\n"
+            "ExecStart=/usr/bin/rrd --socket /var/run/rock3-ipc.sock "
+            "--contracts /usr/lib/rockrobot3/contracts "
+            "--profile /usr/lib/rockrobot3/profiles/distro.toml\n")
+    s99 = ("\t\tif ! start-stop-daemon -S -b -m -p /var/run/rrd.pid \\\n"
+           "\t\t-x /usr/bin/rrd-supervise -- /usr/bin/rrd --socket /var/run/rock3-ipc.sock \\\n"
+           "\t\t--contracts /usr/lib/rockrobot3/contracts \\\n"
+           "\t\t--profile /usr/lib/rockrobot3/profiles/distro.toml; then\n"
+           "\t\t\texport RR3_REBOOT_OK=1\n"
+           f"\t\t\t{AMIXER} >/dev/null 2>&1\n")
+    ok = not problems(unit, s99)
+    bad = problems(unit, s99.replace("profiles/distro.toml", "profiles/default.toml"))
+    hit = any("--profile" in b for b in bad)
+    print(("PASS  " if ok else "FAIL  ") + "self-test/两轨同源夹具零误报")
+    print(("PASS  " if hit else "FAIL  ") + "self-test/只改出厂侧 profile 被抓")
+    return 0 if (ok and hit) else 1
+
+
+def main():
+    if len(sys.argv) == 2 and sys.argv[1] == "--self-test":
+        return self_test()
+    root = Path(".")
+    if len(sys.argv) == 3 and sys.argv[1] == "--root":
+        root = Path(sys.argv[2])
+    try:
+        unit_text, s99_text = _load(root)
+    except OSError as e:
+        print(f"FAIL  两轨启动参数对表无法取数（{e}）", file=sys.stderr)
+        return 2
+    bad = problems(unit_text, s99_text)
+    for b in bad:
+        print("FAIL  " + b)
+    if bad:
+        print(f"FAIL  两轨启动面不同源 {len(bad)} 处（改一边须同批改另一边）")
+        return 1
+    print("PASS  两轨启动参数同源（--socket/--contracts/--profile ＋ RR3_REBOOT_OK ＋ amixer）")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
