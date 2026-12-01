@@ -323,7 +323,7 @@ merged="$tmpd/merged.json"
 
 # 本地头补取（批525，批536 改为逐 workflow 缺口驱动）：分支 runs 列表的索引在推送后
 # 可能落后数分钟，窗口"看不见"刚起的 run。补取只在"提交 30 分钟内且逐 workflow 有
-# 缺口"时触发，按 workflow 各补一条 per_page=1 再合并（最多五条门禁腿的请求）。
+# 缺口"时触发，按 workflow 各补一条 per_page=1 再合并（四条每拍腿 + 按需的 buildroot）。
 # 纯文档推送不会产生缺口：三条带 paths-ignore 的 workflow 缺席合法，gate 仍须有一条。
 # 补取记忆（批529）：复核一轮仍缺就记 mtime，RETRY_TTL 内不再重复请求。
 head_age=999999
@@ -347,6 +347,18 @@ if [ "$head_age" -lt 1800 ] && [ "$gaps_rc" -ne 0 ] && [ "$head_state" != ahead 
         "$f" "${name}复核"
       files+=("$f")
     done
+    # buildroot 缺口同样复核（批549）：它是白名单腿，只在触发面变更时跑，原先不在
+    # 复核循环里——刚推送触达触发面时首取仍是旧头，文案说"逐条复核"却漏了这一条。
+    # 只在确有该缺口时花这一次请求。
+    case " $rr3_gaps " in
+    *" buildroot "*)
+      f="$tmpd/retry-buildroot.json"
+      fetch_json \
+        "https://api.github.com/repos/${repo}/actions/workflows/buildroot.yml/runs?branch=${enc}&per_page=1" \
+        "$f" "buildroot复核"
+      files+=("$f")
+      ;;
+    esac
     if python3 "$verdict_py" --merge "${files[@]}" >"$tmpd/merged2.json"; then
       merged="$tmpd/merged2.json"
       if rr3_cover_gaps "$merged"; then
@@ -404,11 +416,11 @@ if [ "$sched_rc" -ne 0 ] && [ "$rc" -eq 0 ]; then
 fi
 # 逐头覆盖缺口（批536）：半覆盖不得读成绿——某条每拍腿的最新 run 仍停在旧头，而自
 # 该头以来的改动含非文档文件（paths-ignore 不应跳过它），说明本地头在这一条上没有
-# 结论。只把 rc=0 提到未定；已有红（1）保持红，红比"缺覆盖"更具体。未推送的本地头
-# 已由 UNPUSHED 点名，这里不再重复报缺口（批545）。
+# 结论。解释文案按缺口族分开渲染（批549：buildroot 是白名单触发面，不能套文档
+# 措辞）。只把 rc=0 提到未定；已有红（1）保持红，红比"缺覆盖"更具体。未推送的
+# 本地头已由 UNPUSHED 点名，这里不再重复报缺口（批545）。
 if [ "$head_state" != ahead ] && ! rr3_cover_gaps "$merged"; then
-  printf 'COVER  本地头 %s 缺 %s 的 run（自各自最新头以来的改动含非文档文件，paths-ignore 不应跳过），覆盖未定\n' \
-    "${qlocal:0:7}" "${rr3_gaps# }"
+  rr3_cover_note "${qlocal:0:7}" "$rr3_gaps"
   [ "$rc" -eq 0 ] && rc=2
 fi
 rr3_ok=1

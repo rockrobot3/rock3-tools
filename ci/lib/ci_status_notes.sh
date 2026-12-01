@@ -115,3 +115,24 @@ chip_note() { # <merged.json>；缺腿/取不到数返回 2
   fi
   return 0
 }
+
+# 覆盖缺口的解释（批549）：缺口分两族，原因不同不能共用一句——buildroot 是
+# paths 白名单（改动触达其触发面才该跑），其余每拍腿以文档过滤为界。纯渲染，
+# 判据与缺口名集仍由 rr3_cover_gaps 产出。
+rr3_cover_note() { # <本地头7> <缺口名集>
+  local q=$1 gaps=$2 w rest=""
+  for w in $gaps; do
+    [ "$w" = buildroot ] && continue
+    rest="$rest $w"
+  done
+  case " $gaps " in
+  *" buildroot "*)
+    printf 'COVER  本地头 %s 缺 buildroot 的 run（改动触达其 paths 触发面），覆盖未定\n' "$q"
+    ;;
+  esac
+  if [ -n "$rest" ]; then
+    printf 'COVER  本地头 %s 缺 %s 的 run（自各自最新头以来的改动含非文档文件，paths-ignore 不应跳过），覆盖未定\n' \
+      "$q" "${rest# }"
+  fi
+  return 0
+}

@@ -129,6 +129,27 @@ YML
   fi
 }
 
+# 覆盖缺口文案（批549）：两族分开说——buildroot 说"触达触发面"，每拍腿说
+# "文档过滤不应跳过"。纯渲染函数，直接喂缺口名集断言，不触网。
+st_cover_note_cases() {
+  local out
+  out=$(rr3_cover_note abc1234 "buildroot")
+  if printf '%s' "$out" | grep -q 'buildroot 的 run（改动触达其 paths 触发面）' \
+    && ! printf '%s' "$out" | grep -q 'paths-ignore'; then
+    printf 'PASS  self-test/覆盖文案对 buildroot 说触发面\n'
+  else
+    printf 'FAIL  self-test/覆盖文案对 buildroot 说触发面（实得：%s）\n' "$out"
+    st_fail=1
+  fi
+  out=$(rr3_cover_note abc1234 "gate")
+  if printf '%s' "$out" | grep -q 'paths-ignore 不应跳过'; then
+    printf 'PASS  self-test/覆盖文案对每拍腿说文档过滤\n'
+  else
+    printf 'FAIL  self-test/覆盖文案对每拍腿说文档过滤（实得：%s）\n' "$out"
+    st_fail=1
+  fi
+}
+
 # 未推送识别（批545）：跟踪引用在旧头 = ahead、同头 = pushed、无引用 = unknown。
 st_push_cases() { # 复用 st_gap_repo 的仓与头
   local repo="$repo_root" got

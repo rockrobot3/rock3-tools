@@ -252,6 +252,7 @@ self_test() {
   st_cover_cases "$d"
   st_gap_cases "$d"
   st_buildroot_cases "$d"
+  st_cover_note_cases
   st_push_cases
   st_jobs_cases "$d"
   st_chips_cases "$d"
