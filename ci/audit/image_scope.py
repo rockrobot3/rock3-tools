@@ -21,6 +21,12 @@ YML = Path(".github/workflows/buildroot.yml")
 SCRIPT = Path("tools/ci/platform/buildroot-scope.sh")
 PATHS_RE = re.compile(r'^\s+- "?([^"\n]+?)"?\s*$')
 SCOPE_RE = re.compile(r"grep -qE '([^']+)'")
+# job 正文对脚本的真实引用（批481 第三源）：`bash x.sh` 与裸 `tools/…/x.sh` 都算。
+REF_RE = re.compile(r"(?:bash\s+)?((?:tools|base)/[A-Za-z0-9_./-]+\.sh)")
+# 引用但有意不在触发面的脚本：必须带理由，否则路径漂移会静默放过。
+REF_EXEMPT = {
+    "tools/ci/lib/log-digest.sh": "只做失败归因、不改镜像字节也不参与判据（批458 收窄）",
+}
 MAX_EXPAND = 64
 
 
@@ -90,8 +96,18 @@ def script_scope(text):
     return {_literal(x) for x in _expand(inner)}
 
 
+def script_refs(text):
+    """buildroot.yml 里真实引用的脚本（跳过注释行：注释提及不是执行）。"""
+    out = set()
+    for line in text.splitlines():
+        if line.lstrip().startswith("#"):
+            continue
+        out |= {m.group(1) for m in REF_RE.finditer(line)}
+    return out
+
+
 def problems(root):
-    """双向差集；任一侧读不到或解析为空即 fail-closed（清单存在性本身是前件）。"""
+    """双向差集 ＋ 引用面正向差集；任一侧读不到或解析为空即 fail-closed。"""
     try:
         yml = (root / YML).read_text(encoding="utf-8")
         script = (root / SCRIPT).read_text(encoding="utf-8")
@@ -109,4 +125,7 @@ def problems(root):
     for p in sorted(have - want):
         bad.append(f"镜像面清单失配：{SCRIPT} 的镜像面有 {p}，{YML} 的 paths 未列"
                    "（改动跑镜像但不要求标记）")
+    for p in sorted(script_refs(yml) - want - set(REF_EXEMPT)):
+        bad.append(f"镜像面清单失配：{YML} 的 job 引用 {p}，paths 未列"
+                   "（脚本改了不触发镜像；确属归因工具请写进 REF_EXEMPT 并注明理由）")
     return bad

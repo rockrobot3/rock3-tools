@@ -70,8 +70,8 @@
 | ⑯ 源文件行数 | `steps/16.sh` | 批439：`git add -N` 造 500 行件 → 硬线 1>0 并点名文件 |
 | ⑬ 仓面卫生 | `steps/13.sh` ＋ `audit/path_scan.py` | 批439：`docs/status.md` 写入本机路径 → `docs/status.md:264` 点名；批447：回执里裸路径行号点名、跨行行内代码反例放行、剥除语义自检五例；批430 include 路径负例 |
 | ⑰ 发布/部署面 | `audit/release_sets.py` | 批437：临时根删装机循环 `power` → 行 50 点名；自检 13 负例 |
-| 流水线结构 | `audit/workflows_audit.py` | 批437：临时根削 `scripts` 超时 → job 级点名；自检 38 条断言 |
-| 镜像面清单同源 | `audit/image_scope.py`（经 workflows_audit 调用） | 批480：临时删 `buildroot.yml` 的 `tools/deploy/ota-bundle.sh` paths 项 → `镜像面清单失配：…paths 有 …scope 未覆盖`；反向删 scope 分支 → `…的镜像面有 …paths 未列`；两向注入精确点名，恢复后 rc=0 |
+| 流水线结构 | `audit/workflows_audit.py` | 批437：临时根削 `scripts` 超时 → job 级点名；自检 39 条断言 |
+| 镜像面清单同源 | `audit/image_scope.py`（经 workflows_audit 调用） | 批480：临时删 `buildroot.yml` 的 `tools/deploy/ota-bundle.sh` paths 项 → `镜像面清单失配：…paths 有 …scope 未覆盖`；反向删 scope 分支 → `…的镜像面有 …paths 未列`；批481：paths 与 scope 同时删该项、只留 job 引用 → `…job 引用 tools/deploy/ota-bundle.sh，paths 未列`；三向注入均精确点名，恢复后 rc=0 |
 | 门禁步骤清单 | `audit/gate_steps_audit.py` | 批437：清单追加 `⑳ zz` → 第 32 步缺失 |
 | 漂红巡检 | `ci-status.sh` ＋ `lib/ci_verdict.py` | 批440：真红 run `46409385131` 点名 2 个 job 与失败步骤；批466：真取消作业（run `46479246006` 的 `host-macos`，runner 未获取）点名并标因；批471：真取消 run `46507810837` 分类 rc=2（仅取消作业计未定、打印"覆盖未发生"）；批479：真实 platforms run 逐腿配名打印 `CHIPS  五芯片具名腿 5/5`（缺腿夹具自检 rc=2），自检条数以输出为准 |
 | 质量度量 | `audit/metrics.py` | 批426：60 行长函数与新增 unwrap 当场红 |
@@ -315,6 +315,21 @@ firmware 必须带 `packages: write`、推 `rockrobot3-firmware`，且 S3 目标
 `python3 tools/ci/audit/release_sets.py [--root DIR]`；`--self-test` 给 1 正例 + 8 负例。
 门位：check.sh ⑰（本地与 gate `conventions` 同源执法），自检与即时执法另在 gate
 `scripts` job 跑一遍（不编译，秒级），失败归因不再混进度量门。
+
+## 镜像面三源对表：`image_scope.py`
+
+[image_scope.py](audit/image_scope.py)（2026-12-01 批480/481 立）核镜像面的三份
+事实源同集：**触发面**（`buildroot.yml` 的 `push.paths`）、**判定面**
+（`buildroot-scope.sh` 的 `rr3_scope_hit` 正则）、**消费面**（`buildroot.yml` 各 job
+真实引用的脚本，注释行不计）。为什么需要：前两份手工维护（脚本注释写着"两处同改"），
+漂移后果不对称——**paths 少一项 = 该路径改动既不触发 buildroot、也不跑 scope 判定**，
+漏标记完全静默（批350 run `46179219176` 只跑 dtb 仍 success 的假绿形态换层复发）。
+判据是集合差：paths 与 scope 双向、引用面正向（引用 − paths − 豁免表）；
+scope 侧的正则分组（`release-(tag|verify)\.sh`）先展开成字面量再比，任一侧解析为空
+即 fail-closed。豁免表 `REF_EXEMPT` 必须带理由（现只有 `log-digest.sh`：只做失败
+归因、不改镜像字节也不参与判据，批458 裁定）。门位：`workflows_audit.py --root .`
+在 gate `scripts` job（gate 全量触发，改任何一边都当场红）；自检 39 条含 paths 多、
+scope 多、引用漏列三个负例。
 
 ## 平台覆盖矩阵（2026-11-17 首立，按 workflow 事实源抄录）
 

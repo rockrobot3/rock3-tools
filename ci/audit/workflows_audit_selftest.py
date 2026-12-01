@@ -293,6 +293,26 @@ def self_test():
             encoding="utf-8",
         )
         bad7 = audit(root)
+        # 镜像面引用面负例（批481）：paths/scope 已同集，但 job 引用了
+        # tools/deploy/ota-bundle.sh 而 paths 未列——脚本改了不触发镜像。
+        (wf / "buildroot.yml").write_text(
+            "name: br\non:\n  push:\n    tags: [\"v*\"]\n"
+            "    paths:\n"
+            '      - "base/os/buildroot/**"\n'
+            "permissions:\n  contents: read\n"
+            "concurrency:\n  group: br\njobs:\n"
+            "  release:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+            "    if: startsWith(github.ref, 'refs/tags/v')\n"
+            "    permissions:\n      contents: read\n      packages: write\n"
+            "    steps:\n      - run: bash tools/deploy/ota-bundle.sh\n",
+            encoding="utf-8",
+        )
+        (root / "tools" / "ci" / "platform" / "buildroot-scope.sh").write_text(
+            "#!/usr/bin/env bash\nrr3_scope_hit() {\n"
+            "  printf '%s\\n' \"$1\" | grep -qE '^(base/os/buildroot/)'\n}\n",
+            encoding="utf-8",
+        )
+        bad8 = audit(root)
 
     cases = _cases(bad)
     cases.append(("制品标签漏 v 被抓", any("标签必须 v<VER>" in b for b in bad2)))
@@ -303,6 +323,8 @@ def self_test():
     cases.append(("门禁主线入口被削被抓", any("缺判据入口 tools/ci/check.sh" in b for b in bad5)))
     cases.append(("覆盖率入口被削被抓", any("缺覆盖率入口 cargo llvm-cov --locked --workspace" in b for b in bad6)))
     cases.append(("镜像面 paths 多于 scope 被抓", any("镜像面清单失配" in b and "未覆盖" in b for b in bad7)))
+    cases.append(("镜像面 job 引用脚本未列 paths 被抓",
+                  any("job 引用 tools/deploy/ota-bundle.sh" in b for b in bad8)))
     for name, ok in cases:
         print(("PASS  " if ok else "FAIL  ") + name)
     return 0 if all(ok for _, ok in cases) else 1
