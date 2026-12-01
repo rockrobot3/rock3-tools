@@ -318,7 +318,7 @@ qemu v3 残留并修复）。**触发与依赖图**：`push:` 必须收窄到 `b
 不存在的 job、不得成环。**新结构政策**（真源 = [ci-workflows.md](../../docs/process/ci-workflows.md)）：
 `dtolnay/rust-toolchain` 必须 `with.toolchain: "1.100.0"`；`Swatinem/rust-cache`
 必须带 `workspaces`，跨清单构建作业另须 `cache-all-crates: "true"`；每条 workflow
-job 定义 ≤10；integration/platforms 的 push/PR 必须 `paths-ignore` 含 `docs/**`
+job 定义 ≤10；integration/platforms/hosts 的 push/PR 必须 `paths-ignore` 含 `docs/**`
 与 `**.md`；publish 必须 `cancel-in-progress: false`。**五芯片覆盖**：platforms.yml
 的 `cross-artifacts` 必须含英特尔/AMD `x86_64-unknown-linux-gnu`、瑞芯微
 `aarch64-unknown-linux-musl`、进迭时空 `riscv64gc-unknown-linux-gnu` 三条腿，

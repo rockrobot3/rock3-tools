@@ -129,6 +129,16 @@ def _write_platforms(wf, root):
         "    steps:\n      - run: echo x86_64-unknown-linux-gnu\n",
         encoding="utf-8",
     )
+    # hosts 夹具（批524）：**故意不带 paths-ignore**——纯文档跳过面必须被点名。
+    # 批518 把它从 platforms 拆出时只搬了 job，没搬这条约束，删掉也不会有判据报警。
+    (wf / "hosts.yml").write_text(
+        "name: hosts\non:\n  push:\n    branches: [main]\n"
+        "permissions:\n  contents: read\n"
+        "concurrency:\n  group: h\njobs:\n"
+        "  host-windows:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+        "    steps:\n      - run: echo ok\n",
+        encoding="utf-8",
+    )
     (wf / "gate.yml").write_text(
         "name: g\non:\n  push:\n    branches: [main]\n"
         "permissions:\n  contents: read\n"
@@ -165,7 +175,7 @@ def _write_platforms(wf, root):
 
 
 def _cases(bad):
-    """返回 30 条常备断言用例表（另有 7 条由各负例夹具在 self_test 内追加）。"""
+    """返回 31 条常备断言用例表（另有 14 条由各负例夹具在 self_test 内追加）。"""
     return [
         ("缺 concurrency 被抓", any("concurrency" in b for b in bad)),
         ("缺 timeout 被抓", any("timeout-minutes" in b for b in bad)),
@@ -176,6 +186,8 @@ def _cases(bad):
         ("工具链未钉版被抓", any("工具链未显式钉" in b for b in bad)),
         ("缓存缺 workspaces 被抓", any("缺 workspaces" in b for b in bad)),
         ("paths-ignore 缺失被抓", any("paths-ignore" in b for b in bad)),
+        ("hosts 缺 paths-ignore 被抓",
+         any("hosts.yml" in b and "纯文档应跳过" in b for b in bad)),
         ("publish 可取消被抓", any("cancel-in-progress: false" in b for b in bad)),
         ("job 超限被抓", any("> 上限" in b for b in bad)),
         ("continue-on-error 被抓", any("continue-on-error" in b for b in bad)),
