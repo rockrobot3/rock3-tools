@@ -22,6 +22,15 @@
 搬动规则：脚本文件名是工作流审计的判据锚（`workflow_rules.py` 的 `JOB_STEPS` / `CHIP_MATRIX`
 按名钉住），改名须同批评审；基线内容不按路径登记，搬动不改数值。
 
+**引用面审计方法（2026-12-01 批488）**：按文件名 grep 判"零引用"会漏两类活件——
+① Python 同目录 import（`from workflow_common import …` 不含 `.py`）；② 动态名拼接
+（`platforms.yml` 用 `${{ matrix.chip }}-periph-base-check.sh` 调
+`esp32s3-periph-base-check.sh`）。故审计死入口时必须同时搜**模块名**与
+`*-periph-base-check` 这类**后缀模式**。实审 99 件入口（`tools/ci/**`、
+`tools/deploy/*`、`tools/*.sh`）结果为**零死件**：5 个"代码面零命中"逐个裁定为
+2 例 import 误报、1 例动态拼接、2 例 README 登记的真板手动工具
+（`audio-rec.sh` 音频收流、`console-log.py` 串口采集）。
+
 **步骤体拆分（2026-11-20）**：`check.sh` 保留 `step` 标题与调用序；各步实现按族放
 `tools/ci/steps/<id>.sh`，由入口显式 source。`gate_steps_audit.py` 仍解析入口的
 `step` 行，步骤清单与顺序不因搬文件而失锚。当前已拆：`4b`（独立工程 clippy）、
