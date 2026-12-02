@@ -58,7 +58,18 @@ rr3_esp_ready() {
 # idf-component-manager 依赖检查误报 not found → CMake Python 检查退 255）。
 rr3_esp_env() {
   export IDF_GITHUB_ASSETS=dl.espressif.com/github_assets
-  export PIP_INDEX_URL="${PIP_INDEX_URL:-https://mirrors.cloud.tencent.com/pypi/simple}"
+  # pip 源按环境分策略（批573）：embuild 每次构建都重跑 install-python-env，
+  # 该步走 pip——GitHub runner 不在国内，国内镜像一旦被限流/屏蔽，整条 ESP 腿红在
+  # esp-idf-sys build script（2026-12-02 00:31Z 起两连红，此前 30 分钟的 run 仍绿
+  # → 外部源抖动）。CI 显式用官方 PyPI；本地默认国内镜像加速。显式 PIP_INDEX_URL
+  # 永远优先（用户/流水线可覆盖）。
+  if [ -z "${PIP_INDEX_URL:-}" ]; then
+    if [ -n "${CI:-}" ]; then
+      export PIP_INDEX_URL="https://pypi.org/simple"
+    else
+      export PIP_INDEX_URL="https://mirrors.cloud.tencent.com/pypi/simple"
+    fi
+  fi
   export PIP_DEFAULT_TIMEOUT=60
   local sp d
   sp=".embuild/espressif/python_env/idf5.2_py3.9_env/lib/python3.9/site-packages"
