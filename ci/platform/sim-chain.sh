@@ -50,6 +50,11 @@ for attempt in 1 2; do
         break
 done
 summary=$(grep '^稳态摘要：' "$log" | tail -1 || true)
+# 启动基线全列（批577）：稳态摘要只带 boot_max；「启动基线：」行含首/末/最大与逐
+# 模块全列（rrd 注册日志的 boot_ms），同样打成注解供匿名回读——status 的"运行
+# 流畅度基线"CI 行由此归档，不再依赖需鉴权的 job 日志。缺行只告警不判红：该行是
+# 观测项（无单次上界），但消失必须显形（观测缺供 ≠ 通过）。
+baseline=$(grep '^启动基线：' "$log" | tail -1 || true)
 if [ "$rc" -ne 0 ]; then
         reason=$(grep -E '^(rr3-sim|rr3-sim --chain)' "$log" | tail -1 || true)
         echo "::error title=sim-chain::${reason:-退出码 ${rc}（详见日志）}"
@@ -57,6 +62,11 @@ if [ "$rc" -ne 0 ]; then
         exit "$rc"
 fi
 [ -n "$summary" ] && echo "::notice title=sim-chain 稳态::${summary}"
+if [ -n "$baseline" ]; then
+        echo "::notice title=sim-chain 启动基线::${baseline}"
+else
+        echo "::warning title=sim-chain 启动基线::成功拍未见「启动基线：」行（观测缺供，不判红）"
+fi
 # 实时性硬门（2026-11-29 批361；批365 修正 log 判据）：稳态摘要已在，按定稿阈值
 # 本地判——判据单点住 tools/ci/audit/ci_steady.py（--summary 读 stdin，不依赖注解
 # 上传时序）。越界即红：since/peak ≤300ms（心跳 200ms 的 1.5×）、冷启动 ≤500ms、
