@@ -63,7 +63,8 @@ fn status_denied_pub() {
             {"name": "rr3-a", "task": 3, "phase": "registered"}
         ], "denied_publish": 7, "fan_dropped": 3, "fan_write_timeout": 2, "log_sink": "on",
         "log_sink_max_us": 1200, "log_sink_slow": 0,
-        "ctr_store": "dead",
+        "ctr_store": "dead", "ctr_store_fails": 3,
+        "ctr_store_err": "建数据目录 /dev/null/rr3 失败: Not a directory",
         "boot": "tier=rk3566 chip=rk3566 profile=rock3-zero3 modules=5"}});
     let out = format_status(&env).unwrap();
     // 列宽由最长名字决定：短行必须被补齐到同一列位（NAME 列宽 13 = "rr3-long-name"）
@@ -86,9 +87,31 @@ fn status_denied_pub() {
         lines[8], "ctr_store = dead",
         "计数落盘执行面存亡必须可读（off/on/dead）"
     );
+    assert_eq!(
+        lines[9], "ctr_store_fails = 3",
+        "计数落盘连续失败次数必须可读（在位但写不进去的判据）"
+    );
+    assert_eq!(
+        lines[10], "ctr_store_err = 建数据目录 /dev/null/rr3 失败: Not a directory",
+        "最近错误必须可读（远程诊断不必翻会被轮转的日志）"
+    );
     assert!(
-        lines[9].starts_with("boot = tier=rk3566"),
+        lines[11].starts_with("boot = tier=rk3566"),
         "装配摘要必须可读（远程诊断首要上下文）: {out}"
+    );
+}
+
+/// 计数落盘无故障（批610）：`ctr_store_fails = 0` 显式可见（"确认无失败"，
+/// 不是缺行），且不渲染空的 `ctr_store_err`。
+#[test]
+fn status_ctr_ok() {
+    let env = json!({"result": {"modules": [], "denied_publish": 0,
+        "ctr_store": "on", "ctr_store_fails": 0, "boot": "b"}});
+    let out = format_status(&env).unwrap();
+    assert!(out.contains("ctr_store_fails = 0"), "{out}");
+    assert!(
+        !out.contains("ctr_store_err"),
+        "无失败不渲染空错误行: {out}"
     );
 }
 

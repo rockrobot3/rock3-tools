@@ -82,6 +82,8 @@ pub(super) fn format_status(envelope: &Value) -> Result<String, String> {
     out.push_str(&rr3_text_note(result, "log_sink"));
     out.push_str(&rr3_log_write_note(result));
     out.push_str(&rr3_text_note(result, "ctr_store"));
+    out.push_str(&rr3_count_note(result, "ctr_store_fails"));
+    out.push_str(&rr3_ctr_err_note(result));
     out.push_str(&rr3_boot_note(result));
     Ok(out)
 }
@@ -133,6 +135,15 @@ fn rr3_log_write_note(result: &Value) -> String {
         (Some(a), Some(b)) => format!("log_write = max_us={a} slow={b}\n"),
         _ => String::new(),
     }
+}
+
+/// 计数落盘最近错误一行（批610）：只有失败记录在场才渲染——成功期不留噪声；
+/// "已确认无失败"由上一行 `ctr_store_fails = 0` 显式给出，两者不混写。
+fn rr3_ctr_err_note(result: &Value) -> String {
+    result
+        .get("ctr_store_err")
+        .and_then(Value::as_str)
+        .map_or(String::new(), |s| format!("ctr_store_err = {s}\n"))
 }
 
 /// 装配摘要行（`boot`）：字符串原样一行；`null`/缺字段渲染 `?`——远程诊断最先要
