@@ -14,7 +14,7 @@
 |---|---|---|
 | 根 | 入口 | `check.sh`（规约门）、`ci-status.sh`（漂红巡检）、本文 |
 | `steps/` | `check.sh` 的步骤体，由入口显式 source | `<门号>.sh` |
-| `lib/` | 公共件与巡检专用件 | `skip.sh`、`cargo-artifact.sh`、`cargo-net.sh`、`fetch.sh`、`log-digest.sh`、`release-tag.sh`、`runtime-members.sh`、`esp-env.sh`；巡检十一件 `ci_verdict.py`（判据）/ `ci_sched.py`（周程）/ `ci_release.py`（发布面：标签触发 run 的结论，批571）/ `ci_busy.py`（卡点：未收口腿的时长与在跑步骤，批572）/ `ci_fetch.sh`（取数）/ `ci_status_notes.sh`（渲染族：作业级点名、五芯片覆盖与卡点渲染，批547/572）/ `ci_status_remote.sh`（远端面：推送状态与三远端一致性，批569 拆分）/ `ci_selftest.sh`（自检入口与通用件）/ `ci_selftest_cover.sh`（本地头覆盖域自检，批546 拆分）/ `ci_selftest_fetch.sh`（取数域自检，批564 拆分）/ `ci_selftest_stuck.sh`（卡点域自检，批572 拆分） |
+| `lib/` | 公共件与巡检专用件 | `skip.sh`、`cargo-artifact.sh`、`cargo-net.sh`、`fetch.sh`、`log-digest.sh`、`release-tag.sh`、`runtime-members.sh`、`esp-env.sh`；巡检十三件 `ci_verdict.py`（runs 面判据）/ `ci_jobs.py`（作业面判据：红作业/分类/五芯片腿，批575 拆分）/ `ci_sched.py`（周程）/ `ci_release.py`（发布面：标签触发 run 的结论，批571）/ `ci_busy.py`（卡点：未收口腿的时长与在跑步骤，批572）/ `ci_fetch.sh`（取数）/ `ci_status_notes.sh`（渲染族：作业级点名、五芯片覆盖与卡点渲染，批547/572）/ `ci_status_aux.sh`（辅助判据编排：卡点/周程/发布面与合流，批575 拆分）/ `ci_status_remote.sh`（远端面：推送状态与三远端一致性，批569 拆分）/ `ci_selftest.sh`（自检入口与通用件）/ `ci_selftest_cover.sh`（本地头覆盖域自检，批546 拆分）/ `ci_selftest_fetch.sh`（取数域自检，批564 拆分）/ `ci_selftest_stuck.sh`（卡点域自检，批572 拆分） |
 | `audit/` | 静态审计与自检（Python，同目录平铺 import） | 度量 `metrics*.py`；流水线 `workflows_audit*.py` / `workflow_*.py`；镜像面 `image_scope.py`；两轨对表 `two_track.py`；发布面 `release_sets.py`；基线 `baselines_audit.py`；门清单 `gate_steps_audit.py`；锁内 I/O `lockio_audit.py`；unsafe `unsafe_audit.py`；仓面 `include_paths.py` / `path_scan.py` / `md_prose.py` / `commit_msg_audit.py`；依赖键 `cargo_deps.py`；稳态 `ci_steady.py` |
 | `baseline/` | 棘轮基线数据（只降不升） | `gate-*-baseline.txt`、`gate_steps.txt`、`metrics-baseline.json`、`unsafe-baseline.txt` |
 | `platform/` | 工作流直调的平台腿、esp 专用门与自检 | `cross-*.sh`、`sim-*.sh`、`*-check.sh`、`matrix.sh`、`docs_gate_selftest.sh` 等 |
@@ -167,9 +167,12 @@ workflow 增删改名单，本文件不抄）
 
 [ci-status.sh](ci-status.sh) 把"每拍核对漂红"固化成一条只读命令（批482 按职责下沉：
 主脚本只留编排，取数住 [lib/ci_fetch.sh](lib/ci_fetch.sh)、渲染住
-[lib/ci_status_notes.sh](lib/ci_status_notes.sh)（红 run 作业级点名与五芯片覆盖，批547
-按职责拆分）、自检夹具住
-[lib/ci_selftest.sh](lib/ci_selftest.sh) 与 [lib/ci_selftest_cover.sh](lib/ci_selftest_cover.sh)（按判据域拆分）、判据住 `lib/ci_verdict.py`／`lib/ci_sched.py`，
+[lib/ci_status_notes.sh](lib/ci_status_notes.sh)（红 run 作业级点名、五芯片覆盖与
+卡点，批547/572 按职责拆分）、后置辅助面编排住
+[lib/ci_status_aux.sh](lib/ci_status_aux.sh)（卡点/周程/发布面的调用与合流，
+批575）、自检夹具住
+[lib/ci_selftest.sh](lib/ci_selftest.sh) 与 [lib/ci_selftest_cover.sh](lib/ci_selftest_cover.sh)（按判据域拆分）、判据住 `lib/ci_verdict.py`（runs 面）／
+`lib/ci_jobs.py`（作业面，批575）／`lib/ci_sched.py`，
 主文件只留扩展余量）：**两级取数**——先取目标分支最近 20 条 run（1 次请求），每拍必跑的五条门禁流水线
 （gate/integration/platforms/buildroot/hosts）若不在窗口里，再按 workflow 各补一条
 `per_page=1`。HTTP 403/429 在取数层直接点名"限流"并退 2（不落到"响应不可解析/
@@ -265,7 +268,7 @@ run 真红也退 1**（批570：周程判据此前只看活性，coverage 与 re
 `--no-chips` 仅供应急省限额），按显示名前缀逐条配五条具名腿
 （`cross / 英特尔 / AMD`、`cross / 瑞芯微`、`cross / 进迭时空`、
 `esp32-gates / ESP32（classic）`、`esp32-gates / ESP32-S3`，判据在
-`ci_verdict.chip_legs`）：齐则打印 `CHIPS  五芯片具名腿 5/5`，缺一条打印
+`ci_jobs.chip_legs`，批575 拆分）：齐则打印 `CHIPS  五芯片具名腿 5/5`，缺一条打印
 `MISSING  <腿>`（不在 jobs 列表）或 `SKIPPED  <腿>`（在列表但 `conclusion=skipped`，
 job 级条件跳过）并计未定（rc=2）——两种都是"没执行"；覆盖缺失既不是绿也不是
 产品红；取数失败或

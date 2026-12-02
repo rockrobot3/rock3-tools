@@ -107,6 +107,9 @@ done
 . "$ci_dir/lib/ci_selftest_fetch.sh"
 # 卡点域自检（批572 按判据拆分）：未收口腿的时长与卡点渲染。
 . "$ci_dir/lib/ci_selftest_stuck.sh"
+# 辅助判据编排（批575 按职责拆分，守 500 行硬线）：卡点/周程/发布面三面的调用
+# 与合流；函数体依赖上面的全局，调用时才解析。
+. "$ci_dir/lib/ci_status_aux.sh"
 # 远端面（批569 按职责拆分，守 500 行硬线）：推送状态与三远端一致性。
 . "$ci_dir/lib/ci_status_remote.sh"
 
@@ -252,20 +255,7 @@ rr3_on_exit() {
   exit "$mapped"
 }
 
-# 辅助判据与漂红判据的合流（批570 周程；批571 发布面共用）：辅助判据的 3 = 最新
-# run 真红（确证红），1/2 = 失活/未收口/取数失败（未定）。红比未定更具体：辅助红
-# 一律提到 1；其余只把 0 提到 2，不覆盖已有结论。纯函数，自检直接调。
-rr3_aux_merge() { # <当前 rc> <辅助判据 rc>
-  if [ "$2" -eq 3 ]; then
-    printf 1
-  elif [ "$1" -ne 0 ]; then
-    printf '%s' "$1"
-  elif [ "$2" -ne 0 ]; then
-    printf 2
-  else
-    printf 0
-  fi
-}
+# 辅助判据编排与合流已按职责下沉 lib/ci_status_aux.sh（批575）。
 
 # 推送状态与三远端一致性已按职责下沉 lib/ci_status_remote.sh（批569）。
 
@@ -432,32 +422,10 @@ if [ "$chips" -eq 1 ]; then
     rc=2
   fi
 fi
-# 未收口腿的卡点（批572）：零额外请求，除非某条非 platforms 腿超过 STUCK_MIN；
-# 只打印诊断（用户说"卡住要知道卡在哪"），不改退出码——该腿未收口已由判据计未定。
-stuck_note "$merged" "$STUCK_MIN"
-sched_spec="$tmpd/sched.json"
-sched_rc=0
-if build_sched_spec "$sched_spec"; then
-  python3 "$sched_py" "$sched_spec" || sched_rc=$?
-else
-  sched_rc=2
-fi
-rc=$(rr3_aux_merge "$rc" "$sched_rc")
-# 发布面（批571）：publish 只由 v* 标签 / main / 手动触发，分支窗口永远看不到它；
-# 最近一条的结论必须有人判，否则标签构建红会静默留在 ghcr 之外（release-anon 只
-# 验证已发布制品可匿名回读，旧标签仍可读）。不做缓存：发布面时间敏感，刚打标签
-# 就要看到在跑/红。取数走软面：取不到只让发布面未定，不吞掉已算出的其余结论。
-rel_rc=0
-if fetch_runs_soft \
-  "https://api.github.com/repos/${repo}/actions/workflows/publish.yml/runs?per_page=1" \
-  "$tmpd/publish.json"; then
-  python3 "$release_py" "$tmpd/publish.json" || rel_rc=$?
-else
-  printf 'NOTE  发布面 publish 取数失败（%s）——未定，不冒充绿\n' \
-    "${rr3_fetch_err:-未知}"
-  rel_rc=2
-fi
-rc=$(rr3_aux_merge "$rc" "$rel_rc")
+# 卡点/周程/发布面（批572/570/571；编排批575 下沉 lib/ci_status_aux.sh）：卡点行
+# 只诊断；周程与发布面的红提到 rc=1、未定只把 0 提到 2。主脚本一次取回结论。
+rr3_aux_checks "$merged" "$rc"
+rc=$rr3_aux_rc
 # 逐头覆盖缺口（批536）：半覆盖不得读成绿——某条每拍腿的最新 run 仍停在旧头，而自
 # 该头以来的改动含非文档文件（paths-ignore 不应跳过它），说明本地头在这一条上没有
 # 结论。解释文案按缺口族分开渲染（批549：buildroot 是白名单触发面，不能套文档
