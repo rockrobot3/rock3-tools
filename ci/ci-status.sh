@@ -30,6 +30,10 @@
 # 而上一头的平台腿可能还没跑完——只看本地头会把"未定"读成绿（2026-11-27 批172
 # 实测病形：头绿 + 上一头 platforms in_progress，旧实现退出 0）。
 #
+# 卡点信息（批572）：未收口行带"已运行 Nm"（created_at 零成本）；非 platforms 腿
+# 超过 STUCK_MIN 时单取一次作业列表，打印 `STUCK <腿>：job X 步骤 "Y" 已运行 Nm`
+# ——平台面已由 SLOW 行覆盖。该行只诊断，不改退出码。
+#
 # 只读面：匿名可读 runs 列表（公开仓库）；job 日志需鉴权（403 已实证），本脚本不碰。
 # env GITHUB_TOKEN 可选，仅用于提高 API 限额（未设置即匿名）。
 #
@@ -41,6 +45,7 @@ ci_dir="$(cd "$(dirname "$0")" && pwd)"
 verdict_py="$ci_dir/lib/ci_verdict.py"
 sched_py="$ci_dir/lib/ci_sched.py"
 release_py="$ci_dir/lib/ci_release.py"
+busy_py="$ci_dir/lib/ci_busy.py"
 repo_root=$(cd "$ci_dir/../.." && pwd)
 # 周程宽限：两倍周期间隔（周一 cron + 实测 5–6h 调度延迟）；入册日也按此宽限，
 # 防"刚入册还没到第一个周期"误报（批421）。
@@ -52,6 +57,10 @@ SCHED_TTL=1800
 # 跳过是常态）时，5 分钟内不再重复花那 5 次匿名请求；新 run 出现后最多晚一个
 # TTL 被看见——窗口本身仍是主取数面，这条只省"明知没有还反复问"的部分。
 RETRY_TTL=300
+# 卡点阈值（批572）：非 platforms 的每拍腿超过这个时长才单取一次作业列表点名
+# 在跑作业与步骤。低于阈值的等待是常态（gate 全量 check 约 5–8 分钟），逐拍取数
+# 会把匿名限额打满；platforms 不受此限（SLOW 行用已有的 jobs 响应）。
+STUCK_MIN=20
 sched_cache="${TMPDIR:-/tmp}/rr3-ci-sched"
 mkdir -p "$sched_cache" 2>/dev/null || true
 # 带 schedule 的 workflow（以仓内文件为真值，不维护第二份名单）。
@@ -96,6 +105,8 @@ done
 # 取数域自检（批564 按判据拆分，守 500 行硬线）：限额余量/重置时刻、软取数失败
 # 原因、硬取数限流归因、runs 响应形状四族。
 . "$ci_dir/lib/ci_selftest_fetch.sh"
+# 卡点域自检（批572 按判据拆分）：未收口腿的时长与卡点渲染。
+. "$ci_dir/lib/ci_selftest_stuck.sh"
 # 远端面（批569 按职责拆分，守 500 行硬线）：推送状态与三远端一致性。
 . "$ci_dir/lib/ci_status_remote.sh"
 
@@ -207,7 +218,8 @@ rr3_cover_gaps() { # <merged.json>
   done
   # buildroot（批548）：paths 白名单触发面，缺席是否合法要按 diff 是否触达其
   # paths 判，不能套 docs 口径。最新 run 在旧头且改动触达 = 该跑未跑，记缺口；
-  # 窗口里没有 buildroot 记录时不判（它不在每拍补取清单里，取数面另记敞口）。
+  # 窗口/逐拍补取里都没有 buildroot 记录时不判（该分支从未有过 buildroot run；
+  # 取数面由 GATE_WORKFLOWS 逐拍补取，缺席只可能是响应里真没有）。
   h=$(python3 "$verdict_py" --latest-head buildroot "$merged" 2>/dev/null || echo x)
   if [ "$h" != "$qlocal" ] && [ -n "$h" ] && [ "$h" != "x" ] \
     && git -C "$repo_root" merge-base --is-ancestor "$h" "$qlocal" 2>/dev/null \
@@ -420,6 +432,9 @@ if [ "$chips" -eq 1 ]; then
     rc=2
   fi
 fi
+# 未收口腿的卡点（批572）：零额外请求，除非某条非 platforms 腿超过 STUCK_MIN；
+# 只打印诊断（用户说"卡住要知道卡在哪"），不改退出码——该腿未收口已由判据计未定。
+stuck_note "$merged" "$STUCK_MIN"
 sched_spec="$tmpd/sched.json"
 sched_rc=0
 if build_sched_spec "$sched_spec"; then

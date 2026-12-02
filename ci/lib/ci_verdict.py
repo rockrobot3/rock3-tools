@@ -42,7 +42,8 @@ verdict 的未收口行注记 `status`（queued = 尚未分配 runner），slow-
 作业里单列仍在排队的个数——"等容量"与"编译慢"处置入口不同，不能同形显示。
 --latest-head（批536）取某 workflow 最新一条 run 的 head：巡检逐条核对"本地头
 是否已在该 workflow 上留下 run"，取代"数本地头共有几条 run"的粗口径——索引按
-workflow 分别滞后时，后者会把半覆盖读成覆盖。
+workflow 分别滞后时，后者会把半覆盖读成覆盖。批572 给未收口行补"已运行 Nm"
+（created_at 零额外请求）；卡点面（--stuck/--busy-job）按职责住 ci_busy.py。
 """
 
 import datetime
@@ -104,7 +105,24 @@ def pending_note(run):
     return f" （status={st}）"
 
 
-def verdict(runs, local):
+def run_age(run, now=None):
+    """run 创建至现在的整分钟数（批572）；created_at 缺失或坏格式返回 -1。
+
+    只给未收口行用：`RUNNING` 只说明"没结论"，读者还要知道"等了多久"——零额外
+    请求（created_at 已在 runs 响应里）。坏格式不猜，返回 -1 由调用方省略时长。
+    """
+    stamp = run.get("created_at") or ""
+    if not stamp:
+        return -1
+    if now is None:
+        now = datetime.datetime.now(datetime.timezone.utc)
+    try:
+        return int((now - _parse_utc(stamp)).total_seconds() // 60)
+    except ValueError:
+        return -1
+
+
+def verdict(runs, local, now=None):
     latest = latest_by_name(runs)
     lines, has_red, has_pending, same_head = [], 0, 0, 0
     cancel_on_head = 0
@@ -112,14 +130,20 @@ def verdict(runs, local):
         run = latest[name]
         on_head = bool(local) and (run.get("head_sha") or "") == local
         same_head += 1 if on_head else 0
-        has_pending |= 1 if (run.get("status") or "?") != "completed" else 0
+        pending = (run.get("status") or "?") != "completed"
+        has_pending |= 1 if pending else 0
         has_red |= 1 if run.get("conclusion") in RED else 0
         if on_head and mark(run) == "CANCELLED":
             cancel_on_head = 1
+        note = pending_note(run)
+        if pending:
+            age = run_age(run, now)
+            if age >= 0:
+                note += f"，已运行 {age}m"
         tag = "  <- 本地头" if on_head else ""
         lines.append(
             f"{mark(run):9} {name:12} conclusion={(run.get('conclusion') or '-'):12}"
-            f" head={(run.get('head_sha') or '')[:7]}{tag}{pending_note(run)}"
+            f" head={(run.get('head_sha') or '')[:7]}{tag}{note}"
         )
     if local and same_head == 0:
         lines.append(f"ci-status: 本地头 {local[:7]} 尚无 run（未推送、刚推送或全被 paths-ignore 跳过）")
@@ -292,8 +316,9 @@ def slow_job(doc):
 
 
 def _parse_utc(text):
-    """GitHub 时间戳（`%Y-%m-%dT%H:%M:%SZ`）→ datetime；坏格式抛 ValueError。"""
-    return datetime.datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ")
+    """GitHub 时间戳（`%Y-%m-%dT%H:%M:%SZ`）→ aware UTC datetime；坏格式抛 ValueError。"""
+    return datetime.datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(
+        tzinfo=datetime.timezone.utc)
 
 
 def _usage():

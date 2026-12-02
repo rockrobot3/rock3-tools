@@ -14,7 +14,7 @@
 |---|---|---|
 | 根 | 入口 | `check.sh`（规约门）、`ci-status.sh`（漂红巡检）、本文 |
 | `steps/` | `check.sh` 的步骤体，由入口显式 source | `<门号>.sh` |
-| `lib/` | 公共件与巡检专用件 | `skip.sh`、`cargo-artifact.sh`、`cargo-net.sh`、`fetch.sh`、`log-digest.sh`、`release-tag.sh`、`runtime-members.sh`、`esp-env.sh`；巡检九件 `ci_verdict.py`（判据）/ `ci_sched.py`（周程）/ `ci_release.py`（发布面：标签触发 run 的结论，批571）/ `ci_fetch.sh`（取数）/ `ci_status_notes.sh`（渲染族：作业级点名与五芯片覆盖，批547 拆分）/ `ci_status_remote.sh`（远端面：推送状态与三远端一致性，批569 拆分）/ `ci_selftest.sh`（自检入口与通用件）/ `ci_selftest_cover.sh`（本地头覆盖域自检，批546 拆分）/ `ci_selftest_fetch.sh`（取数域自检，批564 拆分） |
+| `lib/` | 公共件与巡检专用件 | `skip.sh`、`cargo-artifact.sh`、`cargo-net.sh`、`fetch.sh`、`log-digest.sh`、`release-tag.sh`、`runtime-members.sh`、`esp-env.sh`；巡检十一件 `ci_verdict.py`（判据）/ `ci_sched.py`（周程）/ `ci_release.py`（发布面：标签触发 run 的结论，批571）/ `ci_busy.py`（卡点：未收口腿的时长与在跑步骤，批572）/ `ci_fetch.sh`（取数）/ `ci_status_notes.sh`（渲染族：作业级点名、五芯片覆盖与卡点渲染，批547/572）/ `ci_status_remote.sh`（远端面：推送状态与三远端一致性，批569 拆分）/ `ci_selftest.sh`（自检入口与通用件）/ `ci_selftest_cover.sh`（本地头覆盖域自检，批546 拆分）/ `ci_selftest_fetch.sh`（取数域自检，批564 拆分）/ `ci_selftest_stuck.sh`（卡点域自检，批572 拆分） |
 | `audit/` | 静态审计与自检（Python，同目录平铺 import） | 度量 `metrics*.py`；流水线 `workflows_audit*.py` / `workflow_*.py`；镜像面 `image_scope.py`；两轨对表 `two_track.py`；发布面 `release_sets.py`；基线 `baselines_audit.py`；门清单 `gate_steps_audit.py`；锁内 I/O `lockio_audit.py`；unsafe `unsafe_audit.py`；仓面 `include_paths.py` / `path_scan.py` / `md_prose.py` / `commit_msg_audit.py`；依赖键 `cargo_deps.py`；稳态 `ci_steady.py` |
 | `baseline/` | 棘轮基线数据（只降不升） | `gate-*-baseline.txt`、`gate_steps.txt`、`metrics-baseline.json`、`unsafe-baseline.txt` |
 | `platform/` | 工作流直调的平台腿、esp 专用门与自检 | `cross-*.sh`、`sim-*.sh`、`*-check.sh`、`matrix.sh`、`docs_gate_selftest.sh` 等 |
@@ -91,6 +91,7 @@
 | 漂红巡检 | `ci-status.sh` ＋ `lib/ci_verdict.py` | 批440：真红 run `46409385131` 点名 2 个 job 与失败步骤；批466：真取消作业（run `46479246006` 的 `host-macos`，runner 未获取）点名并标因；批471：真取消 run `46507810837` 分类 rc=2（仅取消作业计未定、打印"覆盖未发生"）；批479：真实 platforms run 逐腿配名打印 `CHIPS  五芯片具名腿 5/5`（缺腿夹具自检 rc=2）；批484：真实巡检打印 `RATE  剩余 12/60（匿名）`，自检两例（头缺失明说未知）；批486：真实巡检打印 `SLOW  最慢腿 esp32-gates / ESP32（classic）  19.1 min`（取数同 jobs 响应），自检两例（取最长/在跑不参与），自检条数以输出为准 |
 | 周程结论 | `lib/ci_sched.py` ＋ `ci-status.sh` 的 `rr3_aux_merge`（批571 起与发布面共用） | 批570：自检十例（真红/未收口/取消/失活且红时红优先）＋合流六例；真跑五条周程打印 `结论 success` 且 rc 不变——此前同一份响应只读 `created_at`，红 run 出窗口后无人判 |
 | 发布面结论 | `lib/ci_release.py` ＋ `rr3_aux_merge` | 批571：自检六例（绿/真红/取消/未收口/无 run/形状坏）＋CLI 两例；真跑打印 `REL  发布面 publish 最近 run（workflow_dispatch @ dev/hubs-01）：结论 success`——此前标签构建红无判据消费 |
+| 卡点 | `lib/ci_busy.py` ＋ `ci_status_notes.sh` 的 `stuck_note` | 批572：自检六例（阈值/排序/在跑步骤/全排队/已收口/错误体）＋壳面四例（时长/跳过 platforms/渲染两态）；真跑 `RUNNING` 行带 `已运行 Nm`，超过 20 分钟的非 platforms 腿打印 `STUCK … job … 步骤 …`——此前只有 platforms 有 `SLOW` |
 | 质量度量 | `audit/metrics.py` | 批426：60 行长函数与新增 unwrap 当场红 |
 | 稳态实时性门 | `audit/ci_steady.py`（`--summary` 由 `sim-chain.sh` 在 job 内调用） | 批487：稳态段开启而日志无「稳态摘要：」行 → `::error title=sim-chain 实时性::…判据前件缺失（fail-closed）`；`RR3_SIM_HOLD_MS=0` 只打印 `SKIP` 不判（显式关闭 ≠ 静默失效） |
 | ⑤ 文档门 | `steps/5.sh` | 批442：`docs/status.md` 写断链 → `断链 docs/status.md -> nope-442.md`、fail=1；批445：代码块/行内代码里的字面链接不误报（自检十例） |
@@ -215,7 +216,13 @@ run 真红也退 1**（批570：周程判据此前只看活性，coverage 与 re
 **未收口状态**（批534）：`RUNNING` 行在头部注记状态——`queued` 打印
 `（queued：尚未分配 runner）`，与 `in_progress` 分开：前者等 runner 容量，后者在跑
 （耗时看 `SLOW`），其余非 `in_progress` 状态回显原词；两种卡法处置入口不同，不能
-同形显示。
+同形显示。**已运行时长**（批572）：未收口行尾注 `，已运行 Nm`（`created_at` 零额外
+请求）——"没结论"与"等了半小时"必须一眼可分。**卡点**（批572）：非 platforms 的腿
+超过 `STUCK_MIN=20` 分钟时，单取一次作业列表打印
+`STUCK  gate（head …，已运行 32m）：job host-macos 步骤 "Run cargo test" 已运行 12m；
+未完成作业 3 个（1 个排队）`；全部在排队则明说 runner 容量；platforms 的卡点由
+`SLOW` 行用同一份 jobs 响应覆盖，不重复取数。该行只诊断、不改退出码（未收口已由
+判据计未定）；取数失败按 `HTTP 403/429（限流）`、`curl rc=N`、`json` 归因。
 常见巡检只花 1–2 次匿名请求（限额 60 次/小时）；逐 workflow 全取（7 次）会在频繁
 巡检下打满限额，故只在门禁流水线缺席窗口时补取。**限额余量**（批484）：每次巡检
 打印 `RATE  剩余 N/60（匿名）`，取自窗口响应的 `x-ratelimit-remaining` 头（零额外

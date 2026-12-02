@@ -5,6 +5,7 @@
 #
 # 依赖主脚本在 source 后、调用前设好的全局（函数体在调用时解析，定义时不求值）：
 #   verdict_py      判据脚本路径（lib/ci_verdict.py）
+#   busy_py         卡点判据路径（lib/ci_busy.py，批572）
 #   repo            owner/name
 #   tmpd            本拍临时目录（响应落盘处）
 #   qlocal          本地头 sha（CHIPS 旧头注记用）
@@ -135,4 +136,57 @@ rr3_cover_note() { # <本地头7> <缺口名集>
       "$q" "${rest# }"
   fi
   return 0
+}
+
+# 卡点候选（批572）：未收口且超过阈值的腿里跳过 platforms——它的卡点已由 SLOW 行
+# 点名（同一份 jobs 响应），重复取数是白烧限额。输出首行 name\tid\thead\tage。
+stuck_pick() { # <merged.json> <阈值分钟>
+  python3 "$busy_py" --stuck "$2" "$1" 2>/dev/null \
+    | awk -F '\t' '$1 != "platforms" { print; exit }'
+}
+
+# 卡点渲染（批572）：五元组 job/step/age/pending/queued 的纯渲染，自检直接喂夹具。
+stuck_render() { # <name> <head7> <run_age> <busy 五元组>
+  local name=$1 head=$2 age=$3 busy=$4 j s a p q
+  IFS=$'\x1f' read -r j s a p q <<<"$busy"
+  if [ -z "$j" ]; then
+    printf 'STUCK  %s（head %s，已运行 %sm）：无在跑作业（未完成 %s 个，%s 个排队）——看 runner 容量或作业列表尚未展开\n' \
+      "$name" "$head" "$age" "${p:-?}" "${q:-?}"
+    return 0
+  fi
+  if [ -z "$s" ]; then
+    printf 'STUCK  %s（head %s，已运行 %sm）：job %s 无进行中步骤（收尾中）；未完成 %s 个（%s 个排队）\n' \
+      "$name" "$head" "$age" "$j" "$p" "$q"
+    return 0
+  fi
+  printf 'STUCK  %s（head %s，已运行 %sm）：job %s 步骤 "%s" 已运行 %sm；未完成 %s 个（%s 个排队）\n' \
+    "$name" "$head" "$age" "$j" "$s" "${a:--}" "$p" "$q"
+}
+
+# 未收口腿的卡点（批572）：platforms 已由 SLOW 覆盖；其余每拍腿超过 STUCK_MIN 时
+# 单取一次作业列表，点名在跑作业与当前步骤——"卡在哪"不必再翻 run 页面。取数失败
+# 只打印原因，不改退出码（该腿未收口已由 verdict 计未定）。
+stuck_note() { # <merged.json> <阈值分钟>
+  local merged=$1 min=$2 row name rid head age jf out
+  row=$(stuck_pick "$merged" "$min")
+  [ -n "$row" ] || return 0
+  IFS=$'\t' read -r name rid head age <<<"$row"
+  jf="$tmpd/stuck-jobs.json"
+  if ! fetch_json_soft \
+    "https://api.github.com/repos/${repo}/actions/runs/${rid}/jobs?per_page=50" "$jf"; then
+    printf 'STUCK  %s（head %s，已运行 %sm）：作业取数失败（%s，未定）\n' \
+      "$name" "$head" "$age" "${rr3_fetch_err:-未知}"
+    return 0
+  fi
+  out=$(python3 "$busy_py" --busy-job "$jf" 2>&1) || {
+    printf 'STUCK  %s（head %s，已运行 %sm）：作业响应不可解析（%s）\n' \
+      "$name" "$head" "$age" "$out"
+    return 0
+  }
+  if [ -z "$out" ]; then
+    printf 'STUCK  %s（head %s，已运行 %sm）：作业列表无未完成项（尚未展开），覆盖未定\n' \
+      "$name" "$head" "$age"
+    return 0
+  fi
+  stuck_render "$name" "$head" "$age" "$out"
 }

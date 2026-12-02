@@ -148,20 +148,29 @@ print(int(time.time()-os.path.getmtime(sys.argv[1])))' "$cf")" -lt "$SCHED_TTL" 
 
 # 软取数（批440）：红已有结论，作业级点名是增益信息——取数失败只返回非零，
 # 由调用方按"未定"附注，不改变巡检退出码。失败原因写 `rr3_fetch_err`（批544）：
-# `curl rc=N` 或 `json`，调用方把它带进 RED-JOB/CHIPS 行，红时也能分清是限流、
-# 网络还是响应形状坏了。
+# `curl rc=N`、`HTTP 403/429（限流）` 或 `json`——限流单列且不重试（批572：旧实现
+# 把 403 当成"响应形状坏"，重试三次后报 json，卡住时查错方向）。
 fetch_json_soft() { # <url> <out>
-  local i
+  local i http rc
   rr3_fetch_err=""
   for i in 1 2 3; do
-    if curl -s -m 25 "${hdr[@]}" -o "$2" "$1"; then
-      if python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert isinstance(d.get("jobs"), list)' "$2" 2>/dev/null; then
-        return 0
-      fi
-      rr3_fetch_err="json"
-    else
-      rr3_fetch_err="curl rc=$?"
+    http=$(curl -s -m 25 "${hdr[@]}" -w '%{http_code}' -o "$2" "$1")
+    rc=$?
+    if [ "$rc" -ne 0 ]; then
+      rr3_fetch_err="curl rc=$rc"
+      sleep 2
+      continue
     fi
+    case "$http" in
+    403 | 429)
+      rr3_fetch_err="HTTP ${http}（限流）"
+      return 1
+      ;;
+    esac
+    if python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert isinstance(d.get("jobs"), list)' "$2" 2>/dev/null; then
+      return 0
+    fi
+    rr3_fetch_err="json"
     sleep 2
   done
   return 1
@@ -172,11 +181,13 @@ fetch_json_soft() { # <url> <out>
 # 巡检在 REMOTE 之前中止）。限流不重试（403/429 重试只是白烧请求），其余失败
 # 重试两次；原因写 rr3_fetch_err，调用方渲染成 NOTE 行。
 fetch_runs_soft() { # <url> <out>
-  local i http
+  local i http rc
   rr3_fetch_err=""
   for i in 1 2 3; do
-    if ! http=$(curl -s -m 25 "${hdr[@]}" -w '%{http_code}' -o "$2" "$1"); then
-      rr3_fetch_err="curl rc=$?"
+    http=$(curl -s -m 25 "${hdr[@]}" -w '%{http_code}' -o "$2" "$1")
+    rc=$?
+    if [ "$rc" -ne 0 ]; then
+      rr3_fetch_err="curl rc=$rc"
       sleep 2
       continue
     fi

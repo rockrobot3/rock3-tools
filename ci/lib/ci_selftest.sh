@@ -255,6 +255,11 @@ self_test() {
   st_fetch_hard_cases "$d"
   st_runs_ok_cases "$d"
   st_runs_soft_cases "$d"
+  # 卡点域（批572）：未收口时长、卡点候选、在跑作业、STUCK 渲染。
+  st_age_cases "$d"
+  st_stuck_cases "$d"
+  st_busy_cases "$d"
+  st_render_cases
   st_slow_cases "$d"
   # 周程判据自检（批421 活性；批570 补结论面）：只喂夹具、不触网。
   python3 "$sched_py" --self-test || st_fail=1

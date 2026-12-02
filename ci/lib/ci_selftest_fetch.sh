@@ -4,8 +4,8 @@
 # 限额余量与重置时刻、软取数失败原因、硬取数限流归因、runs 响应形状四族。
 # source 引入，不单独执行。
 #
-# 依赖：rate_note / rr3_reset_at / fetch_json / fetch_json_soft 与被判函数
-# rr3_runs_ok（均在 lib/ci_fetch.sh），以及自检入口的 st_fail 累加标志。
+# 依赖：rate_note / rr3_reset_at / fetch_json / fetch_json_soft / fetch_runs_soft
+# 与被判函数 rr3_runs_ok（均在 lib/ci_fetch.sh），以及自检入口的 st_fail 累加标志。
 
 st_rate() { # 名称 期望子串 响应头夹具（限额余量解析，批484）
   local out
@@ -162,5 +162,8 @@ st_runs_soft_cases() { # <夹具目录>
   : >"$cnt"
   st_soft_curl 200 '{"oops":1}'
   st_runs_soft_one 错误体重试后按未定 1 json "$bin" "$cnt" "$d/soft-bad.json"
+  printf '#!/bin/sh\nexit 28\n' >"$bin/curl"
+  chmod +x "$bin/curl"
+  st_runs_soft_one 断网原因可读 1 "curl rc=28" "$bin" "$cnt" "$d/soft-net.json"
   PATH="$old"
 }
