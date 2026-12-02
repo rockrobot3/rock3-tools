@@ -92,6 +92,16 @@ impl Rr3PlayState {
         self.src_bytes = 0;
         self.running = false;
     }
+
+    /// 写失败后的终止态：置 abort/end 让仍在喂数据的生产者立刻拿到错误退出
+    /// （否则它会继续入环，16 KB 满后永久阻塞——播放线程此时只回 Idle，不再消费）；
+    /// `running = false` 让播放线程停在 Idle，不再走 Done 把同一次失败重复计账。
+    fn failed(&mut self) {
+        self.bytes.clear();
+        self.abort = true;
+        self.end = true;
+        self.running = false;
+    }
 }
 
 /// 播放环槽（未装配 = None；克隆 Arc 后立即放锁）。
@@ -384,7 +394,7 @@ fn play_write(
         b.st.tts_gate = false;
     }
     if let Ok(mut st) = state.lock() {
-        st.finish();
+        st.failed();
     }
     false
 }
