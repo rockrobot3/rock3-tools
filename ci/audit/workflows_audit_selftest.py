@@ -6,7 +6,13 @@ workflows_audit_fixtures.py，本文件只组装断言与打印）；条数以�
 import pathlib
 
 from workflow_release import distro_problems
-from workflow_rules import JOB_STEPS, audit, chip_problems, paths_ignore_problems
+from workflow_rules import (
+    JOB_STEPS,
+    audit,
+    chip_problems,
+    esp_image_problems,
+    paths_ignore_problems,
+)
 from workflows_audit_fixtures import (
     _chip_leg,
     _gate_cov_bads,
@@ -21,7 +27,7 @@ from workflows_audit_fixtures import (
 
 
 def _cases(bad):
-    """返回 31 条常备断言用例表（另有 14 条由各负例夹具在 self_test 内追加）。"""
+    """返回常备断言用例表（其余由各负例夹具在 self_test 内追加）。"""
     return [
         ("缺 concurrency 被抓", any("concurrency" in b for b in bad)),
         ("缺 timeout 被抓", any("timeout-minutes" in b for b in bad)),
@@ -146,6 +152,46 @@ def _live_line_cases():
     return cases
 
 
+def _esp_image_cases():
+    """ESP 工具链消费者的镜像钉版（批574）：好例零误报，漂移/缺失/注释三向判定。"""
+    good = (
+        "jobs:\n"
+        "  esp:\n"
+        "    runs-on: ubuntu-24.04\n"
+        "    timeout-minutes: 5\n"
+        "    steps:\n"
+        "      - uses: ./.github/actions/esp-toolchain\n"
+        "  plain:\n"
+        "    runs-on: ubuntu-latest\n"
+        "    timeout-minutes: 5\n"
+        "    steps:\n"
+        "      - run: echo hi\n"
+    )
+    drift = good.replace("runs-on: ubuntu-24.04", "runs-on: ubuntu-latest")
+    missing = good.replace("    runs-on: ubuntu-24.04\n", "")
+    commented = (
+        "jobs:\n"
+        "  esp:\n"
+        "    runs-on: ubuntu-latest\n"
+        "    timeout-minutes: 5\n"
+        "    steps:\n"
+        "      # - uses: ./.github/actions/esp-toolchain\n"
+        "      - run: echo hi\n"
+    )
+    return [
+        ("ESP 腿钉版零误报",
+         not esp_image_problems(good, pathlib.Path("platforms.yml"))),
+        ("ESP 腿镜像漂移被抓",
+         any("runs-on: ubuntu-latest" in b
+             for b in esp_image_problems(drift, pathlib.Path("x.yml")))),
+        ("ESP 腿缺镜像被抓",
+         any("缺 runs-on" in b
+             for b in esp_image_problems(missing, pathlib.Path("x.yml")))),
+        ("注释掉的 ESP 消费不算",
+         not esp_image_problems(commented, pathlib.Path("x.yml"))),
+    ]
+
+
 def self_test():
     """建临时夹具跑 audit 并逐条打印断言结果（条数以输出为准）。"""
     import tempfile
@@ -178,6 +224,7 @@ def self_test():
     cases += _extra_cases(bads)
     cases += _pin_cases()
     cases += _live_line_cases()
+    cases += _esp_image_cases()
     for name, ok in cases:
         print(("PASS  " if ok else "FAIL  ") + name)
     return 0 if all(ok for _, ok in cases) else 1

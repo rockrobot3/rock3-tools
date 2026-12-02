@@ -17,6 +17,9 @@
 - publish.yml 的发布面完整性（五腿 / merge 三架构 / 固件与 distro 资产集）与 buildroot.yml
   的正式制品托管面，判据在 [`workflow_release.py`](workflow_release.py)——只在
   tag 暴露，独立成篇。
+- ESP 工具链消费者（`uses: ./.github/actions/esp-toolchain`）必须显式钉
+  `runs-on: ubuntu-24.04`：IDF v5.2.2 的 Python 依赖面固定在 ≤3.12，ubuntu-latest
+  已漂到 3.14（2026-12-02 真红，先漏了 integration.matrix，靠护栏才抓到）。
 
 入口：`workflows_audit.py`（CLI）与 `workflows_audit_selftest.py`（自检）。
 """
@@ -57,6 +60,12 @@ STEP_USES = re.compile(r"^\s*-\s*uses:\s*(\S+)")
 # 工具链基线与作业上限（结构真源 = docs/process/ci-workflows.md；升级走显式提交）
 TOOLCHAIN = "1.100.0"
 MAX_JOBS = 10
+# ESP 工具链消费者的镜像钉版（批574）：esp-toolchain 装 espup + ESP-IDF v5.2.2，
+# Python 依赖面固定在 ≤3.12；ubuntu-latest 已漂到 3.14，漂移会让构建红在
+# esp-idf-sys build script（归因跨三层）。任何引用该 action 的 job 必须显式钉
+# ESP_IMAGE——2026-12-02 的复盘中 platforms 三条腿钉了、integration.matrix 漏了。
+ESP_ACTION = "./.github/actions/esp-toolchain"
+ESP_IMAGE = "ubuntu-24.04"
 # 跨多清单共写仓根 target-dir 的作业：rust-cache 必须全量缓存共享依赖
 CACHE_ALL_JOBS = {"conventions", "sim-assemble", "sim-chain", "matrix", "install-smoke", "arm64-deb"}
 
@@ -182,6 +191,32 @@ def step_problems(rel, jobs):
                     bad.append(f"{rel} job {name} rust-cache 缺 workspaces（扫仓库根=空转）")
                 if name in CACHE_ALL_JOBS and not has_key(sb, "cache-all-crates", "true"):
                     bad.append(f"{rel} job {name} 跨清单构建缺 cache-all-crates: \"true\"")
+    return bad
+
+
+def esp_image_problems(text, rel):
+    """ESP 工具链消费者必须钉受支持镜像（批574）。
+
+    只认活行（注释掉的 `uses` 不算消费）；缺 runs-on 或值不是 ESP_IMAGE 都红
+    （fail-closed）：`${{ matrix.os }}` 之类间接写法无法在文本扫描里证明落在受
+    支持镜像，按漂移处理。
+    """
+    bad = []
+    for name, block in jobs_of(text):
+        if not live_needle(block, ESP_ACTION):
+            continue
+        runs = [l for l in block
+                if re.match(r"^\s{4}runs-on:", l) and not l.lstrip().startswith("#")]
+        if not runs:
+            bad.append(f"{rel} job {name} 用 esp-toolchain 但缺 runs-on（镜像不可判）")
+            continue
+        value = runs[0].split(":", 1)[1].strip().strip('"').strip("'")
+        if value != ESP_IMAGE:
+            bad.append(
+                f"{rel} job {name} 用 esp-toolchain 但 runs-on: {value}"
+                f"（须钉 {ESP_IMAGE}；ubuntu-latest 已漂到 Python 3.14，"
+                "IDF v5.2.2 构建会红在 esp-idf-sys）"
+            )
     return bad
 
 
@@ -381,6 +416,7 @@ def workflow_problems(path, root):
         if not any(re.match(r"^\s{4}timeout-minutes:", l) for l in block):
             bad.append(f"{rel} job {name} 缺 timeout-minutes")
     bad.extend(step_problems(rel, jobs))
+    bad.extend(esp_image_problems(text, rel))
     bad.extend(graph_problems(rel, jobs))
     bad.extend(policy_problems(text, rel))
     if rel.name == "buildroot.yml":
