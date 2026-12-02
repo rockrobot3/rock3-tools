@@ -1,58 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""CI 漂红判据（机制单点，2026-11-27 批172 自 ci-status.sh 拆出）。
+"""CI 巡检判据的 CLI 面（批594 自 ci_verdict.py 按职责拆出）：子命令分发与取数适配。
 
-输入：Actions runs 列表 JSON + 本地头 sha；输出：逐 workflow 结论行与退出码。
-判据口径（与 tools/ci/README.md 同文）：
-  0 = 各 workflow 最新一条均 success（cancelled 不落在本地头时不算红：同 ref 新推送
-      由并发组取消，结论由下一拍覆盖）
-  1 = 任一 workflow 最新一条 failure / timed_out / action_required / stale
-  2 = 任一最新一条仍在跑、本地头没有任何 run、或**本地头的最新一条被取消**
-      （未定不冒充绿）
-
-为什么"本地头被取消"必须报未定（2026-11-30 批424 根因）：并发组 cancel-in-progress
-会把同 ref 的旧 run 取消；若取消后没有后续推送，本地头就没有任何完成结论，而旧实现
-只按"有没有红"判，cancelled 落到 0——正好把"没人验证过"报成绿。取消只允许由"更新的
-本地头 run"覆盖，不允许直接充当结论。
-
-为什么要"任一仍在跑"而不是只看本地头的 run：纯文档提交会被 paths-ignore 跳过，
-本地头没有 run，而上一头的平台腿可能还没跑完——那时代码结论未定，报 0 就是冒充
-（2026-11-27 批172 实测：头绿 + 上一头 platforms in_progress 曾得退出 0）。
-
---merge 模式（2026-11-30 批399）：把逐 workflow 取的"各自最新一条"响应合并成
-一份 runs JSON 再判。根因——单请求按分支取最近 N 条时，连续推送（每拍 3 条 run）
-会把小时级的 buildroot run 挤出窗口，巡检对它失明（实测 4 次推送后仍 in_progress
-的 image job 已不在最近 10 条里，巡检报 OK）。
-
---red-runs / --red-jobs（2026-11-30 批440）：workflow 结论只说"这条腿红了"，
-"哪条作业/哪个步骤红"要人工翻页面（job 日志需鉴权，作业列表匿名可读）。前者从
-合并后的 runs 响应导出判红 run 的 (id, workflow, head) 取数清单；后者从
-`runs/{id}/jobs` 响应点名红作业与失败步骤名，**并单列 `cancelled` 作业**
-（批466：runner 未获取时 steps 为空，外部取消不得伪装成"列表尚未更新"）。
---classify（批471）把"红 run 的作业响应"分成真失败 / 仅取消两类：只有取消时
-覆盖未发生，巡检计未定（rc=2）而不是红。--chip-legs / --latest-id（批479）补
-"五芯片具名腿实际执行"面：run 绿只证明跑过的都绿，这两条证明该跑的腿确实在
-jobs 里跑过——缺腿（不在列表）与 skipped（在列表但条件跳过）都算没跑，巡检
-计未定。取数由 ci-status 默认触发（`--no-chips` 仅在限额应急时跳过）。--slow-job
-（批486）从同一份 jobs 响应取最慢作业的耗时，把"流水线流畅度"变成每拍可见——
-platforms 的墙钟由最慢腿决定（ESP32 腿实测 18 分钟且 `cargo_cache=hit`，慢在
-`target=4.6G` 的编译量本身）。三组判据都住本模块，取数留在 ci-status.sh，
-作业级取数只在 rc=1 时触发（匿名限额只在红时花）。批534 补两处"卡法"信息：
-verdict 的未收口行注记 `status`（queued = 尚未分配 runner），slow-job 在未完成
-作业里单列仍在排队的个数——"等容量"与"编译慢"处置入口不同，不能同形显示。
---latest-head（批536）取某 workflow 最新一条 run 的 head：巡检逐条核对"本地头
-是否已在该 workflow 上留下 run"，取代"数本地头共有几条 run"的粗口径——索引按
-workflow 分别滞后时，后者会把半覆盖读成覆盖。批572 给未收口行补"已运行 Nm"
-（created_at 零额外请求）；卡点面（--stuck/--busy-job）按职责住 ci_busy.py；
-批575 作业面（红作业点名/分类/五芯片腿的纯判据）按职责住 ci_jobs.py，CLI 不动。
+判据核：runs 面住 ci_runs.py、作业面住 ci_jobs.py、卡点面住 ci_busy.py；
+本文件只留参数路由、响应装载与打印，口径不在此重复。
 """
 
-import datetime
 import json
 import sys
 
-# 作业级判据与共用常量按职责住 ci_jobs.py（批575，守 500 行硬线）；这里只做
-# runs 面与 CLI 分发。RED/CHIP_LEGS 反向 import 无环（ci_jobs 不依赖本模块）。
 from ci_jobs import (
     CHIP_LEGS,
     RED,
@@ -62,192 +18,16 @@ from ci_jobs import (
     red_job_ids,
     red_jobs,
 )
-
-
-def load_runs(path):
-    with open(path, encoding="utf-8") as f:
-        doc = json.load(f)
-    if "workflow_runs" not in doc:
-        raise ValueError(doc.get("message", "缺 workflow_runs"))
-    return doc["workflow_runs"]
-
-
-def latest_by_name(runs):
-    latest = {}
-    for run in runs:
-        name = run.get("name") or "?"
-        cur = latest.get(name)
-        if cur is None or (run.get("created_at") or "") > (cur.get("created_at") or ""):
-            latest[name] = run
-    return latest
-
-
-def mark(run):
-    if (run.get("status") or "?") != "completed":
-        return "RUNNING"
-    conc = run.get("conclusion")
-    if conc in RED:
-        return "RED"
-    if conc == "success":
-        return "OK"
-    return "CANCELLED"
-
-
-def pending_note(run):
-    """未收口 run 的状态注记（批534）：queued 点名 runner 未分配，其余非 in_progress
-    回显原词。为什么单列："还在跑"与"还没人接单"都是未定，但卡法不同——前者看
-    SLOW 的最慢腿，后者是 runner 容量，处置入口不同；只打 RUNNING 会让两者同形。
-    """
-    st = run.get("status") or "?"
-    if st in ("completed", "in_progress"):
-        return ""
-    if st == "queued":
-        return " （queued：尚未分配 runner）"
-    return f" （status={st}）"
-
-
-def run_age(run, now=None):
-    """run 创建至现在的整分钟数（批572）；created_at 缺失或坏格式返回 -1。
-
-    只给未收口行用：`RUNNING` 只说明"没结论"，读者还要知道"等了多久"——零额外
-    请求（created_at 已在 runs 响应里）。坏格式不猜，返回 -1 由调用方省略时长。
-    """
-    stamp = run.get("created_at") or ""
-    if not stamp:
-        return -1
-    if now is None:
-        now = datetime.datetime.now(datetime.timezone.utc)
-    try:
-        return int((now - _parse_utc(stamp)).total_seconds() // 60)
-    except ValueError:
-        return -1
-
-
-def verdict(runs, local, now=None):
-    latest = latest_by_name(runs)
-    lines, has_red, has_pending, same_head = [], 0, 0, 0
-    cancel_on_head = 0
-    for name in sorted(latest):
-        run = latest[name]
-        on_head = bool(local) and (run.get("head_sha") or "") == local
-        same_head += 1 if on_head else 0
-        pending = (run.get("status") or "?") != "completed"
-        has_pending |= 1 if pending else 0
-        has_red |= 1 if run.get("conclusion") in RED else 0
-        if on_head and mark(run) == "CANCELLED":
-            cancel_on_head = 1
-        note = pending_note(run)
-        if pending:
-            age = run_age(run, now)
-            if age >= 0:
-                note += f"，已运行 {age}m"
-        tag = "  <- 本地头" if on_head else ""
-        lines.append(
-            f"{mark(run):9} {name:12} conclusion={(run.get('conclusion') or '-'):12}"
-            f" head={(run.get('head_sha') or '')[:7]}{tag}{note}"
-        )
-    if local and same_head == 0:
-        lines.append(f"ci-status: 本地头 {local[:7]} 尚无 run（未推送、刚推送或全被 paths-ignore 跳过）")
-    if cancel_on_head:
-        lines.append("ci-status: 本地头最新一条被取消——取消不是结论，等后续推送补覆盖")
-    code = 1 if has_red else (
-        2 if has_pending or cancel_on_head or (bool(local) and same_head == 0) else 0
-    )
-    return lines, code
-
-
-def merge(paths):
-    """逐 workflow 响应合并（每个文件一条 runs JSON）；任一不可解析即拒。"""
-    runs = []
-    for path in paths:
-        try:
-            runs.extend(load_runs(path))
-        except Exception as e:
-            raise ValueError(f"{path}: {e}")
-    return runs
-
-
-def red_runs(runs):
-    """最新一条判红的 workflow → (run_id, name, head7)，作业级点名的取数清单。"""
-    out = []
-    for name, run in latest_by_name(runs).items():
-        if run.get("conclusion") in RED:
-            out.append((
-                str(run.get("id") or ""),
-                name,
-                (run.get("head_sha") or "")[:7],
-            ))
-    return sorted(out)
-
-
-def latest_head(name, runs):
-    """某 workflow 最新一条 run 的 head_sha（空串 = 没有该 workflow 的 run）。
-
-    用途（批536）：判断本地头是否已在该 workflow 上留下 run，还是仍停在上一头。
-    逐 workflow 取数而不是数"本地头共有几条 run"：索引按 workflow 分别滞后（实测
-    同一次推送里 hosts 已落本地头，gate/platforms/integration 仍停在旧头），总数
-    非零会把半覆盖读成覆盖。
-    """
-    run = latest_by_name(runs).get(name)
-    return (run.get("head_sha") or "") if run else ""
-
-
-def latest_status(name, runs):
-    """某 workflow 最新一条 run 的 status（空串 = 没有该 workflow 的 run）。
-
-    用途（批530）：刚起的 run 的 jobs 列表可能还是空的——逐腿配对会把五条腿全报
-    MISSING，"还没展开"被读成"腿没跑"。调用方据此把"未收口且零作业"与"真缺腿"
-    分开；收口后仍零作业属异常，照旧按缺腿计。参数序与 latest_head/latest_id 统一
-    （批550 顺手收口：三件同形）。
-    """
-    run = latest_by_name(runs).get(name)
-    return (run.get("status") or "") if run else ""
-
-
-def latest_id(name, runs):
-    """按 workflow 名取最新一条 run 的 id（空串 = 没找到）。"""
-    run = latest_by_name(runs).get(name)
-    return str(run.get("id") or "") if run else ""
-
-
-def slow_job(doc):
-    """jobs 响应 → (最慢作业名, 分钟, 未完成作业名列表, 其中仍在排队的个数)。
-
-    用途是把"流水线流畅度"变成每拍可见（批486）：platforms 的墙钟由最慢腿决定，
-    而最慢腿此前只在作业页面可见。ESP32 腿实测 18 分钟、注解 `cargo_cache=hit`
-    且 `target=4.6G`——慢在编译量本身而非缓存失效，故不缓存 target 树（4.6 GB
-    上传下载净亏）也不拆 job（每 job 重编依赖翻倍）。
-    第三项（批526 计数，批531 点名）是"这个值是否终值、还差谁"的信号：run 未收口
-    时最慢腿可能还在跑，半程读数会随腿陆续完成而抬升；把未完成作业名一并带回，
-    读者一眼知道卡在哪条腿，不必再翻作业页面。
-    第四项（批534）：未完成 ≠ 已在跑——`status=queued` 是 runner 还没分配（容量），
-    与"编译慢"是两种卡法，只看耗时无法区分，故把排队数单列。已收口但没有起止
-    时间的作业（skipped）不算未完成：它没有执行，不该出现在"还差谁"里。
-    """
-    best = ("", 0.0)
-    pending = []
-    queued = 0
-    for job in doc.get("jobs", []):
-        start, end = job.get("started_at"), job.get("completed_at")
-        if not start or not end:
-            if job.get("status") != "completed":
-                pending.append(job.get("name") or "?")
-                if job.get("status") == "queued":
-                    queued += 1
-            continue
-        try:
-            minutes = (_parse_utc(end) - _parse_utc(start)).total_seconds() / 60
-        except ValueError:
-            continue
-        if minutes > best[1]:
-            best = (job.get("name") or "", minutes)
-    return best[0], best[1], pending, queued
-
-
-def _parse_utc(text):
-    """GitHub 时间戳（`%Y-%m-%dT%H:%M:%SZ`）→ aware UTC datetime；坏格式抛 ValueError。"""
-    return datetime.datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(
-        tzinfo=datetime.timezone.utc)
+from ci_runs import (
+    load_runs,
+    verdict,
+    merge,
+    red_runs,
+    latest_head,
+    latest_status,
+    latest_id,
+    slow_job,
+)
 
 
 def _usage():

@@ -20,7 +20,7 @@ import json
 import sys
 from datetime import datetime, timezone
 
-from ci_verdict import latest_by_name, run_age
+from ci_runs import latest_by_name, run_age
 
 
 def stuck_runs(runs, min_age, now=None):
