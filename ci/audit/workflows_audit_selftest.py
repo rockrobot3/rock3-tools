@@ -6,8 +6,8 @@ workflows_audit_fixtures.py，本文件只组装断言与打印）；条数以�
 import pathlib
 
 from workflow_release import distro_problems
+from workflow_catalog import JOB_STEPS
 from workflow_rules import (
-    JOB_STEPS,
     audit,
     chip_problems,
     esp_image_problems,

@@ -5,7 +5,8 @@
 
 import pathlib
 
-from workflow_rules import MAX_JOBS, audit
+from workflow_catalog import MAX_JOBS
+from workflow_rules import audit
 
 
 def _write_good(wf):
