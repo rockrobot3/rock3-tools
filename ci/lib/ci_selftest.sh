@@ -247,6 +247,8 @@ self_test() {
   st_remote_cases
   st_push_cases
   st_jobs_cases "$d"
+  # 注解域（批588）：红作业 id 取数、注解根因选择与 RED-HINT 渲染。
+  st_ann_cases "$d"
   st_chips_cases "$d"
   st_rate_cases "$d"
   st_retry_cases "$d"

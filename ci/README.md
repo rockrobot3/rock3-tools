@@ -14,7 +14,7 @@
 |---|---|---|
 | 根 | 入口 | `check.sh`（规约门）、`ci-status.sh`（漂红巡检）、本文 |
 | `steps/` | `check.sh` 的步骤体，由入口显式 source | `<门号>.sh` |
-| `lib/` | 公共件与巡检专用件 | `skip.sh`、`cargo-artifact.sh`、`cargo-net.sh`、`fetch.sh`、`log-digest.sh`、`release-tag.sh`、`runtime-members.sh`、`esp-env.sh`；巡检十三件 `ci_verdict.py`（runs 面判据）/ `ci_jobs.py`（作业面判据：红作业/分类/五芯片腿，批575 拆分）/ `ci_sched.py`（周程）/ `ci_release.py`（发布面：标签触发 run 的结论，批571）/ `ci_busy.py`（卡点：未收口腿的时长与在跑步骤，批572）/ `ci_fetch.sh`（取数）/ `ci_status_notes.sh`（渲染族：作业级点名、五芯片覆盖与卡点渲染，批547/572）/ `ci_status_aux.sh`（辅助判据编排：卡点/周程/发布面与合流，批575 拆分）/ `ci_status_remote.sh`（远端面：推送状态与三远端一致性，批569 拆分）/ `ci_selftest.sh`（自检入口与通用件）/ `ci_selftest_cover.sh`（本地头覆盖域自检，批546 拆分）/ `ci_selftest_fetch.sh`（取数域自检，批564 拆分）/ `ci_selftest_stuck.sh`（卡点域自检，批572 拆分）；发布面齐套 `release-verify.sh`（总账）/ `release-verify.selftest.sh` / `release-verify.fixture.py`（见下文专节） |
+| `lib/` | 公共件与巡检专用件 | `skip.sh`、`cargo-artifact.sh`、`cargo-net.sh`、`fetch.sh`、`log-digest.sh`、`release-tag.sh`、`runtime-members.sh`、`esp-env.sh`；巡检十四件 `ci_verdict.py`（runs 面判据）/ `ci_jobs.py`（作业面判据：红作业/分类/五芯片腿/注解根因，批575/588）/ `ci_sched.py`（周程）/ `ci_release.py`（发布面：标签触发 run 的结论，批571）/ `ci_busy.py`（卡点：未收口腿的时长与在跑步骤，批572）/ `ci_fetch.sh`（取数）/ `ci_status_notes.sh`（渲染族：作业级点名、注解根因、五芯片覆盖与卡点渲染，批547/572/588）/ `ci_status_aux.sh`（辅助判据编排：卡点/周程/发布面与合流，批575 拆分）/ `ci_status_remote.sh`（远端面：推送状态与三远端一致性，批569 拆分）/ `ci_selftest.sh`（自检入口与通用件）/ `ci_selftest_cover.sh`（本地头覆盖域自检，批546 拆分）/ `ci_selftest_fetch.sh`（取数域自检，批564 拆分）/ `ci_selftest_stuck.sh`（卡点域自检，批572 拆分）/ `ci_selftest_ann.sh`（注解域自检，批588 拆分）；发布面齐套 `release-verify.sh`（总账）/ `release-verify.selftest.sh` / `release-verify.fixture.py`（见下文专节） |
 | `audit/` | 静态审计与自检（Python，同目录平铺 import） | 度量 `metrics*.py`；流水线 `workflows_audit*.py` / `workflow_*.py`（锚定数据 `workflow_catalog.py`，批582 下沉）；镜像面 `image_scope.py`；两轨对表 `two_track.py`；发布面 `release_sets*.py`（批584 拆分）；基线 `baselines_audit.py`；门清单 `gate_steps_audit.py`；锁内 I/O `lockio_audit.py`；unsafe `unsafe_audit.py`；仓面 `include_paths.py` / `path_scan.py` / `md_prose.py` / `commit_msg_audit.py`；依赖键 `cargo_deps.py`；稳态 `ci_steady.py` |
 | `baseline/` | 棘轮基线数据（只降不升） | `gate-*-baseline.txt`、`gate_steps.txt`、`metrics-baseline.json`、`unsafe-baseline.txt`、`commit-msg-allow.txt`（提交信息豁免清单，非数值基线） |
 | `platform/` | 工作流直调的平台腿、esp 专用门与自检 | `cross-*.sh`、`sim-*.sh`、`*-check.sh`、`matrix.sh`、`docs_gate_selftest.sh` 等 |
@@ -262,6 +262,14 @@ run 真红也退 1**（批570：周程判据此前只看活性，coverage 与 re
 （批544）：`RED-JOB`/`CHIPS` 的取数失败行带 `curl rc=N` 或 `json`——红时也能
 分清限流、网络与响应形状。
 
+**红作业注解根因（2026-12-02 批588）**：`RED-JOB` 只到"哪个 job/步骤失败"，
+具体错误行仍在 check-run 注解里（job 日志需鉴权，注解是唯一匿名读通道）。巡检对
+真红作业逐个取 `check-runs/{job_id}/annotations`（每 run 上限 3 个作业，取消作业
+不取），打印 `RED-HINT <workflow>（head）：job <名> 注解 <failure 原文>`；
+GitHub 自带的 `Process completed with exit code N` 不算根因——跳过它取最长的一条
+failure，多行压单行、截断 400 字符。取数失败打一行显形，**不反噬** `RED-JOB` 的
+分类与巡检退出码。稳态无红时不增请求。
+
 **五芯片具名腿覆盖（2026-12-01 批479）**：run 结论绿只证明"跑过的都绿"，不证明
 "该跑的都跑了"——腿被 `if:`、改名或矩阵裁剪静默跳过时，platforms 仍是 success，
 巡检与门禁一起读成绿。巡检取 platforms 最新一条 run 的 `jobs`（默认开，1 次请求；
@@ -374,6 +382,7 @@ buildroot 用 `log-digest`（`br-*`/`stage-build`/`ota-build`）与逐点 `::err
 |---|---|---|
 | 不知道哪条流水线红 | `ci-status.sh` 输出的 `OK / RUNNING / RED` 列表 | 巡检（匿名 runs 列表） |
 | 知道流水线、不知哪个 job/步骤 | `RED-JOB  <workflow>（head）：job <名> 红，失败步骤 <名>` | 巡检（`runs/{id}/jobs`） |
+| 知道 job、不知具体错误行 | `RED-HINT … job <名> 注解 <编译/断言原文>`（跳过通用退出行，多行压单行） | 巡检（`check-runs/{id}/annotations`） |
 | job 被取消 | `RED-JOB … 被取消（取消不是结论…）`；全是取消则打印"覆盖未发生"并 rc=2；**恢复面写在末行**（批517，批519 改派生）：手动 dispatch 点名的流水线（名单＝带 `workflow_dispatch` 的门禁腿，dispatch 不走 paths 过滤），或下一次触达其路径的推送——纯文档推送不会触发带 `paths-ignore` 的那几条（现为 integration/platforms/hosts） | 同上 |
 | 巡检自己取不到数 | `RATE  剩余 N/60` 或 `限额余量未知` | 窗口响应头（零额外请求） |
 | platforms 慢 | `SLOW  最慢腿 <名> N.N min`（run 未收口时带"另有 N 个作业未完成：<腿名…>"；有 queued 作业时再带"其中 N 个仍在排队"） | 同一份 jobs 响应 |

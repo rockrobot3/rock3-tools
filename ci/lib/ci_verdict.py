@@ -53,7 +53,15 @@ import sys
 
 # 作业级判据与共用常量按职责住 ci_jobs.py（批575，守 500 行硬线）；这里只做
 # runs 面与 CLI 分发。RED/CHIP_LEGS 反向 import 无环（ci_jobs 不依赖本模块）。
-from ci_jobs import CHIP_LEGS, RED, chip_legs, classify_jobs, red_jobs
+from ci_jobs import (
+    CHIP_LEGS,
+    RED,
+    ann_hint,
+    chip_legs,
+    classify_jobs,
+    red_job_ids,
+    red_jobs,
+)
 
 
 def load_runs(path):
@@ -246,7 +254,8 @@ def _usage():
     """用法（未知/缺参时打印，退出码 2 与判据的"未定"一致）。"""
     print(
         "用法: ci_verdict.py <runs.json> <本地头 sha|空> | --merge <runs.json>... "
-        "| --red-runs <runs.json> | --red-jobs <jobs.json> | --classify <jobs.json> "
+        "| --red-runs <runs.json> | --red-jobs <jobs.json> | --red-job-ids <jobs.json> "
+        "| --ann-hint <annotations.json> | --classify <jobs.json> "
         "| --chip-legs <jobs.json> | --slow-job <jobs.json> | --latest-id <workflow> <runs.json> "
         "| --latest-head <workflow> <runs.json> | --latest-status <workflow> <runs.json>",
         file=sys.stderr,
@@ -306,6 +315,29 @@ def _cmd_red_jobs(path):
         return 2
     for name, steps, conc in jobs:
         print(f"{name}\x1f{','.join(steps)}\x1f{conc}")
+    return 0
+
+
+def _cmd_red_job_ids(path):
+    """真红作业的（名, id）清单：注解根因取数的输入（cancelled 不在内）。"""
+    ids = _jobs(path, red_job_ids)
+    if ids is None:
+        return 2
+    for name, jid in ids:
+        print(f"{name}\t{jid}")
+    return 0
+
+
+def _cmd_ann_hint(path):
+    """首条 failure 注解的单行摘要（无 failure 输出空行，退出码仍 0）。"""
+    try:
+        with open(path, encoding="utf-8") as f:
+            hint = ann_hint(json.load(f))
+    except Exception as e:
+        print(f"ci-status: 注解响应不可解析（{e}）", file=sys.stderr)
+        return 2
+    if hint:
+        print(hint)
     return 0
 
 
@@ -382,6 +414,8 @@ _LATEST_FNS = {
 _ONE_ARG = {
     "--red-runs": _cmd_red_runs,
     "--red-jobs": _cmd_red_jobs,
+    "--red-job-ids": _cmd_red_job_ids,
+    "--ann-hint": _cmd_ann_hint,
     "--classify": _cmd_classify,
     "--chip-legs": _cmd_chip_legs,
     "--slow-job": _cmd_slow_job,

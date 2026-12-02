@@ -107,6 +107,8 @@ done
 . "$ci_dir/lib/ci_selftest_fetch.sh"
 # 卡点域自检（批572 按判据拆分）：未收口腿的时长与卡点渲染。
 . "$ci_dir/lib/ci_selftest_stuck.sh"
+# 注解域自检（批588 按判据拆分）：红作业 id、注解根因选择与渲染。
+. "$ci_dir/lib/ci_selftest_ann.sh"
 # 辅助判据编排（批575 按职责拆分，守 500 行硬线）：卡点/周程/发布面三面的调用
 # 与合流；函数体依赖上面的全局，调用时才解析。
 . "$ci_dir/lib/ci_status_aux.sh"

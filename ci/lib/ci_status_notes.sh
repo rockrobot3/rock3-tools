@@ -42,6 +42,34 @@ red_jobs_render() { # <workflow> <head7> <jobs.json>
   done <<<"$out"
 }
 
+# 红作业注解根因（批588）：job 日志需鉴权，check-run 注解是唯一匿名读通道。
+# 只对真红作业取（取消作业的语义已在 RED-JOB 行说清，不再多烧限额）；每个 run
+# 上限 3 个作业；取数失败打一行显形，但不改 red_jobs_note 的 rj_fail/rj_undet
+# 判据——注解是诊断辅助，不是结论来源。
+ann_hint_render() { # <workflow> <head7> <jobs.json>
+  local rname=$1 rhead=$2 jf=$3 n=0 max=3 jname jid af hint
+  while IFS=$'\t' read -r jname jid; do
+    [ -n "$jid" ] || continue
+    if [ "$n" -ge "$max" ]; then
+      printf 'RED-HINT %s（head %s）：红作业超过 %s 个，注解只取前 %s 个\n' \
+        "$rname" "$rhead" "$max" "$max"
+      break
+    fi
+    af="$tmpd/ann-$jid.json"
+    if ! fetch_json_soft \
+      "https://api.github.com/repos/${repo}/check-runs/${jid}/annotations" "$af"; then
+      printf 'RED-HINT %s（head %s）：job %s 注解取数失败（%s）\n' \
+        "$rname" "$rhead" "$jname" "${rr3_fetch_err:-未知}"
+      n=$((n + 1))
+      continue
+    fi
+    hint="$(python3 "$verdict_py" --ann-hint "$af" 2>/dev/null)"
+    [ -n "$hint" ] && printf 'RED-HINT %s（head %s）：job %s 注解 %s\n' \
+      "$rname" "$rhead" "$jname" "$hint"
+    n=$((n + 1))
+  done < <(python3 "$verdict_py" --red-job-ids "$jf" 2>/dev/null)
+}
+
 # 红时作业级点名（批440）：workflow 结论只说"这条腿红了"，作业/步骤名才能直接
 # 定位。作业列表匿名可读（job 日志需鉴权，本脚本不碰），只在 rc=1 时取数；
 # 渲染住 red_jobs_render（自检可直接喂夹具，不必触网）。
@@ -60,6 +88,7 @@ red_jobs_note() { # <merged.json>
       continue
     fi
     red_jobs_render "$rname" "$rhead" "$jf"
+    ann_hint_render "$rname" "$rhead" "$jf"
     # 分类（批471）：区分"有真失败作业"与"只有取消"——后者覆盖未发生，不能算红。
     python3 "$verdict_py" --classify "$jf" >/dev/null 2>&1
     case $? in
