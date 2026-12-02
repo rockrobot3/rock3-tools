@@ -49,6 +49,15 @@ st_verdict_cases() { # <夹具目录>
     printf 'FAIL  self-test/合并后跨workflow仍判红（--merge 失败）\n'
     st_fail=1
   fi
+  # 分支过滤（批608）：全局列表混入其他分支，客户端过滤后 gate 最新头应回到本分支。
+  printf '{"workflow_runs":[{"name":"gate","status":"completed","conclusion":"success","head_sha":"%s","head_branch":"dev/hubs-01","created_at":"2026-01-02T00:00:00Z"},{"name":"gate","status":"completed","conclusion":"failure","head_sha":"000000000000","head_branch":"main","created_at":"2026-01-03T00:00:00Z"}]}' \
+    "$st_head" >"$d/mixed-branch.json"
+  if python3 "$verdict_py" --filter-branch "$d/mixed-branch.json" dev/hubs-01 >"$d/filtered.json" 2>/dev/null; then
+    st_latest_head 分支过滤只留本分支 gate "$st_head" "$d/filtered.json"
+  else
+    printf 'FAIL  self-test/分支过滤只留本分支（--filter-branch 失败）\n'
+    st_fail=1
+  fi
   # 清单自洽（批400）：WORKFLOWS 是取数面，漏列某条流水线即对它静默失明。
   # 以仓内 .github/workflows/*.yml 为真值做集合相等（多列/漏列都红，fail-closed）。
   st_list_check

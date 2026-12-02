@@ -219,6 +219,12 @@ if [ "$head_age" -lt 1800 ] && [ "$gaps_rc" -ne 0 ] && [ "$head_state" != ahead 
   else
     printf 'RETRY  本地头 %s 覆盖不全（缺 %s；提交 %s 分钟前），按 workflow 逐条复核\n' \
       "${qlocal:0:7}" "${rr3_gaps# }" "$((head_age / 60))"
+    # 分支索引滞后兜底（批608）：`?branch=` 与 workflow+branch 端点实测滞后
+    # 30min+，无过滤全局列表一次请求即可见本地头；先并进复核集，逐 workflow
+    # 保留为兜底（全局 per_page=100 之外的极端窗口才需要）。
+    fetch_global_runs "$tmpd/global-retry.json" "$branch" \
+      || printf 'RETRY  全局复核取数失败（沿用窗口结果，原因见上）\n' >&2
+    [ -s "$tmpd/global-retry.json" ] && files+=("$tmpd/global-retry.json")
     for name in $PER_PUSH_WORKFLOWS; do
       f="$tmpd/retry-${name}.json"
       fetch_json \

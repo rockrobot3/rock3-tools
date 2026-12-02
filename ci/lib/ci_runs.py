@@ -122,6 +122,17 @@ def merge(paths):
     return runs
 
 
+def filter_branch(runs, branch):
+    """只留 `head_branch == branch` 的 run（批608）。
+
+    为什么需要客户端过滤：GitHub 的 `runs?branch=` 与 `workflow/runs?branch=`
+    索引实测比无过滤全局列表滞后 30min+，刚推送的头会被误报"尚无 run"；全局
+    列表一次请求即可见新 run，按 head_branch 过滤后才进判据。缺 head_branch
+    的 run（标签/外部触发）不属本分支巡检面，一并滤掉。
+    """
+    return [r for r in runs if r.get("head_branch") == branch]
+
+
 def red_runs(runs):
     """最新一条判红的 workflow → (run_id, name, head7)，作业级点名的取数清单。"""
     out = []

@@ -22,6 +22,7 @@ from ci_runs import (
     load_runs,
     verdict,
     merge,
+    filter_branch,
     red_runs,
     latest_head,
     latest_status,
@@ -37,7 +38,8 @@ def _usage():
         "| --red-runs <runs.json> | --red-jobs <jobs.json> | --red-job-ids <jobs.json> "
         "| --ann-hint <annotations.json> | --classify <jobs.json> "
         "| --chip-legs <jobs.json> | --slow-job <jobs.json> | --latest-id <workflow> <runs.json> "
-        "| --latest-head <workflow> <runs.json> | --latest-status <workflow> <runs.json>",
+        "| --latest-head <workflow> <runs.json> | --latest-status <workflow> <runs.json> "
+        "| --filter-branch <runs.json> <branch>",
         file=sys.stderr,
     )
     return 2
@@ -175,6 +177,15 @@ def _cmd_latest(fn, name, path):
     return 0
 
 
+def _cmd_filter_branch(path, branch):
+    """全局 runs 按分支过滤（批608）：分支索引滞后时的客户端兜底，输出 runs 形状。"""
+    runs = _runs(path)
+    if runs is None:
+        return 2
+    print(json.dumps({"workflow_runs": filter_branch(runs, branch)}, ensure_ascii=False))
+    return 0
+
+
 def _cmd_verdict(path, local):
     """默认面：各 workflow 最新一条的结论行 + 退出码（0 绿 / 1 红 / 2 未定）。"""
     runs = _runs(path)
@@ -207,6 +218,8 @@ def main():
     cmd, args = (sys.argv[1], sys.argv[2:]) if len(sys.argv) > 1 else ("", [])
     if cmd == "--merge" and args:
         return _cmd_merge(args)
+    if cmd == "--filter-branch" and len(args) == 2:
+        return _cmd_filter_branch(args[0], args[1])
     if cmd in _ONE_ARG and len(args) == 1:
         return _ONE_ARG[cmd](args[0])
     if cmd in _LATEST_FNS and len(args) == 2:

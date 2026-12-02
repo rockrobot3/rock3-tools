@@ -64,6 +64,17 @@ fetch_json() { # <url> <out> <标签> [响应头文件]
   esac
 }
 
+# 全局 runs 复核取数（批608）：`runs?branch=` 索引实测滞后 30min+，刚推送的头
+# 会被误报"尚无 run"；无 branch 的全局列表一次请求即可见新 run，按 head_branch
+# 客户端过滤后与窗口响应合并。失败按 fetch_json 的纪律（限流/网络即退 2）。
+fetch_global_runs() { # <out> <branch>
+  local raw="$1.raw"
+  fetch_json \
+    "https://api.github.com/repos/${repo}/actions/runs?per_page=100" \
+    "$raw" "全局复核"
+  python3 "$verdict_py" --filter-branch "$raw" "$2" >"$1" || return 1
+}
+
 # 限额余量（批484）：匿名 60 次/小时，打满时巡检只能报"未定"，但说不清是网络还是
 # 限额。余量就在同一次响应的 x-ratelimit-remaining 头里——落盘解析，零额外请求。
 # 接近限额时再读 x-ratelimit-reset（批560）：重置时刻是响应头真值，比"下个整点"
