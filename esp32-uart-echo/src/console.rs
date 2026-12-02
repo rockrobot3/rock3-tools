@@ -37,7 +37,7 @@ pub(crate) fn logk(u: &mut UartTx<'_, Blocking>, args: core::fmt::Arguments) {
 }
 
 /// hex 小写显示（dump 行与对拍脚本都吃小写 hex）
-pub(crate) struct Hex<'a>(&'a [u8]);
+pub(crate) struct Hex<'a>(pub(crate) &'a [u8]);
 
 impl core::fmt::Display for Hex<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
