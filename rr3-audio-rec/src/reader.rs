@@ -24,7 +24,8 @@ use crate::state::WatchState;
 /// 静默检测与重连同线程闭环（证据面在读侧）：见过数据后连续
 /// [`RESYNC_ZERO_BAIL`] 次零读（1.6s 连续静默 = 宿主侧 USB RX 冻结实锤形状）
 /// → 就地重开口 + 握手（[`reader_reconnect`]，[HANDSHAKE_TRIES] 次），武装旗
-/// 骑行期解武装（看门狗不计停滞）。停流旗置位即发 AUDIO OFF 收兵（收兵语义
+/// 骑行期解武装（看门狗不计停滞）；读失败/挂断（`Err`，批620 的 BrokenPipe）
+/// 不等静默阈值，直接按同一路径重连。停流旗置位即发 AUDIO OFF 收兵（收兵语义
 /// 与旧版同序：先停板面流，写线程排空由主线程收口）。
 pub(crate) fn reader_run(
     mut conn: Rr3UartConn,
@@ -51,7 +52,7 @@ pub(crate) fn reader_run(
                     return; // 解码面已亡（主线程先退），主线程/看门狗收口
                 }
             }
-            _ => rr3_reader_gap(
+            Ok(_) => rr3_reader_gap(
                 &mut conn,
                 &mut seen_data,
                 &mut zeros,
@@ -60,6 +61,15 @@ pub(crate) fn reader_run(
                 &watch,
                 &out_path,
             ),
+            Err(e) => {
+                // 读失败/挂断（批620：挂断是 BrokenPipe，不再是 Ok(0)）：零读计数
+                // 在"没见过数据"时不累加、挂断下 poll 又立即返回，会把重连拖到
+                // 看门狗死线；读失败直接按第 ③ 级重连，不吞进静默分支。
+                eprintln!("[rec] 读失败: {e} → 重连");
+                rr3_gap_reconnect(&mut conn, &device, baud, &watch, &out_path);
+                seen_data = false;
+                zeros = 0;
+            }
         }
     }
 }
