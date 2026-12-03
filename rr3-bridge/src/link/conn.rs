@@ -37,6 +37,10 @@ const UDS_WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 /// UDS 连接最短存活窗：短于此视为"接了就关"的异常对端，重连走退避。
 /// 没有这道窗，rrd 反复 accept-close 时桥会以微秒级空转重连打满 CPU 与日志。
 const UDS_MIN_DWELL: Duration = Duration::from_secs(1);
+/// UART 链路最短存活窗：短于此视为"设备在位但恒挂断"（拔线后节点未消失、
+/// pty/虚拟串口对端已走），重开走退避。没有这道窗，`run` 会以"开设备→起
+/// 双向线程→UartDead"的速度热自旋（批667：连接侧 2s 内可被接受数十次）。
+const LINK_MIN_DWELL: Duration = Duration::from_secs(1);
 /// UART 下行写窗口（毫秒；与 [`UDS_WRITE_TIMEOUT`] 同值 5s）：板停读且内核发送
 /// 队列满时，缺省阻塞写会把下行线程永久挂死——`UartDead` 报不出去，桥成僵尸只能
 /// 人工重启（与 UDS 侧写窗口同一事故面）。置档后写超时即报 `UartDead`，主线程
@@ -100,11 +104,34 @@ pub fn run(cfg: BridgeConfig, shutdown: Arc<AtomicBool>) -> u8 {
         cfg.baud,
         cfg.socket.display()
     ));
+    let mut dwell = Backoff::new();
     loop {
+        let t0 = Instant::now();
         if rr3_bridge_link(&cfg, &shutdown) {
             return shutdown_exit();
         }
+        if !rr3_link_dwell(&mut dwell, t0.elapsed(), &shutdown) {
+            return shutdown_exit();
+        }
     }
+}
+
+/// 链路断链后的重开节奏：存活不足 [`LINK_MIN_DWELL`] 的链路视为"设备在位但
+/// 恒挂断"，按 [`Backoff`] 退避（与 UDS 短命连接同一纪律）；活过窗口视为正常
+/// 断链，立即重开并复位退避。返回 false = 等待期收到关停。
+fn rr3_link_dwell(dwell: &mut Backoff, lived: Duration, shutdown: &AtomicBool) -> bool {
+    if lived >= LINK_MIN_DWELL {
+        dwell.reset();
+        return !shutdown.load(Ordering::SeqCst);
+    }
+    let wait = dwell.next();
+    log(&format!(
+        "uart 链路仅存活 {}ms（<{}s），{}s 后重开（防设备在位恒挂断的空转）",
+        lived.as_millis(),
+        LINK_MIN_DWELL.as_secs(),
+        wait.as_secs()
+    ));
+    sleep_sliced(wait, shutdown)
 }
 
 /// 一轮链路（`true` = 关停收兵）：UART 开口 → 记上线 → 跑到断链或关停。

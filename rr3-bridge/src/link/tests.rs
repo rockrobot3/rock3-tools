@@ -351,22 +351,65 @@ fn uart_hangup_closes_uds() {
     let mut conn = accept_timeout(&lis);
     settle();
     drop(master); // 拔线：slave 侧 poll 报挂断，read 归零 → BrokenPipe → UartDead
-    conn.set_read_timeout(Some(Duration::from_secs(10)))
-        .expect("设读超时失败");
+    assert!(
+        wait_eof(&mut conn, Duration::from_secs(10)),
+        "10s 内 UDS 未关闭：旧写手仍攥着连接（UartDead 收口不全）"
+    );
+    shutdown.store(true, Ordering::SeqCst);
+}
+
+/// 等连接侧 EOF（窗口内见 EOF 返回 true）。
+fn wait_eof(conn: &mut UnixStream, limit: Duration) -> bool {
+    conn.set_read_timeout(Some(limit)).expect("设读超时失败");
     let mut one = [0u8; 1];
-    let closed = loop {
+    loop {
         match conn.read(&mut one) {
-            Ok(0) => break true,
+            Ok(0) => return true,
             Ok(_) => continue,
             Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
-                break false
+                return false
             }
-            Err(_) => break true,
+            Err(_) => return true,
         }
-    };
+    }
+}
+
+/// 短命链路退避（批667）：pty master 关闭后设备节点仍在位（slave 保活），
+/// 桥若立即重开会形成"开设备→起双向线程→UartDead"的热自旋。断链后 2s
+/// 窗口内新 UDS 接受次数必须 ≤2（1s 退避只放行一次重连）。
+#[test]
+fn uart_hangup_backoff() {
+    watchdog();
+    let (master, _keep, dev) = pty_with_path();
+    let sock = sock_path("uback");
+    let _ = std::fs::remove_file(&sock);
+    let lis = std::os::unix::net::UnixListener::bind(&sock).expect("bind 失败");
+    let shutdown = spawn_link(dev, sock.clone());
+    let mut conn = accept_timeout(&lis);
+    settle();
+    drop(master);
     assert!(
-        closed,
-        "10s 内 UDS 未关闭：旧写手仍攥着连接（UartDead 收口不全）"
+        wait_eof(&mut conn, Duration::from_secs(10)),
+        "断链未显形（前置收口面）"
+    );
+    lis.set_nonblocking(true).expect("设非阻塞失败");
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut accepted = 0u32;
+    while Instant::now() < deadline {
+        match lis.accept() {
+            Ok((s, _)) => {
+                accepted += 1;
+                drop(s);
+            }
+            Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(e) => panic!("accept 失败: {e}"),
+        }
+    }
+    assert!(
+        accepted <= 2,
+        "2s 内重连 {accepted} 次：短命链路未退避（热自旋）"
     );
     shutdown.store(true, Ordering::SeqCst);
 }
