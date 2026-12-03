@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //! 主流程与节拍：注册握手、心跳 N 拍、时序对表与看门狗。
+//!
+//! **阻塞面裁定（批656 审计）**：本件写（注册/心跳应答）与读（收帧）都可能是
+//! 无界阻塞。这里刻意**不设 per-write 预算**——一次性对拍器的策略是全程看门狗：
+//! 阻塞应在预算到点时显形为环境性失败 exit 2，而不是被判据面误记成 FAIL=1。
+//! 唯一上界就是 [`rr3_watchdog`]；它必须先于任何阻塞 I/O 启动，顺序由
+//! [`Rr3Watchdog`] 令牌在类型面钉死。
 
 use std::thread;
 use std::time::{Duration, Instant};
@@ -16,10 +22,15 @@ use crate::{
     HEARTBEAT_STALL_FAIL_MS, WATCHDOG_BASE_SECS, WATCHDOG_PER_BEAT_MS,
 };
 
-/// 全程看门狗：到点 exit 2（环境性失败），预算随拍数放宽。
-pub(super) fn rr3_watchdog(t0: Instant, beats: usize) {
+/// 看门狗令牌：`rr3_open` 凭令牌调用，把"看门狗先于任何阻塞 I/O 启动"钉进
+/// 类型面。若未来把 spawn 挪到 open 之后，`main` 这里直接编译不过。
+pub(super) struct Rr3Watchdog(());
+
+/// 全程看门狗：到点 exit 2（环境性失败），预算随拍数放宽；返回启动凭证。
+pub(super) fn rr3_watchdog(t0: Instant, beats: usize) -> Rr3Watchdog {
     let wd_budget = rr3_wd_budget(beats);
     thread::spawn(move || rr3_wd_loop(t0, wd_budget));
+    Rr3Watchdog(())
 }
 
 /// 看门狗循环体：每 200ms 查一次死线，到点 exit 2（环境性失败）。
@@ -38,8 +49,9 @@ fn rr3_wd_budget(beats: usize) -> Duration {
     Duration::from_secs(WATCHDOG_BASE_SECS + beats as u64 * WATCHDOG_PER_BEAT_MS / 1000)
 }
 
-/// 打开串口：打不开 = 环境性失败（exit 2，与判据 FAIL=1 分开）。
-pub(super) fn rr3_open(device: &str) -> Rr3UartConn {
+/// 打开串口：打不开 = 环境性失败（exit 2，与判据 FAIL=1 分开）。凭看门狗令牌
+/// 调用——顺序即上界（见 [`Rr3Watchdog`]）。
+pub(super) fn rr3_open(device: &str, _wd: &Rr3Watchdog) -> Rr3UartConn {
     match Rr3UartConn::open_with_baud(std::path::Path::new(device), RR3_UART_BAUD_DEFAULT) {
         Ok(c) => c,
         Err(e) => {

@@ -52,10 +52,10 @@ fn main() {
     let t0_unix = rr3_now_unix();
     let args: Vec<String> = env::args().collect();
     let (device, beats, evidence_path) = rr3_args(&args);
-    rr3_watchdog(t0, beats);
+    let wd = rr3_watchdog(t0, beats);
     let now_ns = || t0.elapsed().as_nanos() as u64;
     let mut fail = 0u32;
-    let mut conn = rr3_open(&device);
+    let mut conn = rr3_open(&device, &wd);
 
     let (reg_fail, hb_ms) = rr3_register_checks(&mut conn, &now_ns);
     fail += reg_fail;
