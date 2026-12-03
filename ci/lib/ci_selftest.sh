@@ -27,12 +27,20 @@ st_verdict_cases() { # <夹具目录>
   printf '{"workflow_runs":[{"name":"gate","status":"completed","conclusion":"success","head_sha":"%s","created_at":"2026-01-02T00:00:00Z"},{"name":"platforms","status":"completed","conclusion":"cancelled","head_sha":"000000000000","created_at":"2026-01-01T00:00:00Z"}]}' \
     "$st_head" >"$d/cancel-old.json"
   printf '{"workflow_runs":[{"name":"gate","status":"completed","conclusion":"success","head_sha":"000000000000","created_at":"2026-01-02T00:00:00Z"}]}' >"$d/no-head.json"
+  # 同秒并列（批626）：created_at 只到秒，先绿后红同秒时必须按 run id 取新——
+  # 否则巡检把红读成绿（列表顺序不保证）。反向再钉一次：先红后绿不得冤枉。
+  printf '{"workflow_runs":[{"name":"gate","id":100,"status":"completed","conclusion":"success","head_sha":"%s","created_at":"2026-01-02T00:00:00Z"},{"name":"gate","id":101,"status":"completed","conclusion":"failure","head_sha":"%s","created_at":"2026-01-02T00:00:00Z"}]}' \
+    "$st_head" "$st_head" >"$d/same-second-red.json"
+  printf '{"workflow_runs":[{"name":"gate","id":102,"status":"completed","conclusion":"failure","head_sha":"%s","created_at":"2026-01-02T00:00:00Z"},{"name":"gate","id":103,"status":"completed","conclusion":"success","head_sha":"%s","created_at":"2026-01-02T00:00:00Z"}]}' \
+    "$st_head" "$st_head" >"$d/same-second-ok.json"
   st_case 全绿过 0 "$d/green.json"
   st_case 旧头仍在跑报未定 2 "$d/old-pending.json"
   st_case 任一红 1 "$d/red.json"
   st_case 本地头被取消报未定 2 "$d/cancel-head.json"
   st_case 旧头取消不误报 0 "$d/cancel-old.json"
   st_case 本地头无run报未定 2 "$d/no-head.json"
+  st_case 同秒先绿后红按id判红 1 "$d/same-second-red.json"
+  st_case 同秒先红后绿按id判绿 0 "$d/same-second-ok.json"
   st_latest_head 最新run头可读 platforms "$st_head" "$d/green.json"
   st_latest_head 无该workflow回空 buildroot "" "$d/green.json"
   st_status 最新状态完成 platforms completed "$d/green.json"

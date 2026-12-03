@@ -27,12 +27,23 @@ def load_runs(path):
     return doc["workflow_runs"]
 
 
+def _run_order(run):
+    """同 workflow 内的新旧序：`created_at` 优先，秒级并列时用 run id 决胜（批626）。
+
+    GitHub 的 `created_at` 只到秒：同一秒内的两次运行（快速连推/推送与手动触发
+    撞车）靠列表顺序碰运气——先绿后红同秒时会把红读成绿。run id 单调递增，
+    是同秒并列时可靠的决胜键；缺 id 的夹具按 0 处理，不与真实 id 争先后。
+    """
+    rid = run.get("id")
+    return (run.get("created_at") or "", rid if isinstance(rid, int) else 0)
+
+
 def latest_by_name(runs):
     latest = {}
     for run in runs:
         name = run.get("name") or "?"
         cur = latest.get(name)
-        if cur is None or (run.get("created_at") or "") > (cur.get("created_at") or ""):
+        if cur is None or _run_order(run) > _run_order(cur):
             latest[name] = run
     return latest
 
