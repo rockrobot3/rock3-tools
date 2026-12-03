@@ -389,6 +389,23 @@ rr3_step_17
 step "⑱ 两轨启动参数对表（S99rrd ↔ rrd.service）"
 rr3_step_18
 
+# ⑲ 流水线结构审计（2026-12-03 批646）：CI gate `scripts` 的两步（自检 + 结构
+# 审计：并发组 / job 超时 / action 版本矩阵 / 权限与失败显形 / 五芯片矩阵腿 /
+# 发布面 / 制品托管）此前只在 CI 跑——本地改 workflow 时 check.sh 全绿、推送后
+# 才红，治理面本地与 CI 不同源。判据与 CI 逐字同源（同一脚本、同两步，不抄规则）；
+# python3 缺位按 SKIP 明说（同 ⑮ 纪律）。
+printf '\n=== ⑲ 流水线结构审计（自检 + 结构：并发组/超时/action 矩阵/五芯片/发布面） ===\n'
+if command -v python3 >/dev/null 2>&1; then
+  if ! python3 tools/ci/audit/workflows_audit.py --self-test; then
+    fail=1
+  fi
+  if ! python3 tools/ci/audit/workflows_audit.py; then
+    fail=1
+  fi
+else
+  printf 'SKIP  ⑲ python3 缺位——流水线结构审计不执行（CI runner 自带 python3）\n'
+fi
+
 printf '\n=== 汇总 ===\n'
 if [ "$fail" -eq 0 ]; then
   echo "所有规约检查通过"
