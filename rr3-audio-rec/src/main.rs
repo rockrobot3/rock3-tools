@@ -15,6 +15,7 @@
 //! 1 开口握手或磁盘失败 / 2 参数错 / 3 看门狗停滞 / 4 重连失败（1/3/4 先补恢复头）。
 
 mod args;
+mod conn;
 mod decode;
 mod event;
 mod exit;

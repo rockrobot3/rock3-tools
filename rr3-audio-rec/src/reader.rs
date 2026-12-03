@@ -12,6 +12,7 @@ use rr_ipc::audio_session::{
 };
 use rr_ipc::Rr3UartConn;
 
+use crate::conn::rr3_open_budgeted;
 use crate::exit::bail_with_recovery;
 use crate::state::WatchState;
 
@@ -41,6 +42,8 @@ pub(crate) fn reader_run(
     let mut zeros = 0u32;
     loop {
         if stop.load(Ordering::Acquire) {
+            // 收兵 OFF 带写预算（crate::conn）：板死/发送队列满时 ≤1s 显形返回，
+            // 主线程的 join 不被这一手拖死。
             let _ = conn.write_all(b"AUDIO OFF\n");
             return;
         }
@@ -132,7 +135,7 @@ fn reader_reconnect(conn: &mut Rr3UartConn, device: &str, baud: u32) -> bool {
             );
             std::thread::sleep(HANDSHAKE_RETRY_PAUSE);
         }
-        match Rr3UartConn::open_with_baud(std::path::Path::new(device), baud) {
+        match rr3_open_budgeted(device, baud) {
             Ok(c) => *conn = c, // 赋值即 drop 旧 conn（close 旧 fd）
             Err(e) => {
                 eprintln!("[rec] 重连开口失败（第 {attempt} 次）: {e}");
@@ -145,7 +148,8 @@ fn reader_reconnect(conn: &mut Rr3UartConn, device: &str, baud: u32) -> bool {
             Err(e) => {
                 eprintln!("[rec] 重连握手失败（第 {attempt} 次）: {e}");
                 hs_err = Some(e);
-                // 尽力停板面流（下一轮重开还会再发防御 OFF；板死则无效）
+                // 尽力停板面流（下一轮重开还会再发防御 OFF；板死则无效）。
+                // 写预算见 crate::conn：板停读时这一手 1s 内显形，不拖死重连。
                 let _ = conn.write_all(b"AUDIO OFF\n");
             }
         }

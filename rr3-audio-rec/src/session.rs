@@ -8,6 +8,7 @@ use std::sync::{mpsc, Arc};
 use rr_ipc::audio_session::handshake;
 use rr_ipc::Rr3UartConn;
 
+use crate::conn::rr3_open_budgeted;
 use crate::decode::DecodeState;
 use crate::reader::reader_run;
 use crate::state::WatchState;
@@ -27,9 +28,10 @@ pub(crate) fn open_handshake(device: &str, baud: u32) -> Rr3UartConn {
     conn
 }
 
-/// 首次开口（失败即退 1，文案与旧版逐字一致）。
+/// 首次开口（失败即退 1，文案与旧版逐字一致）。开口与写预算同走
+/// [`rr3_open_budgeted`] 单点（首连/重连纪律一致）。
 fn rr3_open_uart(device: &str, baud: u32) -> Rr3UartConn {
-    Rr3UartConn::open_with_baud(std::path::Path::new(device), baud).unwrap_or_else(|e| {
+    rr3_open_budgeted(device, baud).unwrap_or_else(|e| {
         eprintln!("rr3-audio-rec: 开口失败 {device}: {e}");
         std::process::exit(1)
     })
