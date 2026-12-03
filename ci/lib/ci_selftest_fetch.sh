@@ -48,6 +48,30 @@ st_json_shape_cases() { # <夹具目录>
   fi
 }
 
+# 窗口验形（批664）：可解析且含 workflow_runs 才放行，stdout 给存在的工作流名
+# （去重排序）；错误体拒收退 2。原为 ci-status.sh 内联段，抽取后首次可直测。
+st_window_ok_cases() { # <夹具目录>
+  local d=$1 out rc=0
+  printf '{"workflow_runs":[{"name":"platforms"},{"name":"gate"},{"name":"gate"}]}' \
+    >"$d/win-ok.json"
+  printf '{"message":"API rate limit exceeded"}' >"$d/win-bad.json"
+  out=$(rr3_window_ok "$d/win-ok.json") || rc=$?
+  if [ "$rc" -eq 0 ] && [ "$out" = "gate platforms" ]; then
+    printf 'PASS  self-test/窗口验形放行并给工作流名\n'
+  else
+    printf 'FAIL  self-test/窗口验形放行并给工作流名（rc=%s 输出 "%s"）\n' "$rc" "$out"
+    st_fail=1
+  fi
+  rc=0
+  out=$(rr3_window_ok "$d/win-bad.json" 2>/dev/null) || rc=$?
+  if [ "$rc" -eq 2 ] && [ -z "$out" ]; then
+    printf 'PASS  self-test/窗口错误体拒收\n'
+  else
+    printf 'FAIL  self-test/窗口错误体拒收（rc=%s 输出 "%s"）\n' "$rc" "$out"
+    st_fail=1
+  fi
+}
+
 # 软取数失败原因（批544）：假 curl 退 23，rr3_fetch_err 必须带 curl rc；调用方
 # 把它带进 RED-JOB/CHIPS 行，红时也能分清限流、网络与响应形状。
 st_fetch_soft_cases() { # <夹具目录>

@@ -177,46 +177,29 @@ if ! tmpd=$(mktemp -d "${TMPDIR:-/tmp}/rr3-ci-runs.XXXXXX"); then
   exit 2
 fi
 trap rr3_on_exit EXIT INT TERM
-window="$tmpd/window.json"
+# 取证模式入口（批664）：--head 早退，只回答该头；正常流程不再需要逐段判模式。
 if [ -n "$head_override" ]; then
-  # 取证模式按头直查（批661）：历史头会滑出分支的最近 20 条窗口，按 branch 取数
-  # 等于"拿今天的绿回答昨天的红"。head_sha 查询一次取该头全部 run。
-  fetch_json "https://api.github.com/repos/${repo}/actions/runs?head_sha=${qlocal}&per_page=50" \
-    "$window" window "$tmpd/window.hdr"
-else
-  fetch_json "https://api.github.com/repos/${repo}/actions/runs?branch=${enc}&per_page=20" \
-    "$window" window "$tmpd/window.hdr"
+  rr3_audit_exit
 fi
+window="$tmpd/window.json"
+fetch_json "https://api.github.com/repos/${repo}/actions/runs?branch=${enc}&per_page=20" \
+  "$window" window "$tmpd/window.hdr"
 files=("$window")
 # 窗口响应必须先验形（鉴权/限流/半包都会给出可解析但缺 workflow_runs 的 JSON）：
 # 解析失败按"未定"退出，不把空集当成"各流水线都绿"。
-if ! present=$(python3 - "$window" <<'PY'
-import json, sys
-try:
-    with open(sys.argv[1], encoding="utf-8") as f:
-        runs = json.load(f)["workflow_runs"]
-except Exception as e:
-    print(f"ci-status: 窗口响应不可解析（{e}）", file=sys.stderr)
-    sys.exit(2)
-print(" ".join(sorted({r.get("name") or "" for r in runs})))
-PY
-); then
-  exit 2
-fi
+present=$(rr3_window_ok "$window") || exit 2
 # 取证模式（--head）：窗口按头直查，缺席的流水线就是该头没跑——不得按分支补取
 # 最新，否则会把今天的 run 混进历史头的结论（批663 实锤：探针头被染成 hosts 红）。
-if [ -z "$head_override" ]; then
-  for name in $GATE_WORKFLOWS; do
-    case " $present " in
-    *" $name "*) continue ;;
-    esac
-    f="$tmpd/${name}.json"
-    fetch_json \
-      "https://api.github.com/repos/${repo}/actions/workflows/${name}.yml/runs?branch=${enc}&per_page=1" \
-      "$f" "$name"
-    files+=("$f")
-  done
-fi
+for name in $GATE_WORKFLOWS; do
+  case " $present " in
+  *" $name "*) continue ;;
+  esac
+  f="$tmpd/${name}.json"
+  fetch_json \
+    "https://api.github.com/repos/${repo}/actions/workflows/${name}.yml/runs?branch=${enc}&per_page=1" \
+    "$f" "$name"
+  files+=("$f")
+done
 
 if ! python3 "$verdict_py" --merge "${files[@]}" >"$tmpd/merged.json"; then
   echo "ci-status: 响应合并失败（见上）" >&2
@@ -236,8 +219,7 @@ if [ -n "$qlocal" ]; then
 fi
 retry_mark="${TMPDIR:-/tmp}/rr3-ci-gap-${qlocal}"
 if rr3_cover_gaps "$merged"; then gaps_rc=0; else gaps_rc=2; fi
-if [ -z "$head_override" ] && [ "$head_age" -lt 1800 ] && [ "$gaps_rc" -ne 0 ] \
-  && [ "$head_state" != ahead ]; then
+if [ "$head_age" -lt 1800 ] && [ "$gaps_rc" -ne 0 ] && [ "$head_state" != ahead ]; then
   if rr3_retry_fresh "$retry_mark"; then
     printf 'RETRY  本地头 %s 在 %ss 内已复核仍缺 %s，本轮跳过（省匿名限额）\n' \
       "${qlocal:0:7}" "$RETRY_TTL" "${rr3_gaps# }"
@@ -294,59 +276,27 @@ if [ "$head_state" = ahead ]; then
   printf 'UNPUSHED  本地头 %s 尚未推送到任何远端（跟踪引用在 %s）；本拍跳过补取，推送后再核\n' \
     "${qlocal:0:7}" "${rr3_remote_sha:0:7}"
 fi
-if [ -n "$head_override" ]; then
-  python3 "$verdict_py" "$merged" "$qlocal" audit || rc=$?
-else
-  python3 "$verdict_py" "$merged" "$qlocal" || rc=$?
-fi
-# 限额余量（批484）：只用窗口响应的头，不额外请求；取数失败时先看这一行再怀疑网络。
-rate_note "$tmpd/window.hdr"
-if [ "$rc" -eq 1 ]; then
-  rj_fail=0
-  rj_undet=0
-  red_jobs_note "$merged"
-  # 红仅由取消作业构成 = 覆盖未发生：按未定计（rc=2），但仍不是绿（批471）。
-  # 恢复面写全（批517 起，批519 改派生）：带 dispatch 的流水线可手动补覆盖，
-  # dispatch 不走 paths 过滤；纯文档推送不会触发带 paths-ignore 的那几条，等自然
-  # 补覆盖是空等。名单从工作流文件派生，新增腿不会漏（批518 hosts 即被漏过）。
-  if [ "$rj_fail" -eq 0 ] && [ "$rj_undet" -eq 1 ]; then
-    printf 'ci-status: 红仅来自取消作业（覆盖未发生）——按未定计；恢复面：对上面点名的流水线手动 dispatch（%s 均带 workflow_dispatch，不走 paths 过滤），或下一次触达其路径的推送（纯文档推送不会触发 %s）\n' \
-      "${DISPATCHABLE# }" "${DOC_IGNORED# }"
-    rc=2
-  fi
-fi
-if [ "$chips" -eq 1 ]; then
-  chip_rc=0
-  chip_note "$merged" || chip_rc=$?
-  if [ "$chip_rc" -ne 0 ] && [ "$rc" -eq 0 ]; then
-    rc=2
-  fi
-fi
+# 判决与增益信息（verdict → RATE → 红作业/注解 → 五芯片）已按职责下沉
+# lib/ci_status_notes.sh（批664）：正常巡检与 --head 取证共用同一份渲染。
+rr3_verdict_report "$merged" "$qlocal" || rc=$?
 # 卡点/周程/发布面（批572/570/571；编排批575 下沉 lib/ci_status_aux.sh）：卡点行
 # 只诊断；周程与发布面的红提到 rc=1、未定只把 0 提到 2。主脚本一次取回结论。
-# 取证模式（--head）跳过：周程/发布面与具体头无关，混进来会把"该头的结论"染色。
-if [ -z "$head_override" ]; then
-  rr3_aux_checks "$merged" "$rc"
-  rc=$rr3_aux_rc
-fi
+rr3_aux_checks "$merged" "$rc"
+rc=$rr3_aux_rc
 # 逐头覆盖缺口（批536）：半覆盖不得读成绿——某条每拍腿的最新 run 仍停在旧头，而自
 # 该头以来的改动含非文档文件（paths-ignore 不应跳过它），说明本地头在这一条上没有
 # 结论。解释文案按缺口族分开渲染（批549：buildroot 是白名单触发面，不能套文档
 # 措辞）。只把 rc=0 提到未定；已有红（1）保持红，红比"缺覆盖"更具体。未推送的
-# 本地头已由 UNPUSHED 点名，这里不再重复报缺口（批545）。取证模式（--head）不判
-# 覆盖：历史头按当时的 paths 面运行，缺口是历史事实，不是本轮待补动作。
-if [ -z "$head_override" ] && [ "$head_state" != ahead ] && ! rr3_cover_gaps "$merged"; then
+# 本地头已由 UNPUSHED 点名，这里不再重复报缺口（批545）。
+if [ "$head_state" != ahead ] && ! rr3_cover_gaps "$merged"; then
   rr3_cover_note "${qlocal:0:7}" "$rr3_gaps"
   [ "$rc" -eq 0 ] && rc=2
 fi
 # 远端一致性（批568）：三远端同分支必须同指针。只把 rc=0 提到未定；已有红保持红。
-# 取证模式跳过——--head 是历史头，与分支当前指针无关（批661）。
-if [ -z "$head_override" ]; then
-  rs=0
-  rr3_remote_sync "$branch" || rs=$?
-  if [ "$rs" -ne 0 ] && [ "$rc" -eq 0 ]; then
-    rc=2
-  fi
+rs=0
+rr3_remote_sync "$branch" || rs=$?
+if [ "$rs" -ne 0 ] && [ "$rc" -eq 0 ]; then
+  rc=2
 fi
 rr3_ok=1
 exit "$rc"

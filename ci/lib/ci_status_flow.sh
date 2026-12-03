@@ -138,6 +138,42 @@ rr3_exit_code() { # <收口标志 0/1> <原退出码>
   fi
 }
 
+# 窗口响应验形（批664 从主脚本下沉）：可解析且含 workflow_runs 列表才放行；
+# stdout 输出存在的 workflow 名（空格分隔）。失败打 stderr 并返回 2——调用方
+# 按"未定"退出，不把空集当成"各流水线都绿"。
+rr3_window_ok() { # <window.json>
+  python3 - "$1" <<'PY'
+import json, sys
+try:
+    with open(sys.argv[1], encoding="utf-8") as f:
+        runs = json.load(f)["workflow_runs"]
+except Exception as e:
+    print(f"ci-status: 窗口响应不可解析（{e}）", file=sys.stderr)
+    sys.exit(2)
+print(" ".join(sorted({r.get("name") or "" for r in runs})))
+PY
+}
+
+# 取证模式入口（批664）：`--head` 直达该头的结论与红作业/注解，然后退出——
+# 不进入分支补取、补取复核、覆盖缺口、远端一致性、周程/发布面。此前这些阶段
+# 靠散落的 `[ -z "$head_override" ]` 门隔离，新增补取块漏门就会把新头 run 混进
+# 历史头结论（批663 实锤）；早退后正常流程零门，结构上不可能再漏。
+# 判据仍在主脚本收口：rr3_ok=1 让异常 1→2 的映射不误伤真红。
+rr3_audit_exit() {
+  local window="$tmpd/window.json" merged="$tmpd/merged.json" rc=0
+  fetch_json \
+    "https://api.github.com/repos/${repo}/actions/runs?head_sha=${qlocal}&per_page=50" \
+    "$window" window "$tmpd/window.hdr"
+  rr3_window_ok "$window" >/dev/null || exit 2
+  if ! python3 "$verdict_py" --merge "$window" >"$merged"; then
+    echo "ci-status: 响应合并失败（见上）" >&2
+    exit 2
+  fi
+  rr3_verdict_report "$merged" "$qlocal" 1 || rc=$?
+  rr3_ok=1
+  exit "$rc"
+}
+
 # EXIT/INT/TERM 统一收尾：清临时目录 → 必要时把异常 1 映射为未定 → 以映射码退出。
 rr3_on_exit() {
   local rc=$? mapped

@@ -99,6 +99,42 @@ red_jobs_note() { # <merged.json>
   done < <(python3 "$verdict_py" --red-runs "$merged" 2>/dev/null)
 }
 
+# 判决与增益信息（批664 从主脚本下沉）：verdict → 限额余量 → 红作业/注解 →
+# 五芯片具名腿。正常巡检与取证模式（audit=1）共用同一份判决/渲染，避免两套
+# 逻辑分叉；`chips` 全局由主脚本按 --no-chips 置。返回 0/1/2。
+rr3_verdict_report() { # <merged.json> <sha> [audit]
+  local merged=$1 sha=$2 audit=${3:-0} rc=0 rj_fail rj_undet chip_rc
+  if [ "$audit" = 1 ]; then
+    python3 "$verdict_py" "$merged" "$sha" audit || rc=$?
+  else
+    python3 "$verdict_py" "$merged" "$sha" || rc=$?
+  fi
+  # 限额余量（批484）：只用窗口响应的头，不额外请求；失败时先看这一行再怀疑网络。
+  rate_note "$tmpd/window.hdr"
+  if [ "$rc" -eq 1 ]; then
+    rj_fail=0
+    rj_undet=0
+    red_jobs_note "$merged"
+    # 红仅由取消作业构成 = 覆盖未发生：按未定计（rc=2），但仍不是绿（批471）。
+    # 恢复面写全（批517 起，批519 改派生）：带 dispatch 的流水线可手动补覆盖，
+    # dispatch 不走 paths 过滤；纯文档推送不会触发带 paths-ignore 的那几条，等
+    # 自然补覆盖是空等。名单从工作流文件派生，新增腿不会漏（批518 hosts 即被漏过）。
+    if [ "$rj_fail" -eq 0 ] && [ "$rj_undet" -eq 1 ]; then
+      printf 'ci-status: 红仅来自取消作业（覆盖未发生）——按未定计；恢复面：对上面点名的流水线手动 dispatch（%s 均带 workflow_dispatch，不走 paths 过滤），或下一次触达其路径的推送（纯文档推送不会触发 %s）\n' \
+        "${DISPATCHABLE# }" "${DOC_IGNORED# }"
+      rc=2
+    fi
+  fi
+  if [ "$chips" -eq 1 ]; then
+    chip_rc=0
+    chip_note "$merged" || chip_rc=$?
+    if [ "$chip_rc" -ne 0 ] && [ "$rc" -eq 0 ]; then
+      rc=2
+    fi
+  fi
+  return "$rc"
+}
+
 # 五芯片具名腿实测校验（批479）：run 绿只证明"跑过的都绿"，不证明"该跑的腿都
 # 跑了"——腿被 `if:` 或改名静默跳过时 platforms 仍可 success。按显示名前缀配对
 # （判据住 ci_verdict.chip_legs），缺一条即未定。取数失败同样未定，绝不读成绿。
