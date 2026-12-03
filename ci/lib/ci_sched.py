@@ -34,6 +34,8 @@ import json
 import sys
 from datetime import datetime, timezone
 
+from ci_runs import run_order
+
 # 与 ci_verdict.RED 同口径：这四个结论是"确证红"，不是未定。
 RED = {"failure", "timed_out", "action_required", "stale"}
 
@@ -46,7 +48,11 @@ def parse_iso(text):
 
 
 def latest_run(path):
-    """读一份 workflow runs 响应，返回最新一条 run（无 run 则 None）。"""
+    """读一份 workflow runs 响应，返回最新一条 run（无 run 则 None）。
+
+    新旧序与漂红判据共用 [`run_order`]：`created_at` 只到秒，同秒并列（周程与
+    手动触发撞车）必须按 run id 决胜，否则可能取到旧 run 的结论（批627）。
+    """
     with open(path, encoding="utf-8") as f:
         doc = json.load(f)
     if "workflow_runs" not in doc:
@@ -54,7 +60,7 @@ def latest_run(path):
     runs = doc["workflow_runs"]
     if not runs:
         return None
-    return max(runs, key=lambda r: r.get("created_at") or "")
+    return max(runs, key=run_order)
 
 
 def run_state(run):
@@ -165,6 +171,18 @@ def self_test():
     cases.append(("失活且红时红优先", [{"name": "a", "runs": f}], 3))
     f, _ = fixture(1, conclusion="failure")
     cases.append(("每拍门禁腿只判活性", [{"name": "a", "runs": f, "verdict": False}], 0))
+    # 同秒并列（批627）：created_at 只到秒，按 run id 取新——先绿后红同秒时
+    # 必须判红（旧实现只按秒级时间取，可能取到绿色的旧 run）。
+    _, iso = fixture(1)
+    f = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8")
+    json.dump({"workflow_runs": [
+        {"id": 10, "created_at": iso, "status": "completed",
+         "conclusion": "success", "head_sha": "0" * 40},
+        {"id": 11, "created_at": iso, "status": "completed",
+         "conclusion": "failure", "head_sha": "0" * 40},
+    ]}, f)
+    f.close()
+    cases.append(("同秒先绿后红按id判红", [{"name": "a", "runs": f.name}], 3))
 
     ok = True
     for name, items, expect in cases:
