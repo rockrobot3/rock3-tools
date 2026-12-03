@@ -291,3 +291,47 @@ fn quiet_uart_stays_alive() {
     read_stream_exact(&mut conn, &mut got);
     assert_eq!(&got, &payload[..], "静默期后链路必须仍存活并透传");
 }
+
+/// 下行写预算（批654）：对端（pty master）停读灌满发送队列后，桥的下行写必须
+/// 在窗口内显形为 `UartDead` 并关 UDS——缺省阻塞写会让下行线程永挂、桥成僵尸
+/// （与 UDS 侧 5s 写窗口同一事故面）。预算 5s；读侧给 12s 上界、4s 下界。
+#[test]
+fn uart_write_stall_detected() {
+    watchdog();
+    let (_master, _keep, dev) = pty_with_path();
+    let sock = sock_path("wstall");
+    let _ = std::fs::remove_file(&sock);
+    let lis = std::os::unix::net::UnixListener::bind(&sock).expect("bind 失败");
+    let _shutdown = spawn_link(dev, sock.clone());
+    let mut conn = accept_timeout(&lis);
+    settle();
+
+    // 写手线程灌满 pty 发送队列（master 全程不读）；桥下行写在预算后报
+    // UartDead 并关闭本连接——读侧应见 EOF（或 EPIPE/ECONNRESET）。
+    let mut writer = conn.try_clone().expect("clone 失败");
+    let payload = vec![0x5Au8; 4 * 1024 * 1024];
+    let h = std::thread::spawn(move || {
+        let _ = writer.write_all(&payload);
+    });
+    conn.set_read_timeout(Some(Duration::from_secs(12)))
+        .expect("设读超时失败");
+    let t0 = Instant::now();
+    let mut one = [0u8; 1];
+    let closed = loop {
+        match conn.read(&mut one) {
+            Ok(0) => break true,
+            Ok(_) => continue, // 下行回读不该有字节，容错跳过
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                break false
+            }
+            Err(_) => break true,
+        }
+    };
+    let dt = t0.elapsed();
+    assert!(closed, "12s 内 UDS 未关闭：下行写窗口未生效（桥僵尸形状）");
+    assert!(
+        dt >= Duration::from_secs(4),
+        "过早关链（写窗口未生效或过小）={dt:?}"
+    );
+    let _ = h.join();
+}

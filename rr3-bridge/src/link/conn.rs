@@ -37,6 +37,11 @@ const UDS_WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 /// UDS 连接最短存活窗：短于此视为"接了就关"的异常对端，重连走退避。
 /// 没有这道窗，rrd 反复 accept-close 时桥会以微秒级空转重连打满 CPU 与日志。
 const UDS_MIN_DWELL: Duration = Duration::from_secs(1);
+/// UART 下行写窗口（毫秒；与 [`UDS_WRITE_TIMEOUT`] 同值 5s）：板停读且内核发送
+/// 队列满时，缺省阻塞写会把下行线程永久挂死——`UartDead` 报不出去，桥成僵尸只能
+/// 人工重启（与 UDS 侧写窗口同一事故面）。置档后写超时即报 `UartDead`，主线程
+/// 关 UDS、收旧读手、重开设备节点。
+const UART_WRITE_WAIT_MS: u32 = 5_000;
 
 /// 桥的运行参数（CLI 解析产物）。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -147,11 +152,16 @@ fn rr3_uart_retry(e: std::io::Error, backoff: &mut Backoff, shutdown: &AtomicBoo
 }
 
 /// 开一对 rx/tx 句柄（同一设备节点 open 两次，读/写分体——模块注记的理由）。
-/// 档位合法性已由 CLI 解析期校验；open_with_baud 内部同表再校一次。
+/// 档位合法性已由 CLI 解析期校验；open_with_baud 内部同表再校一次。写句柄定档
+/// 下行写窗口（见 [`UART_WRITE_WAIT_MS`]）；读句柄不定档——读侧由零读拍驱动
+/// （见 [`WAIT_SLICE_MS`]），阻塞语义不受影响。
 fn open_uart_pair(cfg: &BridgeConfig) -> std::io::Result<(Rr3UartConn, Rr3UartConn)> {
     let rx = Rr3UartConn::open_with_baud(&cfg.uart, cfg.baud)?;
     match Rr3UartConn::open_with_baud(&cfg.uart, cfg.baud) {
-        Ok(tx) => Ok((rx, tx)),
+        Ok(mut tx) => {
+            tx.rr3_wr_timeout_ms(UART_WRITE_WAIT_MS);
+            Ok((rx, tx))
+        }
         Err(e) => {
             drop(rx); // 归还已开的 rx，不留下半开的设备
             Err(e)
