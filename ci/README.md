@@ -344,6 +344,20 @@ gate/integration/platforms 三条 run，连续几次推送就会把小时级的 
 匿名可读 runs 列表；job 日志需鉴权（403 已实证），脚本不碰。`GITHUB_TOKEN` 可选，
 仅用于提高 API 限额。
 
+**取数端点 → 期望形状（批662 对表；新增端点须在此登记）**：
+
+| 取数函数 | 端点 | 期望形状 | 校验点 |
+|---|---|---|---|
+| `fetch_json`（硬） | `actions/runs?branch=/head_sha=`、`workflows/<名>/runs` | 含 `workflow_runs` 列表 | 窗口由 `ci-status.sh` 内联验形；周程结果写缓存前过 `rr3_runs_ok`；全局复核由 `--filter-branch` 解析兜底 |
+| `fetch_json_soft`（软） | `actions/runs/<id>/jobs`（作业点名/五芯片/卡点） | 含 `jobs` 列表 | `rr3_json_shape <file> jobs`（缺省） |
+| `fetch_json_soft`（软） | `check-runs/<id>/annotations`（RED-HINT） | **裸数组** | `rr3_json_shape <file> array`——调用侧必须显式声明；自检钉"调用侧传 array"（批662），mock 不再掩盖 |
+| `fetch_runs_soft`（软） | `actions/runs?event=…`（发布面） | 含 `workflow_runs` 列表 | `rr3_runs_ok` |
+
+规则：**软取数必须声明形状**（缺省 `jobs` 只为兼容旧调用）；新增端点先在此表
+登记形状与校验点，再写调用——批661 的 annotations 就是"端点形状未登记、形状
+校验只认一种"导致 RED-HINT 从未生效；自检若把取数层 mock 掉，必须同时断言
+传下去的形状参数。
+
 ## 发布面齐套巡检入口：`lib/release-verify.sh`
 
 [release-verify.sh](lib/release-verify.sh) 是发版后的**总账**（2026-11-27 批178）：

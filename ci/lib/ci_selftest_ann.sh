@@ -33,7 +33,9 @@ st_ann_cases() { # <夹具目录>
   old_tmpd="${tmpd:-}"
   tmpd="$d"
   ann_render=$(
-    fetch_json_soft() { cp "$d/ann-red.json" "$2"; return 0; }
+    # mock 同时记录形状参数（批662）：调用侧若退回默认 `jobs`，真实 annotations
+    # 裸数组会再被判 json——批661 的病根就在这条接线上，必须钉住。
+    fetch_json_soft() { printf '%s' "${3:-jobs}" >"$d/ann-shape.txt"; cp "$d/ann-red.json" "$2"; return 0; }
     ann_hint_render platforms "$st_head" "$d/jobs-ids.json"
   )
   tmpd="$old_tmpd"
@@ -42,4 +44,11 @@ st_ann_cases() { # <夹具目录>
       printf 'PASS  self-test/红 job 注解渲染\n' ;;
     *) printf 'FAIL  self-test/红 job 注解渲染（实得 "%s"）\n' "$ann_render"; st_fail=1 ;;
   esac
+  if [ "$(cat "$d/ann-shape.txt" 2>/dev/null)" = "array" ]; then
+    printf 'PASS  self-test/注解取数声明 array 形状\n'
+  else
+    printf 'FAIL  self-test/注解取数声明 array 形状（实得 "%s"）\n' \
+      "$(cat "$d/ann-shape.txt" 2>/dev/null)"
+    st_fail=1
+  fi
 }

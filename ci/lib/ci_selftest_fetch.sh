@@ -66,6 +66,18 @@ st_fetch_soft_cases() { # <夹具目录>
     printf 'FAIL  self-test/软取数失败原因可读（实得 "%s"）\n' "$rr3_fetch_err"
     st_fail=1
   fi
+  # 端点形状参数（批661/662）：annotations 端点的裸数组 + 声明 `array` 必须放行。
+  # 形状负例由 st_json_shape_cases 直接钉（避免 4s 重试拖慢自检）；这里只证
+  # "fetch_json_soft 把形状参数真的交给校验层"这条接线。
+  printf '#!/bin/sh\nout=""\nwhile [ $# -gt 0 ]; do\n case "$1" in -o) out="$2"; shift 2 ;; *) shift ;; esac\ndone\n[ -n "$out" ] && printf %%s \x27[{"message":"m"}]\x27 >"$out"\nprintf 200\n' \
+    >"$bin/curl"
+  chmod +x "$bin/curl"
+  if PATH="$bin:$PATH" fetch_json_soft https://example.invalid "$d/ann.json" array; then
+    printf 'PASS  self-test/软取数按端点声明形状（array）\n'
+  else
+    printf 'FAIL  self-test/软取数按端点声明形状（array，实得 %s）\n' "$rr3_fetch_err"
+    st_fail=1
+  fi
   PATH="$old"
 }
 
