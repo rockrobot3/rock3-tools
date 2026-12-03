@@ -12,7 +12,7 @@ use std::os::raw::c_char;
 use std::os::unix::io::FromRawFd;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -334,4 +334,39 @@ fn uart_write_stall_detected() {
         "过早关链（写窗口未生效或过小）={dt:?}"
     );
     let _ = h.join();
+}
+
+/// 上行挂断（批666）：pty master 关闭（拔线形状）后，上行线程经批665 的
+/// `BrokenPipe → UartDead` 报主线程；主线程 shutdown UDS 并收掉双向线程——
+/// 连接侧必须在窗口内见 EOF。旧实现只 close kill 半边（dup fd），下行线程
+/// 仍阻塞在旧流读上，对端永远等不到 EOF（拔线后连接僵死）。
+#[test]
+fn uart_hangup_closes_uds() {
+    watchdog();
+    let (master, _keep, dev) = pty_with_path();
+    let sock = sock_path("uhup");
+    let _ = std::fs::remove_file(&sock);
+    let lis = std::os::unix::net::UnixListener::bind(&sock).expect("bind 失败");
+    let shutdown = spawn_link(dev, sock.clone());
+    let mut conn = accept_timeout(&lis);
+    settle();
+    drop(master); // 拔线：slave 侧 poll 报挂断，read 归零 → BrokenPipe → UartDead
+    conn.set_read_timeout(Some(Duration::from_secs(10)))
+        .expect("设读超时失败");
+    let mut one = [0u8; 1];
+    let closed = loop {
+        match conn.read(&mut one) {
+            Ok(0) => break true,
+            Ok(_) => continue,
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                break false
+            }
+            Err(_) => break true,
+        }
+    };
+    assert!(
+        closed,
+        "10s 内 UDS 未关闭：旧写手仍攥着连接（UartDead 收口不全）"
+    );
+    shutdown.store(true, Ordering::SeqCst);
 }

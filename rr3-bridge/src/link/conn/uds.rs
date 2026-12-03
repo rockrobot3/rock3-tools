@@ -82,11 +82,12 @@ fn rr3_uds_clone(stream: &UnixStream) -> Option<UnixStream> {
     }
 }
 
-/// 看守线程消息：UDS 断链重连 / UART 断链重开 / 关停。断链时先闭合 kill
-/// 半边，把还阻塞在旧流上的对端线程及时放出来。
+/// 看守线程消息：UDS 断链重连 / UART 断链重开 / 关停。断链时先 shutdown
+/// kill 半边，把还阻塞在旧流上的对端线程及时放出来。
 pub(super) fn uds_wait(
     exit_rx: &mpsc::Receiver<ExitMsg>,
     shutdown: &AtomicBool,
+    link_stop: &AtomicBool,
     conn: Rr3UdsConn,
     dwell: &mut Backoff,
 ) -> WaitOutcome {
@@ -96,7 +97,7 @@ pub(super) fn uds_wait(
             return WaitOutcome::Shutdown;
         }
         match exit_rx.recv_timeout(WAIT_SLICE) {
-            Ok(msg) => return rr3_wait_msg(msg, kill, at, dwell, shutdown),
+            Ok(msg) => return rr3_wait_msg(msg, kill, at, dwell, shutdown, link_stop),
             Err(mpsc::RecvTimeoutError::Timeout) => continue,
             Err(mpsc::RecvTimeoutError::Disconnected) => {
                 // 两个线程都已退场 = UART 面没了
@@ -107,17 +108,18 @@ pub(super) fn uds_wait(
     }
 }
 
-/// 一条退出消息的处置（kill 半边交给本条：两条断链路都先闭合它）。
+/// 一条退出消息的处置（kill 半边交给本条：两条断链路都先 shutdown 收口）。
 fn rr3_wait_msg(
     msg: ExitMsg,
     kill: UnixStream,
     at: Instant,
     dwell: &mut Backoff,
     shutdown: &AtomicBool,
+    link_stop: &AtomicBool,
 ) -> WaitOutcome {
     match msg {
         ExitMsg::UdsDead(why) => {
-            drop(kill);
+            rr3_uds_shutdown(kill);
             if !uds_retire(&why, at.elapsed(), dwell, shutdown) {
                 return WaitOutcome::Shutdown;
             }
@@ -125,9 +127,23 @@ fn rr3_wait_msg(
         }
         ExitMsg::UartDead(why) => {
             log(&format!("uart 断链（{why}）；关 UDS，重开设备节点"));
-            drop(kill);
+            // 先置停旗再 shutdown：下行线程被唤醒时已看见旗，收口期的零读
+            // 不会被误报成"rrd 侧关闭"（批666 的时序洞）。
+            link_stop.store(true, Ordering::SeqCst);
+            rr3_uds_shutdown(kill);
             WaitOutcome::UartDead
         }
+    }
+}
+
+/// 断链收口：先 `shutdown` 再关句柄。只 `close` 某一个 dup fd 不改变同一
+/// socket 的连接状态——其它 dup 上的阻塞读照旧不醒，下行线程会一直攥着旧
+/// 连接与旧设备写句柄（批666 实证：UartDead 后连接侧 10s 不见 EOF）。shutdown
+/// 让对端立刻见 EOF、本端阻塞读立刻返回 0。失败只留痕（对端先走时可能
+/// `ENOTCONN`，不影响本端关闭）。
+fn rr3_uds_shutdown(kill: UnixStream) {
+    if let Err(e) = kill.shutdown(std::net::Shutdown::Both) {
+        log(&format!("uds 断链收口失败（{e}）；仍关闭本半边"));
     }
 }
 

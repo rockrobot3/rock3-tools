@@ -203,8 +203,10 @@ impl Rr3LinkSlot {
 
 /// 一条链路的一生（§5.1.5）：起上行/下行线程，逐条 UDS 连接接力，直到
 /// UART 断链或关停。UART 断链时先关 UDS（kill 半边）再返回；返回前必须收掉
-/// 上行读手——写侧停读显形（批654）与读侧断链共用出口，旧读手不退场就会与
-/// 下一条链路的读者争同一设备。
+/// 双向数据面线程——写侧停读显形（批654）与读侧断链共用出口，旧读手不退场
+/// 就会与下一条链路的读者争同一设备；旧写手不退场则攥着旧 UDS 与旧设备写
+/// 句柄（批666：下行读阻塞在旧流上，close 一个 dup 唤不醒它——见
+/// [`rr3_link_retire`] 与 `uds_wait` 的 shutdown 收口）。
 fn run_link(
     cfg: &BridgeConfig,
     shutdown: &Arc<AtomicBool>,
@@ -214,38 +216,49 @@ fn run_link(
     let dropped = Arc::new(AtomicU64::new(0));
     let (exit_tx, exit_rx) = mpsc::channel::<ExitMsg>();
     let link_stop = Arc::new(AtomicBool::new(false));
-    let (sink, src, up) = rr3_link_threads(rx, tx, shutdown, &link_stop, &dropped, exit_tx);
-    let outcome = rr3_link_serve(cfg, shutdown, &sink, &src, &dropped, &exit_rx);
+    let (sink, src, up, down) = rr3_link_threads(rx, tx, &link_stop, &dropped, exit_tx);
+    let outcome = rr3_link_serve(cfg, shutdown, &link_stop, &sink, &src, &dropped, &exit_rx);
     if outcome == LinkOutcome::UartDead {
-        rr3_up_retire(&link_stop, up);
+        rr3_link_retire(&link_stop, up, down);
     }
     outcome
 }
 
-/// 链路收兵：置读侧停旗并等上行线程退场（零读拍 ≤ [`WAIT_SLICE_MS`] 内可见；
-/// 线程若正卡在 UDS 写，最迟受 UDS 写窗口约束）。关停路径不调用——进程退出
-/// 即收走全部线程，不必为 SIGTERM 增加等待。
-fn rr3_up_retire(link_stop: &AtomicBool, up: std::thread::JoinHandle<()>) {
+/// 链路收兵：置停旗并等双向线程退场。上行线程靠零读拍（≤ [`WAIT_SLICE_MS`]）
+/// 看见旗；下行线程若阻塞在旧 UDS 读上，由 `uds_wait` 先 `shutdown` 唤醒
+/// （`close` 单个 dup fd 不改变同一 socket 的状态，唤不醒其它 dup 上的阻塞
+/// 读——批666 实证），随后在空闲拍看见旗退场。阻塞在下行 UART 写时最迟受
+/// [`UART_WRITE_WAIT_MS`] 约束。关停路径不调用——进程退出即收走全部线程。
+fn rr3_link_retire(
+    link_stop: &AtomicBool,
+    up: std::thread::JoinHandle<()>,
+    down: std::thread::JoinHandle<()>,
+) {
     link_stop.store(true, Ordering::SeqCst);
     let _ = up.join();
+    let _ = down.join();
 }
 
-/// 起上行/下行线程（断链由它们经 `ExitMsg` 报回主线程；上行句柄交回主线程，
-/// 用于 UartDead 收兵时等旧读手退场）。
+/// 起上行/下行线程（断链由它们经 `ExitMsg` 报回主线程；两个句柄都交回主线程，
+/// 用于 UartDead 收兵时等旧读写手退场）。
 fn rr3_link_threads(
     rx: Rr3UartConn,
     tx: Rr3UartConn,
-    shutdown: &Arc<AtomicBool>,
     link_stop: &Arc<AtomicBool>,
     dropped: &Arc<AtomicU64>,
     exit_tx: mpsc::Sender<ExitMsg>,
-) -> (Rr3LinkSlot, Rr3LinkSlot, std::thread::JoinHandle<()>) {
+) -> (
+    Rr3LinkSlot,
+    Rr3LinkSlot,
+    std::thread::JoinHandle<()>,
+    std::thread::JoinHandle<()>,
+) {
     let sink = Rr3LinkSlot::new();
     let src = Rr3LinkSlot::new();
     let up = rr3_up_spawn(rx, &sink, link_stop, dropped, exit_tx.clone());
-    rr3_down_spawn(tx, &src, shutdown, exit_tx.clone());
+    let down = rr3_down_spawn(tx, &src, link_stop, exit_tx.clone());
     drop(exit_tx); // 线程各自持一份；主线程只收不发
-    (sink, src, up)
+    (sink, src, up, down)
 }
 
 /// 起一条数据面线程；起不来即显式停机（数据面不可用没有降级语义）。
@@ -278,27 +291,30 @@ fn rr3_up_spawn(
     })
 }
 
-/// 起下行线程（UDS 读 → UART 写）；句柄随线程自跑弃置（断链经 `ExitMsg` 报回）。
+/// 起下行线程（UDS 读 → UART 写）；句柄交回主线程（UartDead 收兵时等旧写手
+/// 退场，见 [`rr3_link_retire`]）。停旗是**链路级**的：UartDead 即退场；
+/// SIGTERM 由进程退出收走（与收兵路径同口径）。
 fn rr3_down_spawn(
     tx: Rr3UartConn,
     src: &Rr3LinkSlot,
-    shutdown: &Arc<AtomicBool>,
+    link_stop: &Arc<AtomicBool>,
     exit: mpsc::Sender<ExitMsg>,
-) {
+) -> std::thread::JoinHandle<()> {
     let src = src.clone();
-    let stop = Arc::clone(shutdown);
-    let _ = rr3_spawn("bridge-downstream", move || {
+    let stop = Arc::clone(link_stop);
+    rr3_spawn("bridge-downstream", move || {
         downstream_loop(tx, src, stop, exit)
-    });
+    })
 }
 
 /// 逐条 UDS 连接接力（三态之三）：直到 UART 断链或关停。
 fn rr3_link_serve(
     cfg: &BridgeConfig,
-    shutdown: &Arc<AtomicBool>,
+    shutdown: &AtomicBool,
+    link_stop: &AtomicBool,
     sink: &Rr3LinkSlot,
     src: &Rr3LinkSlot,
-    dropped: &Arc<AtomicU64>,
+    dropped: &AtomicU64,
     exit_rx: &mpsc::Receiver<ExitMsg>,
 ) -> LinkOutcome {
     // 短命连接退避（见 [`UDS_MIN_DWELL`]）；连接活过窗口即复位。
@@ -310,7 +326,8 @@ fn rr3_link_serve(
         let Some(conn) = uds_attach(cfg, shutdown, sink, src, dropped) else {
             return LinkOutcome::Shutdown;
         };
-        if let Some(outcome) = rr3_serve_outcome(uds_wait(exit_rx, shutdown, conn, &mut dwell)) {
+        let outcome = uds_wait(exit_rx, shutdown, link_stop, conn, &mut dwell);
+        if let Some(outcome) = rr3_serve_outcome(outcome) {
             return outcome;
         }
     }

@@ -103,7 +103,9 @@ fn rr3_route_write(
 }
 
 /// 下行线程：UDS 读（阻塞）→ UART 写；无连接时按 [`WAIT_SLICE`] 轮询交接槽。
-/// 读阻塞可接受的理由见模块注记：rrd 断链以 FIN 及时显形，不会卡死换流。
+/// 读阻塞可接受的理由见模块注记：rrd 断链以 FIN 及时显形；本端收兵时由
+/// `uds_wait` 的 shutdown 唤醒（批666：close dup fd 唤不醒它），随后在空闲
+/// 拍看见链路停旗退场。
 pub(super) fn downstream_loop(
     mut tx: Rr3UartConn,
     new_src: Rr3LinkSlot,
@@ -132,7 +134,7 @@ fn rr3_down_drive(
     let Some(stream) = cur.as_mut() else {
         return !rr3_down_idle(stop);
     };
-    match rr3_down_step(stream, buf, tx, exit) {
+    match rr3_down_step(stream, buf, tx, stop, exit) {
         Some(alive) => alive,
         None => {
             *cur = None;
@@ -162,18 +164,18 @@ fn rr3_down_step(
     stream: &mut UnixStream,
     buf: &mut [u8],
     tx: &mut Rr3UartConn,
+    stop: &AtomicBool,
     exit: &mpsc::Sender<ExitMsg>,
 ) -> Option<bool> {
     let n = match stream.read(buf) {
         Ok(0) => {
-            log("uds 下行 EOF（rrd 侧关闭）");
-            let _ = exit.send(ExitMsg::UdsDead("下行 EOF".into()));
+            rr3_down_report(stop, "uds 下行 EOF（rrd 侧关闭）".into(), exit);
             return None;
         }
         Ok(n) => n,
         Err(e) if e.kind() == std::io::ErrorKind::Interrupted => return Some(true),
         Err(e) => {
-            let _ = exit.send(ExitMsg::UdsDead(format!("下行读失败: {e}")));
+            rr3_down_report(stop, format!("下行读失败: {e}"), exit);
             return None;
         }
     };
@@ -184,4 +186,14 @@ fn rr3_down_step(
             Some(false)
         }
     }
+}
+
+/// 下行断链点名：收兵期（停旗已置）静默——shutdown 收口造成的读归零/读错是
+/// 预期形状，不是 rrd 断链。
+fn rr3_down_report(stop: &AtomicBool, why: String, exit: &mpsc::Sender<ExitMsg>) {
+    if stop.load(Ordering::SeqCst) {
+        return;
+    }
+    log(&why);
+    let _ = exit.send(ExitMsg::UdsDead(why));
 }
