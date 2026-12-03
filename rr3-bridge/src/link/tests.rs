@@ -269,3 +269,25 @@ fn uds_uart_reconnects() {
     read_stream_exact(&mut conn2, &mut got);
     assert_eq!(got, payload, "断链重连后透传必须恢复（UART 未重开）");
 }
+
+/// 零读拍不是 EOF（批654）：UART 静默跨过多个读拍后链路必须仍存活——上行
+/// 线程的零读只表示"此刻无数据"，不得报 UartDead 关链；随后来数据照常透传。
+#[test]
+fn quiet_uart_stays_alive() {
+    watchdog();
+    let (mut master, _keep, dev) = pty_with_path();
+    let sock = sock_path("quiet");
+    let _ = std::fs::remove_file(&sock);
+    let lis = std::os::unix::net::UnixListener::bind(&sock).expect("bind 失败");
+    let _shutdown = spawn_link(dev, sock.clone());
+    let mut conn = accept_timeout(&lis);
+    settle();
+    // 静默 >4 个读拍（250ms/拍）：若零读被误判成断链，桥会关 UDS。
+    std::thread::sleep(Duration::from_millis(1200));
+    let payload = b"still-alive";
+    use std::io::Write as _;
+    master.write_all(payload).expect("写 master 失败");
+    let mut got = [0u8; 11];
+    read_stream_exact(&mut conn, &mut got);
+    assert_eq!(&got, &payload[..], "静默期后链路必须仍存活并透传");
+}

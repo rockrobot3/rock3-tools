@@ -8,16 +8,20 @@ use std::sync::{mpsc, Arc};
 
 use rr_ipc::transport::uart::Rr3UartConn;
 
-use super::conn::{ExitMsg, Rr3LinkSlot, CHUNK, WAIT_SLICE};
+use super::conn::{ExitMsg, Rr3LinkSlot, CHUNK, WAIT_SLICE, WAIT_SLICE_MS};
 use super::stat::{log, rr3_route_discard, rr3_route_fail, rr3_route_recover};
 
-/// 上行线程：UART 读（阻塞）→ UDS 写；UDS 未就绪/断链时丢弃 + 计数（不缓冲）。
+/// 上行线程：UART 读（带零读拍）→ UDS 写；UDS 未就绪/断链时丢弃 + 计数（不缓冲）。
 /// 循环序刻意为"读 → 换流 → 路由"：换流放在读之后、路由之前，读阻塞期间新到的
 /// UDS 连接在本轮就生效——不会把字节写进已经死掉的旧流（丢字节 = 帧撕裂 = 哨兵
 /// 超时重启，能自愈但能不丢就不丢）。
+/// 读走 [`Rr3UartConn::rr3_read_timeout`] 的零读拍（批654）：每 [`WAIT_SLICE_MS`]
+/// 醒一次查链路收兵旗——写侧停读显形（`UartDead`）后旧读手必须能退场，否则重开
+/// 设备时同一设备会出现两个读者分食字节流。
 pub(super) fn upstream_loop(
     mut rx: Rr3UartConn,
     new_sink: Rr3LinkSlot,
+    link_stop: Arc<AtomicBool>,
     dropped: Arc<AtomicU64>,
     exit: mpsc::Sender<ExitMsg>,
 ) {
@@ -25,9 +29,12 @@ pub(super) fn upstream_loop(
     let mut cur: Option<UnixStream> = None;
     let mut discarding = false; // 用于"进入丢弃期"只打一行
     loop {
-        let Some(n) = upstream_read(&mut rx, &mut buf, &exit) else {
+        let Some(n) = upstream_read(&mut rx, &mut buf, &link_stop, &exit) else {
             return;
         };
+        if n == 0 {
+            continue; // 零读拍：此刻无数据（非 EOF），回环查收兵旗
+        }
         rr3_up_swap(&mut cur, &new_sink);
         upstream_route(&mut cur, &buf[..n], n, &dropped, &mut discarding, &exit);
     }
@@ -40,23 +47,24 @@ fn rr3_up_swap(cur: &mut Option<UnixStream>, new_sink: &Rr3LinkSlot) {
     }
 }
 
-/// 读一块 UART；EOF/读错即报 UartDead 并回 None（上行线程该退场）。
+/// 读一拍：`Some(0)` = 零读拍（无数据，非 EOF）；`Some(n)` = 有字节；
+/// `None` = 收兵或断链（断链已报 `UartDead`）。
 fn upstream_read(
     rx: &mut Rr3UartConn,
     buf: &mut [u8],
+    link_stop: &AtomicBool,
     exit: &mpsc::Sender<ExitMsg>,
 ) -> Option<usize> {
-    match rx.read(buf) {
-        Ok(0) => rr3_up_dead(exit, "上行 EOF".to_string()),
-        Ok(n) => Some(n),
-        Err(e) => rr3_up_dead(exit, format!("上行读失败: {e}")),
+    if link_stop.load(Ordering::SeqCst) {
+        return None;
     }
-}
-
-/// 上行断链收口：报 UartDead 并回 None。
-fn rr3_up_dead(exit: &mpsc::Sender<ExitMsg>, msg: String) -> Option<usize> {
-    let _ = exit.send(ExitMsg::UartDead(msg));
-    None
+    match rx.rr3_read_timeout(buf, WAIT_SLICE_MS) {
+        Ok(n) => Some(n),
+        Err(e) => {
+            let _ = exit.send(ExitMsg::UartDead(format!("上行读失败: {e}")));
+            None
+        }
+    }
 }
 
 /// 一块的去向：有连接写 UDS（写失败转丢弃计数并报 UdsDead），无连接计入丢弃。

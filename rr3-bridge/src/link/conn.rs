@@ -25,6 +25,11 @@ const BACKOFF_START: Duration = Duration::from_secs(1);
 const BACKOFF_CAP: Duration = Duration::from_secs(10);
 /// 主循环等线程消息的轮询片（同时是 SIGTERM 响应上界）。
 pub(super) const WAIT_SLICE: Duration = Duration::from_millis(250);
+/// 上行读拍（毫秒，与 [`WAIT_SLICE`] 同值）：上行线程用 rr-ipc 的
+/// `rr3_read_timeout` 零读出口定期醒来查链路收兵旗。没有这道拍，上行线程阻塞
+/// 在 `read(2)` 上无法被写侧断链唤醒——旧读手不退场就重开设备，同一设备会有
+/// 两个读者分食字节流（批654 的根因面）。
+pub(super) const WAIT_SLICE_MS: i32 = WAIT_SLICE.as_millis() as i32;
 /// UDS 上行写窗口（与 rrd 侧 B-5 写超时同值）：对端停读时 5s 内必须显形。
 /// 没有这道窗口，连接塞满内核发送缓冲后 `write_all` 永久阻塞——上行线程挂死，
 /// 且再也收不到 UART 断链消息，桥只能靠人工重启（生产事故面）。
@@ -187,7 +192,9 @@ impl Rr3LinkSlot {
 }
 
 /// 一条链路的一生（§5.1.5）：起上行/下行线程，逐条 UDS 连接接力，直到
-/// UART 断链或关停。UART 断链时先关 UDS（kill 半边）再返回。
+/// UART 断链或关停。UART 断链时先关 UDS（kill 半边）再返回；返回前必须收掉
+/// 上行读手——写侧停读显形（批654）与读侧断链共用出口，旧读手不退场就会与
+/// 下一条链路的读者争同一设备。
 fn run_link(
     cfg: &BridgeConfig,
     shutdown: &Arc<AtomicBool>,
@@ -196,45 +203,72 @@ fn run_link(
 ) -> LinkOutcome {
     let dropped = Arc::new(AtomicU64::new(0));
     let (exit_tx, exit_rx) = mpsc::channel::<ExitMsg>();
-    let (sink, src) = rr3_link_threads(rx, tx, shutdown, &dropped, exit_tx);
-    rr3_link_serve(cfg, shutdown, &sink, &src, &dropped, &exit_rx)
+    let link_stop = Arc::new(AtomicBool::new(false));
+    let (sink, src, up) = rr3_link_threads(rx, tx, shutdown, &link_stop, &dropped, exit_tx);
+    let outcome = rr3_link_serve(cfg, shutdown, &sink, &src, &dropped, &exit_rx);
+    if outcome == LinkOutcome::UartDead {
+        rr3_up_retire(&link_stop, up);
+    }
+    outcome
 }
 
-/// 起上行/下行线程（断链由它们经 `ExitMsg` 报回主线程）。
+/// 链路收兵：置读侧停旗并等上行线程退场（零读拍 ≤ [`WAIT_SLICE_MS`] 内可见；
+/// 线程若正卡在 UDS 写，最迟受 UDS 写窗口约束）。关停路径不调用——进程退出
+/// 即收走全部线程，不必为 SIGTERM 增加等待。
+fn rr3_up_retire(link_stop: &AtomicBool, up: std::thread::JoinHandle<()>) {
+    link_stop.store(true, Ordering::SeqCst);
+    let _ = up.join();
+}
+
+/// 起上行/下行线程（断链由它们经 `ExitMsg` 报回主线程；上行句柄交回主线程，
+/// 用于 UartDead 收兵时等旧读手退场）。
 fn rr3_link_threads(
     rx: Rr3UartConn,
     tx: Rr3UartConn,
     shutdown: &Arc<AtomicBool>,
+    link_stop: &Arc<AtomicBool>,
     dropped: &Arc<AtomicU64>,
     exit_tx: mpsc::Sender<ExitMsg>,
-) -> (Rr3LinkSlot, Rr3LinkSlot) {
+) -> (Rr3LinkSlot, Rr3LinkSlot, std::thread::JoinHandle<()>) {
     let sink = Rr3LinkSlot::new();
     let src = Rr3LinkSlot::new();
-    rr3_up_spawn(rx, &sink, dropped, exit_tx.clone());
+    let up = rr3_up_spawn(rx, &sink, link_stop, dropped, exit_tx.clone());
     rr3_down_spawn(tx, &src, shutdown, exit_tx.clone());
     drop(exit_tx); // 线程各自持一份；主线程只收不发
-    (sink, src)
+    (sink, src, up)
 }
 
-/// 起上行线程（UART 读 → UDS 写）。
-fn rr3_up_spawn(
-    rx: Rr3UartConn,
-    sink: &Rr3LinkSlot,
-    dropped: &Arc<AtomicU64>,
-    exit: mpsc::Sender<ExitMsg>,
-) {
-    let dropped = Arc::clone(dropped);
-    let sink = sink.clone();
-    if let Err(e) = std::thread::Builder::new()
-        .name("bridge-upstream".into())
-        .spawn(move || upstream_loop(rx, sink, dropped, exit))
-    {
-        eprintln!("起上行线程失败（数据面不可用，显式停机）: {e:?}");
-        std::process::abort();
+/// 起一条数据面线程；起不来即显式停机（数据面不可用没有降级语义）。
+fn rr3_spawn(
+    name: &'static str,
+    body: impl FnOnce() + Send + 'static,
+) -> std::thread::JoinHandle<()> {
+    match std::thread::Builder::new().name(name.into()).spawn(body) {
+        Ok(h) => h,
+        Err(e) => {
+            eprintln!("起 {name} 线程失败（数据面不可用，显式停机）: {e:?}");
+            std::process::abort();
+        }
     }
 }
 
-/// 起下行线程（UDS 读 → UART 写）。
+/// 起上行线程（UART 读 → UDS 写），交回句柄供收兵等待。
+fn rr3_up_spawn(
+    rx: Rr3UartConn,
+    sink: &Rr3LinkSlot,
+    link_stop: &Arc<AtomicBool>,
+    dropped: &Arc<AtomicU64>,
+    exit: mpsc::Sender<ExitMsg>,
+) -> std::thread::JoinHandle<()> {
+    let dropped = Arc::clone(dropped);
+    let sink = sink.clone();
+    let stop = Arc::clone(link_stop);
+    rr3_spawn("bridge-upstream", move || {
+        upstream_loop(rx, sink, stop, dropped, exit)
+    })
+}
+
+/// 起下行线程（UDS 读 → UART 写）；句柄随线程自跑弃置（断链经 `ExitMsg` 报回）。
 fn rr3_down_spawn(
     tx: Rr3UartConn,
     src: &Rr3LinkSlot,
@@ -243,13 +277,9 @@ fn rr3_down_spawn(
 ) {
     let src = src.clone();
     let stop = Arc::clone(shutdown);
-    if let Err(e) = std::thread::Builder::new()
-        .name("bridge-downstream".into())
-        .spawn(move || downstream_loop(tx, src, stop, exit))
-    {
-        eprintln!("起下行线程失败（数据面不可用，显式停机）: {e:?}");
-        std::process::abort();
-    }
+    let _ = rr3_spawn("bridge-downstream", move || {
+        downstream_loop(tx, src, stop, exit)
+    });
 }
 
 /// 逐条 UDS 连接接力（三态之三）：直到 UART 断链或关停。
