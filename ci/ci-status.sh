@@ -203,16 +203,20 @@ PY
 ); then
   exit 2
 fi
-for name in $GATE_WORKFLOWS; do
-  case " $present " in
-  *" $name "*) continue ;;
-  esac
-  f="$tmpd/${name}.json"
-  fetch_json \
-    "https://api.github.com/repos/${repo}/actions/workflows/${name}.yml/runs?branch=${enc}&per_page=1" \
-    "$f" "$name"
-  files+=("$f")
-done
+# 取证模式（--head）：窗口按头直查，缺席的流水线就是该头没跑——不得按分支补取
+# 最新，否则会把今天的 run 混进历史头的结论（批663 实锤：探针头被染成 hosts 红）。
+if [ -z "$head_override" ]; then
+  for name in $GATE_WORKFLOWS; do
+    case " $present " in
+    *" $name "*) continue ;;
+    esac
+    f="$tmpd/${name}.json"
+    fetch_json \
+      "https://api.github.com/repos/${repo}/actions/workflows/${name}.yml/runs?branch=${enc}&per_page=1" \
+      "$f" "$name"
+    files+=("$f")
+  done
+fi
 
 if ! python3 "$verdict_py" --merge "${files[@]}" >"$tmpd/merged.json"; then
   echo "ci-status: 响应合并失败（见上）" >&2
@@ -232,7 +236,8 @@ if [ -n "$qlocal" ]; then
 fi
 retry_mark="${TMPDIR:-/tmp}/rr3-ci-gap-${qlocal}"
 if rr3_cover_gaps "$merged"; then gaps_rc=0; else gaps_rc=2; fi
-if [ "$head_age" -lt 1800 ] && [ "$gaps_rc" -ne 0 ] && [ "$head_state" != ahead ]; then
+if [ -z "$head_override" ] && [ "$head_age" -lt 1800 ] && [ "$gaps_rc" -ne 0 ] \
+  && [ "$head_state" != ahead ]; then
   if rr3_retry_fresh "$retry_mark"; then
     printf 'RETRY  本地头 %s 在 %ss 内已复核仍缺 %s，本轮跳过（省匿名限额）\n' \
       "${qlocal:0:7}" "$RETRY_TTL" "${rr3_gaps# }"
@@ -289,7 +294,11 @@ if [ "$head_state" = ahead ]; then
   printf 'UNPUSHED  本地头 %s 尚未推送到任何远端（跟踪引用在 %s）；本拍跳过补取，推送后再核\n' \
     "${qlocal:0:7}" "${rr3_remote_sha:0:7}"
 fi
-python3 "$verdict_py" "$merged" "$qlocal" || rc=$?
+if [ -n "$head_override" ]; then
+  python3 "$verdict_py" "$merged" "$qlocal" audit || rc=$?
+else
+  python3 "$verdict_py" "$merged" "$qlocal" || rc=$?
+fi
 # 限额余量（批484）：只用窗口响应的头，不额外请求；取数失败时先看这一行再怀疑网络。
 rate_note "$tmpd/window.hdr"
 if [ "$rc" -eq 1 ]; then

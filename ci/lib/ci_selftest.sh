@@ -13,7 +13,7 @@
 # 自检夹具与用例按判据面分组（每函数 <50 行）：verdict 结论面、作业/分类面、
 # 五芯片覆盖面各自独立，加例只动一处，不把编排函数撑成百行。
 st_verdict_cases() { # <夹具目录>
-  local d=$1
+  local d=$1 out rc
   printf '{"workflow_runs":[{"name":"gate","status":"completed","conclusion":"success","head_sha":"%s","created_at":"2026-01-02T00:00:00Z"},{"name":"platforms","status":"completed","conclusion":"success","head_sha":"%s","created_at":"2026-01-02T00:00:00Z"}]}' \
     "$st_head" "$st_head" >"$d/green.json"
   printf '{"workflow_runs":[{"name":"gate","status":"completed","conclusion":"success","head_sha":"%s","created_at":"2026-01-02T00:00:00Z"},{"name":"platforms","status":"in_progress","conclusion":null,"head_sha":"000000000000","created_at":"2026-01-01T00:00:00Z"}]}' \
@@ -39,6 +39,23 @@ st_verdict_cases() { # <夹具目录>
   st_case 本地头被取消报未定 2 "$d/cancel-head.json"
   st_case 旧头取消不误报 0 "$d/cancel-old.json"
   st_case 本地头无run报未定 2 "$d/no-head.json"
+  # 取证模式文案（批663）：--head 审计的头无 run 称"取证头"；命中 run 的行尾
+  # 标记也称"取证头"——它不是当前分支头，不得冒称"本地头"。
+  rc=0
+  out=$(python3 "$verdict_py" "$d/no-head.json" "$st_head" audit 2>&1) || rc=$?
+  if [ "$rc" -eq 2 ] && printf '%s' "$out" | grep -q "取证头 ${st_head:0:7} 无 run"; then
+    printf 'PASS  self-test/取证头无run文案\n'
+  else
+    printf 'FAIL  self-test/取证头无run文案（rc=%s 输出：%s）\n' "$rc" "$out"
+    st_fail=1
+  fi
+  out=$(python3 "$verdict_py" "$d/green.json" "$st_head" audit 2>&1)
+  if printf '%s' "$out" | grep -q "<- 取证头"; then
+    printf 'PASS  self-test/取证头行尾标记\n'
+  else
+    printf 'FAIL  self-test/取证头行尾标记（输出：%s）\n' "$out"
+    st_fail=1
+  fi
   st_case 同秒先绿后红按id判红 1 "$d/same-second-red.json"
   st_case 同秒先红后绿按id判绿 0 "$d/same-second-ok.json"
   st_latest_head 最新run头可读 platforms "$st_head" "$d/green.json"

@@ -34,7 +34,7 @@ from ci_runs import (
 def _usage():
     """用法（未知/缺参时打印，退出码 2 与判据的"未定"一致）。"""
     print(
-        "用法: ci_verdict.py <runs.json> <本地头 sha|空> | --merge <runs.json>... "
+        "用法: ci_verdict.py <runs.json> <本地头 sha|空> [audit] | --merge <runs.json>... "
         "| --red-runs <runs.json> | --red-jobs <jobs.json> | --red-job-ids <jobs.json> "
         "| --ann-hint <annotations.json> | --classify <jobs.json> "
         "| --chip-legs <jobs.json> | --slow-job <jobs.json> | --latest-id <workflow> <runs.json> "
@@ -186,12 +186,15 @@ def _cmd_filter_branch(path, branch):
     return 0
 
 
-def _cmd_verdict(path, local):
-    """默认面：各 workflow 最新一条的结论行 + 退出码（0 绿 / 1 红 / 2 未定）。"""
+def _cmd_verdict(path, local, audit=False):
+    """默认面：各 workflow 最新一条的结论行 + 退出码（0 绿 / 1 红 / 2 未定）。
+
+    `audit`（批663）：`--head` 取证模式——文案称"取证头"，不称"本地头"。
+    """
     runs = _runs(path)
     if runs is None:
         return 2
-    lines, code = verdict(runs, local)
+    lines, code = verdict(runs, local, audit=audit)
     print("\n".join(lines))
     return code
 
@@ -224,8 +227,8 @@ def main():
         return _ONE_ARG[cmd](args[0])
     if cmd in _LATEST_FNS and len(args) == 2:
         return _cmd_latest(_LATEST_FNS[cmd], args[0], args[1])
-    if cmd and not cmd.startswith("--") and len(args) == 1:
-        return _cmd_verdict(cmd, args[0])
+    if cmd and not cmd.startswith("--") and len(args) in (1, 2):
+        return _cmd_verdict(cmd, args[0], audit=(len(args) == 2 and args[1] == "audit"))
     return _usage()
 
 

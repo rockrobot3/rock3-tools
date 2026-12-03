@@ -90,8 +90,11 @@ def run_age(run, now=None):
         return -1
 
 
-def verdict(runs, local, now=None):
+def verdict(runs, local, now=None, audit=False):
     latest = latest_by_name(runs)
+    # 取证模式（批663）：--head 审计的是历史头，不是当前分支头——文案与行尾标记
+    # 都必须称"取证头"，否则读者会把它误读成"本地头没跑"。
+    lbl = "取证头" if audit else "本地头"
     lines, has_red, has_pending, same_head = [], 0, 0, 0
     cancel_on_head = 0
     for name in sorted(latest):
@@ -108,15 +111,20 @@ def verdict(runs, local, now=None):
             age = run_age(run, now)
             if age >= 0:
                 note += f"，已运行 {age}m"
-        tag = "  <- 本地头" if on_head else ""
+        tag = "  <- 取证头" if (on_head and audit) else ("  <- 本地头" if on_head else "")
         lines.append(
             f"{mark(run):9} {name:12} conclusion={(run.get('conclusion') or '-'):12}"
             f" head={(run.get('head_sha') or '')[:7]}{tag}{note}"
         )
     if local and same_head == 0:
-        lines.append(f"ci-status: 本地头 {local[:7]} 尚无 run（未推送、刚推送或全被 paths-ignore 跳过）")
+        if audit:
+            lines.append(f"ci-status: {lbl} {local[:7]} 无 run（未推送或全被 paths-ignore 跳过）")
+        else:
+            lines.append(
+                f"ci-status: {lbl} {local[:7]} 尚无 run（未推送、刚推送或全被 paths-ignore 跳过）"
+            )
     if cancel_on_head:
-        lines.append("ci-status: 本地头最新一条被取消——取消不是结论，等后续推送补覆盖")
+        lines.append(f"ci-status: {lbl}最新一条被取消——取消不是结论，等后续推送补覆盖")
     code = 1 if has_red else (
         2 if has_pending or cancel_on_head or (bool(local) and same_head == 0) else 0
     )
