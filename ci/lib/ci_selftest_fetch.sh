@@ -29,6 +29,25 @@ st_rate_cases() { # <夹具目录>
   st_rate 接近限额给重置时刻 下一次重置 "$d/hdr-low.txt"
 }
 
+# 形状校验（批661）：annotations 是裸数组、jobs 是对象含 jobs 数组；错配与错误体
+# 都拒。旧实现只认 jobs 形状，真实注解数组被报 "json"（自检 mock 取数层掩盖）。
+st_json_shape_cases() { # <夹具目录>
+  local d=$1 ok=1
+  printf '[{"title":"t","message":"m"}]' >"$d/ann-ok.json"
+  printf '{"total_count":0,"jobs":[]}' >"$d/jobs-ok.json"
+  printf '{"message":"Not Found"}' >"$d/err-body.json"
+  rr3_json_shape "$d/ann-ok.json" array || ok=0
+  rr3_json_shape "$d/jobs-ok.json" jobs || ok=0
+  if rr3_json_shape "$d/err-body.json" array; then ok=0; fi
+  if rr3_json_shape "$d/ann-ok.json" jobs; then ok=0; fi
+  if [ "$ok" -eq 1 ]; then
+    printf 'PASS  self-test/取数形状校验（array/jobs/错误体）\n'
+  else
+    printf 'FAIL  self-test/取数形状校验（array/jobs/错误体）\n'
+    st_fail=1
+  fi
+}
+
 # 软取数失败原因（批544）：假 curl 退 23，rr3_fetch_err 必须带 curl rc；调用方
 # 把它带进 RED-JOB/CHIPS 行，红时也能分清限流、网络与响应形状。
 st_fetch_soft_cases() { # <夹具目录>

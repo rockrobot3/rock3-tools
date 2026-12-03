@@ -38,7 +38,11 @@
 # env GITHUB_TOKEN 可选，仅用于提高 API 限额（未设置即匿名）。
 #
 # 用法: bash tools/ci/ci-status.sh [--branch dev/hubs-01] [--repo owner/name]
-#       [--no-chips] [--self-test]
+#       [--head <sha>] [--no-chips] [--self-test]
+#
+# --head 是失败取证模式（批661）：审计**任一已推送的历史头**（须在本地对象库），
+# 只回答"该头的各流水线结论 + 红作业/注解"，不看当前分支指针是否推进——用于
+# 复现红拍、与手工 check-runs 四步对拍。默认（不带 --head）仍判当前 HEAD。
 set -u
 
 ci_dir="$(cd "$(dirname "$0")" && pwd)"
@@ -126,6 +130,7 @@ done
 
 branch="dev/hubs-01"
 repo="rockrobot3/rockrobot3"
+head_override=""
 # 五芯片具名腿校验默认开（批479）：默认关的门等于不存在——本仓已有"加了检查但
 # 从不生效"的病形；--no-chips 只用于省匿名请求（60 次/小时）的应急场景。
 chips=1
@@ -133,19 +138,27 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --branch) branch="${2:?--branch 缺参数}"; shift 2 ;;
     --repo) repo="${2:?--repo 缺参数}"; shift 2 ;;
+    --head) head_override="${2:?--head 缺参数}"; shift 2 ;;
     --no-chips) chips=0; shift ;;
     --self-test) self_test; exit $? ;;
     *)
-      echo "用法: $0 [--branch <名>] [--repo <owner/name>] [--no-chips] [--self-test]" >&2
+      echo "用法: $0 [--branch <名>] [--repo <owner/name>] [--head <sha>] [--no-chips] [--self-test]" >&2
       exit 2
       ;;
   esac
 done
 
 qlocal=$(git rev-parse HEAD 2>/dev/null || true)
+if [ -n "$head_override" ]; then
+  # 取证模式：历史头须在本地对象库（提交时刻与改动面都靠它；浅克隆先 fetch）。
+  if ! qlocal=$(git rev-parse --verify -q "${head_override}^{commit}"); then
+    echo "ci-status: --head 指定的提交不在本地对象库（${head_override}）；先 fetch 再试" >&2
+    exit 2
+  fi
+fi
 head_state=""
 rr3_remote_sha=""
-if [ -n "$qlocal" ]; then
+if [ -n "$qlocal" ] && [ -z "$head_override" ]; then
   rr3_push=$(rr3_push_state "$qlocal" "$branch")
   head_state=${rr3_push%%:*}
   rr3_remote_sha=${rr3_push#*:}
@@ -165,8 +178,15 @@ if ! tmpd=$(mktemp -d "${TMPDIR:-/tmp}/rr3-ci-runs.XXXXXX"); then
 fi
 trap rr3_on_exit EXIT INT TERM
 window="$tmpd/window.json"
-fetch_json "https://api.github.com/repos/${repo}/actions/runs?branch=${enc}&per_page=20" \
-  "$window" window "$tmpd/window.hdr"
+if [ -n "$head_override" ]; then
+  # 取证模式按头直查（批661）：历史头会滑出分支的最近 20 条窗口，按 branch 取数
+  # 等于"拿今天的绿回答昨天的红"。head_sha 查询一次取该头全部 run。
+  fetch_json "https://api.github.com/repos/${repo}/actions/runs?head_sha=${qlocal}&per_page=50" \
+    "$window" window "$tmpd/window.hdr"
+else
+  fetch_json "https://api.github.com/repos/${repo}/actions/runs?branch=${enc}&per_page=20" \
+    "$window" window "$tmpd/window.hdr"
+fi
 files=("$window")
 # 窗口响应必须先验形（鉴权/限流/半包都会给出可解析但缺 workflow_runs 的 JSON）：
 # 解析失败按"未定"退出，不把空集当成"各流水线都绿"。
@@ -295,22 +315,29 @@ if [ "$chips" -eq 1 ]; then
 fi
 # 卡点/周程/发布面（批572/570/571；编排批575 下沉 lib/ci_status_aux.sh）：卡点行
 # 只诊断；周程与发布面的红提到 rc=1、未定只把 0 提到 2。主脚本一次取回结论。
-rr3_aux_checks "$merged" "$rc"
-rc=$rr3_aux_rc
+# 取证模式（--head）跳过：周程/发布面与具体头无关，混进来会把"该头的结论"染色。
+if [ -z "$head_override" ]; then
+  rr3_aux_checks "$merged" "$rc"
+  rc=$rr3_aux_rc
+fi
 # 逐头覆盖缺口（批536）：半覆盖不得读成绿——某条每拍腿的最新 run 仍停在旧头，而自
 # 该头以来的改动含非文档文件（paths-ignore 不应跳过它），说明本地头在这一条上没有
 # 结论。解释文案按缺口族分开渲染（批549：buildroot 是白名单触发面，不能套文档
 # 措辞）。只把 rc=0 提到未定；已有红（1）保持红，红比"缺覆盖"更具体。未推送的
-# 本地头已由 UNPUSHED 点名，这里不再重复报缺口（批545）。
-if [ "$head_state" != ahead ] && ! rr3_cover_gaps "$merged"; then
+# 本地头已由 UNPUSHED 点名，这里不再重复报缺口（批545）。取证模式（--head）不判
+# 覆盖：历史头按当时的 paths 面运行，缺口是历史事实，不是本轮待补动作。
+if [ -z "$head_override" ] && [ "$head_state" != ahead ] && ! rr3_cover_gaps "$merged"; then
   rr3_cover_note "${qlocal:0:7}" "$rr3_gaps"
   [ "$rc" -eq 0 ] && rc=2
 fi
 # 远端一致性（批568）：三远端同分支必须同指针。只把 rc=0 提到未定；已有红保持红。
-rs=0
-rr3_remote_sync "$branch" || rs=$?
-if [ "$rs" -ne 0 ] && [ "$rc" -eq 0 ]; then
-  rc=2
+# 取证模式跳过——--head 是历史头，与分支当前指针无关（批661）。
+if [ -z "$head_override" ]; then
+  rs=0
+  rr3_remote_sync "$branch" || rs=$?
+  if [ "$rs" -ne 0 ] && [ "$rc" -eq 0 ]; then
+    rc=2
+  fi
 fi
 rr3_ok=1
 exit "$rc"

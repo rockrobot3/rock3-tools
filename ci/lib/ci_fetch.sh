@@ -157,12 +157,27 @@ print(int(time.time()-os.path.getmtime(sys.argv[1])))' "$cf")" -lt "$SCHED_TTL" 
   printf ']}' >>"$out"
 }
 
+# JSON 形状校验（单点，批661）：软取数按端点声明期望——jobs 端点要含 jobs 数组，
+# annotations 端点是裸数组。旧实现只认 jobs 形状，把合法的注解数组误报成 "json"：
+# 红作业注解因此从未在真实 API 上取到（自检把取数层 mock 掉，掩盖了这条缝）。
+rr3_json_shape() { # <file> <jobs|array>
+  python3 - "$1" "$2" <<'PY'
+import json, sys
+try:
+    d = json.load(open(sys.argv[1], encoding="utf-8"))
+except Exception:
+    sys.exit(1)
+ok = isinstance(d, list) if sys.argv[2] == "array" else isinstance(d.get("jobs"), list)
+sys.exit(0 if ok else 1)
+PY
+}
+
 # 软取数（批440）：红已有结论，作业级点名是增益信息——取数失败只返回非零，
 # 由调用方按"未定"附注，不改变巡检退出码。失败原因写 `rr3_fetch_err`（批544）：
 # `curl rc=N`、`HTTP 403/429（限流）` 或 `json`——限流单列且不重试（批572：旧实现
 # 把 403 当成"响应形状坏"，重试三次后报 json，卡住时查错方向）。
-fetch_json_soft() { # <url> <out>
-  local i http rc
+fetch_json_soft() { # <url> <out> [jobs|array]
+  local i http rc shape="${3:-jobs}"
   rr3_fetch_err=""
   for i in 1 2 3; do
     http=$(curl -s -m 25 "${hdr[@]}" -w '%{http_code}' -o "$2" "$1")
@@ -178,7 +193,7 @@ fetch_json_soft() { # <url> <out>
       return 1
       ;;
     esac
-    if python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert isinstance(d.get("jobs"), list)' "$2" 2>/dev/null; then
+    if rr3_json_shape "$2" "$shape"; then
       return 0
     fi
     rr3_fetch_err="json"

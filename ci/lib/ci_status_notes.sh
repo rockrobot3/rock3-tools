@@ -57,7 +57,7 @@ ann_hint_render() { # <workflow> <head7> <jobs.json>
     fi
     af="$tmpd/ann-$jid.json"
     if ! fetch_json_soft \
-      "https://api.github.com/repos/${repo}/check-runs/${jid}/annotations" "$af"; then
+      "https://api.github.com/repos/${repo}/check-runs/${jid}/annotations" "$af" array; then
       printf 'RED-HINT %s（head %s）：job %s 注解取数失败（%s）\n' \
         "$rname" "$rhead" "$jname" "${rr3_fetch_err:-未知}"
       n=$((n + 1))
