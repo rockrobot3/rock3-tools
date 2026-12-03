@@ -115,7 +115,7 @@ fn rr3_rt_scan(conn: &mut Rr3UartConn) -> (bool, bool) {
 /// round-trip 请求写出（失败即点名退场）。
 fn rr3_rt_send(conn: &mut Rr3UartConn, now_ns: &dyn Fn() -> u64) {
     let req = round_trip_request(HARNESS_TASK, now_ns());
-    if let Err(e) = conn.rr3_send_buf(Rr3FrameBuf::from(&req)) {
+    if let Err(e) = Rr3FrameBuf::try_from(&req).and_then(|b| conn.rr3_send_buf(b)) {
         eprintln!("FAIL  round-trip 请求写出失败: {e:?}");
         std::process::exit(1);
     }
@@ -127,7 +127,7 @@ pub(crate) fn rr3_parity_wait(
     now_ns: &dyn Fn() -> u64,
 ) -> (Option<Value>, u128) {
     let req = parity_request(HARNESS_TASK, now_ns());
-    if let Err(e) = conn.rr3_send_buf(Rr3FrameBuf::from(&req)) {
+    if let Err(e) = Rr3FrameBuf::try_from(&req).and_then(|b| conn.rr3_send_buf(b)) {
         eprintln!("FAIL  parity 请求写出失败: {e:?}");
         std::process::exit(1);
     }

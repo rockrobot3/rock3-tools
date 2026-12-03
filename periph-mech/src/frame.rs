@@ -36,7 +36,8 @@ pub fn frame_send_response(
     clock: &impl Rr3ClockPort,
 ) -> Result<(), String> {
     let resp = rr3_resp_frame(req, result, clock.rr3_now_ns());
-    io.rr3_send_buf(Rr3FrameBuf::from(&resp))
+    Rr3FrameBuf::try_from(&resp)
+        .and_then(|b| io.rr3_send_buf(b))
         .map_err(|e| format!("Response 发送失败: {e:?}"))
 }
 
@@ -91,7 +92,7 @@ mod tests {
     /// 合法宿主请求帧 → 收帧 → 协议门 → 视图（为应答测试提供 req）。
     fn recv_host_call(id: u64) -> FakeIo {
         let frame = rr3_bridge_call(id, RR3_SERVO_TOPIC, &json!({ "angle_deg": 95 }));
-        let buf = Rr3FrameBuf::from(&frame);
+        let buf = Rr3FrameBuf::try_from(&frame).expect("夹具帧须自洽");
         FakeIo::new(buf.rr3_as_sealed_bytes().expect("已 seal").to_vec())
     }
 

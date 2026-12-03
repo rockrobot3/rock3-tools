@@ -203,11 +203,12 @@ fn handle_request(frame: &Rr3Frame, body: &[u8], sh: &Shared) {
         RR3_TASK_RRD,
         rr3_body_encode(Rr3PayloadType::Response, reply.to_string().as_bytes()),
     );
-    let sent = sh
-        .tx
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .rr3_send_buf(Rr3FrameBuf::from(&out));
+    let sent = Rr3FrameBuf::try_from(&out).and_then(|b| {
+        sh.tx
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .rr3_send_buf(b)
+    });
     if let Err(e) = sent {
         eprintln!("[sentinel] round-trip 应答写出失败: {e:?}");
         return;

@@ -92,7 +92,9 @@ fn rr3_register_bad(e: &str) -> ! {
 
 /// 注册应答写出（失败即点名退场）。
 fn rr3_register_ack(conn: &mut Rr3UartConn, id: u64, now: u64) {
-    if let Err(e) = conn.rr3_send_buf(Rr3FrameBuf::from(&register_reply(id, HARNESS_TASK, now))) {
+    if let Err(e) = Rr3FrameBuf::try_from(&register_reply(id, HARNESS_TASK, now))
+        .and_then(|b| conn.rr3_send_buf(b))
+    {
         eprintln!("FAIL  注册应答写出失败: {e:?}");
         std::process::exit(1);
     }
@@ -213,7 +215,9 @@ fn rr3_beat_bad(n: usize, e: &str) -> ! {
 
 /// 单拍应答写出（失败即点名退场）。
 fn rr3_beat_ack(conn: &mut Rr3UartConn, n: usize, id: u64, now: u64) {
-    if let Err(e) = conn.rr3_send_buf(Rr3FrameBuf::from(&heartbeat_reply(id, HARNESS_TASK, now))) {
+    if let Err(e) = Rr3FrameBuf::try_from(&heartbeat_reply(id, HARNESS_TASK, now))
+        .and_then(|b| conn.rr3_send_buf(b))
+    {
         eprintln!("FAIL  第{n}拍应答写出失败: {e:?}");
         std::process::exit(1);
     }

@@ -55,7 +55,8 @@ fn wav_header_fields() {
 fn parse_event_gates() {
     let pcm: Vec<u8> = (0..16u8).collect();
     // 整链路：板形帧 → seal → 还原（rr-ipc 同源路径）→ 四道门全过
-    let sealed = Rr3FrameBuf::from(&board_like_frame(7, &pcm, RR3_HOST_TASK));
+    let sealed =
+        Rr3FrameBuf::try_from(&board_like_frame(7, &pcm, RR3_HOST_TASK)).expect("夹具帧须自洽");
     let frame = Rr3Frame::try_from(sealed).unwrap();
     let chunk = parse_audio_event(&frame).expect("板形帧必须全过");
     assert_eq!(chunk.seq, 7);

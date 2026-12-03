@@ -127,11 +127,12 @@ impl Shared {
             RR3_TASK_RRD,
             rr3_body_encode(Rr3PayloadType::Request, body.to_string().as_bytes()),
         );
-        let sent = self
-            .tx
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .rr3_send_buf(Rr3FrameBuf::from(&frame));
+        let sent = Rr3FrameBuf::try_from(&frame).and_then(|b| {
+            self.tx
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .rr3_send_buf(b)
+        });
         if let Err(e) = sent {
             self.pending
                 .lock()

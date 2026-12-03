@@ -67,7 +67,8 @@ fn uart_frame_via_pty() {
     let (mut master, _slave_keepalive, path) = pty_pair();
     let mut conn = Rr3UartConn::open_with_baud(&path, 115_200).expect("pty slave 打开失败");
     let req_frame = rr3_bridge_call(7, RR3_SERVO_TOPIC, &json!({ "angle_deg": 95 }));
-    let req_bytes = Rr3FrameBuf::from(&req_frame)
+    let req_bytes = Rr3FrameBuf::try_from(&req_frame)
+        .expect("夹具帧须自洽")
         .rr3_as_sealed_bytes()
         .expect("请求帧须已 seal")
         .to_vec();
