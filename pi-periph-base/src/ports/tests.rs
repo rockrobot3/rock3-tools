@@ -134,6 +134,35 @@ fn frame_read_half_out() {
     let _ = worker.join();
 }
 
+/// 板→宿主写预算（批657）：宿主停读灌满 pty 发送队列后，回复写必须在预算内
+/// 以 `TimedOut` 显形——旧实现阻塞在 `write(2)` 上，单线程控制面永久挂死
+/// （本件无全程看门狗，读侧已有字节超时+无进展预算，写侧此前没有）。
+#[test]
+fn uart_write_budget() {
+    let (_master, _slave_keepalive, path) = pty_pair();
+    let mut conn = rr3_open_budgeted(&path, 115_200).expect("pty slave 打开失败");
+    let chunk = [0u8; 4096];
+    let t0 = std::time::Instant::now();
+    let mut err = None;
+    for _ in 0..512 {
+        if let Err(e) = conn.write_all(&chunk) {
+            err = Some(e);
+            break;
+        }
+    }
+    let e = err.expect("2MiB 未灌满发送队列：写预算未生效（旧实现会阻塞控制面）");
+    assert_eq!(
+        e.kind(),
+        std::io::ErrorKind::TimedOut,
+        "写预算耗尽必须 TimedOut: {e}"
+    );
+    assert!(
+        t0.elapsed() >= std::time::Duration::from_millis(800),
+        "必须等满预算才回错={:?}",
+        t0.elapsed()
+    );
+}
+
 // ----- I2C / ADS1115 -----
 #[test]
 fn i2c_port_transaction() {

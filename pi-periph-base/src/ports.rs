@@ -24,7 +24,7 @@ use rr_periph_proto::ports::{Rr3AdcPort, Rr3ClockPort, Rr3I2cPort, Rr3PwmChannel
 use crate::board::{
     env_str, env_u32, pwm_ticks_to_ns, ADS1115_CONFIG, ADS1115_RAIL_CHANNEL, ADS1115_WAIT_MS,
     ENV_PWM_ROOT, ENV_UART_BAUD, ENV_UART_DEV, PWM_CHANNELS, PWM_PERIOD_NS, PWM_ROOT,
-    RAIL_DIVIDER_DEN, RAIL_DIVIDER_NUM, UART_BAUD, UART_DEV,
+    RAIL_DIVIDER_DEN, RAIL_DIVIDER_NUM, UART_BAUD, UART_DEV, UART_WRITE_WAIT_MS,
 };
 
 // ---------------------------------------------------------------------------
@@ -33,12 +33,22 @@ use crate::board::{
 
 /// 打开板↔宿主串口（缺省 `/dev/serial0` @1.5M；env 应急覆盖）。
 /// 实现体是 `rr-ipc` 的 [`Rr3UartConn`]：raw termios / 开口净化 / 排他 flock /
-/// 空闲前导都在那一处；本档只选路径与波特率。
+/// 空闲前导都在那一处；本档只选路径与波特率，并按 [`rr3_open_budgeted`] 定档
+/// 写预算。
 pub fn open_default_uart() -> Result<Rr3UartConn, String> {
     let path = env_str(ENV_UART_DEV, UART_DEV);
     let baud = env_u32(ENV_UART_BAUD, UART_BAUD);
-    Rr3UartConn::open_with_baud(Path::new(&path), baud)
+    rr3_open_budgeted(Path::new(&path), baud)
         .map_err(|e| format!("串口 {path} 打开失败（波特 {baud}）: {e}"))
+}
+
+/// 开口 + 写预算定档（设备/波特已解析；单测经 pty 注入路径直接调用）。
+/// 没有这道预算，宿主停读时回复写会永久阻塞单线程控制面（见
+/// [`UART_WRITE_WAIT_MS`]）。
+fn rr3_open_budgeted(path: &Path, baud: u32) -> std::io::Result<Rr3UartConn> {
+    let mut conn = Rr3UartConn::open_with_baud(path, baud)?;
+    conn.rr3_wr_timeout_ms(UART_WRITE_WAIT_MS);
+    Ok(conn)
 }
 
 // ---------------------------------------------------------------------------
