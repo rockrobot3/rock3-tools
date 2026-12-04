@@ -117,7 +117,7 @@ pub(super) struct Rr3LinkCtl<'a> {
     pub(super) sink: &'a Rr3LinkSlot,
     pub(super) src: &'a Rr3LinkSlot,
     pub(super) dropped: &'a AtomicU64,
-    /// 本轮逐行打点放行（重开环限流由 [`rr3_link_log_now`] 定档）。
+    /// 本轮逐行打点放行（重开环限流由 `rr3_log_gate` 定档）。
     pub(super) full: bool,
 }
 

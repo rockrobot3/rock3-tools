@@ -3,7 +3,7 @@
 //!
 //! 与 `conn` 的分界：本文件只回答"何时开、何时等、何时退"；一条链路内部的
 //! 连接交接与数据面线程寿命归 `conn`。断链后的重开节奏在这里定档——退避与
-//! 日志限流（[`rr3_link_log_now`]）都属进程级策略，不随链路状态变化。
+//! 日志限流（[`rr3_log_gate`]）都属进程级策略，不随链路状态变化。
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use rr_ipc::transport::uart::Rr3UartConn;
 
 use super::conn::{run_link, sleep_sliced, Backoff, BridgeConfig, LinkOutcome};
-use super::stat::{log, rr3_logf};
+use super::stat::{log, rr3_log_gate, rr3_logf};
 
 /// UART 链路最短存活窗：短于此视为"设备在位但恒挂断"（拔线后节点未消失、
 /// pty/虚拟串口对端已走），重开走退避。没有这道窗，`run` 会以"开设备→起
@@ -36,7 +36,7 @@ pub fn run(cfg: BridgeConfig, shutdown: Arc<AtomicBool>) -> u8 {
     let mut dwell = Backoff::new();
     let mut short = 0u32;
     loop {
-        let full = rr3_link_log_now(short);
+        let full = rr3_log_gate(short);
         let t0 = Instant::now();
         if rr3_bridge_link(&cfg, &shutdown, full) {
             return shutdown_exit();
@@ -51,14 +51,6 @@ pub fn run(cfg: BridgeConfig, shutdown: Arc<AtomicBool>) -> u8 {
             return shutdown_exit();
         }
     }
-}
-
-/// 重开环打点判据（批676）：连续短命链路的前 3 次全打，其后每 30 次留一条
-/// 摘要；活过 [`LINK_MIN_DWELL`] 的正常链路会把计数复位。`short` = 本轮之前
-/// 的连续短命次数（0 起）。没有这条时限流，设备恒挂断且节点在位时每个重开
-/// 周期（10s 封顶）会打 4 行，约 3.4 万行/天。
-fn rr3_link_log_now(short: u32) -> bool {
-    short < 3 || (short + 1) % 30 == 0
 }
 
 /// 链路断链后的重开节奏：存活不足 [`LINK_MIN_DWELL`] 的链路视为"设备在位但
@@ -90,7 +82,7 @@ fn rr3_link_dwell(
 }
 
 /// 一轮链路（`true` = 关停收兵）：UART 开口 → 记上线 → 跑到断链或关停。
-/// `full` = 本轮的逐行打点是否放行（限流由 [`rr3_link_log_now`] 定档）。
+/// `full` = 本轮的逐行打点是否放行（限流由 [`rr3_log_gate`] 定档）。
 fn rr3_bridge_link(cfg: &BridgeConfig, shutdown: &Arc<AtomicBool>, full: bool) -> bool {
     if shutdown.load(Ordering::SeqCst) {
         return true;
@@ -110,23 +102,35 @@ fn rr3_bridge_link(cfg: &BridgeConfig, shutdown: &Arc<AtomicBool>, full: bool) -
 /// UART 开口循环（三态之二）：失败按退避重开，None = 等待期收到关停。
 fn rr3_uart_pair(cfg: &BridgeConfig, shutdown: &AtomicBool) -> Option<(Rr3UartConn, Rr3UartConn)> {
     let mut backoff = Backoff::new();
+    let mut fails = 0u32;
     loop {
         if shutdown.load(Ordering::SeqCst) {
             return None;
         }
         match open_uart_pair(cfg) {
             Ok(pair) => return Some(pair),
-            Err(e) => rr3_uart_retry(e, &mut backoff, shutdown)?,
+            Err(e) => rr3_uart_retry(e, &mut backoff, &mut fails, shutdown)?,
         }
     }
 }
 
-/// 开口失败的一拍：留痕后退避等待；None = 等待期收到关停。
-fn rr3_uart_retry(e: std::io::Error, backoff: &mut Backoff, shutdown: &AtomicBool) -> Option<()> {
-    log(&format!(
-        "uart open 失败（{e}）；{}s 后重开",
-        backoff.peek().as_secs()
-    ));
+/// 开口失败的一拍：留痕（连续前 3 次逐条、其后每 30 次一条摘要）后退避等待；
+/// None = 等待期收到关停。限流只压日志：`fails` 照常累计，退避照走。
+fn rr3_uart_retry(
+    e: std::io::Error,
+    backoff: &mut Backoff,
+    fails: &mut u32,
+    shutdown: &AtomicBool,
+) -> Option<()> {
+    rr3_logf(
+        rr3_log_gate(*fails),
+        format!(
+            "uart open 失败（{e}，连续第 {} 次）；{}s 后重开",
+            fails.saturating_add(1),
+            backoff.peek().as_secs()
+        ),
+    );
+    *fails = fails.saturating_add(1);
     if !sleep_sliced(backoff.next(), shutdown) {
         return None;
     }
@@ -157,19 +161,4 @@ fn open_uart_pair(cfg: &BridgeConfig) -> std::io::Result<(Rr3UartConn, Rr3UartCo
 fn shutdown_exit() -> u8 {
     log("收到关停信号：逐条关 UDS，释放 UART 设备节点，退出");
     0
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// 重开环限流判据（批676）：前 3 次全打、第 30/60… 次留摘要，其余静默。
-    #[test]
-    fn link_log_now() {
-        assert!(rr3_link_log_now(0) && rr3_link_log_now(1) && rr3_link_log_now(2));
-        assert!(!rr3_link_log_now(3) && !rr3_link_log_now(28));
-        assert!(rr3_link_log_now(29), "第 30 次留一条摘要");
-        assert!(!rr3_link_log_now(30));
-        assert!(rr3_link_log_now(59), "第 60 次留一条摘要");
-    }
 }

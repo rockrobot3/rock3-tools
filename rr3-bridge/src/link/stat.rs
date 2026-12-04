@@ -11,12 +11,20 @@ pub(super) fn log(msg: &str) {
     eprintln!("[bridge] {msg}");
 }
 
-/// 限流打点（批676）：`full` = 本轮逐行放行（档位由 `rr3_link_log_now` 定）。
+/// 限流打点（批676）：`full` = 本轮逐行放行（档位由 `rr3_log_gate` 定）。
 /// 判定收在一处，调用侧不再逐点开 `if`——限流只压日志，退避与控制流照走。
 pub(super) fn rr3_logf(full: bool, msg: String) {
     if full {
         log(&msg);
     }
+}
+
+/// 稳态重试/重开的打点判据（批676 重开环与批678 重试环共用，单点在此）：
+/// 连续前 3 次全打，其后每 30 次留一条摘要。`n` = 本轮之前的连续次数（0 起）。
+/// 没有这道限流，设备恒挂断（节点在位）约 3.4 万行/天、设备缺失或 rrd 未起
+/// （退避 10s 封顶）约 8.6k 行/天；限流只压日志，退避与控制流照走。
+pub(super) fn rr3_log_gate(n: u32) -> bool {
+    n < 3 || (n + 1) % 30 == 0
 }
 
 /// 连接日志（带连接代号；等待过退避时带丢弃累计——运维据它判断"看起来在跑"
@@ -88,6 +96,15 @@ pub(super) fn rr3_route_discard(n: usize, dropped: &AtomicU64, discarding: &mut 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn log_gate() {
+        assert!(rr3_log_gate(0) && rr3_log_gate(1) && rr3_log_gate(2));
+        assert!(!rr3_log_gate(3) && !rr3_log_gate(28));
+        assert!(rr3_log_gate(29), "第 30 次留一条摘要");
+        assert!(!rr3_log_gate(30));
+        assert!(rr3_log_gate(59), "第 60 次留一条摘要");
+    }
 
     #[test]
     fn link_sum() {

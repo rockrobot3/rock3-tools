@@ -3,7 +3,7 @@
 //!
 //! 只处理上下游 UDS 半边与等待语义；UART 开路与线程编排留在父模块。
 
-use super::super::stat::{log, log_connected, rr3_logf};
+use super::super::stat::{log, log_connected, rr3_log_gate, rr3_logf};
 use super::*;
 
 /// 一条已交接的 UDS 连接（kill 半边归主线程）；`gen` 是连接代号，看守据此
@@ -119,7 +119,7 @@ pub(super) fn uds_wait(
 }
 
 /// 一条退出消息的处置；None = 旧代消息（忽略）。`ctl.full` = 本轮逐行打点
-/// 放行（重开环限流由 `rr3_link_log_now` 定档；退避与收口动作不受影响）。
+/// 放行（重开环限流由 `rr3_log_gate` 定档；退避与收口动作不受影响）。
 fn rr3_wait_msg(
     msg: ExitMsg,
     conn: &Rr3UdsConn,
@@ -217,31 +217,39 @@ fn uds_retire(
     sleep_sliced(wait, shutdown)
 }
 
-/// UDS connect（三态之一的退避循环）。返回 (流, 是否经历过退避等待)。
-/// 关停信号随时生效（返回 None）。
+/// UDS connect（三态之一的退避循环）。返回 (流, 是否经历过退避等待)——
+/// "等过" = 至少连败一次（[`log_connected`] 据此附等待期丢弃累计）。
 fn connect_with_backoff(socket: &Path, shutdown: &AtomicBool) -> Option<(UnixStream, bool)> {
     let mut backoff = Backoff::new();
-    let mut waited = false;
+    let mut fails = 0u32;
     loop {
         if shutdown.load(Ordering::SeqCst) {
             return None;
         }
         match UnixStream::connect(socket) {
-            Ok(s) => return Some((s, waited)),
-            Err(e) => {
-                rr3_connect_wait(e, &mut backoff, shutdown)?;
-                waited = true;
-            }
+            Ok(s) => return Some((s, fails > 0)),
+            Err(e) => rr3_connect_wait(e, &mut backoff, &mut fails, shutdown)?,
         }
     }
 }
 
-/// connect 失败的一拍：留痕后退避等待；None = 等待期收到关停。
-fn rr3_connect_wait(e: std::io::Error, backoff: &mut Backoff, shutdown: &AtomicBool) -> Option<()> {
-    log(&format!(
-        "uds connect 失败（{e}）；{}s 后重试",
-        backoff.peek().as_secs()
-    ));
+/// connect 失败的一拍：留痕（连续前 3 次逐条、其后每 30 次一条摘要）后退避
+/// 等待；None = 等待期收到关停。限流只压日志：`fails` 照常累计，退避照走。
+fn rr3_connect_wait(
+    e: std::io::Error,
+    backoff: &mut Backoff,
+    fails: &mut u32,
+    shutdown: &AtomicBool,
+) -> Option<()> {
+    rr3_logf(
+        rr3_log_gate(*fails),
+        format!(
+            "uds connect 失败（{e}，连续第 {} 次）；{}s 后重试",
+            fails.saturating_add(1),
+            backoff.peek().as_secs()
+        ),
+    );
+    *fails = fails.saturating_add(1);
     if !sleep_sliced(backoff.next(), shutdown) {
         return None;
     }
