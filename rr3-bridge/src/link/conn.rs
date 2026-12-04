@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use rr_ipc::transport::uart::{Rr3UartConn, RR3_UART_BAUD_DEFAULT};
 
 use super::route::{downstream_loop, upstream_loop};
-use super::stat::{log, log_connected};
+use super::stat::{log, log_connected, rr3_link_sum};
 
 mod uds;
 use uds::{uds_attach, uds_wait, WaitOutcome};
@@ -205,6 +205,15 @@ enum LinkOutcome {
     UartDead,
 }
 
+/// 链路级字节计数（只计成功投递的一整块，不参与控制流；批675 收口摘要用）。
+/// 上行 = 成功写 UDS 的字节数，下行 = 成功写 UART 的字节数；丢弃另由
+/// `dropped` 累计。"板面静默"看上行为 0，"rrd 未接手"看丢弃在涨。
+#[derive(Default)]
+pub(super) struct Rr3LinkBytes {
+    pub(super) up: AtomicU64,
+    pub(super) down: AtomicU64,
+}
+
 /// 连接交接槽：同一方向只保留"最新一条待接手的连接"，换手即关旧句柄。
 /// 每条连接带一个代号：数据面线程的断链消息按代号归属，看守只认当前代号
 /// （批668：收口唤醒的旧代补报不得毒害新连接）。
@@ -249,11 +258,13 @@ fn run_link(
     tx: Rr3UartConn,
 ) -> LinkOutcome {
     let dropped = Arc::new(AtomicU64::new(0));
+    let bytes = Arc::new(Rr3LinkBytes::default());
     let (exit_tx, exit_rx) = mpsc::channel::<ExitMsg>();
     let link_stop = Arc::new(AtomicBool::new(false));
-    let (sink, src, up, down) = rr3_link_threads(rx, tx, &link_stop, &dropped, exit_tx);
+    let (sink, src, up, down) = rr3_link_threads(rx, tx, &link_stop, &dropped, &bytes, exit_tx);
     let outcome = rr3_link_serve(cfg, shutdown, &link_stop, &sink, &src, &dropped, &exit_rx);
     if outcome == LinkOutcome::UartDead {
+        log(&rr3_link_sum(&bytes, &dropped));
         rr3_link_retire(&link_stop, up, down);
     }
     outcome
@@ -281,6 +292,7 @@ fn rr3_link_threads(
     tx: Rr3UartConn,
     link_stop: &Arc<AtomicBool>,
     dropped: &Arc<AtomicU64>,
+    bytes: &Arc<Rr3LinkBytes>,
     exit_tx: mpsc::Sender<ExitMsg>,
 ) -> (
     Rr3LinkSlot,
@@ -290,8 +302,8 @@ fn rr3_link_threads(
 ) {
     let sink = Rr3LinkSlot::new();
     let src = Rr3LinkSlot::new();
-    let up = rr3_up_spawn(rx, &sink, link_stop, dropped, exit_tx.clone());
-    let down = rr3_down_spawn(tx, &src, link_stop, exit_tx.clone());
+    let up = rr3_up_spawn(rx, &sink, link_stop, dropped, bytes, exit_tx.clone());
+    let down = rr3_down_spawn(tx, &src, link_stop, bytes, exit_tx.clone());
     drop(exit_tx); // 线程各自持一份；主线程只收不发
     (sink, src, up, down)
 }
@@ -316,13 +328,15 @@ fn rr3_up_spawn(
     sink: &Rr3LinkSlot,
     link_stop: &Arc<AtomicBool>,
     dropped: &Arc<AtomicU64>,
+    bytes: &Arc<Rr3LinkBytes>,
     exit: mpsc::Sender<ExitMsg>,
 ) -> std::thread::JoinHandle<()> {
     let dropped = Arc::clone(dropped);
+    let bytes = Arc::clone(bytes);
     let sink = sink.clone();
     let stop = Arc::clone(link_stop);
     rr3_spawn("bridge-upstream", move || {
-        upstream_loop(rx, sink, stop, dropped, exit)
+        upstream_loop(rx, sink, stop, dropped, bytes, exit)
     })
 }
 
@@ -333,12 +347,14 @@ fn rr3_down_spawn(
     tx: Rr3UartConn,
     src: &Rr3LinkSlot,
     link_stop: &Arc<AtomicBool>,
+    bytes: &Arc<Rr3LinkBytes>,
     exit: mpsc::Sender<ExitMsg>,
 ) -> std::thread::JoinHandle<()> {
     let src = src.clone();
+    let bytes = Arc::clone(bytes);
     let stop = Arc::clone(link_stop);
     rr3_spawn("bridge-downstream", move || {
-        downstream_loop(tx, src, stop, exit)
+        downstream_loop(tx, src, stop, bytes, exit)
     })
 }
 

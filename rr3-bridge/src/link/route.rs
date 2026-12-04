@@ -8,7 +8,7 @@ use std::sync::{mpsc, Arc};
 
 use rr_ipc::transport::uart::Rr3UartConn;
 
-use super::conn::{ExitMsg, Rr3LinkSlot, CHUNK, WAIT_SLICE, WAIT_SLICE_MS};
+use super::conn::{ExitMsg, Rr3LinkBytes, Rr3LinkSlot, CHUNK, WAIT_SLICE, WAIT_SLICE_MS};
 use super::stat::{log, rr3_route_discard, rr3_route_fail, rr3_route_recover};
 
 /// 上行线程：UART 读（带零读拍）→ UDS 写；UDS 未就绪/断链时丢弃 + 计数（不缓冲）。
@@ -23,6 +23,7 @@ pub(super) fn upstream_loop(
     new_sink: Rr3LinkSlot,
     link_stop: Arc<AtomicBool>,
     dropped: Arc<AtomicU64>,
+    bytes: Arc<Rr3LinkBytes>,
     exit: mpsc::Sender<ExitMsg>,
 ) {
     let mut buf = [0u8; CHUNK];
@@ -36,7 +37,8 @@ pub(super) fn upstream_loop(
             continue; // 零读拍：此刻无数据（非 EOF），回环查收兵旗
         }
         rr3_up_swap(&mut cur, &new_sink);
-        upstream_route(&mut cur, &buf[..n], n, &dropped, &mut discarding, &exit);
+        let ok = upstream_route(&mut cur, &buf[..n], n, &dropped, &mut discarding, &exit);
+        bytes.up.fetch_add(ok as u64, Ordering::Relaxed);
     }
 }
 
@@ -68,6 +70,7 @@ fn upstream_read(
 }
 
 /// 一块的去向：有连接写 UDS（写失败转丢弃计数并报 UdsDead），无连接计入丢弃。
+/// 返回成功写出的字节数（0 = 丢弃或写失败），供链路收口摘要累计。
 fn upstream_route(
     cur: &mut Option<(u64, UnixStream)>,
     chunk: &[u8],
@@ -75,14 +78,16 @@ fn upstream_route(
     dropped: &AtomicU64,
     discarding: &mut bool,
     exit: &mpsc::Sender<ExitMsg>,
-) {
+) -> usize {
     let Some((gen, s)) = cur.as_mut() else {
         rr3_route_discard(n, dropped, discarding);
-        return;
+        return 0;
     };
     if rr3_route_write(*gen, s, chunk, n, dropped, discarding, exit) {
         *cur = None;
+        return 0;
     }
+    n
 }
 
 /// 有连接时的一块：恢复点日志 + 写 UDS；`true` = 写失败（连接已死，调用方清空）。
@@ -111,13 +116,14 @@ pub(super) fn downstream_loop(
     mut tx: Rr3UartConn,
     new_src: Rr3LinkSlot,
     stop: Arc<AtomicBool>,
+    bytes: Arc<Rr3LinkBytes>,
     exit: mpsc::Sender<ExitMsg>,
 ) {
     let mut buf = [0u8; CHUNK];
     let mut cur: Option<(u64, UnixStream)> = None;
     loop {
         rr3_down_swap(&mut cur, &new_src);
-        if !rr3_down_drive(&mut cur, &mut buf, &mut tx, &stop, &exit) {
+        if !rr3_down_drive(&mut cur, &mut buf, &mut tx, &stop, &bytes, &exit) {
             return;
         }
     }
@@ -130,12 +136,13 @@ fn rr3_down_drive(
     buf: &mut [u8],
     tx: &mut Rr3UartConn,
     stop: &AtomicBool,
+    bytes: &Rr3LinkBytes,
     exit: &mpsc::Sender<ExitMsg>,
 ) -> bool {
     let Some((gen, stream)) = cur.as_mut() else {
         return !rr3_down_idle(stop);
     };
-    match rr3_down_step(*gen, stream, buf, tx, stop, exit) {
+    match rr3_down_step(*gen, stream, buf, tx, stop, bytes, exit) {
         Some(alive) => alive,
         None => {
             *cur = None;
@@ -167,6 +174,7 @@ fn rr3_down_step(
     buf: &mut [u8],
     tx: &mut Rr3UartConn,
     stop: &AtomicBool,
+    bytes: &Rr3LinkBytes,
     exit: &mpsc::Sender<ExitMsg>,
 ) -> Option<bool> {
     let n = match stream.read(buf) {
@@ -182,7 +190,10 @@ fn rr3_down_step(
         }
     };
     match tx.write_all(&buf[..n]) {
-        Ok(()) => Some(true),
+        Ok(()) => {
+            bytes.down.fetch_add(n as u64, Ordering::Relaxed);
+            Some(true)
+        }
         Err(e) => {
             let _ = exit.send(ExitMsg::UartDead(format!("下行写失败: {e}")));
             Some(false)

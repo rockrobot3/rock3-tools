@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 
-use super::conn::ExitMsg;
+use super::conn::{ExitMsg, Rr3LinkBytes};
 
 pub(super) fn log(msg: &str) {
     eprintln!("[bridge] {msg}");
@@ -43,6 +43,17 @@ pub(super) fn rr3_route_fail(
     });
 }
 
+/// 链路收口摘要（批675）：只计成功投递的整块字节，丢弃另计——现场据此区分
+/// "板面静默"（上行为 0）与"rrd 未接手"（丢弃在涨）。纯格式化，便于单测。
+pub(super) fn rr3_link_sum(bytes: &Rr3LinkBytes, dropped: &AtomicU64) -> String {
+    format!(
+        "链路收口：上行 {} B / 下行 {} B / 丢弃 {} B",
+        bytes.up.load(Ordering::Relaxed),
+        bytes.down.load(Ordering::Relaxed),
+        dropped.load(Ordering::Relaxed)
+    )
+}
+
 /// 丢弃期结束的恢复点：必须报累计（运维据它判断"看起来在跑"是否真在跑）。
 pub(super) fn rr3_route_recover(discarding: &mut bool, dropped: &AtomicU64) {
     if *discarding {
@@ -63,5 +74,22 @@ pub(super) fn rr3_route_discard(n: usize, dropped: &AtomicU64, discarding: &mut 
     } else if total % 4096 < n as u64 {
         // 每 ~4KiB 一行的节流计数（1s 内 4096/60 帧的量级不会刷屏）
         log(&format!("UART 上行丢弃累计 {total} 字节"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn link_sum() {
+        let b = Rr3LinkBytes::default();
+        b.up.fetch_add(12, Ordering::Relaxed);
+        b.down.fetch_add(7, Ordering::Relaxed);
+        let d = AtomicU64::new(3);
+        assert_eq!(
+            rr3_link_sum(&b, &d),
+            "链路收口：上行 12 B / 下行 7 B / 丢弃 3 B"
+        );
     }
 }
