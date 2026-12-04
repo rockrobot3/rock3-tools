@@ -61,8 +61,10 @@ pub struct BridgeConfig {
 /// 线程退出原因（上行/下行线程 → 主线程寿命管理）。
 #[derive(Debug)]
 pub(super) enum ExitMsg {
-    /// UDS 断链：UART 存活，主线程走重连（三态之三）。
-    UdsDead(String),
+    /// UDS 断链：UART 存活，主线程走重连（三态之三）。`gen` = 出事的连接代号：
+    /// 收口 shutdown 会唤醒另一数据面线程补报旧代消息，看守须按代号丢弃，
+    /// 否则新连接会被旧消息当场判死（批668 实测的"接了就关"自持环）。
+    UdsDead { gen: u64, why: String },
     /// UART 断链：主线程关 UDS、重开设备（三态之二）。
     UartDead(String),
 }
@@ -204,26 +206,32 @@ enum LinkOutcome {
 }
 
 /// 连接交接槽：同一方向只保留"最新一条待接手的连接"，换手即关旧句柄。
+/// 每条连接带一个代号：数据面线程的断链消息按代号归属，看守只认当前代号
+/// （批668：收口唤醒的旧代补报不得毒害新连接）。
 ///
 /// 为什么不是队列：UDS 断链重连期间，若 UART 静默（上行线程阻塞在 read，
 /// 不换手），队列会把每次重连的旧句柄攒住；rrd 若"接了就关"地反复重连，
 /// 句柄按重连次数无界增长，直到 fd 表耗尽连 UART 都开不出来。槽语义让
 /// "最新连接"恒为唯一真值，旧句柄在放入时立刻关闭，增长面为零。
 #[derive(Clone)]
-pub(super) struct Rr3LinkSlot(Arc<Mutex<Option<UnixStream>>>);
+pub(super) struct Rr3LinkSlot(Arc<Mutex<Option<(u64, UnixStream)>>>);
 
 impl Rr3LinkSlot {
     pub(super) fn new() -> Self {
         Self(Arc::new(Mutex::new(None)))
     }
 
-    /// 放入最新连接；返回被顶掉的旧连接（由调用方 drop，即关闭句柄）。
-    pub(super) fn put(&self, s: UnixStream) -> Option<UnixStream> {
-        self.0.lock().unwrap_or_else(|p| p.into_inner()).replace(s)
+    /// 放入最新连接（带代号）；返回被顶掉的旧连接（由调用方 drop，即关闭句柄）。
+    pub(super) fn put(&self, gen: u64, s: UnixStream) -> Option<UnixStream> {
+        self.0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .replace((gen, s))
+            .map(|(_, s)| s)
     }
 
-    /// 取走待接手的连接（无则 None）。
-    pub(super) fn take(&self) -> Option<UnixStream> {
+    /// 取走待接手的连接与代号（无则 None）。
+    pub(super) fn take(&self) -> Option<(u64, UnixStream)> {
         self.0.lock().unwrap_or_else(|p| p.into_inner()).take()
     }
 }
@@ -346,11 +354,13 @@ fn rr3_link_serve(
 ) -> LinkOutcome {
     // 短命连接退避（见 [`UDS_MIN_DWELL`]）；连接活过窗口即复位。
     let mut dwell = Backoff::new();
+    let mut gen = 0u64;
     loop {
         if shutdown.load(Ordering::SeqCst) {
             return LinkOutcome::Shutdown;
         }
-        let Some(conn) = uds_attach(cfg, shutdown, sink, src, dropped) else {
+        gen += 1;
+        let Some(conn) = uds_attach(cfg, shutdown, gen, sink, src, dropped) else {
             return LinkOutcome::Shutdown;
         };
         let outcome = uds_wait(exit_rx, shutdown, link_stop, conn, &mut dwell);

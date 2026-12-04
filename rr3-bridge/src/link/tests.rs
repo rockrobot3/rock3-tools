@@ -111,8 +111,8 @@ fn slot_keeps_previous() {
     assert!(slot.take().is_none(), "空槽取走必须为 None");
     let (a, mut a_peer) = UnixStream::pair().expect("pair 失败");
     let (b, mut b_peer) = UnixStream::pair().expect("pair 失败");
-    assert!(slot.put(a).is_none(), "首个放入不顶替");
-    assert!(slot.put(b).is_some(), "第二个放入必须顶掉旧的");
+    assert!(slot.put(1, a).is_none(), "首个放入不顶替");
+    assert!(slot.put(2, b).is_some(), "第二个放入必须顶掉旧的");
     // macOS 的 AF_UNIX 上 SO_RCVTIMEO 不被接受（EINVAL），这里用非阻塞读：
     // 旧句柄已关 → 立即 0（EOF）；未关 → WouldBlock。
     a_peer.set_nonblocking(true).expect("设非阻塞失败");
@@ -121,7 +121,8 @@ fn slot_keeps_previous() {
         Ok(0) => {}
         other => panic!("旧句柄必须在换手时关闭（读得 {other:?}）"),
     }
-    let mut got = slot.take().expect("槽里应有最新连接");
+    let (gen, mut got) = slot.take().expect("槽里应有最新连接");
+    assert_eq!(gen, 2, "槽必须带回最新连接代号");
     assert!(slot.take().is_none(), "取走后槽必须为空");
     b_peer.write_all(b"x").expect("写最新连接对端失败");
     got.set_nonblocking(true).expect("设非阻塞失败");
@@ -411,5 +412,30 @@ fn uart_hangup_backoff() {
         accepted <= 2,
         "2s 内重连 {accepted} 次：短命链路未退避（热自旋）"
     );
+    shutdown.store(true, Ordering::SeqCst);
+}
+
+/// 重连不吃旧消息（批668）：rrd 断链后，收口 shutdown 会唤醒另一个数据面
+/// 线程补报一条 UdsDead（旧代）；重连后残留消息若被新连接的看守读到，会把
+/// 刚接上的连接当场判死（接了就关的自持环）。新连接必须存活并能透传。
+#[test]
+fn uds_reconnect_keeps_new() {
+    watchdog();
+    let (mut master, _keep, dev) = pty_with_path();
+    let sock = sock_path("ustale");
+    let _ = std::fs::remove_file(&sock);
+    let lis = std::os::unix::net::UnixListener::bind(&sock).expect("bind 失败");
+    let shutdown = spawn_link(dev, sock.clone());
+    let conn1 = accept_timeout(&lis);
+    settle();
+    // 先断链，再让上行线程有字节可写（写旧连接必失败 → 补报一条旧代 UdsDead）
+    drop(conn1);
+    master.write_all(b"kick").expect("写 master 失败");
+    let mut conn2 = accept_timeout(&lis);
+    settle();
+    master.write_all(b"alive").expect("写 master 失败");
+    let mut got = [0u8; 5];
+    read_stream_exact(&mut conn2, &mut got);
+    assert_eq!(&got, &b"alive"[..], "重连后的新连接必须存活并透传");
     shutdown.store(true, Ordering::SeqCst);
 }

@@ -26,7 +26,7 @@ pub(super) fn upstream_loop(
     exit: mpsc::Sender<ExitMsg>,
 ) {
     let mut buf = [0u8; CHUNK];
-    let mut cur: Option<UnixStream> = None;
+    let mut cur: Option<(u64, UnixStream)> = None;
     let mut discarding = false; // 用于"进入丢弃期"只打一行
     loop {
         let Some(n) = upstream_read(&mut rx, &mut buf, &link_stop, &exit) else {
@@ -41,7 +41,7 @@ pub(super) fn upstream_loop(
 }
 
 /// 换流：交接槽里的新连接顶掉当前句柄（无新连接则沿用旧句柄）。
-fn rr3_up_swap(cur: &mut Option<UnixStream>, new_sink: &Rr3LinkSlot) {
+fn rr3_up_swap(cur: &mut Option<(u64, UnixStream)>, new_sink: &Rr3LinkSlot) {
     if let Some(s) = new_sink.take() {
         *cur = Some(s);
     }
@@ -69,24 +69,25 @@ fn upstream_read(
 
 /// 一块的去向：有连接写 UDS（写失败转丢弃计数并报 UdsDead），无连接计入丢弃。
 fn upstream_route(
-    cur: &mut Option<UnixStream>,
+    cur: &mut Option<(u64, UnixStream)>,
     chunk: &[u8],
     n: usize,
     dropped: &AtomicU64,
     discarding: &mut bool,
     exit: &mpsc::Sender<ExitMsg>,
 ) {
-    let Some(s) = cur.as_mut() else {
+    let Some((gen, s)) = cur.as_mut() else {
         rr3_route_discard(n, dropped, discarding);
         return;
     };
-    if rr3_route_write(s, chunk, n, dropped, discarding, exit) {
+    if rr3_route_write(*gen, s, chunk, n, dropped, discarding, exit) {
         *cur = None;
     }
 }
 
 /// 有连接时的一块：恢复点日志 + 写 UDS；`true` = 写失败（连接已死，调用方清空）。
 fn rr3_route_write(
+    gen: u64,
     s: &mut UnixStream,
     chunk: &[u8],
     n: usize,
@@ -96,7 +97,7 @@ fn rr3_route_write(
 ) -> bool {
     rr3_route_recover(discarding, dropped);
     if let Err(e) = s.write_all(chunk) {
-        rr3_route_fail(e, n, dropped, exit);
+        rr3_route_fail(gen, e, n, dropped, exit);
         return true;
     }
     false
@@ -113,7 +114,7 @@ pub(super) fn downstream_loop(
     exit: mpsc::Sender<ExitMsg>,
 ) {
     let mut buf = [0u8; CHUNK];
-    let mut cur: Option<UnixStream> = None;
+    let mut cur: Option<(u64, UnixStream)> = None;
     loop {
         rr3_down_swap(&mut cur, &new_src);
         if !rr3_down_drive(&mut cur, &mut buf, &mut tx, &stop, &exit) {
@@ -125,16 +126,16 @@ pub(super) fn downstream_loop(
 /// 一拍下行：无连接则等一拍（关停即 false 退场），有连接则推进一块。
 /// false = 写失败退场；连接已死只清空 `cur`（下一拍重新等交接槽）。
 fn rr3_down_drive(
-    cur: &mut Option<UnixStream>,
+    cur: &mut Option<(u64, UnixStream)>,
     buf: &mut [u8],
     tx: &mut Rr3UartConn,
     stop: &AtomicBool,
     exit: &mpsc::Sender<ExitMsg>,
 ) -> bool {
-    let Some(stream) = cur.as_mut() else {
+    let Some((gen, stream)) = cur.as_mut() else {
         return !rr3_down_idle(stop);
     };
-    match rr3_down_step(stream, buf, tx, stop, exit) {
+    match rr3_down_step(*gen, stream, buf, tx, stop, exit) {
         Some(alive) => alive,
         None => {
             *cur = None;
@@ -144,7 +145,7 @@ fn rr3_down_drive(
 }
 
 /// 换流：交接槽里的新连接顶掉当前句柄（无新连接则沿用旧句柄）。
-fn rr3_down_swap(cur: &mut Option<UnixStream>, new_src: &Rr3LinkSlot) {
+fn rr3_down_swap(cur: &mut Option<(u64, UnixStream)>, new_src: &Rr3LinkSlot) {
     if let Some(s) = new_src.take() {
         *cur = Some(s);
     }
@@ -161,6 +162,7 @@ fn rr3_down_idle(stop: &AtomicBool) -> bool {
 
 /// 下行一块：UDS 读到即写 UART。None = 连接已死（cur 清零）；Some(false) = 写失败退场。
 fn rr3_down_step(
+    gen: u64,
     stream: &mut UnixStream,
     buf: &mut [u8],
     tx: &mut Rr3UartConn,
@@ -169,13 +171,13 @@ fn rr3_down_step(
 ) -> Option<bool> {
     let n = match stream.read(buf) {
         Ok(0) => {
-            rr3_down_report(stop, "uds 下行 EOF（rrd 侧关闭）".into(), exit);
+            rr3_down_report(gen, stop, "uds 下行 EOF（rrd 侧关闭）".into(), exit);
             return None;
         }
         Ok(n) => n,
         Err(e) if e.kind() == std::io::ErrorKind::Interrupted => return Some(true),
         Err(e) => {
-            rr3_down_report(stop, format!("下行读失败: {e}"), exit);
+            rr3_down_report(gen, stop, format!("下行读失败: {e}"), exit);
             return None;
         }
     };
@@ -188,12 +190,12 @@ fn rr3_down_step(
     }
 }
 
-/// 下行断链点名：收兵期（停旗已置）静默——shutdown 收口造成的读归零/读错是
-/// 预期形状，不是 rrd 断链。
-fn rr3_down_report(stop: &AtomicBool, why: String, exit: &mpsc::Sender<ExitMsg>) {
+/// 下行断链点名（带连接代号）：收兵期（停旗已置）静默——shutdown 收口造成的
+/// 读归零/读错是预期形状，不是 rrd 断链。
+fn rr3_down_report(gen: u64, stop: &AtomicBool, why: String, exit: &mpsc::Sender<ExitMsg>) {
     if stop.load(Ordering::SeqCst) {
         return;
     }
     log(&why);
-    let _ = exit.send(ExitMsg::UdsDead(why));
+    let _ = exit.send(ExitMsg::UdsDead { gen, why });
 }

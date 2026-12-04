@@ -24,8 +24,9 @@ pub(super) fn log_connected(socket: &Path, waited: bool, dropped: &AtomicU64) {
     log(&format!("uds connected {}{tail}", socket.display()));
 }
 
-/// 写失败收口：计丢弃、留痕、报 UdsDead。
+/// 写失败收口：计丢弃、留痕、报 UdsDead（带连接代号，看守据此丢弃旧代消息）。
 pub(super) fn rr3_route_fail(
+    gen: u64,
     e: std::io::Error,
     n: usize,
     dropped: &AtomicU64,
@@ -35,7 +36,10 @@ pub(super) fn rr3_route_fail(
     log(&format!(
         "uds 上行写出失败（{e}）：本块 {n} 字节丢弃，改入丢弃计数"
     ));
-    let _ = exit.send(ExitMsg::UdsDead("上行写出失败".into()));
+    let _ = exit.send(ExitMsg::UdsDead {
+        gen,
+        why: "上行写出失败".into(),
+    });
 }
 
 /// 丢弃期结束的恢复点：必须报累计（运维据它判断"看起来在跑"是否真在跑）。

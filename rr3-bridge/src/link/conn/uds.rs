@@ -5,10 +5,12 @@
 
 use super::*;
 
-/// 一条已交接的 UDS 连接（kill 半边归主线程）。
+/// 一条已交接的 UDS 连接（kill 半边归主线程）；`gen` 是连接代号，看守据此
+/// 丢弃旧代残留消息。
 pub(super) struct Rr3UdsConn {
     kill: UnixStream,
     at: Instant,
+    gen: u64,
 }
 
 /// 看守结局：UDS 断链重连 / UART 断链重开 / 关停。
@@ -23,6 +25,7 @@ pub(super) enum WaitOutcome {
 pub(super) fn uds_attach(
     cfg: &BridgeConfig,
     shutdown: &AtomicBool,
+    gen: u64,
     sink: &Rr3LinkSlot,
     src: &Rr3LinkSlot,
     dropped: &AtomicU64,
@@ -40,17 +43,27 @@ pub(super) fn uds_attach(
         };
         // 三个半边：wr→上行线程、rd→下行线程、kill 留主线程（断链时先行闭合，
         // 把还阻塞在旧流上的线程及时放出来）。
-        rr3_uds_handoff(sink, src, wr, rd);
-        return Some(Rr3UdsConn { kill: stream, at });
+        rr3_uds_handoff(sink, src, gen, wr, rd);
+        return Some(Rr3UdsConn {
+            kill: stream,
+            at,
+            gen,
+        });
     }
 }
 
 /// 三半边交接：wr/rd 入槽（上行槽顶掉旧连接时留痕）。
-fn rr3_uds_handoff(sink: &Rr3LinkSlot, src: &Rr3LinkSlot, wr: UnixStream, rd: UnixStream) {
-    if sink.put(wr).is_some() {
+fn rr3_uds_handoff(
+    sink: &Rr3LinkSlot,
+    src: &Rr3LinkSlot,
+    gen: u64,
+    wr: UnixStream,
+    rd: UnixStream,
+) {
+    if sink.put(gen, wr).is_some() {
         log("uds 上行交接：顶掉上一条未接手连接，旧句柄即刻关闭");
     }
-    src.put(rd);
+    src.put(gen, rd);
 }
 
 /// 交接前的写向窗口就位（设置失败打日志后重试，返回 None）。
@@ -91,13 +104,17 @@ pub(super) fn uds_wait(
     conn: Rr3UdsConn,
     dwell: &mut Backoff,
 ) -> WaitOutcome {
-    let Rr3UdsConn { kill, at } = conn;
     loop {
         if shutdown.load(Ordering::SeqCst) {
             return WaitOutcome::Shutdown;
         }
         match exit_rx.recv_timeout(WAIT_SLICE) {
-            Ok(msg) => return rr3_wait_msg(msg, kill, at, dwell, shutdown, link_stop),
+            Ok(msg) => {
+                // 旧代消息（收口唤醒的补报）不终结本连接，继续等本代结论。
+                if let Some(w) = rr3_wait_msg(msg, &conn, dwell, shutdown, link_stop) {
+                    return w;
+                }
+            }
             Err(mpsc::RecvTimeoutError::Timeout) => continue,
             Err(mpsc::RecvTimeoutError::Disconnected) => {
                 // 两个线程都已退场 = UART 面没了
@@ -108,30 +125,36 @@ pub(super) fn uds_wait(
     }
 }
 
-/// 一条退出消息的处置（kill 半边交给本条：两条断链路都先 shutdown 收口）。
+/// 一条退出消息的处置；None = 旧代消息（忽略）。
 fn rr3_wait_msg(
     msg: ExitMsg,
-    kill: UnixStream,
-    at: Instant,
+    conn: &Rr3UdsConn,
     dwell: &mut Backoff,
     shutdown: &AtomicBool,
     link_stop: &AtomicBool,
-) -> WaitOutcome {
+) -> Option<WaitOutcome> {
     match msg {
-        ExitMsg::UdsDead(why) => {
-            rr3_uds_shutdown(kill);
-            if !uds_retire(&why, at.elapsed(), dwell, shutdown) {
-                return WaitOutcome::Shutdown;
+        ExitMsg::UdsDead { gen, why } => {
+            if gen != conn.gen {
+                log(&format!(
+                    "忽略旧连接（#{gen}）的退出消息（当前 #{}）：{why}",
+                    conn.gen
+                ));
+                return None;
             }
-            WaitOutcome::Reconnect
+            rr3_uds_shutdown(&conn.kill);
+            if !uds_retire(&why, conn.at.elapsed(), dwell, shutdown) {
+                return Some(WaitOutcome::Shutdown);
+            }
+            Some(WaitOutcome::Reconnect)
         }
         ExitMsg::UartDead(why) => {
             log(&format!("uart 断链（{why}）；关 UDS，重开设备节点"));
             // 先置停旗再 shutdown：下行线程被唤醒时已看见旗，收口期的零读
             // 不会被误报成"rrd 侧关闭"（批666 的时序洞）。
             link_stop.store(true, Ordering::SeqCst);
-            rr3_uds_shutdown(kill);
-            WaitOutcome::UartDead
+            rr3_uds_shutdown(&conn.kill);
+            Some(WaitOutcome::UartDead)
         }
     }
 }
@@ -141,7 +164,7 @@ fn rr3_wait_msg(
 /// 连接与旧设备写句柄（批666 实证：UartDead 后连接侧 10s 不见 EOF）。shutdown
 /// 让对端立刻见 EOF、本端阻塞读立刻返回 0。失败只留痕（对端先走时可能
 /// `ENOTCONN`，不影响本端关闭）。
-fn rr3_uds_shutdown(kill: UnixStream) {
+fn rr3_uds_shutdown(kill: &UnixStream) {
     if let Err(e) = kill.shutdown(std::net::Shutdown::Both) {
         log(&format!("uds 断链收口失败（{e}）；仍关闭本半边"));
     }
