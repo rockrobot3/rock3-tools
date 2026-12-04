@@ -142,7 +142,7 @@ fn serve(io: &mut CtlUart, bus: &Arc<Mutex<Bus>>, ctl: &mut CtlState, first: u8)
             l
         }
         Err(why) => {
-            rr3_line_fail(io, ctl, &why);
+            rr3_line_fail(io, ctl, why);
             return;
         }
     };
