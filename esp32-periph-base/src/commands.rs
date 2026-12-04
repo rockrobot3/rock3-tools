@@ -41,9 +41,19 @@ fn frame_round(io: &mut CtlUart, bus: &Arc<Mutex<Bus>>, ctl: &mut CtlState, firs
         frame_recv(&mut uio)
     };
     let req = match recv {
-        Ok(r) => r,
+        Ok(r) => {
+            ctl.frame_drop.reset(); // 成功一帧即复位"连续失败"
+            r
+        }
         Err(e) => {
-            eprintln!("[periph] 帧面丢弃: {e}");
+            // 对端持续发坏帧时按输入速率直打（100 帧/s = 10 万行/时）：
+            // 首 3 次逐条、其后每 30 次一条摘要（批684，与 pi 同纪律）。
+            if ctl.frame_drop.hit() {
+                eprintln!(
+                    "[periph] 帧面丢弃（连续第 {} 次）: {e}",
+                    ctl.frame_drop.seen()
+                );
+            }
             // **残尾吞净**（稳健性修复）：失败时已消费多少字节不可知（TornHeader/
             // Header 都不给出剩余量），不吞净就会让残尾被下一轮当行命令解析——
             // 垃圾指令执行 / 刷一串无人请求的 ERR。读到线静默一拍为止，上限
@@ -71,6 +81,9 @@ fn frame_round(io: &mut CtlUart, bus: &Arc<Mutex<Bus>>, ctl: &mut CtlState, firs
 pub(crate) fn cmd_loop(mut io: CtlUart, bus: Arc<Mutex<Bus>>) {
     let mut ctl = CtlState {
         prev_expr: String::from("none"),
+        frame_drop: Default::default(),
+        line_fail: Default::default(),
+        uart_fail: Default::default(),
     };
     let _ = reply(
         &mut io.uart,
@@ -90,12 +103,21 @@ pub(crate) fn cmd_loop(mut io: CtlUart, bus: Arc<Mutex<Bus>>) {
         match peek_byte(&mut io) {
             Ok(None) => continue,
             Ok(Some(first)) => serve(&mut io, &bus, &mut ctl, first),
-            Err(()) => {
-                eprintln!("[periph] UART 读失败，退避后重试");
-                thread::sleep(Duration::from_millis(100));
-            }
+            Err(()) => rr3_uart_fail_wait(&mut ctl),
         }
     }
+}
+
+/// UART 读失败的一拍（批684 自 `cmd_loop` 拆出，降 CC）：限流打点 + 100ms 退避。
+/// 100ms 固定重试是硬件恢复面，限流只压日志（首 3 次逐条、其后每 30 次摘要）。
+fn rr3_uart_fail_wait(ctl: &mut CtlState) {
+    if ctl.uart_fail.hit() {
+        eprintln!(
+            "[periph] UART 读失败（连续第 {} 次），100ms 后重试",
+            ctl.uart_fail.seen()
+        );
+    }
+    thread::sleep(Duration::from_millis(100));
 }
 
 /// 窥视一个首字节：`Ok(None)` = 空口（已等过一个 tick），`Err` = 真读失败。
@@ -115,13 +137,12 @@ fn serve(io: &mut CtlUart, bus: &Arc<Mutex<Bus>>, ctl: &mut CtlState, first: u8)
         return;
     }
     let line = match read_line(&mut io.uart, first) {
-        Ok(l) => l,
+        Ok(l) => {
+            ctl.line_fail.reset(); // 成功一行即复位"连续失败"
+            l
+        }
         Err(why) => {
-            // 必须回 ERR：旧版只 eprintln 就 continue，宿主侧只看到"发了命令、
-            // 永远等不到应答"（静默超时），而线上已经产的残字节还可能被下一轮
-            // 当新命令解析。fail-closed 且 fail-visible。
-            eprintln!("[periph] 收行失败: {why}");
-            let _ = reply(&mut io.uart, &format!("ERR {why}"));
+            rr3_line_fail(io, ctl, &why);
             return;
         }
     };
@@ -142,6 +163,20 @@ fn serve(io: &mut CtlUart, bus: &Arc<Mutex<Bus>>, ctl: &mut CtlState, first: u8)
         let mut b = lock_bus(bus);
         b.st.reply_drop = b.st.reply_drop.saturating_add(1);
     }
+}
+
+/// 收行失败的一拍（批684 自 `serve` 拆出，降 CC）：限流打点 + ERR 回包。
+/// 必须回 ERR：旧版只 eprintln 就 continue，宿主侧只看到"发了命令、永远等不到
+/// 应答"（静默超时），而线上已经产的残字节还可能被下一轮当新命令解析。
+/// fail-closed 且 fail-visible；打点按连续次数限流（与 pi 同纪律）。
+fn rr3_line_fail(io: &mut CtlUart, ctl: &mut CtlState, why: &str) {
+    if ctl.line_fail.hit() {
+        eprintln!(
+            "[periph] 收行失败（连续第 {} 次）: {why}",
+            ctl.line_fail.seen()
+        );
+    }
+    let _ = reply(&mut io.uart, &format!("ERR {why}"));
 }
 
 /// 空行 = 宿主音频心跳（A9.3）：不是协议命令，新旧固件都不应答；仅音频会话中计入

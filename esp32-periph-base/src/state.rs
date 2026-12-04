@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use esp_idf_hal::uart::UartDriver;
 use esp_idf_sys::{esp_random, esp_timer_get_time};
+use periph_mech::log_gate::Rr3LogCount;
 
 use crate::face::{expr_eye_base, EyeStyle, EYE_IDLE};
 use crate::link::{reply, UartIo};
@@ -325,6 +326,11 @@ pub(crate) enum Job {
 /// 串行化，故 previous 记账在控制面即真值（无需随 `st` 跨线程）。
 pub(crate) struct CtlState {
     pub(crate) prev_expr: String,
+    /// 稳态错误打点限流（批684，与 pi/桥同一纪律）：帧面丢弃、收行失败、
+    /// UART 读失败三条各自计数、成功即复位；判据在 `periph_mech::log_gate`。
+    pub(crate) frame_drop: Rr3LogCount,
+    pub(crate) line_fail: Rr3LogCount,
+    pub(crate) uart_fail: Rr3LogCount,
 }
 
 /// 取总线锁（中毒不失效：std 惰性 pthread 面，哨兵同款 `into_inner` 纪律）。
