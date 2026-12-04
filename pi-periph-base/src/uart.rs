@@ -54,8 +54,45 @@ impl Rr3ByteStream for UartIo<'_> {
     }
 }
 
+/// UART 读失败退避档：100ms 起步翻倍、5s 封顶。批665 把挂断从 `Ok(0)` 归成
+/// `Err(BrokenPipe)` 后，`Board::run` 的失败路径才真正常走——旧实现每 100ms
+/// 一行日志、唤醒同频（设备拔线/对端恒挂断时约 3.6 万行/h）；批673 收口为
+/// 有界退避 + 限流打点。
+fn rr3_uart_wait(fails: u32) -> Duration {
+    let shift = fails.saturating_sub(1).min(6);
+    Duration::from_millis(100u64 << shift).min(Duration::from_secs(5))
+}
+
+/// 读失败打点判据：首败必打，其后每 30 次一条（5s 封顶时约 2.5min 一条）。
+fn rr3_uart_log_now(fails: u32) -> bool {
+    fails == 1 || fails % 30 == 0
+}
+
+/// 一次读失败的收口：累计次数、按判据点名、返回本次退避时长。
+fn rr3_uart_fail(fails: &mut u32, e: &std::io::Error) -> Duration {
+    *fails = fails.saturating_add(1);
+    let wait = rr3_uart_wait(*fails);
+    if rr3_uart_log_now(*fails) {
+        eprintln!(
+            "[periph] UART 读失败（连续 {} 次，{}ms 后重试）: {e}",
+            *fails,
+            wait.as_millis()
+        );
+    }
+    wait
+}
+
+/// 读成功后的恢复打点：只在从失败态回来时打一行并复位计数。
+fn rr3_uart_ok(fails: &mut u32) {
+    if *fails > 0 {
+        eprintln!("[periph] UART 恢复（此前连续失败 {} 次）", *fails);
+        *fails = 0;
+    }
+}
+
 impl Board {
     pub(crate) fn run(&mut self) -> ! {
+        let mut fails = 0u32;
         loop {
             self.maybe_sample_rail();
             let mut first = [0u8; 1];
@@ -63,11 +100,14 @@ impl Board {
                 .uart
                 .rr3_read_timeout(&mut first, FIRST_BYTE_TIMEOUT_MS)
             {
-                Ok(0) => continue,
-                Ok(_) => {}
+                Ok(0) => {
+                    rr3_uart_ok(&mut fails);
+                    continue;
+                }
+                Ok(_) => rr3_uart_ok(&mut fails),
                 Err(e) => {
-                    eprintln!("[periph] UART 读失败，退避后重试: {e}");
-                    std::thread::sleep(Duration::from_millis(100));
+                    let wait = rr3_uart_fail(&mut fails, &e);
+                    std::thread::sleep(wait);
                     continue;
                 }
             }
@@ -189,5 +229,27 @@ impl Board {
         if n < bytes.len() {
             eprintln!("[periph] 应答丢字节 {n}/{}: {line}", bytes.len());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn uart_retry_wait() {
+        assert_eq!(rr3_uart_wait(1), Duration::from_millis(100));
+        assert_eq!(rr3_uart_wait(2), Duration::from_millis(200));
+        assert_eq!(rr3_uart_wait(3), Duration::from_millis(400));
+        assert_eq!(rr3_uart_wait(7), Duration::from_secs(5), "6400ms 封顶到 5s");
+        assert_eq!(rr3_uart_wait(u32::MAX), Duration::from_secs(5));
+    }
+
+    #[test]
+    fn uart_retry_log() {
+        assert!(rr3_uart_log_now(1), "首败必打");
+        assert!(!rr3_uart_log_now(2));
+        assert!(rr3_uart_log_now(30), "其后每 30 次一条");
+        assert!(!rr3_uart_log_now(31));
     }
 }
