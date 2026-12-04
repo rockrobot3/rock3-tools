@@ -111,16 +111,32 @@ impl Board {
                     continue;
                 }
             }
-            if first[0] == rr_periph_proto::RR3_MAGIC_FIRST {
-                self.frame_round(first[0]);
-            } else {
-                match self.read_line(first[0]) {
-                    Ok(line) => self.line_round(&line),
-                    Err(e) => {
-                        eprintln!("[periph] 收行失败: {e}");
-                        self.reply(&format!("ERR {e}"));
-                    }
+            self.rr3_inbound(first[0]);
+        }
+    }
+
+    /// 一字节入口分流（批683 自 `run` 拆出，降 CC）：帧面（magic 首字节）或行面
+    /// （含坏行的限流打点与 ERR 应答）。
+    fn rr3_inbound(&mut self, first: u8) {
+        if first == rr_periph_proto::RR3_MAGIC_FIRST {
+            self.frame_round(first);
+            return;
+        }
+        match self.read_line(first) {
+            Ok(line) => {
+                self.line_fail.reset(); // 成功一行即复位"连续失败"
+                self.line_round(&line);
+            }
+            Err(e) => {
+                // 按行直打会被坏输入速率放大（100 行/s = 10 万行/时）：
+                // 首 3 次逐条、其后每 30 次一条摘要（批683）。
+                if self.line_fail.hit() {
+                    eprintln!(
+                        "[periph] 收行失败（连续第 {} 次）: {e}",
+                        self.line_fail.seen()
+                    );
                 }
+                self.reply(&format!("ERR {e}"));
             }
         }
     }
@@ -135,9 +151,17 @@ impl Board {
             periph_mech::frame::frame_recv(&mut io)
         };
         let req = match recv {
-            Ok(r) => r,
+            Ok(r) => {
+                self.frame_drop.reset(); // 成功一帧即复位"连续失败"
+                r
+            }
             Err(e) => {
-                eprintln!("[periph] 帧面丢弃: {e}");
+                if self.frame_drop.hit() {
+                    eprintln!(
+                        "[periph] 帧面丢弃（连续第 {} 次）: {e}",
+                        self.frame_drop.seen()
+                    );
+                }
                 self.drain_uart();
                 return;
             }
@@ -227,7 +251,15 @@ impl Board {
         let bytes = format!("{line}\r\n");
         let n = self.uart.rr3_write_all_bytes(bytes.as_bytes());
         if n < bytes.len() {
-            eprintln!("[periph] 应答丢字节 {n}/{}: {line}", bytes.len());
+            if self.reply_short.hit() {
+                eprintln!(
+                    "[periph] 应答丢字节（连续第 {} 次）{n}/{}: {line}",
+                    self.reply_short.seen(),
+                    bytes.len()
+                );
+            }
+        } else {
+            self.reply_short.reset(); // 写全即复位"连续丢字节"
         }
     }
 }

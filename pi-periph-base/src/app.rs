@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! 板侧共享状态与装配体（五端口 + 策略量 + 运行期状态）。
 
+use periph_mech::log_gate::Rr3LogCount;
 use periph_mech::periph_core::Rr3ServoCore;
 use periph_mech::rail_judge::{RailJudge, RailTier};
 use rr_ipc::Rr3UartConn;
@@ -58,6 +59,11 @@ pub(crate) struct Board {
     pub(crate) judge: RailJudge,
     pub(crate) state: State,
     pub(crate) rail_err_logged: bool,
+    /// 逐帧/逐行错误打点限流（批683）：对端持续发坏帧时这些行按输入速率直打，
+    /// 三条各自计数、成功即复位（判据在 `periph_mech::log_gate`）。
+    pub(crate) frame_drop: Rr3LogCount,
+    pub(crate) line_fail: Rr3LogCount,
+    pub(crate) reply_short: Rr3LogCount,
 }
 
 impl Board {
@@ -73,6 +79,9 @@ impl Board {
             judge: RailJudge::new(RAIL_MILD_MV, RAIL_SEVERE_MV),
             state: State::boot(),
             rail_err_logged: false,
+            frame_drop: Rr3LogCount::default(),
+            line_fail: Rr3LogCount::default(),
+            reply_short: Rr3LogCount::default(),
         }
     }
 

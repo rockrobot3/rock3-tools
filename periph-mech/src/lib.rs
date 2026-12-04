@@ -10,9 +10,10 @@
 //! 不搬驱动构造、控制/运行线程、`httpd`、`mic`——它们归各平台适配层。
 //!
 //! 模块：[`frame`] 帧面收帧/应答；[`oled_codec`] OLED 纯编码；[`periph_core`] 舵机行程/
-//! 缓速/轨压/亮度；[`rail_judge`] 分压换算 + 双阈值分类。
+//! 缓速/轨压/亮度；[`rail_judge`] 分压换算 + 双阈值分类；[`log_gate`] 稳态错误打点限流。
 
 pub mod frame;
+pub mod log_gate;
 pub mod oled_codec;
 pub mod periph_core;
 pub mod rail_judge;
