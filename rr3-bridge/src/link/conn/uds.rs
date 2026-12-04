@@ -37,7 +37,7 @@ pub(super) fn uds_attach(
             continue;
         };
         let at = Instant::now();
-        log_connected(&cfg.socket, waited, dropped);
+        log_connected(&cfg.socket, waited, dropped, gen);
         let Some((wr, rd)) = rr3_uds_halves(&stream) else {
             continue;
         };
@@ -143,13 +143,17 @@ fn rr3_wait_msg(
                 return None;
             }
             rr3_uds_shutdown(&conn.kill);
-            if !uds_retire(&why, conn.at.elapsed(), dwell, shutdown) {
+            if !uds_retire(conn.gen, &why, conn.at.elapsed(), dwell, shutdown) {
                 return Some(WaitOutcome::Shutdown);
             }
             Some(WaitOutcome::Reconnect)
         }
         ExitMsg::UartDead(why) => {
-            log(&format!("uart 断链（{why}）；关 UDS，重开设备节点"));
+            log(&format!(
+                "uart 断链（{why}）；关 UDS（#{} 存活 {:.1}s），重开设备节点",
+                conn.gen,
+                conn.at.elapsed().as_secs_f64()
+            ));
             // 先置停旗再 shutdown：下行线程被唤醒时已看见旗，收口期的零读
             // 不会被误报成"rrd 侧关闭"（批666 的时序洞）。
             link_stop.store(true, Ordering::SeqCst);
@@ -165,22 +169,36 @@ fn rr3_wait_msg(
 /// 让对端立刻见 EOF、本端阻塞读立刻返回 0。失败只留痕（对端先走时可能
 /// `ENOTCONN`，不影响本端关闭）。
 fn rr3_uds_shutdown(kill: &UnixStream) {
-    if let Err(e) = kill.shutdown(std::net::Shutdown::Both) {
+    let Err(e) = kill.shutdown(std::net::Shutdown::Both) else {
+        return;
+    };
+    // 对端已先走：shutdown 返回 ENOTCONN 是预期形状（断链检测本就从 EOF
+    // 起头），不是收口失败——别把正常路径说成故障（批671 实测 macOS 57）。
+    if e.kind() != std::io::ErrorKind::NotConnected {
         log(&format!("uds 断链收口失败（{e}）；仍关闭本半边"));
     }
 }
 
 /// UDS 断链后的重连前处置：活过 [`UDS_MIN_DWELL`] 的连接视为正常断链（立即
 /// 重连并复位退避）；短命连接按指数退避等待。返回 false = 等待期收到关停。
-fn uds_retire(why: &str, lived: Duration, dwell: &mut Backoff, shutdown: &AtomicBool) -> bool {
+fn uds_retire(
+    gen: u64,
+    why: &str,
+    lived: Duration,
+    dwell: &mut Backoff,
+    shutdown: &AtomicBool,
+) -> bool {
     if lived >= UDS_MIN_DWELL {
         dwell.reset();
-        log(&format!("uds 断链（{why}）；保住 UART，走重连"));
+        log(&format!(
+            "uds 断链（{why}）；#{gen} 存活 {:.1}s，保住 UART 走重连",
+            lived.as_secs_f64()
+        ));
         return true;
     }
     let wait = dwell.next();
     log(&format!(
-        "uds 断链（{why}）；连接仅存活 {}ms（<{}s），{}s 后重连（防接了就关的空转）",
+        "uds 断链（{why}）；#{gen} 仅存活 {}ms（<{}s），{}s 后重连（防接了就关的空转）",
         lived.as_millis(),
         UDS_MIN_DWELL.as_secs(),
         wait.as_secs()

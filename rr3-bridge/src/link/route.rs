@@ -177,7 +177,7 @@ fn rr3_down_step(
         Ok(n) => n,
         Err(e) if e.kind() == std::io::ErrorKind::Interrupted => return Some(true),
         Err(e) => {
-            rr3_down_report(gen, stop, format!("下行读失败: {e}"), exit);
+            rr3_down_report(gen, stop, format!("uds 下行读失败: {e}"), exit);
             return None;
         }
     };
@@ -196,6 +196,6 @@ fn rr3_down_report(gen: u64, stop: &AtomicBool, why: String, exit: &mpsc::Sender
     if stop.load(Ordering::SeqCst) {
         return;
     }
-    log(&why);
+    log(&format!("#{gen} {why}"));
     let _ = exit.send(ExitMsg::UdsDead { gen, why });
 }

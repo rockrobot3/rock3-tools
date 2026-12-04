@@ -247,6 +247,26 @@ fn upstream_buffered() {
     );
 }
 
+/// 等桥完成新连接的两向交接（批671 去抖动）：上行线程按"有数据才换流"，
+/// 接手前的 UART 字节会被丢弃（设计语义，不缓冲）。这里先经 UDS→UART 写一个
+/// 探测字节并等它从 master 回来——下行读手接上就证明 `uds_attach` 的交接已
+/// 完成（`src.put` 在 `sink.put` 之后），此后的上行正文不会落进丢弃窗口。
+/// 固定 `settle()` 在并行负载下会被抢占窗口击穿（实测套件并行 1/8 抖动）。
+fn rr3_wait_handoff(master: &mut std::fs::File, conn: &mut UnixStream) {
+    conn.write_all(b"H").expect("写下行探测失败");
+    let mut one = [0u8; 1];
+    loop {
+        master
+            .read_exact(&mut one)
+            .expect("下行探测未回（交接未完成）");
+        if one[0] == b'H' {
+            return;
+        }
+        // 空闲后的首写会带一个换行前导（宿主侧写前导机制），不是探测字节。
+        assert_eq!(one[0], b'\n', "下行探测前只允许空闲前导");
+    }
+}
+
 /// 三态之三：UDS 断链而 UART 存活——rrd 侧断开后，桥保住 UART 并重连，
 /// 第二条连接上透传恢复。
 #[test]
@@ -263,7 +283,7 @@ fn uds_uart_reconnects() {
     // rrd 侧断链（模拟 rrd 重启窗口）：丢弃测试侧半边，桥的 rd 侧见 EOF
     drop(conn1);
     let mut conn2 = accept_timeout(&lis); // 桥应在退避后重连
-    settle();
+    rr3_wait_handoff(&mut master, &mut conn2);
     let payload: std::vec::Vec<u8> = (0..500u32).map(|i| (i % 247) as u8).collect();
     master.write_all(&payload).expect("重连后写失败");
     let mut got = vec![0u8; payload.len()];
@@ -432,7 +452,7 @@ fn uds_reconnect_keeps_new() {
     drop(conn1);
     master.write_all(b"kick").expect("写 master 失败");
     let mut conn2 = accept_timeout(&lis);
-    settle();
+    rr3_wait_handoff(&mut master, &mut conn2);
     master.write_all(b"alive").expect("写 master 失败");
     let mut got = [0u8; 5];
     read_stream_exact(&mut conn2, &mut got);

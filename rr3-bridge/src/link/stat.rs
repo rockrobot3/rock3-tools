@@ -11,8 +11,9 @@ pub(super) fn log(msg: &str) {
     eprintln!("[bridge] {msg}");
 }
 
-/// 连接日志（等待过退避时带丢弃累计——运维据它判断"看起来在跑"是否真在跑）。
-pub(super) fn log_connected(socket: &Path, waited: bool, dropped: &AtomicU64) {
+/// 连接日志（带连接代号；等待过退避时带丢弃累计——运维据它判断"看起来在跑"
+/// 是否真在跑，并能把后续断链行按代号对回本连接）。
+pub(super) fn log_connected(socket: &Path, waited: bool, dropped: &AtomicU64, gen: u64) {
     let tail = if waited {
         format!(
             "（等待期上行丢弃 {} 字节，未缓冲）",
@@ -21,7 +22,7 @@ pub(super) fn log_connected(socket: &Path, waited: bool, dropped: &AtomicU64) {
     } else {
         String::new()
     };
-    log(&format!("uds connected {}{tail}", socket.display()));
+    log(&format!("uds connected #{gen} {}{tail}", socket.display()));
 }
 
 /// 写失败收口：计丢弃、留痕、报 UdsDead（带连接代号，看守据此丢弃旧代消息）。
@@ -34,7 +35,7 @@ pub(super) fn rr3_route_fail(
 ) {
     let _ = dropped.fetch_add(n as u64, Ordering::Relaxed);
     log(&format!(
-        "uds 上行写出失败（{e}）：本块 {n} 字节丢弃，改入丢弃计数"
+        "uds 上行写出失败（{e}，#{gen}）：本块 {n} 字节丢弃，改入丢弃计数"
     ));
     let _ = exit.send(ExitMsg::UdsDead {
         gen,
