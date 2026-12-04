@@ -3,6 +3,7 @@
 //!
 //! 只处理上下游 UDS 半边与等待语义；UART 开路与线程编排留在父模块。
 
+use super::super::stat::{log, log_connected, rr3_logf};
 use super::*;
 
 /// 一条已交接的 UDS 连接（kill 半边归主线程）；`gen` 是连接代号，看守据此
@@ -22,28 +23,21 @@ pub(super) enum WaitOutcome {
 
 /// UDS 接链（三态之一：未就绪退避重试；上行丢弃计数在涨）：写窗口 → 三半边
 /// 克隆 → 交接。返回 None = 等待期收到关停。
-pub(super) fn uds_attach(
-    cfg: &BridgeConfig,
-    shutdown: &AtomicBool,
-    gen: u64,
-    sink: &Rr3LinkSlot,
-    src: &Rr3LinkSlot,
-    dropped: &AtomicU64,
-) -> Option<Rr3UdsConn> {
+pub(super) fn uds_attach(ctl: &Rr3LinkCtl, gen: u64) -> Option<Rr3UdsConn> {
     loop {
-        let (stream, waited) = connect_with_backoff(&cfg.socket, shutdown)?;
+        let (stream, waited) = connect_with_backoff(&ctl.cfg.socket, ctl.shutdown)?;
         // 写向窗口必须在交接前设好：这是阻塞写面的唯一上界（见常量注记）。
         let Some(stream) = rr3_uds_ready(stream) else {
             continue;
         };
         let at = Instant::now();
-        log_connected(&cfg.socket, waited, dropped, gen);
+        log_connected(&ctl.cfg.socket, waited, ctl.dropped, gen);
         let Some((wr, rd)) = rr3_uds_halves(&stream) else {
             continue;
         };
         // 三个半边：wr→上行线程、rd→下行线程、kill 留主线程（断链时先行闭合，
         // 把还阻塞在旧流上的线程及时放出来）。
-        rr3_uds_handoff(sink, src, gen, wr, rd);
+        rr3_uds_handoff(ctl.sink, ctl.src, gen, wr, rd);
         return Some(Rr3UdsConn {
             kill: stream,
             at,
@@ -99,19 +93,18 @@ fn rr3_uds_clone(stream: &UnixStream) -> Option<UnixStream> {
 /// kill 半边，把还阻塞在旧流上的对端线程及时放出来。
 pub(super) fn uds_wait(
     exit_rx: &mpsc::Receiver<ExitMsg>,
-    shutdown: &AtomicBool,
-    link_stop: &AtomicBool,
+    ctl: &Rr3LinkCtl,
     conn: Rr3UdsConn,
     dwell: &mut Backoff,
 ) -> WaitOutcome {
     loop {
-        if shutdown.load(Ordering::SeqCst) {
+        if ctl.shutdown.load(Ordering::SeqCst) {
             return WaitOutcome::Shutdown;
         }
         match exit_rx.recv_timeout(WAIT_SLICE) {
             Ok(msg) => {
                 // 旧代消息（收口唤醒的补报）不终结本连接，继续等本代结论。
-                if let Some(w) = rr3_wait_msg(msg, &conn, dwell, shutdown, link_stop) {
+                if let Some(w) = rr3_wait_msg(msg, &conn, ctl, dwell) {
                     return w;
                 }
             }
@@ -125,13 +118,13 @@ pub(super) fn uds_wait(
     }
 }
 
-/// 一条退出消息的处置；None = 旧代消息（忽略）。
+/// 一条退出消息的处置；None = 旧代消息（忽略）。`ctl.full` = 本轮逐行打点
+/// 放行（重开环限流由 `rr3_link_log_now` 定档；退避与收口动作不受影响）。
 fn rr3_wait_msg(
     msg: ExitMsg,
     conn: &Rr3UdsConn,
+    ctl: &Rr3LinkCtl,
     dwell: &mut Backoff,
-    shutdown: &AtomicBool,
-    link_stop: &AtomicBool,
 ) -> Option<WaitOutcome> {
     match msg {
         ExitMsg::UdsDead { gen, why } => {
@@ -143,20 +136,30 @@ fn rr3_wait_msg(
                 return None;
             }
             rr3_uds_shutdown(&conn.kill);
-            if !uds_retire(conn.gen, &why, conn.at.elapsed(), dwell, shutdown) {
+            if !uds_retire(
+                conn.gen,
+                &why,
+                conn.at.elapsed(),
+                dwell,
+                ctl.shutdown,
+                ctl.full,
+            ) {
                 return Some(WaitOutcome::Shutdown);
             }
             Some(WaitOutcome::Reconnect)
         }
         ExitMsg::UartDead(why) => {
-            log(&format!(
-                "uart 断链（{why}）；关 UDS（#{} 存活 {:.1}s），重开设备节点",
-                conn.gen,
-                conn.at.elapsed().as_secs_f64()
-            ));
+            rr3_logf(
+                ctl.full,
+                format!(
+                    "uart 断链（{why}）；关 UDS（#{} 存活 {:.1}s），重开设备节点",
+                    conn.gen,
+                    conn.at.elapsed().as_secs_f64()
+                ),
+            );
             // 先置停旗再 shutdown：下行线程被唤醒时已看见旗，收口期的零读
             // 不会被误报成"rrd 侧关闭"（批666 的时序洞）。
-            link_stop.store(true, Ordering::SeqCst);
+            ctl.link_stop.store(true, Ordering::SeqCst);
             rr3_uds_shutdown(&conn.kill);
             Some(WaitOutcome::UartDead)
         }
@@ -180,29 +183,37 @@ fn rr3_uds_shutdown(kill: &UnixStream) {
 }
 
 /// UDS 断链后的重连前处置：活过 [`UDS_MIN_DWELL`] 的连接视为正常断链（立即
-/// 重连并复位退避）；短命连接按指数退避等待。返回 false = 等待期收到关停。
+/// 重连并复位退避）；短命连接按指数退避等待。`full` = 逐行打点放行（限流
+/// 只压日志，退避照走）。返回 false = 等待期收到关停。
 fn uds_retire(
     gen: u64,
     why: &str,
     lived: Duration,
     dwell: &mut Backoff,
     shutdown: &AtomicBool,
+    full: bool,
 ) -> bool {
     if lived >= UDS_MIN_DWELL {
         dwell.reset();
-        log(&format!(
-            "uds 断链（{why}）；#{gen} 存活 {:.1}s，保住 UART 走重连",
-            lived.as_secs_f64()
-        ));
+        rr3_logf(
+            full,
+            format!(
+                "uds 断链（{why}）；#{gen} 存活 {:.1}s，保住 UART 走重连",
+                lived.as_secs_f64()
+            ),
+        );
         return true;
     }
     let wait = dwell.next();
-    log(&format!(
-        "uds 断链（{why}）；#{gen} 仅存活 {}ms（<{}s），{}s 后重连（防接了就关的空转）",
-        lived.as_millis(),
-        UDS_MIN_DWELL.as_secs(),
-        wait.as_secs()
-    ));
+    rr3_logf(
+        full,
+        format!(
+            "uds 断链（{why}）；#{gen} 仅存活 {}ms（<{}s），{}s 后重连（防接了就关的空转）",
+            lived.as_millis(),
+            UDS_MIN_DWELL.as_secs(),
+            wait.as_secs()
+        ),
+    );
     sleep_sliced(wait, shutdown)
 }
 

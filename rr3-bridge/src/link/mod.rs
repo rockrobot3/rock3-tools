@@ -4,9 +4,11 @@
 //! 明示留给实装的自由度。
 
 mod conn;
+mod life;
 mod route;
 mod stat;
 #[cfg(test)]
 mod tests;
 
-pub use conn::{rr3_signal_handlers, run, BridgeConfig, RR3_BRIDGE_BAUD_DEFAULT};
+pub use conn::{rr3_signal_handlers, BridgeConfig, RR3_BRIDGE_BAUD_DEFAULT};
+pub use life::run;

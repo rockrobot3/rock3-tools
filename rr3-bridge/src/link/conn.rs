@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-//! 连接与重连：UART 开口、UDS 接链、三态寿命管理与退避。
+//! 连接与重连：交接槽、连接代号、链路线程编排与退避。
+//!
+//! 进程级节奏（主循环、重开退避与日志限流）在 `life`；本文件只管一条链路
+//! 内部的寿命：起双向线程、接力 UDS 连接、断链收兵。
 
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -10,7 +13,7 @@ use std::time::{Duration, Instant};
 use rr_ipc::transport::uart::{Rr3UartConn, RR3_UART_BAUD_DEFAULT};
 
 use super::route::{downstream_loop, upstream_loop};
-use super::stat::{log, log_connected, rr3_link_sum};
+use super::stat::{rr3_link_sum, rr3_logf};
 
 mod uds;
 use uds::{uds_attach, uds_wait, WaitOutcome};
@@ -37,15 +40,6 @@ const UDS_WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 /// UDS 连接最短存活窗：短于此视为"接了就关"的异常对端，重连走退避。
 /// 没有这道窗，rrd 反复 accept-close 时桥会以微秒级空转重连打满 CPU 与日志。
 const UDS_MIN_DWELL: Duration = Duration::from_secs(1);
-/// UART 链路最短存活窗：短于此视为"设备在位但恒挂断"（拔线后节点未消失、
-/// pty/虚拟串口对端已走），重开走退避。没有这道窗，`run` 会以"开设备→起
-/// 双向线程→UartDead"的速度热自旋（批667：连接侧 2s 内可被接受数十次）。
-const LINK_MIN_DWELL: Duration = Duration::from_secs(1);
-/// UART 下行写窗口（毫秒；与 [`UDS_WRITE_TIMEOUT`] 同值 5s）：板停读且内核发送
-/// 队列满时，缺省阻塞写会把下行线程永久挂死——`UartDead` 报不出去，桥成僵尸只能
-/// 人工重启（与 UDS 侧写窗口同一事故面）。置档后写超时即报 `UartDead`，主线程
-/// 关 UDS、收旧读手、重开设备节点。
-const UART_WRITE_WAIT_MS: u32 = 5_000;
 
 /// 桥的运行参数（CLI 解析产物）。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,110 +91,9 @@ pub fn rr3_signal_handlers(shutdown: Arc<AtomicBool>) {
     }
 }
 
-/// 桥主入口：永不主动返回，直到 SIGTERM/SIGINT（退出码 0）。
-/// UART 设备打不开时按退避持续重开（§5.1.5 三态之二的重开半边）。
-pub fn run(cfg: BridgeConfig, shutdown: Arc<AtomicBool>) -> u8 {
-    log(&format!(
-        "rr3-bridge 启动 dev={} baud={} socket={}",
-        cfg.uart.display(),
-        cfg.baud,
-        cfg.socket.display()
-    ));
-    let mut dwell = Backoff::new();
-    loop {
-        let t0 = Instant::now();
-        if rr3_bridge_link(&cfg, &shutdown) {
-            return shutdown_exit();
-        }
-        if !rr3_link_dwell(&mut dwell, t0.elapsed(), &shutdown) {
-            return shutdown_exit();
-        }
-    }
-}
-
-/// 链路断链后的重开节奏：存活不足 [`LINK_MIN_DWELL`] 的链路视为"设备在位但
-/// 恒挂断"，按 [`Backoff`] 退避（与 UDS 短命连接同一纪律）；活过窗口视为正常
-/// 断链，立即重开并复位退避。返回 false = 等待期收到关停。
-fn rr3_link_dwell(dwell: &mut Backoff, lived: Duration, shutdown: &AtomicBool) -> bool {
-    if lived >= LINK_MIN_DWELL {
-        dwell.reset();
-        return !shutdown.load(Ordering::SeqCst);
-    }
-    let wait = dwell.next();
-    log(&format!(
-        "uart 链路仅存活 {}ms（<{}s），{}s 后重开（防设备在位恒挂断的空转）",
-        lived.as_millis(),
-        LINK_MIN_DWELL.as_secs(),
-        wait.as_secs()
-    ));
-    sleep_sliced(wait, shutdown)
-}
-
-/// 一轮链路（`true` = 关停收兵）：UART 开口 → 记上线 → 跑到断链或关停。
-fn rr3_bridge_link(cfg: &BridgeConfig, shutdown: &Arc<AtomicBool>) -> bool {
-    if shutdown.load(Ordering::SeqCst) {
-        return true;
-    }
-    // —— UART 开口（失败退避重开；开口净化由 Rr3UartConn::open 兜底）——
-    let Some((rx, tx)) = rr3_uart_pair(cfg, shutdown) else {
-        return true;
-    };
-    log(&format!(
-        "uart link up dev={} baud={}",
-        cfg.uart.display(),
-        cfg.baud
-    ));
-    // 返回 = UART 断链（或关停）；关停即收兵，否则由 run 循环重开设备节点。
-    run_link(cfg, shutdown, rx, tx) == LinkOutcome::Shutdown
-}
-
-/// UART 开口循环（三态之二）：失败按退避重开，None = 等待期收到关停。
-fn rr3_uart_pair(cfg: &BridgeConfig, shutdown: &AtomicBool) -> Option<(Rr3UartConn, Rr3UartConn)> {
-    let mut backoff = Backoff::new();
-    loop {
-        if shutdown.load(Ordering::SeqCst) {
-            return None;
-        }
-        match open_uart_pair(cfg) {
-            Ok(pair) => return Some(pair),
-            Err(e) => rr3_uart_retry(e, &mut backoff, shutdown)?,
-        }
-    }
-}
-
-/// 开口失败的一拍：留痕后退避等待；None = 等待期收到关停。
-fn rr3_uart_retry(e: std::io::Error, backoff: &mut Backoff, shutdown: &AtomicBool) -> Option<()> {
-    log(&format!(
-        "uart open 失败（{e}）；{}s 后重开",
-        backoff.peek().as_secs()
-    ));
-    if !sleep_sliced(backoff.next(), shutdown) {
-        return None;
-    }
-    Some(())
-}
-
-/// 开一对 rx/tx 句柄（同一设备节点 open 两次，读/写分体——模块注记的理由）。
-/// 档位合法性已由 CLI 解析期校验；open_with_baud 内部同表再校一次。写句柄定档
-/// 下行写窗口（见 [`UART_WRITE_WAIT_MS`]）；读句柄不定档——读侧由零读拍驱动
-/// （见 [`WAIT_SLICE_MS`]），阻塞语义不受影响。
-fn open_uart_pair(cfg: &BridgeConfig) -> std::io::Result<(Rr3UartConn, Rr3UartConn)> {
-    let rx = Rr3UartConn::open_with_baud(&cfg.uart, cfg.baud)?;
-    match Rr3UartConn::open_with_baud(&cfg.uart, cfg.baud) {
-        Ok(mut tx) => {
-            tx.rr3_wr_timeout_ms(UART_WRITE_WAIT_MS);
-            Ok((rx, tx))
-        }
-        Err(e) => {
-            drop(rx); // 归还已开的 rx，不留下半开的设备
-            Err(e)
-        }
-    }
-}
-
 /// run_link 的结局：关停（SIGTERM）或 UART 断链（回 run 重开）。
 #[derive(Debug, PartialEq, Eq)]
-enum LinkOutcome {
+pub(super) enum LinkOutcome {
     Shutdown,
     UartDead,
 }
@@ -212,6 +105,20 @@ enum LinkOutcome {
 pub(super) struct Rr3LinkBytes {
     pub(super) up: AtomicU64,
     pub(super) down: AtomicU64,
+}
+
+/// 链路编排上下文（批676）：一次 `run_link` 内寿命相同的协调面——配置、停旗、
+/// 交接槽、计数与打点档。收成结构而非逐项参数：编排函数此前已到 8 参阈值，
+/// 每加一个观测面都要改一串签名（也更容易漏传）。
+pub(super) struct Rr3LinkCtl<'a> {
+    pub(super) cfg: &'a BridgeConfig,
+    pub(super) shutdown: &'a AtomicBool,
+    pub(super) link_stop: &'a AtomicBool,
+    pub(super) sink: &'a Rr3LinkSlot,
+    pub(super) src: &'a Rr3LinkSlot,
+    pub(super) dropped: &'a AtomicU64,
+    /// 本轮逐行打点放行（重开环限流由 [`rr3_link_log_now`] 定档）。
+    pub(super) full: bool,
 }
 
 /// 连接交接槽：同一方向只保留"最新一条待接手的连接"，换手即关旧句柄。
@@ -251,20 +158,30 @@ impl Rr3LinkSlot {
 /// 就会与下一条链路的读者争同一设备；旧写手不退场则攥着旧 UDS 与旧设备写
 /// 句柄（批666：下行读阻塞在旧流上，close 一个 dup 唤不醒它——见
 /// [`rr3_link_retire`] 与 `uds_wait` 的 shutdown 收口）。
-fn run_link(
+pub(super) fn run_link(
     cfg: &BridgeConfig,
     shutdown: &Arc<AtomicBool>,
     rx: Rr3UartConn,
     tx: Rr3UartConn,
+    full: bool,
 ) -> LinkOutcome {
     let dropped = Arc::new(AtomicU64::new(0));
     let bytes = Arc::new(Rr3LinkBytes::default());
     let (exit_tx, exit_rx) = mpsc::channel::<ExitMsg>();
     let link_stop = Arc::new(AtomicBool::new(false));
     let (sink, src, up, down) = rr3_link_threads(rx, tx, &link_stop, &dropped, &bytes, exit_tx);
-    let outcome = rr3_link_serve(cfg, shutdown, &link_stop, &sink, &src, &dropped, &exit_rx);
+    let ctl = Rr3LinkCtl {
+        cfg,
+        shutdown: shutdown.as_ref(),
+        link_stop: &link_stop,
+        sink: &sink,
+        src: &src,
+        dropped: &dropped,
+        full,
+    };
+    let outcome = rr3_link_serve(&ctl, &exit_rx);
     if outcome == LinkOutcome::UartDead {
-        log(&rr3_link_sum(&bytes, &dropped));
+        rr3_logf(full, rr3_link_sum(&bytes, &dropped));
         rr3_link_retire(&link_stop, up, down);
     }
     outcome
@@ -359,27 +276,19 @@ fn rr3_down_spawn(
 }
 
 /// 逐条 UDS 连接接力（三态之三）：直到 UART 断链或关停。
-fn rr3_link_serve(
-    cfg: &BridgeConfig,
-    shutdown: &AtomicBool,
-    link_stop: &AtomicBool,
-    sink: &Rr3LinkSlot,
-    src: &Rr3LinkSlot,
-    dropped: &AtomicU64,
-    exit_rx: &mpsc::Receiver<ExitMsg>,
-) -> LinkOutcome {
+fn rr3_link_serve(ctl: &Rr3LinkCtl, exit_rx: &mpsc::Receiver<ExitMsg>) -> LinkOutcome {
     // 短命连接退避（见 [`UDS_MIN_DWELL`]）；连接活过窗口即复位。
     let mut dwell = Backoff::new();
     let mut gen = 0u64;
     loop {
-        if shutdown.load(Ordering::SeqCst) {
+        if ctl.shutdown.load(Ordering::SeqCst) {
             return LinkOutcome::Shutdown;
         }
         gen += 1;
-        let Some(conn) = uds_attach(cfg, shutdown, gen, sink, src, dropped) else {
+        let Some(conn) = uds_attach(ctl, gen) else {
             return LinkOutcome::Shutdown;
         };
-        let outcome = uds_wait(exit_rx, shutdown, link_stop, conn, &mut dwell);
+        let outcome = uds_wait(exit_rx, ctl, conn, &mut dwell);
         if let Some(outcome) = rr3_serve_outcome(outcome) {
             return outcome;
         }
@@ -396,21 +305,21 @@ fn rr3_serve_outcome(w: WaitOutcome) -> Option<LinkOutcome> {
 }
 
 /// 指数退避：1s 起步 ×2 至 10s 封顶（§5.1.5 参数）。
-struct Backoff {
+pub(super) struct Backoff {
     cur: Duration,
 }
 
 impl Backoff {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self { cur: BACKOFF_START }
     }
-    fn peek(&self) -> Duration {
+    pub(super) fn peek(&self) -> Duration {
         self.cur
     }
-    fn reset(&mut self) {
+    pub(super) fn reset(&mut self) {
         self.cur = BACKOFF_START;
     }
-    fn next(&mut self) -> Duration {
+    pub(super) fn next(&mut self) -> Duration {
         let w = self.cur;
         self.cur = std::cmp::min(self.cur * 2, BACKOFF_CAP);
         w
@@ -418,7 +327,7 @@ impl Backoff {
 }
 
 /// 切片睡眠：等待期间每 WAIT_SLICE 查一次关停标志。false = 收到关停。
-fn sleep_sliced(total: Duration, shutdown: &AtomicBool) -> bool {
+pub(super) fn sleep_sliced(total: Duration, shutdown: &AtomicBool) -> bool {
     let mut left = total;
     while left > Duration::ZERO {
         if shutdown.load(Ordering::SeqCst) {
@@ -429,12 +338,4 @@ fn sleep_sliced(total: Duration, shutdown: &AtomicBool) -> bool {
         left = left.saturating_sub(step);
     }
     !shutdown.load(Ordering::SeqCst)
-}
-
-/// 关停收尾（§5.1.5：逐条关 UDS → 释放 UART 设备节点 → 退出码 0）。
-/// fd 的生命周期都在 RAII 句柄里（UnixStream/Rr3UartConn drop 即 close），
-/// 主循环各 return 路径的 drop 顺序天然是"先 UDS 后 UART"；这里只打行 + 定码。
-fn shutdown_exit() -> u8 {
-    log("收到关停信号：逐条关 UDS，释放 UART 设备节点，退出");
-    0
 }

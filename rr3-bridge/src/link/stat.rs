@@ -11,6 +11,14 @@ pub(super) fn log(msg: &str) {
     eprintln!("[bridge] {msg}");
 }
 
+/// 限流打点（批676）：`full` = 本轮逐行放行（档位由 `rr3_link_log_now` 定）。
+/// 判定收在一处，调用侧不再逐点开 `if`——限流只压日志，退避与控制流照走。
+pub(super) fn rr3_logf(full: bool, msg: String) {
+    if full {
+        log(&msg);
+    }
+}
+
 /// 连接日志（带连接代号；等待过退避时带丢弃累计——运维据它判断"看起来在跑"
 /// 是否真在跑，并能把后续断链行按代号对回本连接）。
 pub(super) fn log_connected(socket: &Path, waited: bool, dropped: &AtomicU64, gen: u64) {
