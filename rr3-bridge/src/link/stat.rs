@@ -81,14 +81,25 @@ pub(super) fn rr3_route_recover(discarding: &mut bool, dropped: &AtomicU64) {
     }
 }
 
-/// 无连接时的一块：计入丢弃，首次进入与每 ~4KiB 节流各打一行。
+/// 丢弃期上报窗（字节，批681）：每跨过一个窗口留一行累计。4KiB 窗口在
+/// 60fps×~64B 的板面流下约 1 行/s（rrd 停机 10 分钟 ≈550 行）；64KiB
+/// ≈18s 一行，累计值仍连续可读。进入丢弃期与恢复点两行不受此窗影响
+/// （那是状态沿，各只打一次）。
+const DISCARD_REPORT_BYTES: u64 = 64 * 1024;
+
+/// 丢弃上报判据（纯函数）：本块跨过窗口边界即报一次。`total` = 含本块的
+/// 累计丢弃字节（调用方先加后判）。
+pub(super) fn rr3_discard_due(total: u64, n: usize) -> bool {
+    total % DISCARD_REPORT_BYTES < n as u64
+}
+
+/// 无连接时的一块：计入丢弃，首次进入与每 ~64KiB 窗口各打一行。
 pub(super) fn rr3_route_discard(n: usize, dropped: &AtomicU64, discarding: &mut bool) {
     let total = dropped.fetch_add(n as u64, Ordering::Relaxed) + n as u64;
     if !*discarding {
         *discarding = true;
         log("uds 未就绪：UART 上行开始丢弃（不缓冲，等 rrd 就绪后自愈）");
-    } else if total % 4096 < n as u64 {
-        // 每 ~4KiB 一行的节流计数（1s 内 4096/60 帧的量级不会刷屏）
+    } else if rr3_discard_due(total, n) {
         log(&format!("UART 上行丢弃累计 {total} 字节"));
     }
 }
@@ -104,6 +115,17 @@ mod tests {
         assert!(rr3_log_gate(29), "第 30 次留一条摘要");
         assert!(!rr3_log_gate(30));
         assert!(rr3_log_gate(59), "第 60 次留一条摘要");
+    }
+
+    /// 丢弃上报窗（批681）：只在跨过 64KiB 边界的那一块报，窗口内静默；
+    /// 窗口边界含"落在边界后不足一块"的一段（与旧 4KiB 判据同形）。
+    #[test]
+    fn discard_due_window() {
+        let w = 64 * 1024u64;
+        assert!(!rr3_discard_due(1024, 512), "窗口内不报");
+        assert!(rr3_discard_due(w + 100, 512), "跨过边界即报");
+        assert!(rr3_discard_due(3 * w + 100, 512), "每跨一个窗口报一次");
+        assert!(!rr3_discard_due(2 * w + 4096, 512), "距边界还远不报");
     }
 
     #[test]
