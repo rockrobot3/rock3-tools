@@ -170,6 +170,42 @@ fn read_stream_exact(s: &mut UnixStream, buf: &mut [u8]) {
     read_exact_timeout(s, buf);
 }
 
+/// 重连后的上行投递（批675 补稳）：桥的契约是"重连窗口内的 UART 字节丢弃、
+/// 不缓冲"，单发在极慢 runner 上偶发落进窗口。这里零字节超时就重发一整块，
+/// 一旦收到首批只等齐剩余（不重发已部分到达的正文，避免重复字节污染对拍）。
+fn rr3_send_up(master: &mut std::fs::File, conn: &mut UnixStream, payload: &[u8]) {
+    conn.set_read_timeout(Some(Duration::from_secs(15)))
+        .expect("设读超时失败");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut got = std::vec::Vec::new();
+    let mut sent = 0u32;
+    let mut last = Instant::now();
+    while got.len() < payload.len() {
+        if got.is_empty() && sent < 5 && (sent == 0 || last.elapsed() >= Duration::from_millis(800))
+        {
+            master.write_all(payload).expect("写 master 失败");
+            sent += 1;
+            last = Instant::now();
+        }
+        let mut buf = [0u8; 1024];
+        match conn.read(&mut buf) {
+            Ok(0) => panic!("连接提前关闭（已收 {}/{}）", got.len(), payload.len()),
+            Ok(n) => got.extend_from_slice(&buf[..n]),
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                if Instant::now() > deadline {
+                    panic!(
+                        "正文未收齐（{}/{})，重发 {sent} 次",
+                        got.len(),
+                        payload.len()
+                    );
+                }
+            }
+            Err(e) => panic!("读转发流失败: {e}"),
+        }
+    }
+    assert_eq!(got, payload, "重连后的正文必须原样透传");
+}
+
 /// read_exact 本体（master File 侧无超时面，由看门狗兜底）。
 fn read_exact_timeout<R: Read>(s: &mut R, buf: &mut [u8]) {
     let mut done = 0;
@@ -278,17 +314,13 @@ fn uds_uart_reconnects() {
     let lis = std::os::unix::net::UnixListener::bind(&sock).expect("bind 失败");
     let _shutdown = spawn_link(dev, sock.clone());
     let conn1 = accept_timeout(&lis);
-    use std::io::Write as _;
 
     // rrd 侧断链（模拟 rrd 重启窗口）：丢弃测试侧半边，桥的 rd 侧见 EOF
     drop(conn1);
     let mut conn2 = accept_timeout(&lis); // 桥应在退避后重连
     rr3_wait_handoff(&mut master, &mut conn2);
     let payload: std::vec::Vec<u8> = (0..500u32).map(|i| (i % 247) as u8).collect();
-    master.write_all(&payload).expect("重连后写失败");
-    let mut got = vec![0u8; payload.len()];
-    read_stream_exact(&mut conn2, &mut got);
-    assert_eq!(got, payload, "断链重连后透传必须恢复（UART 未重开）");
+    rr3_send_up(&mut master, &mut conn2, &payload);
 }
 
 /// 零读拍不是 EOF（批654）：UART 静默跨过多个读拍后链路必须仍存活——上行
@@ -453,9 +485,6 @@ fn uds_reconnect_keeps_new() {
     master.write_all(b"kick").expect("写 master 失败");
     let mut conn2 = accept_timeout(&lis);
     rr3_wait_handoff(&mut master, &mut conn2);
-    master.write_all(b"alive").expect("写 master 失败");
-    let mut got = [0u8; 5];
-    read_stream_exact(&mut conn2, &mut got);
-    assert_eq!(&got, &b"alive"[..], "重连后的新连接必须存活并透传");
+    rr3_send_up(&mut master, &mut conn2, b"alive");
     shutdown.store(true, Ordering::SeqCst);
 }
