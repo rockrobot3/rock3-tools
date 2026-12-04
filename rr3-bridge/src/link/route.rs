@@ -11,6 +11,24 @@ use rr_ipc::transport::uart::Rr3UartConn;
 use super::conn::{ExitMsg, Rr3LinkBytes, Rr3LinkSlot, CHUNK, WAIT_SLICE, WAIT_SLICE_MS};
 use super::stat::{log, rr3_route_discard, rr3_route_fail, rr3_route_recover};
 
+/// 上行线程的运行状态（批682）：当前连接与"丢弃期"标记同一寿命、只归本线程，
+/// 收成结构后路由函数不再逐项传参（`cur`/`discarding` 都是状态，不是机制）。
+pub(super) struct Rr3UpState {
+    /// 当前 UDS 半边与连接代号（无连接 = 上行字节丢弃）。
+    cur: Option<(u64, UnixStream)>,
+    /// 丢弃期标记：用于"进入丢弃期"只打一行（恢复点由 `rr3_route_recover` 清）。
+    discarding: bool,
+}
+
+impl Rr3UpState {
+    fn new() -> Self {
+        Self {
+            cur: None,
+            discarding: false,
+        }
+    }
+}
+
 /// 上行线程：UART 读（带零读拍）→ UDS 写；UDS 未就绪/断链时丢弃 + 计数（不缓冲）。
 /// 循环序刻意为"读 → 换流 → 路由"：换流放在读之后、路由之前，读阻塞期间新到的
 /// UDS 连接在本轮就生效——不会把字节写进已经死掉的旧流（丢字节 = 帧撕裂 = 哨兵
@@ -27,8 +45,7 @@ pub(super) fn upstream_loop(
     exit: mpsc::Sender<ExitMsg>,
 ) {
     let mut buf = [0u8; CHUNK];
-    let mut cur: Option<(u64, UnixStream)> = None;
-    let mut discarding = false; // 用于"进入丢弃期"只打一行
+    let mut st = Rr3UpState::new();
     loop {
         let Some(n) = upstream_read(&mut rx, &mut buf, &link_stop, &exit) else {
             return;
@@ -36,16 +53,16 @@ pub(super) fn upstream_loop(
         if n == 0 {
             continue; // 零读拍：此刻无数据（非 EOF），回环查收兵旗
         }
-        rr3_up_swap(&mut cur, &new_sink);
-        let ok = upstream_route(&mut cur, &buf[..n], n, &dropped, &mut discarding, &exit);
+        rr3_up_swap(&mut st, &new_sink);
+        let ok = upstream_route(&mut st, &buf[..n], n, &dropped, &exit);
         bytes.up.fetch_add(ok as u64, Ordering::Relaxed);
     }
 }
 
 /// 换流：交接槽里的新连接顶掉当前句柄（无新连接则沿用旧句柄）。
-fn rr3_up_swap(cur: &mut Option<(u64, UnixStream)>, new_sink: &Rr3LinkSlot) {
+fn rr3_up_swap(st: &mut Rr3UpState, new_sink: &Rr3LinkSlot) {
     if let Some(s) = new_sink.take() {
-        *cur = Some(s);
+        st.cur = Some(s);
     }
 }
 
@@ -71,41 +88,27 @@ fn upstream_read(
 
 /// 一块的去向：有连接写 UDS（写失败转丢弃计数并报 UdsDead），无连接计入丢弃。
 /// 返回成功写出的字节数（0 = 丢弃或写失败），供链路收口摘要累计。
+/// 两个状态位按字段拆借（`cur` 与 `discarding` 各借各的）：写句柄还活着时
+/// 恢复点日志也要能改丢弃期标记——整结构借会被借用检查挡住。
 fn upstream_route(
-    cur: &mut Option<(u64, UnixStream)>,
+    st: &mut Rr3UpState,
     chunk: &[u8],
     n: usize,
     dropped: &AtomicU64,
-    discarding: &mut bool,
     exit: &mpsc::Sender<ExitMsg>,
 ) -> usize {
+    let Rr3UpState { cur, discarding } = st;
     let Some((gen, s)) = cur.as_mut() else {
         rr3_route_discard(n, dropped, discarding);
         return 0;
     };
-    if rr3_route_write(*gen, s, chunk, n, dropped, discarding, exit) {
+    rr3_route_recover(discarding, dropped);
+    if let Err(e) = s.write_all(chunk) {
+        rr3_route_fail(*gen, e, n, dropped, exit);
         *cur = None;
         return 0;
     }
     n
-}
-
-/// 有连接时的一块：恢复点日志 + 写 UDS；`true` = 写失败（连接已死，调用方清空）。
-fn rr3_route_write(
-    gen: u64,
-    s: &mut UnixStream,
-    chunk: &[u8],
-    n: usize,
-    dropped: &AtomicU64,
-    discarding: &mut bool,
-    exit: &mpsc::Sender<ExitMsg>,
-) -> bool {
-    rr3_route_recover(discarding, dropped);
-    if let Err(e) = s.write_all(chunk) {
-        rr3_route_fail(gen, e, n, dropped, exit);
-        return true;
-    }
-    false
 }
 
 /// 下行线程：UDS 读（阻塞）→ UART 写；无连接时按 [`WAIT_SLICE`] 轮询交接槽。
