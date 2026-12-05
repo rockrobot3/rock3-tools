@@ -84,6 +84,20 @@ docs_scatter() {
   done < "$list"
 }
 
+# 敞口表 ↔ 分类视图对表（批697）：同一事实的两处手写已漂过两次（status.md 自述
+# 批576/批580）。表加机读状态列后，视图名单必须与它逐号相等；双向差集都点名。
+# 夹具仓没有 docs/status.md 即跳过——自检不为此再造一份真值。
+docs_status_view() {
+  local py
+  py="$(cd "$(dirname "${BASH_SOURCE[0]}")/../audit" 2>/dev/null && pwd)/status_view.py"
+  if [ ! -f "$py" ]; then
+    printf 'FAIL  ⑤ 敞口表对表脚本缺位（%s，门禁失效，不放行）\n' "$py"
+    return 1
+  fi
+  [ -f docs/status.md ] || return 0
+  python3 "$py" docs/status.md
+}
+
 check_docs() {
   local list bad rc=0
   list="$(mktemp)" || return 1; bad="$(mktemp)" || return 1
@@ -95,6 +109,7 @@ check_docs() {
   docs_links "$list" "$bad"
   docs_nav "$list" "$bad" || { rm -f "$list" "$bad"; return 1; }
   docs_scatter "$list" "$bad"
+  docs_status_view || rc=1
   if [ -s "$bad" ]; then cat "$bad"; rc=1; fi
   rm -f "$list" "$bad"
   return "$rc"

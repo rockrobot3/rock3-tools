@@ -96,7 +96,7 @@
 | 卡点 | `lib/ci_busy.py` ＋ `ci_status_notes.sh` 的 `stuck_note` | 批572：自检六例（阈值/排序/在跑步骤/全排队/已收口/错误体）＋壳面四例（时长/跳过 platforms/渲染两态）；真跑 `RUNNING` 行带 `已运行 Nm`，超过 20 分钟的非 platforms 腿打印 `STUCK … job … 步骤 …`——此前只有 platforms 有 `SLOW` |
 | 质量度量 | `audit/metrics.py` | 批426：60 行长函数与新增 unwrap 当场红 |
 | 稳态实时性门 | `audit/ci_steady.py`（`--summary` 由 `sim-chain.sh` 在 job 内调用） | 批487：稳态段开启而日志无「稳态摘要：」行 → `::error title=sim-chain 实时性::…判据前件缺失（fail-closed）`；`RR3_SIM_HOLD_MS=0` 只打印 `SKIP` 不判（显式关闭 ≠ 静默失效） |
-| ⑤ 文档门 | `steps/5.sh` | 批442：`docs/status.md` 写断链 → `断链 docs/status.md -> nope-442.md`、fail=1；批445：代码块/行内代码里的字面链接不误报（自检十例） |
+| ⑤ 文档门 | `steps/5.sh` | 批442：`docs/status.md` 写断链 → `断链 docs/status.md -> nope-442.md`、fail=1；批445：代码块/行内代码里的字面链接不误报（自检十例）；批697：新增 `⑤-s 敞口表 ↔ 分类视图对表`（`audit/status_view.py`，自检七例）——敞口表"状态"列（`结项`/`敞开`）的编号集合必须与表尾视图名单相等，实测把 `#1` 从 `结项` 改成 `敞开` 即点名"视图列了但表里不是结项：[1]" |
 | unsafe 注释审计 | `audit/unsafe_audit.py` | 批442：临时未注释 `unsafe` → `1 > 基线 0` 并点名 file:line |
 | 基线只降不升 | `audit/baselines_audit.py` | 批442：`hard_500 0 → 5` → `FAIL …（只降不升）`、rc=1 |
 | 提交面审计 | `audit/commit_msg_audit.py` ＋ `steps/13.sh` | 批463：临时工作树造"提交信息含本机用户目录绝对路径"的提交 → `NEW 47779aa9`、rc=1；主仓同判据 rc=0 |
