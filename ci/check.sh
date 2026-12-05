@@ -388,6 +388,23 @@ else
   printf 'SKIP  ⑮ python3 缺位——锁内 I/O 门不执行（CI runner 自带 python3）\n'
 fi
 
+# ⑪ 死码豁免账（批699）：`#[allow(dead_code)]` 是唯一能把"没人用"合法化的写法——
+# 批688 的人工裁定（12 处全保留、触发条件入册）当时没有机器载体，下一个人再加一处
+# 不会有任何提示。门体：先自检（五例夹具）再执法（逐文件条数比对账本）；账缺项 /
+# 源码多出 / 条数不符任一即红，账打空即门禁失效。`cfg_attr(not(...), allow(dead_code))`
+# 是平台条件编译（非 unix 目标字段不可达），不进账。
+printf '\n=== ⑪ 死码豁免账（allow(dead_code) 逐项理由与解除条件） ===\n'
+if command -v python3 >/dev/null 2>&1; then
+  if ! python3 tools/ci/audit/dead_code.py --self-test; then
+    fail=1
+  fi
+  if ! python3 tools/ci/audit/dead_code.py; then
+    fail=1
+  fi
+else
+  printf 'SKIP  ⑪ python3 缺位——死码豁免账不执行（CI runner 自带 python3）\n'
+fi
+
 # ⑰ 发布/部署面清单对拍（批250 立脚本，批252 接门）：模块增删漏改任一处（发布策略 /
 # 镜像装机 / 镜像起齐 / 板侧派生），流水线仍绿而某载体静默缺件——只在真板装上暴露。
 # 判据是集合相等：新增模块不入选发布集必须显式改策略，不许默默漏。

@@ -49,25 +49,33 @@ def _age_days(stamp, now):
     return max(0, (now - at).days)
 
 
+def _families(caches):
+    """按族聚合占用（GB），降序——行内先看大头。"""
+    fam = {}
+    for c in caches:
+        name = _family(str(c.get("key", "")))
+        fam[name] = fam.get(name, 0.0) + c.get("size_in_bytes", 0) / 1e9
+    return sorted(fam.items(), key=lambda kv: -kv[1])
+
+
+def _oldest(caches):
+    """末次访问最早的一条（空表回 None）。"""
+    return min(caches, key=lambda c: c.get("last_accessed_at") or "", default=None)
+
+
 def summarize(doc, budget_gb=BUDGET_GB, now=None):
     """缓存响应 → 判读结果（纯函数；自检直接调，不触网）。"""
     now = now or datetime.now(timezone.utc)
     caches = doc.get("actions_caches") or []
     total = sum(c.get("size_in_bytes", 0) for c in caches) / 1e9
-    fam = {}
-    for c in caches:
-        name = _family(str(c.get("key", "")))
-        fam[name] = fam.get(name, 0.0) + c.get("size_in_bytes", 0) / 1e9
-    oldest = min(
-        caches, key=lambda c: c.get("last_accessed_at") or "", default=None
-    )
+    oldest = _oldest(caches)
     return {
         "n": len(caches),
         "truncated": doc.get("total_count", len(caches)) > len(caches),
         "total": total,
         "budget": budget_gb,
         "pct": 100.0 * total / budget_gb if budget_gb else 0.0,
-        "families": sorted(fam.items(), key=lambda kv: -kv[1]),
+        "families": _families(caches),
         "oldest_key": str(oldest.get("key", ""))[:KEY_SHOW] if oldest else "",
         "oldest_days": _age_days(oldest.get("last_accessed_at"), now) if oldest else None,
     }
