@@ -15,6 +15,7 @@ from metrics_core import (
     WINDOW,
     load_baseline,
     measure,
+    measure_py,
     repo_root,
 )
 
@@ -74,6 +75,18 @@ def _selftest_files():
     note = "".join(f"# 同一段注释第 {i} 行\n" for i in range(WINDOW))
     files["tools/note_a.sh"] = note
     files["tools/note_b.py"] = note
+    # Python 档 CC（批698）：1 + if + 两个布尔短路符 + for + except + 三元 = 7。
+    files["tools/cc.py"] = (
+        "def f(a, b):\n"
+        "    if a and b or a:\n"
+        "        for i in range(3):\n"
+        "            pass\n"
+        "    try:\n"
+        "        pass\n"
+        "    except ValueError:\n"
+        "        pass\n"
+        "    return 1 if a else 2\n"
+    )
     return files
 
 
@@ -104,6 +117,7 @@ def self_test():
         _selftest_repo(td)
         (total, dup_lines, ccs, long_names, unwrap_sites, unwrap_locs, long_sleeps,
          fn_over, fn_over60, fn_over50) = measure(td)
+        py_rows = measure_py(td)
 
     checks = [
         (f"生产面 unwrap=2（实得 {unwrap_sites}）", unwrap_sites == 2),
@@ -117,6 +131,8 @@ def self_test():
         (f"生产函数>{FN_NEXT_MAX} 行=3（实得 {len(fn_over50)}）", len(fn_over50) == 3),
         (f"重复行={4 * WINDOW}（含脚本面成对；实得 {dup_lines}）", dup_lines == 4 * WINDOW),
         (f"函数数=7（实得 {len(ccs)}）", len(ccs) == 7),
+        (f"Python 档取到 1 个函数（实得 {len(py_rows)}）", len(py_rows) == 1
+         and py_rows[0][2] == 7),
         (f"有效行>0（实得 {total}）", total > 0),
     ]
     for name, ok in checks:
@@ -148,6 +164,25 @@ def check_cc(ccs, base):
     print(f"FAIL  ⑫ 圈复杂度回归：均值 {mean}（基线 {base['cc_mean_max']:.2f}）、"
           f"最大 {top}（基线 {base['cc_max_fn']}）——拆函数或下调基线须评审",
           file=sys.stderr)
+    return False
+
+
+def check_py_cc(rows, base):
+    """Python 档圈复杂度（批698）：独立基线，不与 Rust 的 2.5/8 合并。"""
+    if not rows:
+        print("FAIL  ⑫ Python 档度量面为空（.py 零函数）", file=sys.stderr)
+        return False
+    ccs = [cc for _, _, cc in rows]
+    mean = round(sum(ccs) / len(ccs), 2)
+    top = max(ccs)
+    cap_m, cap_f = base["py_cc_mean_max"], base["py_cc_max_fn"]
+    if mean <= cap_m + 1e-9 and top <= cap_f:
+        print(f"PASS  ⑫ Python 圈复杂度 均值 {mean} ≤ 基线 {cap_m:.2f}，"
+              f"最大 {top} ≤ 基线 {cap_f}（{len(rows)} 函数；独立档，不与 Rust 合并）")
+        return True
+    worst = sorted(rows, key=lambda r: -r[2])[:3]
+    print(f"FAIL  ⑫ Python 圈复杂度回归：均值 {mean}（基线 {cap_m:.2f}）、"
+          f"最大 {top}（基线 {cap_f}）；最热 {worst}", file=sys.stderr)
     return False
 
 
@@ -214,6 +249,7 @@ def main():
     results = [
         check_dup(total, dup_lines, base),
         check_cc(ccs, base),
+        check_py_cc(measure_py(root), base),
         check_fn_tier(fn_over, base, "fn_over_max", FN_LINES_MAX,
                       "测试面不计；目标逐档降到 0"),
         check_fn_tier(fn_over60, base, "fn_over60_max", FN_TIGHT_MAX,

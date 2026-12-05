@@ -7,5 +7,7 @@
   "fn_over50_max": 0,
   "long_names_max": 0,
   "long_sleep_max": 0,
-  "unwrap_max": 0
+  "unwrap_max": 0,
+  "py_cc_mean_max": 4.74,
+  "py_cc_max_fn": 33
 }

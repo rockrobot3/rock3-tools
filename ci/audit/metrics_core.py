@@ -26,6 +26,12 @@
 #   "新增 panic 必须被看见"。
 # - 生产函数名：>20 字节计红；FFI 外部符号（AudioQueue*，名字由平台 ABI 决定）
 #   豁免。基线取 `long_names_max`，只降不升——新代码必须 ≤20B。
+# - **Python 档圈复杂度（2026-12-06 批698，独立基线）**：`.py` 全量按 `metrics_py`
+#   的判定点集（与 Rust 同族：if/for/while/except/三元/推导式/布尔短路）测，
+#   基线 `py_cc_mean_max` / `py_cc_max_fn` 只降不升。**不与 Rust 的 2.5/8 合并**：
+#   两种语言的清单式判定（dispatch/规则表）不在一个量级，合并阈值只会逼出无意义
+#   拆分。Python 侧暂不排除 test 支撑件（`*_selftest.py`/`*fixtures*`）——脚本面
+#   没有 `tests/` 目录约定，先看全量，待拆分时把基线一并下调。
 # - 长睡字面量（长阻塞主循环的静态半边）：只扫**模块与 rrd 守护**的生产路径
 #   （`modules/rr3-*` 与 `base/runtime/rrd/src`，排除 bin），计
 #   `sleep(Duration::from_millis|from_secs(数字))` 且 ≥1000ms 的落点，基线 0。
@@ -60,6 +66,7 @@ SLEEP_LITERAL = re.compile(
     r"Duration::from_(millis|secs)\s*\(\s*([0-9_]+)\s*\)"
 )
 # cfg(test) 门 mod 的形状：属性本体 +（可连挂的其他属性）+ mod 声明。
+from metrics_py import functions as py_functions
 from metrics_scan import (
     cyclomatic,
     functions,
@@ -200,6 +207,26 @@ def measure(root):
         total_lines, len(_dup_hits(dup_occ)), ccs, long_names, unwrap_sites,
         unwrap_locs, long_sleeps, fn_over, fn_over60, fn_over50,
     )
+
+
+def measure_py(root):
+    """Python 侧圈复杂度（批698）：[(相对路径, 函数名, cc)]。
+
+    与 Rust 档**各算各的**：判定点集同族（见 `metrics_py` 头注），但基线独立——
+    两种语言的清单式判定不在一个量级，合并阈值只会逼出无意义的拆分。
+    """
+    rows = []
+    for rel in script_files(root):
+        if not rel.endswith(".py"):
+            continue
+        try:
+            src = open(os.path.join(root, rel), encoding="utf-8", errors="ignore").read()
+        except OSError as e:
+            print(f"FAIL  ⑫ 读取失败 {rel}: {e}", file=sys.stderr)
+            sys.exit(1)
+        for name, cc, _span in py_functions(src):
+            rows.append((rel, name, cc))
+    return rows
 
 
 def _sleep_scope(rel):
