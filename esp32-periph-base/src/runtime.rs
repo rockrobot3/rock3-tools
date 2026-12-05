@@ -18,6 +18,15 @@ use crate::periph::RtPeriph;
 use crate::power::rr3_rail_raw_valid;
 use crate::servo::{axis_scan_points, duty_to_deg, Axis};
 use crate::state::{lock_bus, now_ms, outbox_push, Bus, Job};
+use periph_mech::log_gate::Rr3LogCount;
+
+/// 稳态错误的一拍（批685）：限流打点——前 3 次逐条、其后每 30 次一条摘要
+/// （判据在 `periph_mech::log_gate`）。渲染/驱动动作照走，只压日志。
+fn rr3_note(log: &mut Rr3LogCount, what: &str, e: &str) {
+    if log.hit() {
+        eprintln!("[periph] {what}（连续第 {} 次）: {e}", log.seen());
+    }
+}
 
 // ---------------------------------------------------------------------------
 // 运行面（独占 I2C0 + LEDC）：执行硬件作业 + 自主节拍（表情微动作 / 云台扫摆）
@@ -76,8 +85,9 @@ fn job_redraw(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) {
         )
     };
     if visible {
-        if let Err(e) = ph.oled_show(&text, pan, tilt) {
-            eprintln!("[periph] 角度行刷新失败: {e}");
+        match ph.oled_show(&text, pan, tilt) {
+            Ok(()) => ph.row_log.reset(),
+            Err(e) => rr3_note(&mut ph.row_log, "角度行刷新失败", &e),
         }
     }
 }
@@ -163,14 +173,18 @@ fn job_capsules(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) {
         b.st.base
     };
     if let Err(e) = ph.capsules_degrading(style) {
-        eprintln!("[periph] 胶囊眼渲染失败: {e}");
+        rr3_note(&mut ph.expr_log, "胶囊眼渲染失败", &e);
+    } else {
+        ph.expr_log.reset();
     }
 }
 
 /// 点阵帧渲染（`RenderFrame` 臂）。
 fn job_frame(ph: &mut RtPeriph, frame: &[u8; 8]) {
     if let Err(e) = ph.render_frame(frame) {
-        eprintln!("[periph] 点阵渲染失败: {e}");
+        rr3_note(&mut ph.frame_log, "点阵渲染失败", &e);
+    } else {
+        ph.frame_log.reset();
     }
 }
 
@@ -178,6 +192,7 @@ fn job_frame(ph: &mut RtPeriph, frame: &[u8; 8]) {
 fn job_rail(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) {
     match sample_rail(ph, bus) {
         Ok((mv, raw)) => {
+            ph.rail_log.reset();
             let valid = { lock_bus(bus).st.rail_valid };
             if valid {
                 println!("[periph] RAIL 采样 rail={mv}mV pin_raw={raw}");
@@ -191,7 +206,7 @@ fn job_rail(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) {
             }
         }
         Err(e) => {
-            eprintln!("[periph] RAIL 采样失败: {e}");
+            rr3_note(&mut ph.rail_log, "RAIL 采样失败", &e);
             outbox_push(bus, format!("ERR RAIL 采样失败: {e}"));
         }
     }
@@ -246,18 +261,24 @@ fn sample_rail(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) -> Result<(u16, u16), S
 /// 两轴同时拉电）。
 fn rt_move(ph: &mut RtPeriph, pan: Option<u32>, tilt: Option<u32>) -> bool {
     if let Some(p) = pan {
-        if let Err(e) = ph.servo_set(Axis::Pan, p) {
-            eprintln!("[periph] pan 移动失败: {e}");
-            return false;
+        match ph.servo_set(Axis::Pan, p) {
+            Ok(_) => ph.servo_log.reset(),
+            Err(e) => {
+                rr3_note(&mut ph.servo_log, "pan 移动失败", &e);
+                return false;
+            }
         }
     }
     if let Some(t) = tilt {
         if pan.is_some() {
             thread::sleep(Duration::from_millis(AXIS_SETTLE_MS)); // 先左右到位再俯仰
         }
-        if let Err(e) = ph.servo_set(Axis::Tilt, t) {
-            eprintln!("[periph] tilt 移动失败: {e}");
-            return false;
+        match ph.servo_set(Axis::Tilt, t) {
+            Ok(_) => ph.servo_log.reset(),
+            Err(e) => {
+                rr3_note(&mut ph.servo_log, "tilt 移动失败", &e);
+                return false;
+            }
         }
     }
     true
@@ -291,7 +312,7 @@ fn rt_scan_point(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>, i: usize, dp: u32, dt
     let p = match ph.servo_set(Axis::Pan, dp) {
         Ok(p) => p,
         Err(e) => {
-            eprintln!("[periph] SCAN pan 失败: {e}");
+            rr3_note(&mut ph.servo_log, "SCAN pan 失败", &e);
             return false;
         }
     };
@@ -299,7 +320,7 @@ fn rt_scan_point(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>, i: usize, dp: u32, dt
     let t = match ph.servo_set(Axis::Tilt, dt) {
         Ok(t) => t,
         Err(e) => {
-            eprintln!("[periph] SCAN tilt 失败: {e}");
+            rr3_note(&mut ph.servo_log, "SCAN tilt 失败", &e);
             return false;
         }
     };
@@ -357,8 +378,9 @@ fn autonomous_tick(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) {
 fn tick_rail(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) {
     if now_ms() >= ph.next_rail_ms {
         ph.next_rail_ms = now_ms() + RAIL_SAMPLE_PERIOD_MS;
-        if let Err(e) = sample_rail(ph, bus) {
-            eprintln!("[periph] 轨压周期采样失败: {e}");
+        match sample_rail(ph, bus) {
+            Ok(_) => ph.rail_log.reset(),
+            Err(e) => rr3_note(&mut ph.rail_log, "轨压周期采样失败", &e),
         }
     }
 }
@@ -367,7 +389,9 @@ fn tick_rail(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) {
 fn tick_anim(ph: &mut RtPeriph, render: Option<crate::face::EyeStyle>) {
     if let Some(style) = render {
         if let Err(e) = ph.capsules_degrading(style) {
-            eprintln!("[periph] 表情微动作渲染失败: {e}");
+            rr3_note(&mut ph.expr_log, "表情微动作渲染失败", &e);
+        } else {
+            ph.expr_log.reset();
         }
     }
 }
@@ -377,13 +401,15 @@ fn tick_anim(ph: &mut RtPeriph, render: Option<crate::face::EyeStyle>) {
 fn tick_wander(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>, mv: Option<(Axis, u32)>) {
     let Some((axis, deg)) = mv else { return };
     if let Err(e) = ph.servo_set(axis, deg) {
-        eprintln!("[periph] 扫摆驱动失败: {e}");
+        rr3_note(&mut ph.servo_log, "扫摆驱动失败", &e);
         let mut b = lock_bus(bus);
         b.st.move_fail_events = b.st.move_fail_events.saturating_add(1);
         // 决策段先推进了 `st` 角度，驱动失败即**回填真实角**（不冒领）：
         // 与 `Job::Move` 的提交口径一致，避免自主扫摆场景的账本分裂。
         b.st.pan_deg = ph.pan_deg();
         b.st.tilt_deg = ph.tilt_deg();
+    } else {
+        ph.servo_log.reset();
     }
 }
 
@@ -400,8 +426,9 @@ fn tick_redraw(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) {
         )
     };
     if visible {
-        if let Err(e) = ph.oled_show(&text, pan, tilt) {
-            eprintln!("[periph] 角度行刷新失败: {e}");
+        match ph.oled_show(&text, pan, tilt) {
+            Ok(()) => ph.row_log.reset(),
+            Err(e) => rr3_note(&mut ph.row_log, "角度行刷新失败", &e),
         }
     }
 }

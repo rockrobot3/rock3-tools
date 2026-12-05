@@ -20,6 +20,7 @@ use crate::face::EyeStyle;
 use crate::oled::{oled_capsules, oled_cmd, oled_frame, oled_init, oled_text};
 use crate::power::{RailJudge, RailMonitor, RailTier};
 use crate::servo::{axis_check, deg_to_duty, Axis};
+use periph_mech::log_gate::Rr3LogCount;
 use periph_mech::oled_codec::{rr3_contrast_command, rr3_oled_lines};
 use periph_mech::periph_core::{
     rr3_servo_gate, rr3_servo_release, rr3_slew_steps, Rr3OledLadder, Rr3ServoCore,
@@ -60,6 +61,15 @@ pub(crate) struct RtPeriph {
     pub(crate) rail_judge: RailJudge,
     /// 5V 轨当前档位（快门值；`servo_set` 拒动判据，由运行面采样刷新）。boot 初值 `Ok`。
     pub(crate) rail_tier: RailTier,
+    /// 稳态错误打点限流（批685，与 pi/桥同一纪律）：OLED 角度行 / 表情 / 点阵、
+    /// 轨压采样、舵机驱动五条各自计数，成功一次即复位；判据在
+    /// `periph_mech::log_gate`（前 3 次逐条、其后每 30 次摘要）。逐帧渲染失败在
+    /// 表情微动作/扫摆节拍下按~帧率直打，没有这道限流会淹掉排障面。
+    pub(crate) row_log: Rr3LogCount,
+    pub(crate) expr_log: Rr3LogCount,
+    pub(crate) frame_log: Rr3LogCount,
+    pub(crate) rail_log: Rr3LogCount,
+    pub(crate) servo_log: Rr3LogCount,
 }
 
 impl RtPeriph {
@@ -81,6 +91,11 @@ impl RtPeriph {
             next_rail_ms: 0,
             rail_judge: RailJudge::new(RAIL_MILD_MV, RAIL_SEVERE_MV),
             rail_tier: RailTier::Ok,
+            row_log: Rr3LogCount::default(),
+            expr_log: Rr3LogCount::default(),
+            frame_log: Rr3LogCount::default(),
+            rail_log: Rr3LogCount::default(),
+            servo_log: Rr3LogCount::default(),
         }
     }
 
