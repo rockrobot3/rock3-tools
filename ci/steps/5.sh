@@ -181,11 +181,30 @@ docs_selftest_core() {
 }
 
 # 豁免三例：docs/status.md / base/os 板卡笔记 / 仓根 README_zh.md 必须放行。
+# ⑤-s 的机读最小夹具：敞口表一行 + 视图名单。夹具必须与真文件同形——⑤-s 是
+# fail-closed 的（视图段缺即红），"随便写一行 status.md"不再能当豁免样本用。
+rr3_dstat_fixture() { # <目标文件> <视图名单行（反引号内编号）>
+  {
+    printf '| # | 无法收口的项 | 缺的证据 | 现状与后果 | 状态 |\n'
+    printf '|---|---|---|---|---|\n'
+    printf '| 1 | x | y | z | 结项 |\n\n'
+    printf -- '- **已结项/已注销**：%s\n\n' "$2"
+    printf -- '- **欠硬件载体**：无。\n'
+  } >"$1"
+}
+
 docs_selftest_exempt() {
   local root="$1" td="$2" ok=1
-  rr3_docs_case "$td" dstat >/dev/null && printf '# 实况\n' > "$td/dstat/docs/status.md" \
+  rr3_docs_case "$td" dstat >/dev/null \
+    && rr3_dstat_fixture "$td/dstat/docs/status.md" '`#1`' \
     && ( cd "$td/dstat" && git add -A ) \
     && rr3_docs_expect "$root" "$td/dstat" 0 "" "docs/status.md 豁免通过" || ok=0
+  # ⑤-s 负例（批697）：视图多列一个编号即红——判据不是装饰，夹具与真文件同形。
+  rr3_docs_case "$td" dstat-bad >/dev/null \
+    && rr3_dstat_fixture "$td/dstat-bad/docs/status.md" '`#1`/`#2`' \
+    && ( cd "$td/dstat-bad" && git add -A ) \
+    && rr3_docs_expect "$root" "$td/dstat-bad" 1 "敞口表与分类视图不一致" \
+      "status.md 视图漂移即红" || ok=0
   rr3_docs_case "$td" exempt >/dev/null && mkdir -p "$td/exempt/base/os/boards" \
     && printf '# 板卡\n' > "$td/exempt/base/os/boards/pi.md" \
     && ( cd "$td/exempt" && git add -A ) \
@@ -196,8 +215,8 @@ docs_selftest_exempt() {
   [ "$ok" -eq 1 ]
 }
 
-# 自检总入口：十例（核心七 + 豁免三），任一红即红。调用方见
-# tools/ci/platform/docs_gate_selftest.sh。
+# 自检总入口：十一例（核心七 + 豁免四：status.md 豁免 / 视图漂移负例 / base-os / README_zh），
+# 任一红即红。调用方见 tools/ci/platform/docs_gate_selftest.sh。
 check_docs_selftest() {
   local root td ok=1
   root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || return 1

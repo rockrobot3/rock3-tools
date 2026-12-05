@@ -38,8 +38,12 @@ rr3_esp_toolchain() {
   # 症状是十几条腿各报一次 "incorrect value `immediate-abort`"——同一个根因被渲染
   # 成十几次假红，读者得自己看出它们是一件事。归入工具链缺位同族：本地 SKIP
   # 明说版本落后，CI 内 SKIP 即红（不掩盖覆盖缺失）。
-  if ! rustc +esp -Cpanic=immediate-abort --print=file-names --crate-name ___ - \
-       </dev/null >/dev/null 2>&1; then
+  #
+  # 探针必须带 `--target`（批697 首拍真红）：`immediate-abort` 只在 panic-strategy
+  # 为 immediate-abort 的目标上合法（xtensa 是），不带 target 时 rustc 按宿主目标
+  # 校验并一律拒认——那会把"工具链正常"误判成"版本落后"，两条腿因此假红。
+  if ! rustc +esp -Cpanic=immediate-abort --target "${target}" --print=file-names \
+       --crate-name ___ - </dev/null >/dev/null 2>&1; then
     rr3_skip "esp 工具链不认 -Cpanic=immediate-abort（版本落后于 CI 钉版，先 rustup update）——${gate}不执行"
   fi
 }
