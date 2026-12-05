@@ -53,9 +53,7 @@ elf="$(rr3_cargo_artifact xtensa-esp32-espidf debug esp32-periph-base)" || {
   echo "FAIL  无法解析 cargo target_directory（metadata 不可用）" >&2
   exit 1
 }
-if cargo +esp build --locked \
-     --config 'source.crates-io.replace-with="rsproxy-sparse"' \
-     --config 'source.rsproxy-sparse.registry="sparse+https://rsproxy.cn/index/"'; then
+if rr3_esp_cargo; then
   if [ -f "$elf" ]; then
     echo "PASS  甲面 esp32-periph-base xtensa-esp32-espidf 构建（批B 判据之①构建面）: $elf"
   else
@@ -68,30 +66,16 @@ else
 fi
 
 # ⑦b W4-1 I2S TX 验收档编译面（spk-tone feature；默认固件零行为变化）
-if cargo +esp build --locked --features spk-tone \
-     --config 'source.crates-io.replace-with="rsproxy-sparse"' \
-     --config 'source.rsproxy-sparse.registry="sparse+https://rsproxy.cn/index/"'; then
-  echo "PASS  classic spk-tone 档构建（W4-1 I2S TX 验收面）"
-else
-  echo "FAIL  classic spk-tone 档构建失败" >&2
-  fail=1
-fi
+rr3_esp_build "classic spk-tone 档构建（W4-1 I2S TX 验收面）" \
+  "classic spk-tone 档构建失败" --features spk-tone || fail=1
 
 # ⑦c W3-2a 自治档编译面（autonomy feature：SNTP 对时；默认固件零行为变化）
-if cargo +esp build --locked --features autonomy \
-     --config 'source.crates-io.replace-with="rsproxy-sparse"' \
-     --config 'source.rsproxy-sparse.registry="sparse+https://rsproxy.cn/index/"'; then
-  echo "PASS  classic autonomy 档构建（W3-2a SNTP）"
-else
-  echo "FAIL  classic autonomy 档构建失败" >&2
-  fail=1
-fi
+rr3_esp_build "classic autonomy 档构建（W3-2a SNTP）" \
+  "classic autonomy 档构建失败" --features autonomy || fail=1
 
 # ⑦e ADR-0030 全链档 no-http 编译面（网络照常起，HTTP 配置面关闭；W7 探针）
 nohttp_elf=""
-if cargo +esp build --locked --features autonomy,tts,no-http \
-     --config 'source.crates-io.replace-with="rsproxy-sparse"' \
-     --config 'source.rsproxy-sparse.registry="sparse+https://rsproxy.cn/index/"'; then
+if rr3_esp_cargo --features autonomy,tts,no-http; then
   nohttp_elf="$(rr3_cargo_artifact xtensa-esp32-espidf debug esp32-periph-base)" \
     || { echo "FAIL  no-http 档无法解析 target_directory" >&2; fail=1; }
   if [ -n "${nohttp_elf:-}" ] && [ -f "$nohttp_elf" ]; then
@@ -108,14 +92,8 @@ fi
 
 # ⑦d W4-2 播放面编译（tts feature；与 autonomy 组合＝W6 全链固件形态；
 #     与 spk-tone 互斥，故单独一条腿）
-if cargo +esp build --locked --features autonomy,tts \
-     --config 'source.crates-io.replace-with="rsproxy-sparse"' \
-     --config 'source.rsproxy-sparse.registry="sparse+https://rsproxy.cn/index/"'; then
-  echo "PASS  classic autonomy+tts 档构建（W4-2 播放面）"
-else
-  echo "FAIL  classic autonomy+tts 档构建失败" >&2
-  fail=1
-fi
+rr3_esp_build "classic autonomy+tts 档构建（W4-2 播放面）" \
+  "classic autonomy+tts 档构建失败" --features autonomy,tts || fail=1
 
 # ⑦g W7-b1a 分区表落地核验（ADR-0031）：spool 分区必须出现在构建产物的
 #     partition-table.bin 里。CONFIG_PARTITION_TABLE_CUSTOM 未生效时编译照绿，
@@ -132,89 +110,36 @@ fi
 #    零回显契约单测；批N23 件一起 atoms/<名>/mech.rs 机制核单测——xtensa 目标
 #    本机不可跑，--no-run 只验测试码编译；xtensa 测试 harness 执行面归真板批）
 esp_test_log=/tmp/rr3-esp32-periph-test.log
-# RUSTFLAGS 一旦设置会**整体覆盖** .cargo/config.toml 的 target rustflags，故整条
-# 重写（与 [target.xtensa-esp32-espidf] 同值，两处必须同批改）。补
-# `-Zpanic_abort_tests`：panic=abort 下测试 harness 的唯一合法形状，缺失时 rustc
-# 直接拒编（"building tests with panic=abort is not supported"）。
-esp_test_rf="--cfg espidf_time64 -Zunstable-options -Cpanic=immediate-abort -Zpanic_abort_tests"
-if RUSTFLAGS="$esp_test_rf" cargo +esp test --locked --no-run --features spk-tone,autonomy \
-     --config 'source.crates-io.replace-with="rsproxy-sparse"' \
-     --config 'source.rsproxy-sparse.registry="sparse+https://rsproxy.cn/index/"' \
-     >"$esp_test_log" 2>&1; then
-  echo "PASS  甲面单测编译（--no-run）：板侧纯逻辑层单测在编（httpd/cred + atoms 机制核）"
-else
-  # 归因：本门在 CI 里只把末 4 条含 error 的行写进 check-run 注解，输出被吞掉
-  # 就等于"红而无因"。压成单行（GitHub 会把多行注解拆散并截断）。
-  errs=$(grep -E "error(\[|:)|panicked at" "$esp_test_log" | head -4 | tr '\n' ' ')
-  echo "FAIL  esp32-periph-base 单测编译失败（cargo +esp test --no-run）: ${errs:0:900}" >&2
-  tail -3 "$esp_test_log" >&2
+if ! rr3_esp_test_build \
+  "甲面单测编译（--no-run）：板侧纯逻辑层单测在编（httpd/cred + atoms 机制核）" \
+  "esp32-periph-base 单测编译失败（cargo +esp test --no-run）" \
+  "$esp_test_log" --features spk-tone,autonomy; then
   fail=1
 fi
 
 # ⑧b W4-2b 云 TTS/播放面测试码编译（tts 与 spk-tone 互斥，故单列一条；
 #     xtensa 目标只验编译，用例执行归宿主机制核与真板）
 esp_tts_test_log=/tmp/rr3-esp32-periph-tts-test.log
-if RUSTFLAGS="$esp_test_rf" cargo +esp test --locked --no-run --features autonomy,tts \
-     --config 'source.crates-io.replace-with="rsproxy-sparse"' \
-     --config 'source.rsproxy-sparse.registry="sparse+https://rsproxy.cn/index/"' \
-     >"$esp_tts_test_log" 2>&1; then
-  echo "PASS  甲面 tts 档单测编译（--no-run）：cloud/playout 测试码在编"
-else
-  errs=$(grep -E "error(\[|:)|panicked at" "$esp_tts_test_log" | head -4 | tr '\n' ' ')
-  echo "FAIL  esp32-periph-base tts 单测编译失败: ${errs:0:900}" >&2
-  tail -3 "$esp_tts_test_log" >&2
-  fail=1
-fi
+rr3_esp_test_build \
+  "甲面 tts 档单测编译（--no-run）：cloud/playout 测试码在编" \
+  "esp32-periph-base tts 单测编译失败" \
+  "$esp_tts_test_log" --features autonomy,tts || fail=1
 
 # ⑨ release 构建面（生产烧录档）：dev 档 opt-level=2 只代表开发构建，
 # release 的 codegen 差异必须独立出产物证据（与 S3 门 ⑨ 同口径）。
-rel_elf="$(rr3_cargo_artifact xtensa-esp32-espidf release esp32-periph-base)" || {
-  echo "FAIL  无法解析 cargo target_directory（metadata 不可用）" >&2
-  exit 1
-}
-if cargo +esp build --locked --release \
-     --config 'source.crates-io.replace-with="rsproxy-sparse"' \
-     --config 'source.rsproxy-sparse.registry="sparse+https://rsproxy.cn/index/"'; then
-  if [ -f "$rel_elf" ]; then
-    echo "PASS  classic release 构建（生产烧录档）: $rel_elf"
-    # 发布固件集随带同版 bootloader（与 publish firmware job 同一导航函数）：
-    # release 面也必须在产出树找到它，否则发布面缺件。
-    if ! rel_boot="$(rr3_idf_bootloader "$rel_elf")"; then
-      echo "FAIL  classic release bootloader 不在产出树（发布集缺件）" >&2
-      fail=1
-    elif [ "$(head -c 1 "$rel_boot" | od -An -tx1 | tr -d ' \n')" != "e9" ]; then
-      echo "FAIL  classic release bootloader magic≠e9: $rel_boot" >&2
-      fail=1
-    else
-      echo "PASS  classic release bootloader 同树: $rel_boot"
-    fi
-  else
-    echo "FAIL  classic release 编译退出 0 但 ELF 不在树: $rel_elf" >&2
-    fail=1
-  fi
-else
-  echo "FAIL  classic release 构建失败" >&2
-  fail=1
-fi
+rr3_esp_release xtensa-esp32-espidf classic || fail=1
+rel_elf="$RR3_ESP_REL_ELF"
+rel_boot="$RR3_ESP_REL_BOOT"
 
 # ⑩ 生产烧录档装配（basic 功能档 = 单文件整片镜像）：产线与无工具链机器只需
 #    整片直烧 0x0，不必装 espflash/IDF。espflash 缺位按 SKIP 纪律（CI 预装 4.6.0）。
 if [ -f "$rel_elf" ]; then
-  if ! command -v espflash >/dev/null 2>&1; then
-    rr3_skip "espflash 缺位——整片镜像装配不执行"
-  fi
   merged=/tmp/rr3-build/esp32-classic-safe-merged.bin
   img_args=(--elf "$rel_elf" --chip esp32 --flash-size 4mb --out "$merged"
             --partitions "$root/tools/esp32-periph-base/partitions.csv")
   [ -n "${rel_boot:-}" ] && img_args+=(--bootloader "$rel_boot")
-  if bash "$root/tools/deploy/image-esp32.sh" ${img_args[@]+"${img_args[@]}"} \
-       >/tmp/rr3-esp32-merge.log 2>&1; then
-    echo "PASS  classic 整片镜像: ${merged}（$(wc -c <"$merged" | tr -d ' ') B，直烧 0x0）"
-  else
-    echo "FAIL  classic 整片镜像装配失败" >&2
-    tail -5 /tmp/rr3-esp32-merge.log >&2
-    fail=1
-  fi
+  rr3_esp_image classic "$merged" /tmp/rr3-esp32-merge.log \
+    "$root/tools/deploy/image-esp32.sh" ${img_args[@]+"${img_args[@]}"} || fail=1
 fi
 
 exit "$fail"

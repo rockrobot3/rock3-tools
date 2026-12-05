@@ -33,6 +33,15 @@ rr3_esp_toolchain() {
   if ! command -v ldproxy >/dev/null 2>&1; then
     rr3_skip "ldproxy 未安装（cargo install ldproxy）——${gate}不执行"
   fi
+  # panic 形态能力（批696）：测试码与 clippy 都要 `-Cpanic=immediate-abort`（esp
+  # fork 工具链下测试 harness 的唯一合法形态）。落后的 esp 工具链直接拒认该值，
+  # 症状是十几条腿各报一次 "incorrect value `immediate-abort`"——同一个根因被渲染
+  # 成十几次假红，读者得自己看出它们是一件事。归入工具链缺位同族：本地 SKIP
+  # 明说版本落后，CI 内 SKIP 即红（不掩盖覆盖缺失）。
+  if ! rustc +esp -Cpanic=immediate-abort --print=file-names --crate-name ___ - \
+       </dev/null >/dev/null 2>&1; then
+    rr3_skip "esp 工具链不认 -Cpanic=immediate-abort（版本落后于 CI 钉版，先 rustup update）——${gate}不执行"
+  fi
 }
 
 # IDF 面：本地克隆 + esp-clang（bindgen 需 Xtensa 后端）。
@@ -92,6 +101,103 @@ rr3_esp_preflight() {
   fi
 }
 
+# 仓库镜像参数（单点，批696）：凡 esp 的 cargo 调用都带这两行 rsproxy 稀疏索引。
+# 此前两门十余处各抄一份——改镜像要逐处对，漏一处就是"某档悄悄走 crates.io"。
+RR3_ESP_MIRROR=(
+  --config 'source.crates-io.replace-with="rsproxy-sparse"'
+  --config 'source.rsproxy-sparse.registry="sparse+https://rsproxy.cn/index/"'
+)
+
+# 测试目标的 RUSTFLAGS（单点）：panic=abort 下测试 harness 的唯一合法形状，
+# 缺 `-Zpanic_abort_tests` 时 rustc 直接拒编。RUSTFLAGS 会**整体覆盖**
+# .cargo/config.toml 的 target rustflags，故整条重写（三处同值必须同批改）。
+RR3_ESP_TEST_RF="--cfg espidf_time64 -Zunstable-options -Cpanic=immediate-abort -Zpanic_abort_tests"
+
+# 构建执行面（不打印）：给调用方自己决定 PASS 文案与产物判据（ELF 在不在树
+# 是调用方的事实）。返回 cargo 的退出码。
+rr3_esp_cargo() {
+  cargo +esp build --locked "$@" "${RR3_ESP_MIRROR[@]}"
+}
+
+# 构建一档（打印 PASS/FAIL）：<PASS 文案> <FAIL 点名> [cargo 选项…]。
+rr3_esp_build() {
+  local ok="$1" bad="$2"
+  shift 2
+  if rr3_esp_cargo "$@"; then
+    echo "PASS  ${ok}"
+    return 0
+  fi
+  echo "FAIL  ${bad}" >&2
+  return 1
+}
+
+# 测试码编译一档：<PASS 文案> <FAIL 点名> <日志> [cargo 选项…]。失败时压成单行
+# 注解（GitHub 会把多行注解拆散并截断）+ 末三行原文。
+rr3_esp_test_build() {
+  local ok="$1" bad="$2" log="$3"
+  shift 3
+  if RUSTFLAGS="${RR3_ESP_TEST_RF}" cargo +esp test --locked --no-run "$@" \
+       "${RR3_ESP_MIRROR[@]}" >"${log}" 2>&1; then
+    echo "PASS  ${ok}"
+    return 0
+  fi
+  local errs
+  errs=$(grep -E "error(\[|:)|panicked at" "${log}" | head -4 | tr '\n' ' ')
+  echo "FAIL  ${bad}: ${errs:0:900}" >&2
+  tail -3 "${log}" >&2
+  return 1
+}
+
+# release 构建 + bootloader 同树校验（两芯片同判据，批696 收敛）：<target> <标签>
+# [cargo 选项…]。产物写 RR3_ESP_REL_ELF / RR3_ESP_REL_BOOT 供整片装配用。
+# 解析 target_directory 失败即退出——后续所有判据（ELF 在不在树、bootloader、
+# 整片镜像）都建立在它上面，继续跑只会产出一串连带假红。
+RR3_ESP_REL_ELF=""
+RR3_ESP_REL_BOOT=""
+rr3_esp_release() {
+  local target="$1" tag="$2"
+  shift 2
+  RR3_ESP_REL_ELF="$(rr3_cargo_artifact "$target" release esp32-periph-base)" || {
+    echo "FAIL  无法解析 cargo target_directory（metadata 不可用）" >&2
+    exit 1
+  }
+  if ! rr3_esp_cargo --release --target "$target" "$@"; then
+    echo "FAIL  ${tag} release 构建失败" >&2
+    return 1
+  fi
+  if [ ! -f "$RR3_ESP_REL_ELF" ]; then
+    echo "FAIL  ${tag} release 编译退出 0 但 ELF 不在树: $RR3_ESP_REL_ELF" >&2
+    return 1
+  fi
+  echo "PASS  ${tag} release 构建: $RR3_ESP_REL_ELF"
+  if ! RR3_ESP_REL_BOOT="$(rr3_idf_bootloader "$RR3_ESP_REL_ELF")"; then
+    echo "FAIL  ${tag} release bootloader 不在产出树（发布集缺件）" >&2
+    return 1
+  fi
+  if [ "$(head -c 1 "$RR3_ESP_REL_BOOT" | od -An -tx1 | tr -d ' \n')" != "e9" ]; then
+    echo "FAIL  ${tag} release bootloader magic≠e9: $RR3_ESP_REL_BOOT" >&2
+    return 1
+  fi
+  echo "PASS  ${tag} release bootloader 同树: $RR3_ESP_REL_BOOT"
+}
+
+# 整片镜像装配（判据面）：<标签> <产物> <日志> <image-esp32.sh> [装配参数…]。
+# espflash 缺位按 SKIP 纪律（CI 预装 4.6.0）——工具缺失不是装配失败，两者分开报。
+rr3_esp_image() {
+  local tag="$1" out="$2" log="$3" script="$4"
+  shift 4
+  if ! command -v espflash >/dev/null 2>&1; then
+    rr3_skip "espflash 缺位——整片镜像装配不执行"
+  fi
+  if bash "$script" "$@" >"$log" 2>&1; then
+    echo "PASS  ${tag} 整片镜像: ${out}（$(wc -c <"$out" | tr -d ' ') B，直烧 0x0）"
+    return 0
+  fi
+  echo "FAIL  ${tag} 整片镜像装配失败" >&2
+  tail -5 "$log" >&2
+  return 1
+}
+
 # clippy 腿（现有机制，不是新门）：esp fork 工具链自带 clippy，以固件最全特性档
 # all-targets 跑 -D warnings。测试目标在 panic=abort 下必须带 -Zpanic_abort_tests
 # （与单测编译同口径，否则 clippy 直接拒编测试目标）；RUSTFLAGS 会覆盖 config 的
@@ -99,14 +205,12 @@ rr3_esp_preflight() {
 rr3_esp_clippy() {
   local gate="$1" log="$2"
   shift 2
-  local rf="--cfg espidf_time64 -Zunstable-options -Cpanic=immediate-abort -Zpanic_abort_tests"
   if ! cargo +esp clippy --version >/tmp/rr3-esp-clippy-ver 2>&1; then
     echo "FAIL  esp clippy 不可用（esp 工具链缺 clippy 组件）: $(tail -1 /tmp/rr3-esp-clippy-ver)" >&2
     return 1
   fi
-  if RUSTFLAGS="${rf}" cargo +esp clippy --locked --all-targets "$@" \
-       --config 'source.crates-io.replace-with="rsproxy-sparse"' \
-       --config 'source.rsproxy-sparse.registry="sparse+https://rsproxy.cn/index/"' \
+  if RUSTFLAGS="${RR3_ESP_TEST_RF}" cargo +esp clippy --locked --all-targets "$@" \
+       "${RR3_ESP_MIRROR[@]}" \
        -- -D warnings >"${log}" 2>&1; then
     echo "PASS  ${gate} clippy -D warnings（all-targets）"
     return 0
