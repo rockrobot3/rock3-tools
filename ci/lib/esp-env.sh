@@ -33,19 +33,12 @@ rr3_esp_toolchain() {
   if ! command -v ldproxy >/dev/null 2>&1; then
     rr3_skip "ldproxy 未安装（cargo install ldproxy）——${gate}不执行"
   fi
-  # panic 形态能力（批696）：测试码与 clippy 都要 `-Cpanic=immediate-abort`（esp
-  # fork 工具链下测试 harness 的唯一合法形态）。落后的 esp 工具链直接拒认该值，
-  # 症状是十几条腿各报一次 "incorrect value `immediate-abort`"——同一个根因被渲染
-  # 成十几次假红，读者得自己看出它们是一件事。归入工具链缺位同族：本地 SKIP
-  # 明说版本落后，CI 内 SKIP 即红（不掩盖覆盖缺失）。
-  #
-  # 探针必须带 `--target`（批697 首拍真红）：`immediate-abort` 只在 panic-strategy
-  # 为 immediate-abort 的目标上合法（xtensa 是），不带 target 时 rustc 按宿主目标
-  # 校验并一律拒认——那会把"工具链正常"误判成"版本落后"，两条腿因此假红。
-  if ! rustc +esp -Cpanic=immediate-abort --target "${target}" --print=file-names \
-       --crate-name ___ - </dev/null >/dev/null 2>&1; then
-    rr3_skip "esp 工具链不认 -Cpanic=immediate-abort（版本落后于 CI 钉版，先 rustup update）——${gate}不执行"
-  fi
+  # 关于 `-Cpanic=immediate-abort` 的探针（批696 试做、批697 撤回）：曾在此处用
+  # `rustc +esp -Cpanic=immediate-abort …` 预判工具链是否支持该值，把落后的工具链
+  # 归入 SKIP 族以免十几条腿各报一次同根因。实测两处都误判——CI 的真实构建用同一
+  # 组 flag 是绿的，探针却判红（裸 rustc 的 panic 策略校验与 cargo 构建上下文不同，
+  # 带不带 `--target` 都一样），连出两次假红。**结论：这种"先预判再决定跑不跑"的
+  # 探针不放行**——判据交给真实构建，红了自然有 rustc 原文与行号。
 }
 
 # IDF 面：本地克隆 + esp-clang（bindgen 需 Xtensa 后端）。
