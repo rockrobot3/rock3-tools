@@ -148,6 +148,8 @@ watchdog_timeout_ms = {wd_ms}
 /// 唯一在册模块）。与 `rr3_manifest_text` 同形但三面显式——既有两面演练继续走
 /// 旧签名，新形状单独可测。
 // 参数逐一对应 manifest 契约字段（wire 形状生成器，不是内部 API）——显式豁免。
+// 批688 审计：8 个调用点均为"按契约字段直给"，收结构体只把位置参数换成字段名，
+// 无机制收益；保留豁免并在此登记裁定。
 #[allow(clippy::too_many_arguments)]
 pub fn rr3_manifest_ext(
     name: &str,
