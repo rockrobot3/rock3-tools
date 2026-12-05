@@ -89,7 +89,7 @@
 | 镜像面清单同源 | `audit/image_scope.py`（经 workflows_audit 调用） | 批480：临时删 `buildroot.yml` 的 `tools/deploy/ota-bundle.sh` paths 项 → `镜像面清单失配：…paths 有 …scope 未覆盖`；反向删 scope 分支 → `…的镜像面有 …paths 未列`；批481：paths 与 scope 同时删该项、只留 job 引用 → `…job 引用 tools/deploy/ota-bundle.sh，paths 未列`；三向注入均精确点名，恢复后 rc=0；批557：`buildroot-scope.sh` 移出触发面后经 `REF_EXEMPT`（带理由）放行、真仓审计 PASS，批555 漏 marker 的 scope 真红（gate 点名）为负例实证 |
 | 两轨启动参数 | `audit/two_track.py`（check.sh ⑱） | 批498：真仓把 `rrd.service` 的 profile 改 `default.toml` → `--profile unit=…default.toml 出厂=…distro.toml`；出厂侧 amixer 电平改 90% → `缺 amixer 预置（amixer -c Device sset PCM 100%）`；两向注入精确点名，恢复后 rc=0。批506 补盲区：板级 drop-in（`boards/*/etc/systemd/system/rrd.service.d/*.conf`）重定义 `ExecStart`/`ExecStartPre`/`ExecStartPost` 时 unit 文本不变、对表会照旧判绿——现逐条点名 `文件:行`；真仓注入 `ExecStart=` 到 `pi4b-solo.conf` → rc=1 并精确点名，恢复后 rc=0。批507 再补"同源但都错"：`--profile` 的装机名必须在仓内有 `profiles/<名>`——两侧同时改成 `distro-bogus.toml` 时旧判据会绿，现在 rc=1 点名"仓内不存在"；自检共四例 |
 | 门禁步骤清单 | `audit/gate_steps_audit.py` | 批437：清单追加 `⑳ zz` → 第 32 步缺失 |
-| 漂红巡检 | `ci-status.sh` ＋ `lib/ci_verdict.py` | 批440：真红 run `46409385131` 点名 2 个 job 与失败步骤；批466：真取消作业（run `46479246006` 的 `host-macos`，runner 未获取）点名并标因；批471：真取消 run `46507810837` 分类 rc=2（仅取消作业计未定、打印"覆盖未发生"）；批479：真实 platforms run 逐腿配名打印 `CHIPS  五芯片具名腿 5/5`（缺腿夹具自检 rc=2）；批484：真实巡检打印 `RATE  剩余 12/60（匿名）`，自检两例（头缺失明说未知）；批486：真实巡检打印 `SLOW  最慢腿 esp32-gates / ESP32（classic）  19.1 min`（取数同 jobs 响应），自检两例（取最长/在跑不参与），自检条数以输出为准 |
+| 漂红巡检 | `ci-status.sh` ＋ `lib/ci_verdict.py` | 批440：真红 run `46409385131` 点名 2 个 job 与失败步骤；批466：真取消作业（run `46479246006` 的 `host-macos`，runner 未获取）点名并标因；批471：真取消 run `46507810837` 分类 rc=2（仅取消作业计未定、打印"覆盖未发生"）；批479：真实 platforms run 逐腿配名打印 `CHIPS  五芯片具名腿 5/5`（缺腿夹具自检 rc=2）；批484：真实巡检打印 `RATE  剩余 12/60（匿名）`，自检两例（头缺失明说未知）；批486：真实巡检打印 `SLOW  最慢腿 esp32-gates / ESP32（classic）  19.1 min`（取数同 jobs 响应），自检两例（取最长/在跑不参与）；批694：真实巡检打印 `CACHE  9.76/10 GB（esp 8.64 / rust 0.79 / apt 0.31 / docker 0.03）最旧未访问 3 天：…`，越 90% 追加一行告警，判据住 `lib/ci_cache.py`（自检四例：分族/告警线/坏时间戳/空表），条数以输出为准 |
 | 红拍取证（批661） | `ci-status.sh --head <sha>` | 按 `head_sha` 直查历史头 runs（滑出分支 20 条窗口后仍可审计；跳过周程/远端面，只回答该头结论 + 红作业 + 注解原文）。实证 `bc5df39` 的 gate release 红：`RED-HINT` 逐字复现手工四步（失败用例 + `conn.rs:214:10`），rc=1；绿头 `b552941` rc=0、默认模式不变。同批根因修复：`fetch_json_soft` 旧实现只认含 `jobs` 数组的对象，annotations 端点裸数组被误报 `json`——`RED-HINT` 对真实 API 从未成功（自检把取数层 mock 掉）；现按端点声明形状（`jobs`/`array`）走 `rr3_json_shape` 单点，自检补四断言。批664 结构收口：取证面收成 `rr3_audit_exit` 入口早退（正常流程零门，新增补取块结构上进不了取证面），判决/渲染共用 `rr3_verdict_report`；窗口验形抽 `rr3_window_ok` 并补两例自检（条数以 `--self-test` 输出为准） |
 | 周程结论 | `lib/ci_sched.py` ＋ `ci-status.sh` 的 `rr3_aux_merge`（批571 起与发布面共用） | 批570：自检十例（真红/未收口/取消/失活且红时红优先）＋合流六例；真跑五条周程打印 `结论 success` 且 rc 不变——此前同一份响应只读 `created_at`，红 run 出窗口后无人判 |
 | 发布面结论 | `lib/ci_release.py` ＋ `rr3_aux_merge` | 批571：自检六例（绿/真红/取消/未收口/无 run/形状坏）＋CLI 两例；真跑打印 `REL  发布面 publish 最近 run（workflow_dispatch @ dev/hubs-01）：结论 success`——此前标签构建红无判据消费 |
@@ -239,7 +239,12 @@ run 真红也退 1**（批570：周程判据此前只看活性，coverage 与 re
 请求）；低于 10 追加一行"接近限额"提示——取数失败时先分清是限流还是网络，这是
 60 次/小时被打满过的教训（批423），余量未知时明说未知而不当满额；重置时刻取
 `x-ratelimit-reset` 头（批560，零额外请求），打印准确的本机时刻而不是"下个整点"
-（GitHub 按滚动窗口算，不保证整点）。**取数失败可归因**
+（GitHub 按滚动窗口算，不保证整点）。**缓存预算**（批694）：每拍打印
+`CACHE  <已用>/10 GB（分族）最旧未访问 N 天：<键>`，越 90% 追加一行"新缓存会被
+静默驱逐"——预算打满后 `actions/cache` 写入失败不报错，构建退化为冷编而 run 仍是
+绿的，唯一症状是"这拍突然慢了"。分族按键前缀（esp / rust / apt / docker / 其他），
+判据与渲染单点在 `lib/ci_cache.py`；该行**只诊断、不改退出码**（容量事实不是代码
+结论），取数失败明说未知。取数 1 次/拍。**取数失败可归因**
 （批543）：请求失败行回显 `curl rc=`（23 写盘 / 28 超时 / 6 DNS / 7 连接）；临时
 目录建不起来先点名 TMPDIR 并按未定计——不把落盘问题报成网络/限流。403/429 的
 限流行直接带响应头里的重置时刻（批561：最需要它的时候恰恰是已打满，走不到正常
@@ -406,6 +411,7 @@ buildroot 用 `log-digest`（`br-*`/`stage-build`/`ota-build`）与逐点 `::err
 | 知道 job、不知具体错误行 | `RED-HINT … job <名> 注解 <编译/断言原文>`（跳过通用退出行，多行压单行） | 巡检（`check-runs/{id}/annotations`） |
 | job 被取消 | `RED-JOB … 被取消（取消不是结论…）`；全是取消则打印"覆盖未发生"并 rc=2；**恢复面写在末行**（批517，批519 改派生）：手动 dispatch 点名的流水线（名单＝带 `workflow_dispatch` 的门禁腿，dispatch 不走 paths 过滤），或下一次触达其路径的推送——纯文档推送不会触发带 `paths-ignore` 的那几条（现为 integration/platforms/hosts） | 同上 |
 | 巡检自己取不到数 | `RATE  剩余 N/60` 或 `限额余量未知` | 窗口响应头（零额外请求） |
+| 这拍莫名变慢 | `CACHE  9.76/10 GB（esp 8.64 / …）最旧未访问 N 天：<键>` ＋ 越 90% 的告警行 | 巡检（`/actions/caches`，匿名可读） |
 | platforms 慢 | `SLOW  最慢腿 <名> N.N min`（run 未收口时带"另有 N 个作业未完成：<腿名…>"；有 queued 作业时再带"其中 N 个仍在排队"） | 同一份 jobs 响应 |
 | 五芯片腿没跑 | `CHIPS  五芯片具名腿 N/5` ＋ `MISSING`/`SKIPPED` 行；run 刚起时打印"尚未展开（作业列表为空），覆盖未定"（批530，不是缺腿） | 同上 |
 | integration 腿红 | `title=<腿>::` 的 `::error` 注解（`guarded-run` → `log-digest`，错误行＋3 行上下文，900 字符内） | check-run annotations |

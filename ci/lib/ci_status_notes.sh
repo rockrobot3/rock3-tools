@@ -6,6 +6,7 @@
 # 依赖主脚本在 source 后、调用前设好的全局（函数体在调用时解析，定义时不求值）：
 #   verdict_py      判据脚本路径（lib/ci_verdict.py）
 #   busy_py         卡点判据路径（lib/ci_busy.py，批572）
+#   cache_py        缓存预算判据路径（lib/ci_cache.py，批694）
 #   repo            owner/name
 #   tmpd            本拍临时目录（响应落盘处）
 #   qlocal          本地头 sha（CHIPS 旧头注记用）
@@ -99,6 +100,22 @@ red_jobs_note() { # <merged.json>
   done < <(python3 "$verdict_py" --red-runs "$merged" 2>/dev/null)
 }
 
+# 缓存预算（批694）：公开仓 `/actions/caches` 匿名可读，取一次打一行。判据与渲染
+# 全部住 lib/ci_cache.py（纯函数 + 自检），本函数只管取数与失败显形。**只观测不改
+# 退出码**——预算是容量事实，不是代码质量结论；把 10 GB 打满时 run 仍会是绿的，
+# 这一行是唯一在场证据。取数失败明说"未知"，不静默省略。
+cache_note() {
+  if ! fetch_json_soft \
+    "https://api.github.com/repos/${repo}/actions/caches?per_page=100" \
+    "$tmpd/caches.json" caches; then
+    printf 'CACHE  缓存预算取数失败（%s，未知）\n' "${rr3_fetch_err:-未知}"
+    return 0
+  fi
+  python3 "$cache_py" "$tmpd/caches.json" \
+    || printf 'CACHE  缓存响应不可解析（预算未知）\n'
+  return 0
+}
+
 # 判决与增益信息（批664 从主脚本下沉）：verdict → 限额余量 → 红作业/注解 →
 # 五芯片具名腿。正常巡检与取证模式（audit=1）共用同一份判决/渲染，避免两套
 # 逻辑分叉；`chips` 全局由主脚本按 --no-chips 置。返回 0/1/2。
@@ -111,6 +128,9 @@ rr3_verdict_report() { # <merged.json> <sha> [audit]
   fi
   # 限额余量（批484）：只用窗口响应的头，不额外请求；失败时先看这一行再怀疑网络。
   rate_note "$tmpd/window.hdr"
+  # 缓存预算（批694）：打满 10 GB 后新缓存静默写入失败、构建退化为冷编而 run 仍绿，
+  # 唯一症状是"这拍突然慢了"——每拍打一行，让预算成为可读数字而不是事后推断。
+  cache_note
   if [ "$rc" -eq 1 ]; then
     rj_fail=0
     rj_undet=0

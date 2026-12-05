@@ -50,6 +50,7 @@ verdict_py="$ci_dir/lib/ci_verdict.py"
 sched_py="$ci_dir/lib/ci_sched.py"
 release_py="$ci_dir/lib/ci_release.py"
 busy_py="$ci_dir/lib/ci_busy.py"
+cache_py="$ci_dir/lib/ci_cache.py"
 repo_root=$(cd "$ci_dir/../.." && pwd)
 # 周程宽限：两倍周期间隔（周一 cron + 实测 5–6h 调度延迟）；入册日也按此宽限，
 # 防"刚入册还没到第一个周期"误报（批421）。

@@ -160,14 +160,18 @@ print(int(time.time()-os.path.getmtime(sys.argv[1])))' "$cf")" -lt "$SCHED_TTL" 
 # JSON 形状校验（单点，批661）：软取数按端点声明期望——jobs 端点要含 jobs 数组，
 # annotations 端点是裸数组。旧实现只认 jobs 形状，把合法的注解数组误报成 "json"：
 # 红作业注解因此从未在真实 API 上取到（自检把取数层 mock 掉，掩盖了这条缝）。
-rr3_json_shape() { # <file> <jobs|array>
+rr3_json_shape() { # <file> <jobs|array|caches>
   python3 - "$1" "$2" <<'PY'
 import json, sys
 try:
     d = json.load(open(sys.argv[1], encoding="utf-8"))
 except Exception:
     sys.exit(1)
-ok = isinstance(d, list) if sys.argv[2] == "array" else isinstance(d.get("jobs"), list)
+FIELDS = {"jobs": "jobs", "caches": "actions_caches"}
+if sys.argv[2] == "array":
+    ok = isinstance(d, list)
+else:
+    ok = isinstance(d.get(FIELDS.get(sys.argv[2], "jobs")), list)
 sys.exit(0 if ok else 1)
 PY
 }

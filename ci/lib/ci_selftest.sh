@@ -3,7 +3,7 @@
 # ci-status 自检面（批482 从巡检主脚本下沉）：夹具全部落临时目录，不触网。
 # source 引入，不单独执行。
 #
-# 依赖主脚本的全局：verdict_py、sched_py、release_py、repo_root，以及主脚本定义的
+# 依赖主脚本的全局：verdict_py、sched_py、release_py、cache_py、repo_root，以及主脚本定义的
 # red_jobs_render（st_jobs_cases 的渲染用例在调用时已定义）。
 # 自检计数不写死：条数以输出为准（夹具增删只改本文件）。
 
@@ -189,6 +189,8 @@ self_test() {
   st_busy_cases "$d"
   st_render_cases
   st_slow_cases "$d"
+  # 缓存预算判据（批694）：分族/告警线/坏时间戳/空表四例，纯判据不触网。
+  python3 "$cache_py" --self-test || st_fail=1
   # 周程判据自检（批421 活性；批570 补结论面）：只喂夹具、不触网。
   python3 "$sched_py" --self-test || st_fail=1
   st_aux_merge_cases
