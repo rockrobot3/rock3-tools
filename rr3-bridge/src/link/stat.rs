@@ -24,7 +24,7 @@ pub(super) fn rr3_logf(full: bool, msg: String) {
 /// 没有这道限流，设备恒挂断（节点在位）约 3.4 万行/天、设备缺失或 rrd 未起
 /// （退避 10s 封顶）约 8.6k 行/天；限流只压日志，退避与控制流照走。
 pub(super) fn rr3_log_gate(n: u32) -> bool {
-    n < 3 || (n + 1) % 30 == 0
+    n < 3 || n.saturating_add(1) % 30 == 0
 }
 
 /// 连接日志（带连接代号；等待过退避时带丢弃累计——运维据它判断"看起来在跑"
