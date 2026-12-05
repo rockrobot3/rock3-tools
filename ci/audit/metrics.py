@@ -65,6 +65,15 @@ def _selftest_files():
     dup = "".join(f"const D{i}: u8 = {i};\n" for i in range(WINDOW))
     files["base/src/dup_a.rs"] = dup
     files["base/src/dup_b.rs"] = dup
+    # 脚本面重复（批695）：同一段 10 行脚本也要被抓——重复率扩到 .py/.sh 后，
+    # 判据面若只认 Rust，扩面就只是把分母做大而分子永远为零（假绿）。
+    sh = "".join(f'printf "line-{i}\\n"\n' for i in range(WINDOW))
+    files["tools/dup_a.sh"] = "#!/usr/bin/env bash\n" + sh
+    files["tools/dup_b.py"] = sh
+    # 注释与字面量内容不算克隆证据：两段只有注释相同的脚本必须零命中。
+    note = "".join(f"# 同一段注释第 {i} 行\n" for i in range(WINDOW))
+    files["tools/note_a.sh"] = note
+    files["tools/note_b.py"] = note
     return files
 
 
@@ -106,7 +115,7 @@ def self_test():
         (f"生产函数>{FN_LINES_MAX} 行=1（实得 {len(fn_over)}）", len(fn_over) == 1),
         (f"生产函数>{FN_TIGHT_MAX} 行=2（实得 {len(fn_over60)}）", len(fn_over60) == 2),
         (f"生产函数>{FN_NEXT_MAX} 行=3（实得 {len(fn_over50)}）", len(fn_over50) == 3),
-        (f"重复行=20（实得 {dup_lines}）", dup_lines == 2 * WINDOW),
+        (f"重复行={4 * WINDOW}（含脚本面成对；实得 {dup_lines}）", dup_lines == 4 * WINDOW),
         (f"函数数=7（实得 {len(ccs)}）", len(ccs) == 7),
         (f"有效行>0（实得 {total}）", total > 0),
     ]

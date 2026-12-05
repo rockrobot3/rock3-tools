@@ -9,6 +9,9 @@
 #   `tests.rs` 测试模块文件、cfg(test) 门 mod 块之后的尾部）不参与——它们是夹具/
 #   生成数据，不是可复用缺陷。测试面判定：cfg 谓词**测试专用**（`test` 裸项/
 #   `all(…test…)`），`any(…)`/`not(…)` 门是生产件不剔除（backend.rs 613 行教训）。
+#   **2026-12-06 批695 起扫面含 `.py`/`.sh`**（同一张窗口表、同一个门槛）：脚本面
+#   的注释与引号内容按同族纪律折掉（`metrics_scan.script_lines`），但不做语法解析；
+#   CC / panic / 函数体量 / 长名四项仍是 Rust 口径，脚本面尚未有同族判据。
 # - 圈复杂度：均值与单函数最大值按 `tools/ci/baseline/metrics-baseline.json` **钉基线、
 #   只降不升**（与仓内红账基线门同款纪律）。目标均值 2.5，当前 2.49 已达标；
 #   基线只能随重构下调，上调须在评审里说明理由。
@@ -57,7 +60,14 @@ SLEEP_LITERAL = re.compile(
     r"Duration::from_(millis|secs)\s*\(\s*([0-9_]+)\s*\)"
 )
 # cfg(test) 门 mod 的形状：属性本体 +（可连挂的其他属性）+ mod 声明。
-from metrics_scan import cyclomatic, functions, production_part, significant, strip_code
+from metrics_scan import (
+    cyclomatic,
+    functions,
+    production_part,
+    script_lines,
+    significant,
+    strip_code,
+)
 
 def repo_root():
     out = subprocess.run(
@@ -73,6 +83,20 @@ def repo_root():
 def rust_files(root):
     out = subprocess.run(
         ["git", "ls-files", "*.rs"],
+        cwd=root, capture_output=True, text=True, check=True,
+    )
+    return [f for f in out.stdout.splitlines() if f]
+
+
+def script_files(root):
+    """脚本面（.py/.sh）：只进**重复率**扫面（批695）。
+
+    CC / panic / 函数体量 / 长名四项是 Rust 口径（语法级），脚本面尚未有同族判据；
+    把文本级重复率先扩过来，是因为它不依赖语言解析、成本为零，而拷贝粘贴在脚本面
+    同样是真缺陷。CC 面的普查读数见 check.sh ⑫ 的文档与计划册批695 条目。
+    """
+    out = subprocess.run(
+        ["git", "ls-files", "*.py", "*.sh"],
         cwd=root, capture_output=True, text=True, check=True,
     )
     return [f for f in out.stdout.splitlines() if f]
@@ -156,6 +180,18 @@ def measure(root):
         fn_over.extend(over)
         fn_over60.extend(over60)
         fn_over50.extend(over50)
+        total_lines += len(lines)
+        for i in range(len(lines) - WINDOW + 1):
+            h = hashlib.md5("\n".join(lines[i : i + WINDOW]).encode()).hexdigest()
+            dup_occ.setdefault(h, []).append((rel, i))
+    # 脚本面只进重复率（批695）：同一张窗口表、同一个门槛，不另立第二套判据。
+    for rel in script_files(root):
+        try:
+            raw = open(os.path.join(root, rel), encoding="utf-8", errors="ignore").read()
+        except OSError as e:
+            print(f"FAIL  ⑫ 读取失败 {rel}: {e}", file=sys.stderr)
+            sys.exit(1)
+        lines = script_lines(raw)
         total_lines += len(lines)
         for i in range(len(lines) - WINDOW + 1):
             h = hashlib.md5("\n".join(lines[i : i + WINDOW]).encode()).hexdigest()

@@ -271,3 +271,23 @@ def significant(lines):
     return keep
 
 
+
+
+def script_lines(src):
+    """脚本面（.py/.sh）的有效行：去整行注释、折引号内容，再走同一 `significant`。
+
+    Rust 的 `strip_code` 认 `//` 与生字符串；脚本面的注释是 `#`、引号是 '…'/\"…\"。
+    本函数只做重复率需要的两件事——**注释与字面量内容不构成克隆证据**——不追
+    语法树：重复率是文本级判据，过度精确反而会把同形结构判成不同。
+
+    `#` 只在行首或空白后才算注释：`${x#y}`、`printf '#…'` 这类内嵌宁可少剥，
+    不可误剥（误剥会把代码行截成残句，凭空造出"相同片段"）。
+    """
+    out = []
+    for raw in src.splitlines():
+        line = re.sub(r"(^|\s)#.*$", "", raw)
+        line = re.sub(r'"[^"]*"', '""', line)
+        line = re.sub(r"'[^']*'", "''", line)
+        if line.strip():
+            out.append(line)
+    return significant(out)
