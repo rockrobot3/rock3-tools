@@ -24,6 +24,8 @@
 #    同例：tools/esp32-periph-base（0.0.5 增补轮五 批B 外设底座档，同款 espidf
 #    工具链，OLED/舵机/UART2 指令面）——专用门 tools/ci/platform/esp32-periph-base-check.sh，
 #    SKIP 纪律同上（本地 SKIP / CI 即红）。
+#    批686：本地 check.sh 不运行这些专用门；④/⑥ 输出各打一行 `SKIP ④-esp/⑥-esp`
+#    显式声明排除面（此前排除在输出里完全隐身，容易被读成"全部工程已覆盖"）。
 #    同例（0.0.5 增补轮六 批N8 件三）：modules/rr3-act、modules/rr3-sense 是
 #    **双档工程**——espidf 档专属依赖挂 Cargo.toml target 表（宿主构建不解析），
 #    宿主 linux 档照常进本门 ④/⑥，**不**整目录排除（与上述 tools/ 专用工程不同）；
@@ -145,6 +147,10 @@ if [ "$found" -eq 0 ]; then
   printf 'FAIL  ④ 未发现任何独立 Rust 工程（find 打空属门禁失效，不放行）\n'
   fail=1
 fi
+# 批686：排除面必须**显式可见**。esp 条件工程（上列四件）本地不编译（本机无
+# xtensa/espidf 工具链），不给这一行时 ④/④b/⑥ 的排除在输出里完全隐身，容易被
+# 读成"全部工程都已覆盖"；它们的编译/clippy/测试由 CI platforms 腿的专用门执法。
+printf 'SKIP  ④-esp esp 条件工程 4 件本地不编译（无 xtensa/espidf 工具链）：编译/clippy/测试由 CI platforms 腿执法\n'
 
 # ④b 独立工程静态 lint（CI lint 同源）：fmt 已在 ①c 全量覆盖（esp 工程 fmt 不
 # 编译照跑），此处只补独立工程的 clippy。esp 条件工程宿主 stable clippy 必红，
@@ -177,6 +183,8 @@ rr3_step_5
 #    已随批N32 件四退役）。
 step "⑥ 格格双达标·独立工程测试接线（每件 tests 真跑 ≥1，§13）"
 rr3_step_6
+# 批686：⑥ 的排除面同 ④-esp 显式化（esp 条件工程的测试由 CI platforms 腿执法）。
+printf 'SKIP  ⑥-esp esp 条件工程 4 件本地不跑测试（同 ④-esp 口径）：由 CI platforms 腿执法\n'
 
 # ⑥b 部署面配置漂移门的**工具自检**（批N38 件二；2026-11-16 扩面到装配单与 unit）。
 # 真板比对要 ssh 与装机树，CI/本机不可达；可机械判的是**判据本身**——工具用临时夹具
