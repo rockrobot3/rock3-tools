@@ -59,7 +59,7 @@
 | ⑨-n | 判据静态扫描（详见脚本 ⑨-n 段注释） | 注入路径唯一门 n 静态面执法位（n1-11，全案 §8 门 n / 施工图 Task 8 Step 2）：键名单自代码常量 `RR3_PIN_DERIVED_KEYS`（`rrd/src/profile.rs`）awk 导出——单真值点不抄第二份，键集扩缩自动跟随；扫面前件 fail-closed 四查（声明数非空 / 实解析数非零 / 两数判等 / profiles 份数非零，任一不成立即"门禁失效，不放行"）；逐 `profiles/*.toml` 扫 `[hardware]` 段（行注释先剥）出现物理键任一即逐行点名（file:line）后 FAIL——稳态＝物理键一律 `[pins]` 派生，`[hardware]` 只留非引脚键 `alsa_device`/`link_ifname`（批N3 件六 SPI 词形收口：`spi_device` 已进派生键集、扫面 8 键，敞口 18 行已结）；装载期判据实体与反例用例在 `rrd/src/profile.rs` 门 n 段（经步 ①b 进 CI） |
 
 | ⑩ | `steps/10.sh`（读 contracts 快照与分母基线） | 面板覆盖率对账（门 d）：分子 = covers 申报 + applies 生效路径，分母 = 字段级五路并集；红账 0、分母下限 83，缩分母即红 |
-| ⑪ | `python3 tools/ci/audit/dead_code.py`（真值 `baseline/dead-code-ledger.txt`） | 死码豁免账（批699）：无条件 `#[allow(dead_code)]` 逐项必须有理由与解除条件，判据是**逐文件条数相等**（总数相等会掩盖搬家）；账缺项 / 源码多出 / 条数不符任一即红，账打空即门禁失效。`cfg_attr(not(...), allow(dead_code))` 是平台条件编译，不进账；内层 `#![allow(dead_code)]` 计入 |
+| ⑪ | `python3 tools/ci/audit/allow_ledger.py`（真值 `baseline/allow-ledger.txt`） | 豁免账（批699 立、批700 扩）：无条件 `#[allow(dead_code)]` 与 `#[allow(unused_imports)]` 逐项必须有理由与解除条件，判据是**逐文件逐 kind 条数相等**（只看总数会掩盖搬家）；账缺项 / 源码多出 / 条数不符任一即红，账打空即门禁失效。`cfg_attr(not(...), allow(...))` 是平台条件编译，不进账；内层 `#![allow(...)]` 计入 |
 | ⑫ | `python3 tools/ci/audit/metrics.py`（真值 `metrics-baseline.json`） | 质量度量门：重复率 ≤3%（**扫面含 `.rs`/`.py`/`.sh`**，批695：脚本面走同一张 W=10 窗口表、注释与引号内容折占位；实测 0.94%＝Rust 0.45% ＋ 脚本面约 2.4%）、CC 均值 ≤2.47（2026-12-02 批558 跟到实测水位）/ 最大 ≤8、生产函数 >80/>60/>50 行均 =0、生产 panic 落点 0（回涨时点名 file:line，批453）、>20B 生产函数名 0、≥1000ms 长睡 0；后四项与 CC 是 Rust 口径；**Python 单列一档（批698）**：`.py` 全量按 `audit/metrics_py.py` 的同族判定点测 CC，基线 `py_cc_mean_max` / `py_cc_max_fn`（4.74 / 33）只降不升、不与 Rust 的 2.5/8 合并；基线只降不升 |
 | ⑬ | `steps/13.sh`（git grep + git status + 三条 audit） | 仓面卫生门：追踪文件无本机绝对路径（规则正文/回执存档仅行内代码里的反例豁免，判据单点 `audit/path_scan.py` 剥围栏代码块与等长反引号配对，代码外出现即红，批447）、无构建目录、源码类新件必须入册、shell `$name` 后接非 ASCII 即红、提交信息与身份无本机标识、`.rs` 的 `include_str!/include_bytes!` 相对路径必须可解析（批430：搬层后路径落空是编译期才炸的错） |
 | ⑭ | `steps/14.sh` | 装载门体量基线门（裁-13/基-38）：装配单锚函数的块行数、`read_to_string` 样板数、rr-registry 同形函数数按 `gate-size-baseline.txt` 只降不升；锚函数缺失、基线形状坏、同形函数扫面打空或计数为 0 即红（fail-closed） |
@@ -80,7 +80,7 @@
 |---|---|---|
 | ⑨-w 依赖面 | `steps/9w.sh` ＋ `audit/cargo_deps.py` | 批435：板侧 `[dependencies.rr-hal]` 段、单元 `[dependencies.rr-bus]` 段均 exit 1；批464：解析自检四例接入 gate `scripts` |
 | ⑩ 门 d 面板覆盖 | `steps/10.sh` | 批436：covers 注入 `ops/not_a_field` → 越界 1 笔、fail=1 |
-| ⑪ 死码豁免账 | `audit/dead_code.py` | 批699 立门：账实 12 处/5 文件一致即 PASS；自检五例（账实一致 / 源码多出 / 账本多余 / 行形坏 / `cfg_attr` 不进账），实跑曾抓出内层 `#![allow(dead_code)]` 漏计一例 |
+| ⑪ 死码豁免账 | `audit/allow_ledger.py` | 批699 立门：账实 12 处/5 文件一致即 PASS；自检五例（账实一致 / 源码多出 / 账本多余 / 行形坏 / `cfg_attr` 不进账），实跑曾抓出内层 `#![allow(dead_code)]` 漏计一例 |
 | ⑭ 装载门体量 | `steps/14.sh` | 批436：锚函数注入读表行 20>19、失锚、扫面打空/计数为 0 均红（后两例同批修） |
 | ⑮ 锁内 I/O | `audit/lockio_audit.py` | 批436：R1 临时件与 R3 跨行链（修前曾 PASS）均红；自检四负例 |
 | ⑯ 源文件行数 | `steps/16.sh` | 批439：`git add -N` 造 500 行件 → 硬线 1>0 并点名文件 |

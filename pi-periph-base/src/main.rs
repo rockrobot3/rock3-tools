@@ -17,7 +17,7 @@ mod args;
 mod board;
 // 与 ESP32 底座共用同一份面部机制源码（同件复用，不抄第二份）；本板只消费
 // 其中的几何/编码子集，其余 API 属共享件的完整面，不是死码。
-#[allow(dead_code)] // 共享原子件整文件引入，pi 只消费子集（账见 dead-code-ledger.txt）
+#[allow(dead_code)] // 共享原子件整文件引入，pi 只消费子集（账见 allow-ledger.txt）
 #[path = "../../esp32-periph-base/atoms/face/mech.rs"]
 mod face;
 mod face_cmd;
