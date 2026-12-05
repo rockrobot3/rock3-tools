@@ -428,6 +428,15 @@ if command -v python3 >/dev/null 2>&1; then
   if ! python3 tools/ci/audit/workflows_audit.py; then
     fail=1
   fi
+  # 门禁步骤清单（批700 并门）：check.sh 的 `=== … ===` 步骤行必须与
+  # baseline/gate_steps.txt 逐字同序。它原先只在 CI gate 跑——本轮加 ⑪ 步就是
+  # "本地全绿、推送后红"的实证（同一类缺口，⑲ 批646 立的初衷）。判据与 CI 同源。
+  if ! python3 tools/ci/audit/gate_steps_audit.py --self-test; then
+    fail=1
+  fi
+  if ! python3 tools/ci/audit/gate_steps_audit.py; then
+    fail=1
+  fi
 else
   printf 'SKIP  ⑲ python3 缺位——流水线结构审计不执行（CI runner 自带 python3）\n'
 fi
