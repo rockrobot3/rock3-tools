@@ -32,6 +32,7 @@ FAMILIES = (
     ("v0-rust", "rust"),
     ("apt", "apt"),
     ("linux-", "kernel"),
+    ("br-dl-", "br-dl"),
     ("docker.io", "docker"),
 )
 
@@ -150,6 +151,8 @@ def _self_test():
              "last_accessed_at": "2026-12-05T00:00:00Z"},
             {"key": "linux-6.6-source-v1", "size_in_bytes": 140_000_000,
              "last_accessed_at": "2026-12-06T00:00:00Z"},
+            {"key": "br-dl-2024.02.11-abc", "size_in_bytes": 1_050_000_000,
+             "last_accessed_at": "2026-12-06T00:00:00Z"},
             {"key": "esp-ubuntu24-esp32-v0", "size_in_bytes": 2_700_000_000,
              "last_accessed_at": "2026-12-02T00:00:00Z"},
         ]
@@ -158,6 +161,7 @@ def _self_test():
     fam = dict(m["families"])
     check("cargo 不混入 esp 族", abs(fam["esp"] - 2.7) < 1e-6 and abs(fam["cargo"] - 0.03) < 1e-6)
     check("kernel 成族", abs(fam.get("kernel", 0) - 0.14) < 1e-6)
+    check("br-dl 成族", abs(fam.get("br-dl", 0) - 1.05) < 1e-6)
     bad = summarize({"actions_caches": [{"key": "x", "size_in_bytes": 1, "last_accessed_at": "坏值"}]}, now=now)
     check("坏时间戳不猜", bad["oldest_days"] is None and len(render(bad)) == 1)
     empty = summarize({"total_count": 0, "actions_caches": []}, now=now)
