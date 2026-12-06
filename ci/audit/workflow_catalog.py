@@ -138,7 +138,17 @@ JOB_STEPS = {
     # 换成 `echo` 不会红——宿主测试与跨架构对拍是本仓"非 Linux 平台也真跑"的
     # 唯一回执，入口不可静默消失。
     "host-macos": ["cargo test --locked --workspace", "cargo test --locked -q --manifest-path"],
-    "host-windows": ["cargo check --locked --workspace"],
+    # Windows L1：workspace 编译/测试 + 独立工程"中性子集"。四条路径逐条入锚
+    # （批736）：数组是手维护的，此前删一行/清空数组都不用红——审计只钉住
+    # workspace 那一步，Windows 独立面会静默缩水。排除面（modules/ota/esp/UDS
+    # 工具）是已知覆盖缺口，改子集须同批评审。
+    "host-windows": [
+        "cargo check --locked --workspace",
+        "tools/mkmodule",
+        "tools/rr3-codegen",
+        "tools/rrctl",
+        "tools/rr3-pack",
+    ],
     "autonomy-face": ["tools/ci/platform/autonomy-face.sh"],
     "ipct003": ["tools/ci/platform/ipct003.sh --strict"],
 }
