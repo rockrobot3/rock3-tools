@@ -90,39 +90,68 @@ def run_age(run, now=None):
         return -1
 
 
+def _verdict_row(name, run, local, audit, now):
+    """单 workflow 的结论行 + 该行事实（批743 自 verdict 拆出）。
+
+    行文本与四个判定（落在本地头 / 未收口 / 真红 / 本地头被取消）同源一次算：
+    原实现的行构造与 `|=` 汇总各算一遍，verdict 的 CC 因此到 27，改一处判据要
+    同步两处。返回值 = (行, facts 四元组)，汇总只在 [`verdict`] 一处。
+    """
+    on_head = bool(local) and (run.get("head_sha") or "") == local
+    pending = (run.get("status") or "?") != "completed"
+    note = pending_note(run)
+    if pending:
+        age = run_age(run, now)
+        if age >= 0:
+            note += f"，已运行 {age}m"
+    tag = "  <- 取证头" if (on_head and audit) else ("  <- 本地头" if on_head else "")
+    line = (
+        f"{mark(run):9} {name:12} conclusion={(run.get('conclusion') or '-'):12}"
+        f" head={(run.get('head_sha') or '')[:7]}{tag}{note}"
+    )
+    facts = (
+        on_head,
+        pending,
+        run.get("conclusion") in RED,
+        on_head and mark(run) == "CANCELLED",
+    )
+    return line, facts
+
+
+def _no_run_line(lbl, local, audit):
+    """本地头没有任何 run 的文案：取证模式（批663）称"无 run"，不冒充"刚推送"。
+
+    取证头是历史头，可能早已推送过；沿用"刚推送"会让读者误判为推送延迟。
+    """
+    if audit:
+        return f"ci-status: {lbl} {local[:7]} 无 run（未推送或全被 paths-ignore 跳过）"
+    return f"ci-status: {lbl} {local[:7]} 尚无 run（未推送、刚推送或全被 paths-ignore 跳过）"
+
+
+def _rollup(rows):
+    """行事实汇总（批743）：(落在本地头, 未收口, 真红, 本地头被取消) 四计数。
+
+    只做汇总，不再碰行文本——判据与文案分家后，verdict 只读四元组决定退出码。
+    """
+    same = pending = red = cancel = 0
+    for _, f in rows:
+        same += f[0]
+        pending |= f[1]
+        red |= f[2]
+        cancel |= f[3]
+    return same, pending, red, cancel
+
+
 def verdict(runs, local, now=None, audit=False):
     latest = latest_by_name(runs)
     # 取证模式（批663）：--head 审计的是历史头，不是当前分支头——文案与行尾标记
     # 都必须称"取证头"，否则读者会把它误读成"本地头没跑"。
     lbl = "取证头" if audit else "本地头"
-    lines, has_red, has_pending, same_head = [], 0, 0, 0
-    cancel_on_head = 0
-    for name in sorted(latest):
-        run = latest[name]
-        on_head = bool(local) and (run.get("head_sha") or "") == local
-        same_head += 1 if on_head else 0
-        pending = (run.get("status") or "?") != "completed"
-        has_pending |= 1 if pending else 0
-        has_red |= 1 if run.get("conclusion") in RED else 0
-        if on_head and mark(run) == "CANCELLED":
-            cancel_on_head = 1
-        note = pending_note(run)
-        if pending:
-            age = run_age(run, now)
-            if age >= 0:
-                note += f"，已运行 {age}m"
-        tag = "  <- 取证头" if (on_head and audit) else ("  <- 本地头" if on_head else "")
-        lines.append(
-            f"{mark(run):9} {name:12} conclusion={(run.get('conclusion') or '-'):12}"
-            f" head={(run.get('head_sha') or '')[:7]}{tag}{note}"
-        )
+    rows = [_verdict_row(n, latest[n], local, audit, now) for n in sorted(latest)]
+    lines = [line for line, _ in rows]
+    same_head, has_pending, has_red, cancel_on_head = _rollup(rows)
     if local and same_head == 0:
-        if audit:
-            lines.append(f"ci-status: {lbl} {local[:7]} 无 run（未推送或全被 paths-ignore 跳过）")
-        else:
-            lines.append(
-                f"ci-status: {lbl} {local[:7]} 尚无 run（未推送、刚推送或全被 paths-ignore 跳过）"
-            )
+        lines.append(_no_run_line(lbl, local, audit))
     if cancel_on_head:
         lines.append(f"ci-status: {lbl}最新一条被取消——取消不是结论，等后续推送补覆盖")
     code = 1 if has_red else (
