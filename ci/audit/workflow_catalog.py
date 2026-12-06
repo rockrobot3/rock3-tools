@@ -145,9 +145,10 @@ JOB_STEPS = {
     "host-windows": [
         "cargo check --locked --workspace",
         "tools/mkmodule",
+        "tools/periph-mech",
         "tools/rr3-codegen",
-        "tools/rrctl",
         "tools/rr3-pack",
+        "tools/rrctl",
     ],
     "autonomy-face": ["tools/ci/platform/autonomy-face.sh"],
     "ipct003": ["tools/ci/platform/ipct003.sh --strict"],
