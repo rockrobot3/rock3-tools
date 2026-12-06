@@ -47,6 +47,31 @@ def _step_age(start, now):
     return int((now - begin.replace(tzinfo=timezone.utc)).total_seconds() // 60)
 
 
+def _live_step(job):
+    """作业里 `status=in_progress` 的步骤 → (步骤名, 起点)；无则 ("", 作业起点)。
+
+    步骤起点缺失时退回作业起点（批572 口径）：卡点诊断宁可少几分钟精度，也不能
+    因为字段缺席就报 -1（那会把"在跑"误读成"不知道"）。
+    """
+    start = job.get("started_at") or ""
+    for s in job.get("steps", []):
+        if s.get("status") == "in_progress":
+            return s.get("name") or "", s.get("started_at") or start
+    return "", start
+
+
+def _groups(jobs):
+    """作业三分组单点（批750）：(未完成, 其中排队数, 其中在跑)。
+
+    "未完成 ≠ 在跑"是卡点判据的核心区分（runner 容量 vs 编译慢）；三份派生
+    同源一次算，别让调用方各写一遍过滤条件。
+    """
+    pending = [j for j in jobs if (j.get("status") or "?") != "completed"]
+    queued = sum(1 for j in pending if j.get("status") == "queued")
+    running = [j for j in pending if j.get("status") == "in_progress"]
+    return pending, queued, running
+
+
 def busy_job(doc, now=None):
     """作业响应 → (job, step, step_age, pending, queued)；无未完成作业返回 None。
 
@@ -56,22 +81,13 @@ def busy_job(doc, now=None):
     """
     if now is None:
         now = datetime.now(timezone.utc)
-    jobs = doc.get("jobs", [])
-    pending = [j for j in jobs if (j.get("status") or "?") != "completed"]
+    pending, queued, running = _groups(doc.get("jobs", []))
     if not pending:
         return None
-    queued = sum(1 for j in pending if j.get("status") == "queued")
-    running = [j for j in pending if j.get("status") == "in_progress"]
     if not running:
         return ("", "", -1, len(pending), queued)
     job = min(running, key=lambda j: j.get("started_at") or "9999")
-    step = ""
-    start = job.get("started_at") or ""
-    for s in job.get("steps", []):
-        if s.get("status") == "in_progress":
-            step = s.get("name") or ""
-            start = s.get("started_at") or start
-            break
+    step, start = _live_step(job)
     return (job.get("name") or "?", step, _step_age(start, now),
             len(pending), queued)
 
