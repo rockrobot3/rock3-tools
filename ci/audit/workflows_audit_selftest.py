@@ -73,37 +73,43 @@ def _cases(bad):
 
 
 def _extra_cases(bads):
-    """bad2..bad9 的追加断言（批284–493）：每条负例必须被点名，好例不得误报。"""
-    return [
-        ("制品标签漏 v 被抓", any("标签必须 v<VER>" in b for b in bads["tags"])),
-        ("匿名回读丢签名被抓", any("缺 --with-signature" in b for b in bads["anon"])),
-        ("匿名回读类别被削被抓", any("类别必须 image,firmware" in b for b in bads["anon"])),
-        ("匿名回读固定 tag 被抓", any("必须 --tag auto" in b for b in bads["anon"])),
-        ("匿名回读缺周程被抓", any("缺 schedule" in b for b in bads["sched"])),
-        ("门禁主线入口被削被抓", any("缺判据入口 tools/ci/check.sh" in b for b in bads["gate"])),
-        ("覆盖率入口被削被抓",
-         any("缺覆盖率入口 cargo llvm-cov --locked --workspace" in b for b in bads["cov"])),
-        ("镜像面 paths 多于 scope 被抓",
-         any("镜像面清单失配" in b and "未覆盖" in b for b in bads["image"])),
-        ("镜像面 job 引用脚本未列 paths 被抓",
-         any("job 引用 tools/deploy/ota-bundle.sh" in b for b in bads["refs"])),
+    """bad2..bad9 的追加断言（批284–493）：每条负例必须被点名，好例不得误报。
+
+    表驱动（批748）：(见 bads 的键, 名字, 必现子串元组)；反向判据（"不得出现"）
+    单列在表尾。原实现 13 条逐条展开的 `any(...)` 是 Python CC 次高点（16）。
+    """
+    rows = [
+        ("tags", "制品标签漏 v 被抓", ("标签必须 v<VER>",)),
+        ("anon", "匿名回读丢签名被抓", ("缺 --with-signature",)),
+        ("anon", "匿名回读类别被削被抓", ("类别必须 image,firmware",)),
+        ("anon", "匿名回读固定 tag 被抓", ("必须 --tag auto",)),
+        ("sched", "匿名回读缺周程被抓", ("缺 schedule",)),
+        ("gate", "门禁主线入口被削被抓", ("缺判据入口 tools/ci/check.sh",)),
+        ("cov", "覆盖率入口被削被抓",
+         ("缺覆盖率入口 cargo llvm-cov --locked --workspace",)),
+        ("image", "镜像面 paths 多于 scope 被抓", ("镜像面清单失配", "未覆盖")),
+        ("refs", "镜像面 job 引用脚本未列 paths 被抓",
+         ("job 引用 tools/deploy/ota-bundle.sh",)),
         # 镜像面准入 job 未钉反例（批490）：buildroot 夹具只有 release，scope 缺席——
         # scope 是"漏 marker 必红"的唯一执法点，删掉它必须被结构审计点名。
-        ("buildroot 缺 scope 被抓", any("缺 job scope" in b for b in bads["image"])),
+        ("image", "buildroot 缺 scope 被抓", ("缺 job scope",)),
         # 自检步骤被删反例（批491）：bad5 的 scripts 只跑四个主审计，缺 ci-status 等
         # 逐件自检——扩表后必须被点名（删一条 --self-test 步骤 = 判据件无人守）。
-        ("自检步骤被删被抓", any("缺判据入口 tools/ci/ci-status.sh" in b for b in bads["gate"])),
+        ("gate", "自检步骤被删被抓", ("缺判据入口 tools/ci/ci-status.sh",)),
         # 镜像面 job 判据入口被换反例（批492）：bad8 的 buildroot 夹具只有 release 且
         # 内跑 ota-bundle，缺 release-tag / oras / release-verify 三个入口。
-        ("镜像面 job 判据入口被削被抓",
-         any("job release 缺判据入口" in b for b in bads["refs"])),
+        ("refs", "镜像面 job 判据入口被削被抓", ("job release 缺判据入口",)),
         # 平台腿判据入口（批493）：只点名被换掉的那条，其余三腿入口正确不误报。
-        ("平台腿判据入口被削被抓",
-         any("job autonomy-face 缺验证步骤 tools/ci/platform/autonomy-face.sh" in b
-             for b in bads["plat"])),
-        ("平台腿入口正确不误报",
-         not any("job ipct003 缺验证步骤" in b for b in bads["plat"])),
+        ("plat", "平台腿判据入口被削被抓",
+         ("job autonomy-face 缺验证步骤 tools/ci/platform/autonomy-face.sh",)),
     ]
+    cases = [
+        (name, any(all(s in b for s in must) for b in bads[key]))
+        for key, name, must in rows
+    ]
+    cases.append(("平台腿入口正确不误报",
+                  not any("job ipct003 缺验证步骤" in b for b in bads["plat"])))
+    return cases
 
 
 def _pin_cases():
