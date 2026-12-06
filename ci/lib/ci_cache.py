@@ -19,20 +19,28 @@ from datetime import datetime, timezone
 BUDGET_GB = 10.0
 # 告警线：留一成余量给"新键首次写入"，避免正好卡在满额时静默失败。
 WARN_PCT = 90.0
+# 驱逐线：超过 N 天未访问的缓存由 GitHub 自动清理（不占写入失败判定）。
+EVICT_DAYS = 7
 # 键名在行内的显示宽度（长的哈希尾巴对诊断无益，族名+版本才是要看的）。
 KEY_SHOW = 48
 
+# 键前缀 → 族（按序匹配，先具体后泛化）。前缀表比"键里含 esp"精确：`cargo-esp-…`
+# 是 crates 注册表，与 2.7 GB 的工具链不是一回事，混在一族会掩盖真正的大头。
+FAMILIES = (
+    ("esp-", "esp"),
+    ("cargo-esp", "cargo"),
+    ("v0-rust", "rust"),
+    ("apt", "apt"),
+    ("linux-", "kernel"),
+    ("docker.io", "docker"),
+)
+
 
 def _family(key):
-    """缓存键 → 族（`esp` 或前缀族）；未识别的一律 `其他`，不硬塞。"""
-    if "esp" in key:
-        return "esp"
-    if key.startswith("v0-rust"):
-        return "rust"
-    if key.startswith("apt"):
-        return "apt"
-    if key.startswith("docker.io"):
-        return "docker"
+    """缓存键 → 族；未识别的一律 `其他`，不硬塞。"""
+    for prefix, name in FAMILIES:
+        if key.startswith(prefix):
+            return name
     return "其他"
 
 
@@ -68,7 +76,13 @@ def summarize(doc, budget_gb=BUDGET_GB, now=None):
     now = now or datetime.now(timezone.utc)
     caches = doc.get("actions_caches") or []
     total = sum(c.get("size_in_bytes", 0) for c in caches) / 1e9
-    oldest = _oldest(caches)
+    oldest = _oldest(caches) or {}
+    days = _age_days(oldest.get("last_accessed_at"), now)
+    evict = "" if days is None else "；最旧键 %d 天未访问，预计 %d 天后释放 %.2f GB" % (
+        days,
+        max(0, EVICT_DAYS - days),
+        oldest.get("size_in_bytes", 0) / 1e9,
+    )
     return {
         "n": len(caches),
         "truncated": doc.get("total_count", len(caches)) > len(caches),
@@ -76,8 +90,9 @@ def summarize(doc, budget_gb=BUDGET_GB, now=None):
         "budget": budget_gb,
         "pct": 100.0 * total / budget_gb if budget_gb else 0.0,
         "families": _families(caches),
-        "oldest_key": str(oldest.get("key", ""))[:KEY_SHOW] if oldest else "",
-        "oldest_days": _age_days(oldest.get("last_accessed_at"), now) if oldest else None,
+        "oldest_key": str(oldest.get("key", ""))[:KEY_SHOW],
+        "oldest_days": days,
+        "evict_note": evict,
     }
 
 
@@ -95,7 +110,7 @@ def render(s):
     if s["pct"] >= WARN_PCT:
         out.append(
             "CACHE  预算 %.0f%% ≥ %.0f%%——新缓存会被静默驱逐（构建退化为冷编，run 仍绿）；"
-            "先清陈旧大键（本行只诊断，不改退出码）" % (s["pct"], WARN_PCT)
+            "先清陈旧大键%s（本行只诊断，不改退出码）" % (s["pct"], WARN_PCT, s["evict_note"])
         )
     return out
 
@@ -128,6 +143,21 @@ def _self_test():
     hot = dict(big, actions_caches=[dict(c, size_in_bytes=5_000_000_000) for c in big["actions_caches"]])
     warn = render(summarize(hot, now=now))
     check("越线告警", len(warn) == 2 and "静默驱逐" in warn[1])
+    check("告警带驱逐预计", "3 天后释放 5.00 GB" in warn[1])
+    mixed = {
+        "actions_caches": [
+            {"key": "cargo-esp-Linux-x", "size_in_bytes": 30_000_000,
+             "last_accessed_at": "2026-12-05T00:00:00Z"},
+            {"key": "linux-6.6-source-v1", "size_in_bytes": 140_000_000,
+             "last_accessed_at": "2026-12-06T00:00:00Z"},
+            {"key": "esp-ubuntu24-esp32-v0", "size_in_bytes": 2_700_000_000,
+             "last_accessed_at": "2026-12-02T00:00:00Z"},
+        ]
+    }
+    m = summarize(mixed, now=now)
+    fam = dict(m["families"])
+    check("cargo 不混入 esp 族", abs(fam["esp"] - 2.7) < 1e-6 and abs(fam["cargo"] - 0.03) < 1e-6)
+    check("kernel 成族", abs(fam.get("kernel", 0) - 0.14) < 1e-6)
     bad = summarize({"actions_caches": [{"key": "x", "size_in_bytes": 1, "last_accessed_at": "坏值"}]}, now=now)
     check("坏时间戳不猜", bad["oldest_days"] is None and len(render(bad)) == 1)
     empty = summarize({"total_count": 0, "actions_caches": []}, now=now)
