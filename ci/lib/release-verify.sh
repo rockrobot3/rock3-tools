@@ -76,6 +76,13 @@ fetch() { # <ref> <out>
 	fi
 	FETCH_FAILS=$((FETCH_FAILS + 1))
 	printf 'FAIL  取数失败 %s：%s\n' "$ref" "$(printf '%s' "$err" | head -n 1)"
+	# 拒绝（非 404）的常见根因是**包还没转公开**（批704 记账）：ghcr 首次推送出来的
+	# 包默认私有，改 visibility 只能人工在包设置里做（GITHUB_TOKEN 无权改），故这条
+	# 永远不可能被 CI 自愈——把它说出来，省得下次把"私有"读成"没发"。
+	if printf '%s' "$err" | grep -qiE '403|unauthorized|denied|forbidden'; then
+		printf 'NOTE  %s 被拒绝（非缺件）：包很可能是私有的。首推后需在包设置改 visibility=public（GITHUB_TOKEN 无权改），再把该类别纳入 release-anon 的 --classes\n' \
+			"$ref"
+	fi
 	return 1
 }
 
