@@ -62,6 +62,7 @@ fn status_denied_pub() {
             {"name": "rr3-long-name", "task": 2, "phase": "running"},
             {"name": "rr3-a", "task": 3, "phase": "registered"}
         ], "denied_publish": 7, "fan_dropped": 3, "fan_write_timeout": 2, "log_sink": "on",
+        "log_sink_path": "/run/rock3-ipc.sock.log/rrd.log",
         "log_sink_max_us": 1200, "log_sink_slow": 0,
         "ctr_store": "dead", "ctr_store_fails": 3,
         "ctr_store_err": "建数据目录 /dev/null/rr3 失败: Not a directory",
@@ -80,23 +81,27 @@ fn status_denied_pub() {
     );
     assert_eq!(lines[6], "log_sink = on", "落盘状态必须可读（on/off/dead）");
     assert_eq!(
-        lines[7], "log_write = max_us=1200 slow=0",
+        lines[7], "log_sink_path = /run/rock3-ipc.sock.log/rrd.log",
+        "落盘路径必须可读（远程取证位）"
+    );
+    assert_eq!(
+        lines[8], "log_write = max_us=1200 slow=0",
         "落盘阻塞窗必须可读（峰值与慢写计数）"
     );
     assert_eq!(
-        lines[8], "ctr_store = dead",
+        lines[9], "ctr_store = dead",
         "计数落盘执行面存亡必须可读（off/on/dead）"
     );
     assert_eq!(
-        lines[9], "ctr_store_fails = 3",
+        lines[10], "ctr_store_fails = 3",
         "计数落盘连续失败次数必须可读（在位但写不进去的判据）"
     );
     assert_eq!(
-        lines[10], "ctr_store_err = 建数据目录 /dev/null/rr3 失败: Not a directory",
+        lines[11], "ctr_store_err = 建数据目录 /dev/null/rr3 失败: Not a directory",
         "最近错误必须可读（远程诊断不必翻会被轮转的日志）"
     );
     assert!(
-        lines[11].starts_with("boot = tier=rk3566"),
+        lines[12].starts_with("boot = tier=rk3566"),
         "装配摘要必须可读（远程诊断首要上下文）: {out}"
     );
 }

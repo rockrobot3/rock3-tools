@@ -80,6 +80,7 @@ pub(super) fn format_status(envelope: &Value) -> Result<String, String> {
     out.push_str(&rr3_count_note(result, "fan_dropped"));
     out.push_str(&rr3_count_note(result, "fan_write_timeout"));
     out.push_str(&rr3_text_note(result, "log_sink"));
+    out.push_str(&rr3_text_note(result, "log_sink_path"));
     out.push_str(&rr3_log_write_note(result));
     out.push_str(&rr3_text_note(result, "ctr_store"));
     out.push_str(&rr3_count_note(result, "ctr_store_fails"));
