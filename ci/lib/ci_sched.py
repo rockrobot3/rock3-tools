@@ -89,45 +89,52 @@ def age_days(anchor, now):
     return delta.days
 
 
-def judge(items, now, days):
-    """逐件判龄与结论；返回 (结论行列表, 退出码)。取数/形状问题抛 ValueError。
+def _item_line(name, run, added, now, days, judge_conc):
+    """单件判定（批751 自 judge 拆出）→ (结论行, 该件退出码候选)。
 
-    结论态优先于年龄行（批570）：真红/未定的周程若先打一行 `OK … 最近 run N 天前`
-    再打 `FAIL … 真红`，同一个件会出现"OK 且红"的自相矛盾渲染；故结论态自己成行
-    并携带年龄，只有判绿的件才进 OK 行。失活与红同时成立时红优先（红更具体）。
+    结论态优先于年龄行（批570）：真红/未定自带年龄成行，只有判绿的件进 OK 行；
+    失活与红同时成立时红优先（红更具体）。判定与文案同源一次算，judge 只汇总。
     """
-    lines = []
-    code = 0
+    latest = (run or {}).get("created_at") or ""
+    anchor = latest or added
+    if not anchor:
+        raise ValueError(f"{name}: 既无 run 也无入册日")
+    age = age_days(anchor, now)
+    basis = "最近 run" if latest else "工作流入册"
+    age_txt = f"{basis} {age} 天前"
+    state, note = run_state(run)
+    if judge_conc and state == "red":
+        return (
+            f"FAIL  周程 {name}：最新 run 真红（{note}；{age_txt}，宽限 {days} 天）",
+            3,
+        )
+    if judge_conc and state == "undet":
+        return (
+            f"NOTE  周程 {name}：最新 run {note}——未定，不冒充绿"
+            f"（{age_txt}，宽限 {days} 天）",
+            2,
+        )
+    if age > days:
+        return (f"FAIL  周程 {name} 失活：{age_txt}（宽限 {days} 天）", 1)
+    tail = f"，{note}" if judge_conc else ""
+    return (f"OK    周程 {name}：{age_txt}（宽限 {days} 天{tail}）", 0)
+
+
+def judge(items, now, days):
+    """逐件判龄与结论；返回 (结论行列表, 退出码)。取数/形状问题抛 ValueError。"""
+    lines, code = [], 0
     for it in items:
         name = it.get("name") or "?"
-        run = latest_run(it["runs"])
-        latest = (run or {}).get("created_at") or ""
-        added = it.get("added") or ""
-        anchor = latest or added
-        if not anchor:
-            raise ValueError(f"{name}: 既无 run 也无入册日")
-        age = age_days(anchor, now)
-        basis = "最近 run" if latest else "工作流入册"
-        age_txt = f"{basis} {age} 天前"
-        judge_conc = it.get("verdict", True)
-        state, note = run_state(run)
-        if judge_conc and state == "red":
-            lines.append(
-                f"FAIL  周程 {name}：最新 run 真红（{note}；{age_txt}，宽限 {days} 天）"
-            )
-            code = 3
-        elif judge_conc and state == "undet":
-            lines.append(
-                f"NOTE  周程 {name}：最新 run {note}——未定，不冒充绿"
-                f"（{age_txt}，宽限 {days} 天）"
-            )
-            code = max(code, 2)
-        elif age > days:
-            lines.append(f"FAIL  周程 {name} 失活：{age_txt}（宽限 {days} 天）")
-            code = max(code, 1)
-        else:
-            tail = f"，{note}" if judge_conc else ""
-            lines.append(f"OK    周程 {name}：{age_txt}（宽限 {days} 天{tail}）")
+        line, one = _item_line(
+            name,
+            latest_run(it["runs"]),
+            it.get("added") or "",
+            now,
+            days,
+            it.get("verdict", True),
+        )
+        lines.append(line)
+        code = max(code, one)
     return lines, code
 
 
