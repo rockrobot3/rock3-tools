@@ -14,15 +14,14 @@ fn relay_directions() {
     let lis = std::os::unix::net::UnixListener::bind(&sock).expect("bind 失败");
     let _shutdown = spawn_link(dev, sock.clone());
     let mut conn = accept_timeout(&lis);
-    settle();
+    // 批714 根因修复：固定 `settle()` 是把 100ms 当"交接已完成"的赌注，并行负载下
+    // 会被抢占窗口击穿（本轮实测 1/8 抖动）。改走 `rr3_send_up` 的零字节重发：
+    // 首块若落进"无连接"窗口就整块重发，不赌时序；也不用下行探测（那会吃掉本条
+    // 用例要断言的"首个下行突发带空闲前导 \n"）。
 
     // 上行：master（UART 对端）→ 桥 → UDS
     let up: std::vec::Vec<u8> = (0..1000u32).map(|i| (i % 251) as u8).collect();
-    use std::io::Write as _;
-    master.write_all(&up).expect("写 master 失败");
-    let mut got = vec![0u8; up.len()];
-    read_stream_exact(&mut conn, &mut got);
-    assert_eq!(got, up, "上行必须逐字节恒等（跨块）");
+    rr3_send_up(&mut master, &mut conn, &up);
 
     // 下行：UDS → 桥 → master；开头塞坏 magic 头字节——桥必须原样搬运
     let mut down: std::vec::Vec<u8> = vec![0xDE, 0xAD, 0xBE, 0xEF, 0x52, 0x52, 0x33];
@@ -59,15 +58,11 @@ fn upstream_buffered() {
     // 建立"rrd"：桥应在其后的退避拍上连进来
     let lis = std::os::unix::net::UnixListener::bind(&sock).expect("bind 失败");
     let mut conn = accept_timeout(&lis);
-    settle();
+    // 批714 根因修复：交接完成用探测实证（同 `relay_directions`），不再赌 100ms。
+    rr3_wait_handoff(&mut master, &mut conn);
     let kept: std::vec::Vec<u8> = (0..400u32).map(|i| (i % 241) as u8).collect();
-    master.write_all(&kept).expect("写保留段失败");
-    let mut got = vec![0u8; kept.len()];
-    read_stream_exact(&mut conn, &mut got);
-    assert_eq!(
-        got, kept,
-        "连接后的字节必须原样透传，断连窗口的字节不得冒头（不缓冲）"
-    );
+    // 逐字节相等本身即"不缓冲"的判据：断连窗口的 700 字节若冒头，长度/内容都对不上。
+    rr3_send_up(&mut master, &mut conn, &kept);
 }
 
 /// 零读拍不是 EOF（批654）：UART 静默跨过多个读拍后链路必须仍存活——上行
