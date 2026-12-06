@@ -1,0 +1,24 @@
+# Windows 独立工程覆盖账（批738，`hosts.yml` 的 host-windows 腿执法）
+#
+# 口径：`modules|tools|base/ota` 下的每个独立 Cargo.toml 必须**二选一**——
+# 要么在 hosts.yml 的 `$roots` 里被 Windows 真编，要么在本账里带理由排除。
+# 行形：`<工程相对路径> | <理由>`；`#` 注释与空行跳过，理由不许空。
+# 新增独立工程而两处都不登记 = 覆盖缺口，审计红；扩面须同批评审并在 Windows 腿取证。
+# 注：这里的"排除"多数是平台边界（非 Unix 目标没有 UDS/termios），不是待补代码。
+
+base/ota/rr3-ota-ctl | bootenv 实现按 cfg(unix) 收口、CLI 无非 Unix 分支（首跑红教训，见 hosts.yml 注释）
+modules/rr3-act | 运行时以 UDS 总线为承载；rr3mod/rr-bus 在非 Unix 目标只余 manifest 环境常量
+modules/rr3-brain | 同上：rr3mod 的 bootstrap/serve 为 cfg(unix)
+modules/rr3-connect | 同上：rr3mod 的 bootstrap/serve 为 cfg(unix)
+modules/rr3-interact | 同上：rr3mod 的 bootstrap/serve 为 cfg(unix)
+modules/rr3-power | 同上：rr3mod 的 bootstrap/serve 为 cfg(unix)
+modules/rr3-sense | 同上：rr3mod 的 bootstrap/serve 为 cfg(unix)
+tools/esp32-periph-base | xtensa-esp32-espidf 专用工程，Windows 宿主工具链不适用
+tools/esp32-uart-echo | xtensa-esp32-none-elf 专用工程，Windows 宿主工具链不适用
+tools/espidf-sentinel | xtensa-esp32-espidf 专用工程，Windows 宿主工具链不适用
+tools/espidf-std-hello | xtensa-esp32-espidf 专用工程，Windows 宿主工具链不适用
+tools/pi-periph-base | 树莓派板侧工程（板级 GPIO/UART 假设），不是 Windows 宿主面
+tools/rr3-audio-rec | 走 UDS 总线录音，非 Unix 无承载
+tools/rr3-bridge | UDS/termios 桥，Windows 无实现
+tools/rr3-sentinel-harness | 直接用 rr_ipc::transport::uart（raw termios），Windows 无实现
+tools/sim | UDS 总线演练器，非 Unix 无承载

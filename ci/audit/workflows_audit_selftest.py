@@ -5,6 +5,7 @@ workflows_audit_fixtures.py，本文件只组装断言与打印）；条数以�
 
 import pathlib
 
+import windows_scope
 from workflow_release import distro_problems
 from workflow_catalog import JOB_STEPS
 from workflow_rules import (
@@ -225,6 +226,7 @@ def self_test():
     cases += _pin_cases()
     cases += _live_line_cases()
     cases += _esp_image_cases()
+    cases += windows_scope.selftest_cases()
     for name, ok in cases:
         print(("PASS  " if ok else "FAIL  ") + name)
     return 0 if all(ok for _, ok in cases) else 1

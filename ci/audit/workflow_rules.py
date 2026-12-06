@@ -29,6 +29,7 @@
 import re
 
 import image_scope
+import windows_scope
 from workflow_common import has_key, jobs_of, live_needle, step_block, top_block, trigger_block
 from workflow_graph import graph_problems
 from workflow_release import (
@@ -330,6 +331,8 @@ def audit(root):
     bad.extend(missing_workflows(wf_dir))
     for p in files:
         bad.extend(workflow_problems(p, root))
+    # Windows 独立工程覆盖账（批738）：每个独立工程要么真编、要么带理由排除。
+    bad.extend(windows_scope.problems(root))
     for p in sorted((root / ".github" / "actions").glob("*/action.yml")):
         bad.extend(uses_problems(p.read_text(encoding="utf-8"), str(p.relative_to(root))))
     return bad
