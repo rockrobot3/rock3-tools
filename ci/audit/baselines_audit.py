@@ -138,47 +138,68 @@ def _load(path):
     return parse_json(text) if str(path).endswith(".json") else parse_txt(text)
 
 
+def _unlisted(root, files):
+    """基线目录里未登记的文件——fail-closed：新增基线必须同批进审计表。"""
+    known = set(files)
+    fails = []
+    for p in sorted((root / "tools" / "ci" / "baseline").glob("*-baseline.*")):
+        rel = p.relative_to(root).as_posix()
+        if rel not in known:
+            fails.append(f"未登记基线文件 {rel}（新增基线须加入审计表）")
+    return fails
+
+
+def _diff(rel, cur, base):
+    """同文件当前值 ↔ 基准值逐键比对：回涨红、下降留 INFO、新/缺键告警。"""
+    fails, warns, infos = [], [], []
+    for key, val in cur.items():
+        if key not in base:
+            warns.append(f"{rel}: 新键 {key}={val}（新预算须评审）")
+            continue
+        old = base[key]
+        if val > old:
+            fails.append(f"{rel}: {key} {old} → {val}（只降不升）")
+        elif val < old:
+            infos.append(f"{rel}: {key} {old} → {val}（可同批下调）")
+    for key, old in base.items():
+        if key not in cur:
+            warns.append(f"{rel}: 缺键 {key}（原 {old}）")
+    return fails, warns, infos
+
+
+def _file_result(root, point, rel):
+    """单基线文件的判定（批749 自 audit 拆出）：(fails, warns, infos)。
+
+    缺席只告警（门禁本体应 fail-closed）、形状坏判红、基准无该文件告警跳过。
+    """
+    cur_path = root / rel
+    if not cur_path.is_file():
+        return [], [f"{rel} 不存在（审计跳过；门禁应 fail-closed）"], []
+    try:
+        cur = _load(cur_path)
+    except (OSError, ValueError, json.JSONDecodeError) as e:
+        return [f"{rel} 形状坏: {e}"], [], []
+    base_text = _show(str(root), point, rel)
+    if base_text is None:
+        return [], [f"{rel} 在基准 {point} 不存在（新基线，无棘轮可比）"], []
+    try:
+        base = parse_json(base_text) if rel.endswith(".json") else parse_txt(base_text)
+    except (ValueError, json.JSONDecodeError) as e:
+        return [f"{rel} 基准形状坏（{point}）: {e}"], [], []
+    return _diff(rel, cur, base)
+
+
 def audit(root, point, files=BASELINES, strict_unlisted=True):
     """返回 (fails, warns, infos)；fails 非空即整门红。"""
-    fails, warns, infos = [], [], []
     root = Path(root)
+    fails, warns, infos = [], [], []
     if strict_unlisted:
-        known = set(files)
-        for p in sorted((root / "tools" / "ci" / "baseline").glob("*-baseline.*")):
-            rel = p.relative_to(root).as_posix()
-            if rel not in known:
-                fails.append(f"未登记基线文件 {rel}（新增基线须加入审计表）")
+        fails.extend(_unlisted(root, files))
     for rel in files:
-        cur_path = root / rel
-        if not cur_path.is_file():
-            warns.append(f"{rel} 不存在（审计跳过；门禁应 fail-closed）")
-            continue
-        try:
-            cur = _load(cur_path)
-        except (OSError, ValueError, json.JSONDecodeError) as e:
-            fails.append(f"{rel} 形状坏: {e}")
-            continue
-        base_text = _show(str(root), point, rel)
-        if base_text is None:
-            warns.append(f"{rel} 在基准 {point} 不存在（新基线，无棘轮可比）")
-            continue
-        try:
-            base = parse_json(base_text) if rel.endswith(".json") else parse_txt(base_text)
-        except (ValueError, json.JSONDecodeError) as e:
-            fails.append(f"{rel} 基准形状坏（{point}）: {e}")
-            continue
-        for key, val in cur.items():
-            if key not in base:
-                warns.append(f"{rel}: 新键 {key}={val}（新预算须评审）")
-                continue
-            old = base[key]
-            if val > old:
-                fails.append(f"{rel}: {key} {old} → {val}（只降不升）")
-            elif val < old:
-                infos.append(f"{rel}: {key} {old} → {val}（可同批下调）")
-        for key, old in base.items():
-            if key not in cur:
-                warns.append(f"{rel}: 缺键 {key}（原 {old}）")
+        f, w, i = _file_result(root, point, rel)
+        fails.extend(f)
+        warns.extend(w)
+        infos.extend(i)
     return fails, warns, infos
 
 
@@ -228,6 +249,22 @@ def self_test():
         _write(root / "tools/ci/baseline/extra-baseline.txt", "1\n")
         fails, _, _ = audit(td, "HEAD", files, strict_unlisted=True)
         cases.append(("未登记基线文件即红", any("未登记" in f for f in fails), fails))
+
+        # 缺席与"基准无该文件"都是告警面（批749 从 audit 拆出后补钉）：前者靠门禁
+        # 本体 fail-closed，后者是新基线首次提交的正常窗口——两条都不许误判红。
+        _, warns, _ = audit(
+            td, "HEAD", files + ("tools/ci/baseline/missing-baseline.txt",),
+            strict_unlisted=False,
+        )
+        cases.append(("缺基线文件只告警", any("不存在" in w for w in warns), warns))
+        _write(root / "tools/ci/baseline/new-baseline.txt", "1\n")
+        fails, warns, _ = audit(
+            td, "HEAD", files + ("tools/ci/baseline/new-baseline.txt",),
+            strict_unlisted=False,
+        )
+        cases.append(
+            ("基准无该文件只告警", not fails and any("新基线" in w for w in warns), fails)
+        )
 
     for name, ok, detail in cases:
         print(("PASS  " if ok else "FAIL  ") + "基线自检：" + name)
