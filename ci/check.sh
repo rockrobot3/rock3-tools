@@ -439,6 +439,11 @@ if command -v python3 >/dev/null 2>&1; then
   if ! python3 tools/ci/audit/cache_prune.py --self-test; then
     fail=1
   fi
+  # esp 逐档耗时读口自检（批739）：注解筛选错了会把"没有耗时"报成漂移，
+  # 读口自身先钉住（真跑由人工/巡检按 run id 触发，不进退出码）。
+  if ! python3 tools/ci/audit/esp_times.py --self-test; then
+    fail=1
+  fi
   # 门禁步骤清单（批700 并门）：check.sh 的 `=== … ===` 步骤行必须与
   # baseline/gate_steps.txt 逐字同序。它原先只在 CI gate 跑——本轮加 ⑪ 步就是
   # "本地全绿、推送后红"的实证（同一类缺口，⑲ 批646 立的初衷）。判据与 CI 同源。
