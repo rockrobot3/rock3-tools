@@ -24,16 +24,19 @@ fn uart_write_stall_detected() {
     let h = std::thread::spawn(move || {
         let _ = writer.write_all(&payload);
     });
-    conn.set_read_timeout(Some(Duration::from_secs(12)))
-        .expect("设读超时失败");
+    conn.set_nonblocking(true).expect("设非阻塞失败");
+    let limit = Duration::from_secs(12);
     let t0 = Instant::now();
     let mut one = [0u8; 1];
     let closed = loop {
         match conn.read(&mut one) {
             Ok(0) => break true,
             Ok(_) => continue, // 下行回读不该有字节，容错跳过
-            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
-                break false
+            Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                if t0.elapsed() >= limit {
+                    break false;
+                }
+                std::thread::sleep(Duration::from_millis(20));
             }
             Err(_) => break true,
         }
