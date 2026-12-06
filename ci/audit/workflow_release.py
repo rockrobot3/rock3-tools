@@ -191,8 +191,8 @@ REQUIRED_JOBS = {
         "buildroot-assembly", "sim-assemble", "sim-chain", "matrix",
     ),
     "platforms.yml": (
-        "cross-artifacts", "riscv-image", "arm64-deb", "esp32-gates", "esp32-uart",
-        "autonomy-face", "ipct003",
+        "cross-artifacts", "riscv-image", "arm64-deb", "esp32-gates",
+        "esp32-classic-aux", "autonomy-face", "ipct003",
     ),
     # 宿主等价面独立成册（批518）：不计入芯片覆盖，但两腿的判据入口同样受
     # 覆盖契约约束（删掉即"换个宿主仍成立"这条证据静默消失）。
