@@ -434,6 +434,11 @@ if command -v python3 >/dev/null 2>&1; then
   if ! python3 tools/ci/audit/workflows_audit.py; then
     fail=1
   fi
+  # 缓存出清政策/机制自检（批727）：前缀匹配与清单解析是删除动作的唯一判据，
+  # 不能只在工作流真跑时才验证——删除是破坏性动作，错一行就误删在用键。
+  if ! python3 tools/ci/audit/cache_prune.py --self-test; then
+    fail=1
+  fi
   # 门禁步骤清单（批700 并门）：check.sh 的 `=== … ===` 步骤行必须与
   # baseline/gate_steps.txt 逐字同序。它原先只在 CI gate 跑——本轮加 ⑪ 步就是
   # "本地全绿、推送后红"的实证（同一类缺口，⑲ 批646 立的初衷）。判据与 CI 同源。

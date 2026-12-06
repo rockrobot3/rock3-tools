@@ -77,7 +77,7 @@ for f in "$repo_root"/.github/workflows/*.yml; do
 done
 # 巡检面清单：仓内全部流水线文件。新增 workflow 须同批加进这里，否则巡检对它失明
 # （判据"按名分组"只覆盖列出来的 workflow——漏列即静默放过；self_test 有集合比对照守）。
-WORKFLOWS="buildroot.yml coverage.yml gate.yml hosts.yml integration.yml platforms.yml publish.yml release-anon.yml"
+WORKFLOWS="buildroot.yml cache-prune.yml coverage.yml gate.yml hosts.yml integration.yml platforms.yml publish.yml release-anon.yml"
 # 每拍必跑的门禁流水线（显示名 = workflow 名）：窗口里缺席时必须补取，其余流水线
 # （周程/发布面）只在窗口里出现时参与判读，缺席按"本分支无新 run"处理。
 # hosts（批518 从 platforms 分出）同样是每拍腿：纯文档头被 paths-ignore 跳过时，
