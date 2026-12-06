@@ -28,41 +28,48 @@ from workflows_audit_fixtures import (
 
 
 def _cases(bad):
-    """返回常备断言用例表（其余由各负例夹具在 self_test 内追加）。"""
-    return [
-        ("缺 concurrency 被抓", any("concurrency" in b for b in bad)),
-        ("缺 timeout 被抓", any("timeout-minutes" in b for b in bad)),
-        ("版本漂移被抓", any("版本漂移" in b for b in bad)),
-        ("needs 悬空被抓", any("不存在的 job" in b for b in bad)),
-        ("needs 成环被抓", any("成环" in b for b in bad)),
-        ("push 无范围被抓", any("branches/tags" in b for b in bad)),
-        ("工具链未钉版被抓", any("工具链未显式钉" in b for b in bad)),
-        ("缓存缺 workspaces 被抓", any("缺 workspaces" in b for b in bad)),
-        ("paths-ignore 缺失被抓", any("paths-ignore" in b for b in bad)),
-        ("hosts 缺 paths-ignore 被抓",
-         any("hosts.yml" in b and "纯文档应跳过" in b for b in bad)),
-        ("publish 可取消被抓", any("cancel-in-progress: false" in b for b in bad)),
-        ("job 超限被抓", any("> 上限" in b for b in bad)),
-        ("continue-on-error 被抓", any("continue-on-error" in b for b in bad)),
-        ("缺 permissions 被抓", any("缺顶层 permissions" in b for b in bad)),
-        ("芯片矩阵缩水被抓", any("五芯片覆盖不得缩水" in b for b in bad)),
-        ("芯片 job 缺失被抓", any("缺 job esp32-gates" in b for b in bad)),
-        ("芯片验证步骤缺失被抓", any("验证步骤" in b for b in bad)),
-        ("riscv 镜像腿缺失被抓", any("缺 job riscv-image" in b for b in bad)),
-        ("发布面缺腿被抓", any("缺发布 job" in b for b in bad)),
-        ("发布矩阵缺 arm64 被抓", any("build 矩阵缺" in b for b in bad)),
-        ("发布镜像冒烟缺失被抓", any("stage-image.sh" in b for b in bad)),
-        ("发布运行面缺模块被抓", any("运行面缺模块 sense" in b for b in bad)),
-        ("门禁 job 缩水被抓", any("缺 job conventions" in b for b in bad)),
-        ("固件缺 S3 被抓", any("未构建 S3 目标" in b for b in bad)),
-        ("发布包腿未托管被抓", any("未推 rockrobot3-distro" in b for b in bad)),
-        ("发布总账腿缺失被抓", any("未复用 tools/ci/lib/release-verify.sh" in b for b in bad)),
-        ("匿名回读 workflow 缺失被抓", any("缺 workflow release-anon.yml" in b for b in bad)),
-        ("制品面缺齐套巡检被抓", any("未接 release-verify.sh" in b for b in bad)),
-        ("制品面缺名被抓", any("未推 rockrobot3-buildroot" in b for b in bad)),
-        ("集成腿缺验证脚本被抓", any("缺验证脚本 distro-smoke.sh" in b for b in bad)),
-        ("好例零误报", not any("good.yml" in b for b in bad)),
+    """返回常备断言用例表（其余由各负例夹具在 self_test 内追加）。
+
+    表驱动（批744）：每行 = (名字, 必现子串元组)，断言只写一次。原实现 31 条
+    逐条展开的 `any(...)` 把函数 CC 推到 33（Python 面最高），加一条用例就要
+    复制一整行表达式；现在表里加一行即可，复合判据就是二元组。
+    """
+    rows = [
+        ("缺 concurrency 被抓", ("concurrency",)),
+        ("缺 timeout 被抓", ("timeout-minutes",)),
+        ("版本漂移被抓", ("版本漂移",)),
+        ("needs 悬空被抓", ("不存在的 job",)),
+        ("needs 成环被抓", ("成环",)),
+        ("push 无范围被抓", ("branches/tags",)),
+        ("工具链未钉版被抓", ("工具链未显式钉",)),
+        ("缓存缺 workspaces 被抓", ("缺 workspaces",)),
+        ("paths-ignore 缺失被抓", ("paths-ignore",)),
+        ("hosts 缺 paths-ignore 被抓", ("hosts.yml", "纯文档应跳过")),
+        ("publish 可取消被抓", ("cancel-in-progress: false",)),
+        ("job 超限被抓", ("> 上限",)),
+        ("continue-on-error 被抓", ("continue-on-error",)),
+        ("缺 permissions 被抓", ("缺顶层 permissions",)),
+        ("芯片矩阵缩水被抓", ("五芯片覆盖不得缩水",)),
+        ("芯片 job 缺失被抓", ("缺 job esp32-gates",)),
+        ("芯片验证步骤缺失被抓", ("验证步骤",)),
+        ("riscv 镜像腿缺失被抓", ("缺 job riscv-image",)),
+        ("发布面缺腿被抓", ("缺发布 job",)),
+        ("发布矩阵缺 arm64 被抓", ("build 矩阵缺",)),
+        ("发布镜像冒烟缺失被抓", ("stage-image.sh",)),
+        ("发布运行面缺模块被抓", ("运行面缺模块 sense",)),
+        ("门禁 job 缩水被抓", ("缺 job conventions",)),
+        ("固件缺 S3 被抓", ("未构建 S3 目标",)),
+        ("发布包腿未托管被抓", ("未推 rockrobot3-distro",)),
+        ("发布总账腿缺失被抓", ("未复用 tools/ci/lib/release-verify.sh",)),
+        ("匿名回读 workflow 缺失被抓", ("缺 workflow release-anon.yml",)),
+        ("制品面缺齐套巡检被抓", ("未接 release-verify.sh",)),
+        ("制品面缺名被抓", ("未推 rockrobot3-buildroot",)),
+        ("集成腿缺验证脚本被抓", ("缺验证脚本 distro-smoke.sh",)),
     ]
+    cases = [(name, any(all(s in b for s in must) for b in bad))
+             for name, must in rows]
+    cases.append(("好例零误报", not any("good.yml" in b for b in bad)))
+    return cases
 
 
 def _extra_cases(bads):
