@@ -1,11 +1,13 @@
-# 豁免账（2026-12-06 批699 立、批700 扩到 unused_imports，门 ⑪ 执法）
+# 豁免账（2026-12-06 批699 立、批700 扩到 unused_imports、批706 扩待办标记，门 ⑪ 执法）
 #
 # 口径：只记**无条件**豁免。`cfg_attr(not(...), allow(...))` 是平台条件编译
 # （非 unix 目标上字段不可达），不是死码，不进账。
-# 行形：<文件> <kind> <条数> | <理由> | <解除条件>；kind ∈ dead_code / unused_imports，
-# 理由与解除条件都不许空。
+# 行形：<文件> <kind> <条数> | <理由> | <解除条件>；kind ∈ dead_code / unused_imports /
+# todo，理由与解除条件都不许空。
 # 纪律：逐文件逐 kind 条数相等（只看总数会掩盖"这文件少一处、那文件多一处"的搬家）。
 # 增豁免须同批改账并给理由；删豁免须同批删账——只降不升。
+# todo 类按独立词匹配，占位符（mktemp 模板、@XXX_SIZE@、设备名示例）与文档面都不算；
+# 现为零行——新增待办标记必须同批入账或删掉，不许只留在源码里。
 #
 modules/rr3-connect/atoms/bt/mech.rs dead_code 5 | 蓝牙三态状态机骨架（0.0.4 批E）：转移矩阵由单测钉死，事件面（主题）未登记、主循环不构造该相位 | BlueZ 真后端批接线后移除豁免；在此之前不得当作"已实装"读
 tools/pi-periph-base/src/main.rs dead_code 3 | 共享原子件整文件 `#[path]` 引入：pi 只消费子集（face/servo/topics_gen 均有消费点，见 app/face_cmd/oled/motion），未消费项由 esp32 侧消费，不是死码 | 原子件按消费面拆分后逐项收窄
