@@ -26,7 +26,7 @@ SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 # 自检由 gate 的 scripts 腿每次跑；`log-digest.sh` 只做失败归因，同样不在镜像面
 # （批455/458）。
 rr3_scope_hit() {
-  printf '%s\n' "$1" | grep -qE '^(base/os/buildroot/|tools/ci/platform/buildroot-image-check\.sh$|tools/ci/platform/cross-artifacts\.sh$|tools/ci/lib/release-(tag|verify)\.sh$|tools/deploy/ota-bundle\.sh$|\.github/workflows/buildroot\.yml$)'
+  printf '%s\n' "$1" | grep -qE '^(base/os/buildroot/|tools/ci/platform/buildroot-image-check\.sh$|tools/ci/platform/cross-artifacts\.sh$|tools/ci/lib/release-tag\.sh$|tools/deploy/ota-bundle\.sh$|\.github/workflows/buildroot\.yml$)'
 }
 
 # 提交信息含全量标记。

@@ -28,6 +28,9 @@ REF_EXEMPT = {
     "tools/ci/lib/log-digest.sh": "只做失败归因、不改镜像字节也不参与判据（批458 收窄）",
     "tools/ci/platform/buildroot-scope.sh":
         "准入判据只决定是否跑镜像、不改镜像字节；自检由 gate scripts 每次跑（批557）",
+    "tools/ci/lib/release-verify.sh":
+        "只在 tag 门后的 release 腿跑（needs: image + refs/tags/v*），改它不可能改镜像"
+        "字节；其判据由 gate scripts 的 --self-test 每拍执法（批704 收窄）",
 }
 MAX_EXPAND = 64
 
