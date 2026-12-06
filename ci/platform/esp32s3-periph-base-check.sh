@@ -46,7 +46,7 @@ rr3_esp_preflight xtensa-esp32s3-espidf "esp32s3-periph-base 门" esp32s3
 # ⑧pre clippy 门（2026-11-27 批123 补面）：classic 门自 2026-11-21 起就有 clippy
 # -D warnings，S3 门此前只有构建面——同一 crate 的 S3 专属 cfg 分支因此零告警覆盖。
 # 以固件最全特性档（esp32s3,autonomy,tts）+ all-targets 跑同一门。
-if ! rr3_esp_clippy esp32s3-periph-base /tmp/rr3-esp32s3-periph-clippy.log \
+if ! rr3_esp_step clippy rr3_esp_clippy esp32s3-periph-base /tmp/rr3-esp32s3-periph-clippy.log \
      --target xtensa-esp32s3-espidf \
      --no-default-features --features esp32s3,autonomy,tts; then
   fail=1
@@ -57,7 +57,7 @@ elf="$(rr3_cargo_artifact xtensa-esp32s3-espidf debug esp32-periph-base)" || {
   echo "FAIL  无法解析 cargo target_directory（metadata 不可用）" >&2
   exit 1
 }
-if rr3_esp_cargo --target xtensa-esp32s3-espidf \
+if rr3_esp_step debug rr3_esp_cargo --target xtensa-esp32s3-espidf \
      --no-default-features --features esp32s3; then
   if [ -f "$elf" ]; then
     echo "PASS  esp32s3-periph-base xtensa-esp32s3-espidf 构建（W1/T2 构建面）: $elf"
@@ -71,18 +71,18 @@ else
 fi
 
 # ⑦b W4-1 I2S TX 验收档编译面（spk-tone feature；默认固件零行为变化）
-rr3_esp_build "S3 spk-tone 档构建（W4-1 I2S TX 验收面）" \
+rr3_esp_step spk-tone rr3_esp_build "S3 spk-tone 档构建（W4-1 I2S TX 验收面）" \
   "S3 spk-tone 档构建失败" --target xtensa-esp32s3-espidf \
   --no-default-features --features esp32s3,spk-tone || fail=1
 
 # ⑦c W3-2a 自治档编译面（autonomy feature：SNTP 对时；默认固件零行为变化）
-rr3_esp_build "S3 autonomy 档构建（W3-2a SNTP）" \
+rr3_esp_step autonomy rr3_esp_build "S3 autonomy 档构建（W3-2a SNTP）" \
   "S3 autonomy 档构建失败" --target xtensa-esp32s3-espidf \
   --no-default-features --features esp32s3,autonomy || fail=1
 
 # ⑦d W4-2 播放面编译（tts feature；与 autonomy 组合＝W6 全链固件形态；
 #     与 spk-tone 互斥，故单独一条腿）
-rr3_esp_build "S3 autonomy+tts 档构建（W4-2 播放面）" \
+rr3_esp_step autonomy+tts rr3_esp_build "S3 autonomy+tts 档构建（W4-2 播放面）" \
   "S3 autonomy+tts 档构建失败" --target xtensa-esp32s3-espidf \
   --no-default-features --features esp32s3,autonomy,tts || fail=1
 
@@ -98,7 +98,7 @@ fi
 
 # ⑧ 纯逻辑单测编译面（同 classic 门 ⑧；xtensa 目标本机不可跑，--no-run 只验编译）
 s3_test_log=/tmp/rr3-esp32s3-periph-test.log
-if ! rr3_esp_test_build \
+if ! rr3_esp_step test-spk rr3_esp_test_build \
   "甲面单测编译（--no-run）：S3 目标纯逻辑层单测在编" \
   "esp32-periph-base S3 单测编译失败（cargo +esp test --no-run）" \
   "$s3_test_log" --target xtensa-esp32s3-espidf \
@@ -108,7 +108,7 @@ fi
 
 # ⑧b W4-2b 云 TTS/播放面测试码编译（tts 与 spk-tone 互斥，故单列一条）
 s3_tts_test_log=/tmp/rr3-esp32s3-periph-tts-test.log
-rr3_esp_test_build \
+rr3_esp_step test-tts rr3_esp_test_build \
   "甲面 S3 tts 档单测编译（--no-run）：cloud/playout 测试码在编" \
   "esp32-periph-base S3 tts 单测编译失败" \
   "$s3_tts_test_log" --target xtensa-esp32s3-espidf \
@@ -117,7 +117,7 @@ rr3_esp_test_build \
 # ⑨ release 构建面（生产烧录档 = 发布 full 档）：dev 档 opt-level=2 只代表
 # 开发构建，release 的 codegen/LTO 差异必须独立出产物证据；feature 集与
 # publish firmware job 逐字同参（esp32s3,autonomy,tts），tag 时不再首次编译。
-rr3_esp_release xtensa-esp32s3-espidf S3 \
+rr3_esp_step release rr3_esp_release xtensa-esp32s3-espidf S3 \
   --no-default-features --features esp32s3,autonomy,tts || fail=1
 rel_elf="$RR3_ESP_REL_ELF"
 rel_boot="$RR3_ESP_REL_BOOT"
@@ -133,4 +133,5 @@ if [ -f "$rel_elf" ]; then
     "$root/tools/deploy/image-esp32.sh" ${img_args[@]+"${img_args[@]}"} || fail=1
 fi
 
+rr3_esp_time_note s3
 exit "$fail"

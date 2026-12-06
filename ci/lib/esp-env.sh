@@ -9,8 +9,32 @@
 #   . "$root/tools/ci/lib/esp-env.sh"
 #   rr3_esp_preflight <target> <门名> [mcu]
 #   rr3_esp_clippy <门名> <日志> [cargo clippy 选项…]
+#   rr3_esp_step <短名> <命令…>   # 逐档计时（观测，不进判据）
+#   rr3_esp_time_note <门名>       # 汇总成一条公开 notice（批729）
 #
 # 依赖：rr3_skip（skip.sh）、rr3_esp_clang_lib（cargo-artifact.sh）。
+
+# 逐档耗时账（批729）：job 日志匿名不可读（403），耗时只能走注解面公开；标签用
+# 稳定短名（clippy / debug / spk-tone / autonomy / no-http / act 等），跨拍可对账。
+# 只观测、不参与任何判据——某档变慢不会改变门禁结论。
+RR3_ESP_T0=$(date +%s)
+RR3_ESP_TIMES=""
+rr3_esp_time() {
+  local label="$1" t0="$2"
+  RR3_ESP_TIMES="${RR3_ESP_TIMES}${RR3_ESP_TIMES:+ }${label}=$(( $(date +%s) - t0 ))s"
+}
+# 包住一次构建并记时；退出码原样交回（判据仍由被包命令决定）。
+rr3_esp_step() {
+  local label="$1" t0 rc
+  shift
+  t0=$(date +%s)
+  "$@"; rc=$?
+  rr3_esp_time "$label" "$t0"
+  return "$rc"
+}
+rr3_esp_time_note() {
+  echo "::notice title=esp-build-time::$1 total=$(( $(date +%s) - RR3_ESP_T0 ))s ${RR3_ESP_TIMES}"
+}
 
 # 前置四查：工具链 / rust-src / 目标三元组 / ldproxy。任一缺位走 rr3_skip
 # （本地 SKIP、CI 即红）——缺的是门禁覆盖，不是环境噪音。
