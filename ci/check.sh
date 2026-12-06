@@ -421,6 +421,12 @@ rr3_step_18
 # 才红，治理面本地与 CI 不同源。判据与 CI 逐字同源（同一脚本、同两步，不抄规则）；
 # python3 缺位按 SKIP 明说（同 ⑮ 纪律）。
 printf '\n=== ⑲ 流水线结构审计（自检 + 结构：并发组/超时/action 矩阵/五芯片/发布面） ===\n'
+# 巡检工具自检（批712）：`ci-status.sh --self-test`（含 CACHE 分族/判据渲染）此前
+# 只在 CI gate 跑——改过的判据在本地无人执法，"本地全绿、推送后红"是同一类缺口
+# （⑲ 批646 立的初衷）。它离线可跑，不取真数据、不触网。
+if ! bash tools/ci/ci-status.sh --self-test; then
+  fail=1
+fi
 if command -v python3 >/dev/null 2>&1; then
   if ! python3 tools/ci/audit/workflows_audit.py --self-test; then
     fail=1
