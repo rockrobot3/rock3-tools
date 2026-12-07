@@ -195,6 +195,45 @@ def policy_problems(text, rel):
     return bad
 
 
+def _missing(block, rel, job, needles, kind, note):
+    """块内缺针点名（批752）：同一行形只写一次，kind 为空即"缺 X"。
+
+    矩阵针与 JOB_STEPS 步骤的文案只差 kind/note 两处；各写一遍会让"补一条针"
+    时要同步两处格式。
+    """
+    return [
+        f"{rel} job {job} 缺{kind} {n}（{note}）"
+        for n in needles
+        if not live_needle(block, n)
+    ]
+
+
+def _chip_matrix(jobs, rel):
+    """CHIP_MATRIX 逐腿：缺 job 红；矩阵针与 JOB_STEPS 逐条在场即过。"""
+    bad = []
+    for job, needles in CHIP_MATRIX.items():
+        block = jobs.get(job)
+        if block is None:
+            bad.append(f"{rel} 缺 job {job}（五芯片验证面被删）")
+            continue
+        bad.extend(_missing(block, rel, job, needles, "", "五芯片覆盖不得缩水"))
+        bad.extend(
+            _missing(block, rel, job, JOB_STEPS.get(job, []), "验证步骤", "矩阵腿名存实亡")
+        )
+    return bad
+
+
+def _chip_steps(jobs, rel):
+    """非矩阵腿（宿主等价/自治/对拍等）的步骤逐条在场——按 JOB_STEPS 全键遍历。"""
+    bad = []
+    for job, needles in JOB_STEPS.items():
+        block = jobs.get(job)
+        if job in CHIP_MATRIX or block is None:
+            continue
+        bad.extend(_missing(block, rel, job, needles, "验证步骤", "判据入口被削"))
+    return bad
+
+
 def chip_problems(text, rel):
     """五芯片验证面：矩阵腿缺一条即红，腿内验证步骤缺一即红。
 
@@ -214,25 +253,8 @@ def chip_problems(text, rel):
     if rel.name != "platforms.yml":
         return []
     jobs = dict(jobs_of(text))
-    bad = []
-    for job, needles in CHIP_MATRIX.items():
-        block = jobs.get(job)
-        if block is None:
-            bad.append(f"{rel} 缺 job {job}（五芯片验证面被删）")
-            continue
-        for needle in needles:
-            if not live_needle(block, needle):
-                bad.append(f"{rel} job {job} 缺 {needle}（五芯片覆盖不得缩水）")
-        for script in JOB_STEPS.get(job, []):
-            if not live_needle(block, script):
-                bad.append(f"{rel} job {job} 缺验证步骤 {script}（矩阵腿名存实亡）")
-    for job, needles in JOB_STEPS.items():
-        block = jobs.get(job)
-        if job in CHIP_MATRIX or block is None:
-            continue
-        for script in needles:
-            if not live_needle(block, script):
-                bad.append(f"{rel} job {job} 缺验证步骤 {script}（判据入口被削）")
+    bad = _chip_matrix(jobs, rel)
+    bad.extend(_chip_steps(jobs, rel))
     return bad
 
 
