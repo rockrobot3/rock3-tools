@@ -68,6 +68,7 @@
 | ⑰ | `steps/17.sh`（`python3 tools/ci/audit/release_sets.py`，自检在 gate `scripts`） | 发布/部署面清单对拍：仓内真值（`modules/rr3-*/module.toml`）/ 发布策略（`PUBLISH_MODULES` + publish.yml 构建循环）/ 镜像（stage-image 两处装机 + image-smoke 起齐与阈值）/ 板侧派生（pack-bundle、pack-arm64 走 `runtime-members` 且留 brain 例外）必须同一集合；缺/多逐项点名 |
 | ⑱ | `python3 tools/ci/audit/two_track.py --self-test` ＋ `--root .`（`steps/18.sh`） | 两轨启动参数对表（批498）：出厂轨 S99rrd（`post-build.sh` heredoc）与发行版轨 `rrd.service` 的 `--socket/--contracts/--profile` 三参数、`RR3_REBOOT_OK=1`、`amixer -c Device sset PCM 100%` 必须同源——批469–476 的对表是一次性人工动作，只改一边此前不会红（buildroot 断言只核 S99rrd 自身接线串）；自检两例随步执行 |
 | ⑲ | `python3 tools/ci/audit/workflows_audit.py --self-test` ＋ 结构审计（批646） | 流水线结构审计本地入口：与 gate `scripts` 两步逐字同源（同一脚本，不抄规则）——并发组 / job 超时 / action 版本矩阵 / 权限与失败显形 / 五芯片矩阵腿 / 发布面完整性 / 制品托管 / 入口与命令钉住；此前只在 CI 跑，本地改 workflow 会"本地绿、推送后红"；python3 缺位按 SKIP 明说（同 ⑮） |
+| ⑳ | `bash tools/ci/platform/supply-audit.sh`（非 strict；无 cargo-deny 时脚本自带 SKIP 明说） | 供应链审计本地入口（批780）：许可证 / RustSec 公告 / 来源白名单 / 通配依赖，策略真值 `.cargo/deny.toml`，全部工程根逐项审计；CI `supply` 作业仍 `--strict` 执法（工具缺位判红，禁止 SKIP 冒充通过）。动机实证：2026-12-07 RUSTSEC-2026-0649 首拍红而本地门全绿（批778 修） |
 
 ## 机制取证台账（2026-11-30 批441）
 
