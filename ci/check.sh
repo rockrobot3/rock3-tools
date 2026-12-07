@@ -457,6 +457,15 @@ else
   printf 'SKIP  ⑲ python3 缺位——流水线结构审计不执行（CI runner 自带 python3）\n'
 fi
 
+# ⑳ 供应链审计（批780）：许可证 / RustSec 公告 / 来源白名单 / 通配依赖四判据此前
+# 只在 CI 跑——2026-12-07 新公告 RUSTSEC-2026-0649 首拍红才显形，本地门却全绿。
+# 本机装了 cargo-deny 即按同一脚本、同一策略（.cargo/deny.toml）审计全部工程根；
+# 未装按脚本自身纪律 SKIP 明说（CI 用 --strict 把工具缺位判红，禁止 SKIP 冒充通过）。
+printf '\n=== ⑳ 供应链审计（许可证/公告/来源白名单；cargo-deny 缺位 SKIP，CI --strict） ===\n'
+if ! bash tools/ci/platform/supply-audit.sh; then
+  fail=1
+fi
+
 printf '\n=== 汇总 ===\n'
 if [ "$fail" -eq 0 ]; then
   echo "所有规约检查通过"
