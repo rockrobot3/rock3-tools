@@ -89,9 +89,11 @@ def summarize(doc, budget_gb=BUDGET_GB, now=None):
         oldest.get("size_in_bytes", 0) / 1e9,
     )
     biggest = max(caches, key=lambda c: c.get("size_in_bytes", 0), default={})
+    count = doc.get("total_count", len(caches))
     return {
         "n": len(caches),
-        "truncated": doc.get("total_count", len(caches)) > len(caches),
+        "count": count,
+        "truncated": count > len(caches),
         "total": total,
         "budget": budget_gb,
         "pct": 100.0 * total / budget_gb if budget_gb else 0.0,
@@ -121,6 +123,13 @@ def render(s):
         out.append(
             "CACHE  预算 %.0f%% ≥ %.0f%%——新缓存会被静默驱逐（构建退化为冷编，run 仍绿）；"
             "先清陈旧大键%s（本行只诊断，不改退出码）" % (s["pct"], WARN_PCT, s["evict_note"])
+        )
+    elif s["truncated"]:
+        # 响应只取到前 N 条（API 分页上限）：总量与余量都是下界，越线判据可能
+        # 漏报——宁可多说一句，也不让"预算看着还行"掩盖更大部分（批792）。
+        out.append(
+            "CACHE  仅统计前 %d 条（共 %d 条）——总量/余量为下界，越线判据可能漏报；"
+            "先按 cache-prune 清单清陈旧键再复核（只诊断，不改退出码）" % (s["n"], s["count"])
         )
     elif s["big_gb"] > 0 and 0 <= s["headroom"] < s["big_gb"]:
         # 未越 90% 但余量小于现存最大单键：换代键写入会瞬时越预算，LRU 按最近访问
@@ -190,6 +199,19 @@ def _self_test():
     check("余量小于换代键告警", len(near_out) == 2
           and "余量 1.74 GB < 最大单键 2.96 GB（esp：esp-ubuntu24-esp32s3" in near_out[1])
     check("换代告警点名 LRU 误伤", "LRU" in near_out[1] and "esp-ubuntu24-esp32s3" in near_out[1])
+    # 分页截断（批792）：只取到前 100 条时总量/余量都是下界，不能因"看着没越线"
+    # 就沉默——越线判据可能恰好被截掉的那部分打穿。
+    trunc = {
+        "total_count": 150,
+        "actions_caches": [
+            {"key": "esp-ubuntu24-esp32-%03d" % i, "size_in_bytes": 10_000_000,
+             "last_accessed_at": "2026-12-05T00:00:00Z"} for i in range(100)
+        ],
+    }
+    t = summarize(trunc, now=now)
+    tout = render(t)
+    check("截断按总量下界告警", t["truncated"] and len(tout) == 2
+          and "仅统计前 100 条（共 150 条）" in tout[1] and "下界" in tout[1])
     mixed = {
         "actions_caches": [
             {"key": "cargo-esp-Linux-x", "size_in_bytes": 30_000_000,
