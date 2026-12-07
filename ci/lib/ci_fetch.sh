@@ -109,13 +109,26 @@ with open(sys.argv[1], encoding="utf-8") as f:
 sys.exit(0 if isinstance(d.get("workflow_runs"), list) else 1)' "$1" 2>/dev/null
 }
 
+# 缓存里的最新 run 是否 success（批758）：负结果（真红/未收口/无 run）只留短 TTL——
+# 周程恢复绿后巡检不该继续拿 30 分钟前的红当现值（2026-12-07 实测：coverage 修复
+# 后新拍已 success，巡检仍报红直至缓存过期）。形状坏按负结果处理（保守重取）。
+rr3_runs_ok_now() { # <json>；0 = 最新一条 completed + success
+  python3 -c 'import json, sys
+with open(sys.argv[1], encoding="utf-8") as f:
+    d = json.load(f)
+runs = d.get("workflow_runs") or []
+r = runs[0] if runs else {}
+sys.exit(0 if r.get("status") == "completed" and r.get("conclusion") == "success" else 1)' \
+    "$1" 2>/dev/null
+}
+
 # 周程活性取数（批421）：已在窗口/已按门禁补取的复用，其余按 workflow 补一条
 # （schedule 一律在默认分支上跑，不带 branch 过滤）。「verdict」位（批570）标出
 # 是否判结论：每拍门禁腿（GATE_WORKFLOWS）的最新 run 已由漂红判据逐拍判定，周程面
 # 只判活性——否则推送触发的在跑 run 会被渲染成"周程未收口"（真跑抓到过）；只有
 # 巡检不逐拍覆盖的周程（coverage/release-anon 等）才需要在这里补结论判定。
 build_sched_spec() { # <out>
-  local out=$1 name f added first=1 judge_conc
+  local out=$1 name f added first=1 judge_conc age ttl
   : >"$out"
   if [ -z "${SCHEDULED// /}" ]; then
     echo "ci-status: 周程清单打空（schedule 探测失效，fail-closed）" >&2
@@ -127,9 +140,18 @@ build_sched_spec() { # <out>
     f="$tmpd/${name}.json"
     cf="$sched_cache/${repo//\//_}-${name}.json"
     if [ ! -f "$f" ]; then
-      if [ -f "$cf" ] && [ "$(python3 -c 'import os,sys,time
-print(int(time.time()-os.path.getmtime(sys.argv[1])))' "$cf")" -lt "$SCHED_TTL" ] \
-        && rr3_runs_ok "$cf"; then
+      age=-1
+      ttl=$SCHED_TTL
+      if [ -f "$cf" ]; then
+        age=$(python3 -c 'import os,sys,time
+print(int(time.time()-os.path.getmtime(sys.argv[1])))' "$cf")
+        # 负缓存短 TTL（批758）：缓存里最新 run 不是 success 时只信 SCHED_NEG_TTL
+        # 秒——周程恢复绿后不必再等满 30 分钟；绿结果仍按 SCHED_TTL 省匿名配额。
+        if [ "$age" -lt "$SCHED_TTL" ] && ! rr3_runs_ok_now "$cf"; then
+          ttl=$SCHED_NEG_TTL
+        fi
+      fi
+      if [ -f "$cf" ] && [ "$age" -ge 0 ] && [ "$age" -lt "$ttl" ] && rr3_runs_ok "$cf"; then
         cp "$cf" "$f"
       else
         fetch_json \

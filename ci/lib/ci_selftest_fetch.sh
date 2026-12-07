@@ -154,6 +154,105 @@ SH
   fi
 }
 
+# 缓存负结果判定（批758）：completed+success 才算"现值绿"；真红/未收口/空表/
+# 错误体都算负——负结果只缓存短 TTL，恢复绿后巡检才能尽快改口。
+st_runs_ok_now_cases() { # <夹具目录>
+  local d=$1 ok=1 f
+  printf '{"workflow_runs":[{"status":"completed","conclusion":"success"}]}' \
+    >"$d/now-green.json"
+  printf '{"workflow_runs":[{"status":"completed","conclusion":"failure"}]}' \
+    >"$d/now-red.json"
+  printf '{"workflow_runs":[{"status":"in_progress","conclusion":null}]}' \
+    >"$d/now-run.json"
+  printf '{"workflow_runs":[]}' >"$d/now-empty.json"
+  printf '{"message":"API rate limit exceeded"}' >"$d/now-err.json"
+  rr3_runs_ok_now "$d/now-green.json" || ok=0
+  for f in now-red now-run now-empty now-err; do
+    if rr3_runs_ok_now "$d/$f.json"; then ok=0; fi
+  done
+  if [ "$ok" -eq 1 ]; then
+    printf 'PASS  self-test/缓存现值绿判定（success/红/在跑/空/错误体）\n'
+  else
+    printf 'FAIL  self-test/缓存现值绿判定（success/红/在跑/空/错误体）\n'
+    st_fail=1
+  fi
+}
+
+# 夹具 mtime 回拨（秒）：周程缓存 TTL 自检用，不依赖 GNU/BSD date 差异。
+st_set_age() { # <文件> <秒>
+  python3 - "$1" "$2" <<'PY'
+import os, sys, time
+p, sec = sys.argv[1], int(sys.argv[2])
+t = time.time() - sec
+os.utime(p, (t, t))
+PY
+}
+
+# 周程缓存负结果短 TTL（批758）：红缓存超过 SCHED_NEG_TTL 即重取，绿缓存沿用
+# SCHED_TTL。假 curl 只回绿体并计数，不触网。
+st_sched_cache_cases() { # <夹具目录>
+  local d=$1 sd="$d/sched-cache" bin="$d/bin-sched" cnt="$d/sched-calls" \
+    spec="$d/spec-cache.json" old_tmpd="${tmpd:-}" old_sched="$SCHEDULED" \
+    old_gate="$GATE_WORKFLOWS" old_cache="$sched_cache" old_repo="$repo" \
+    cf calls
+  mkdir -p "$sd" "$bin"
+  tmpd="$d"
+  sched_cache="$sd"
+  repo="o/r"
+  SCHEDULED="coverage"
+  GATE_WORKFLOWS=""
+  cf="$sd/o_r-coverage.json"
+  printf '#!/bin/sh\nout=""\nwhile [ $# -gt 0 ]; do\n  case "$1" in -o) out="$2"; shift 2 ;; *) shift ;; esac\ndone\necho x >>"%s"\n[ -n "$out" ] && printf %%s \x27{"workflow_runs":[{"status":"completed","conclusion":"success","created_at":"2026-12-07T00:00:00Z"}]}\x27 >"$out"\nprintf 200\n' \
+    "$cnt" >"$bin/curl"
+  chmod +x "$bin/curl"
+
+  # ① 红缓存、年龄 0：负缓存窗口内复用，不取数
+  printf '{"workflow_runs":[{"status":"completed","conclusion":"failure"}]}' >"$cf"
+  : >"$cnt"
+  rm -f "$d/coverage.json"
+  PATH="$bin:$PATH" build_sched_spec "$spec" >/dev/null 2>&1 || true
+  calls=$(wc -l <"$cnt" | tr -d ' ')
+  if [ "$calls" = 0 ]; then
+    printf 'PASS  self-test/红缓存负窗口内复用\n'
+  else
+    printf 'FAIL  self-test/红缓存负窗口内复用（取数 %s 次）\n' "$calls"
+    st_fail=1
+  fi
+
+  # ② 红缓存、年龄 10 分钟：超过负 TTL，必须重取（假 curl 回绿）
+  st_set_age "$cf" 600
+  : >"$cnt"
+  rm -f "$d/coverage.json"
+  PATH="$bin:$PATH" build_sched_spec "$spec" >/dev/null 2>&1 || true
+  calls=$(wc -l <"$cnt" | tr -d ' ')
+  if [ "$calls" = 1 ] && grep -q '"success"' "$cf"; then
+    printf 'PASS  self-test/红缓存过期重取\n'
+  else
+    printf 'FAIL  self-test/红缓存过期重取（取数 %s 次）\n' "$calls"
+    st_fail=1
+  fi
+
+  # ③ 绿缓存、年龄 10 分钟：未到 SCHED_TTL，复用不取数
+  st_set_age "$cf" 600
+  : >"$cnt"
+  rm -f "$d/coverage.json"
+  PATH="$bin:$PATH" build_sched_spec "$spec" >/dev/null 2>&1 || true
+  calls=$(wc -l <"$cnt" | tr -d ' ')
+  if [ "$calls" = 0 ]; then
+    printf 'PASS  self-test/绿缓存沿用长 TTL\n'
+  else
+    printf 'FAIL  self-test/绿缓存沿用长 TTL（取数 %s 次）\n' "$calls"
+    st_fail=1
+  fi
+
+  rm -f "$d/coverage.json"
+  tmpd="$old_tmpd"
+  SCHEDULED="$old_sched"
+  GATE_WORKFLOWS="$old_gate"
+  sched_cache="$old_cache"
+  repo="$old_repo"
+}
+
 # runs 响应形状校验（批552）：限流错误体不得当缓存（一次限流会被固化 30 分钟）；
 # 合法形状（含空列表）放行。纯函数，不触网。
 st_runs_ok_cases() { # <夹具目录>

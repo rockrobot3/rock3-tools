@@ -182,6 +182,7 @@ self_test() {
   st_window_ok_cases "$d"
   st_fetch_hard_cases "$d"
   st_runs_ok_cases "$d"
+  st_runs_ok_now_cases "$d"
   st_runs_soft_cases "$d"
   # 卡点域（批572）：未收口时长、卡点候选、在跑作业、STUCK 渲染。
   st_age_cases "$d"
@@ -195,6 +196,7 @@ self_test() {
   python3 "$sched_py" --self-test || st_fail=1
   st_aux_merge_cases
   st_sched_spec_cases "$d"
+  st_sched_cache_cases "$d"
   # 发布面判据（批571）：纯判据六例 + CLI 两例。
   python3 "$release_py" --self-test || st_fail=1
   st_release_cases "$d"
