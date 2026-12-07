@@ -24,6 +24,7 @@ fn usage() -> ! {
          N 条或超时退出；JSONL 走 stdout）"
     );
     eprintln!("      logs --unit <name>（直读 <socket>.log/<name>.log 最近 50 行；不发总线）");
+    eprintln!("      logs --file（直读 <socket>.log/rrd.log 最近 50 行；跨重启与超环容量仍可读）");
     std::process::exit(2)
 }
 

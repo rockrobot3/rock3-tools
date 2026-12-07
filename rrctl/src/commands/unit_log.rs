@@ -1,21 +1,29 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `logs --unit`：直读 per-unit 日志文件尾部（不走总线）。
+//! `logs --unit` / `logs --file`：直读日志文件尾部（不走总线）。
 //!
-//! 与 rrd 的 `<socket>.log/<unit>.log` 派生同源（`rr3_unit_log_dir` 同一规则），
-//! 补上"`logs` 只读 rrd 内存环、模块自身日志在另一个面"的入口割裂。
+//! 与 rrd 的 `<socket>.log/<unit>.log`、`<socket>.log/rrd.log` 派生同源
+//! （`rr3_unit_log_dir` 同一规则），补上"`logs` 只读 rrd 内存环、落盘面在文件里"
+//! 的入口割裂：环容量只有装配单那 N 行，文件可到 2MiB×2 代且跨重启存活。
 //!
 //! 拆分动因：`commands/mod.rs` 已被 ⑯ 行数门（≥500 硬线）逼近，本面独立成文件；
 //! 参数/名字门/尾部截取三层各自可测。
 
-/// `logs --unit <name>`：读日志尾部（固定最近 50 行）。模块名 fail-closed 只认
-/// `rr3-<小写字母>`（路径穿越防御）。
+/// `logs --unit <name>`：读 per-unit 日志尾部；`logs --file`：读 rrd 自身落盘
+/// 日志尾部（固定最近 50 行）。模块名 fail-closed 只认 `rr3-<小写字母>`
+/// （路径穿越防御）；`--file` 与 `--unit` 二选一，同时给即拒。
 pub fn rr3_unit_log_tail(bus: &str, args: &[String]) -> Result<String, String> {
+    let dir = std::path::PathBuf::from(format!("{bus}.log"));
+    if args.iter().any(|a| a == "--file") {
+        if rr3_arg(args, "--unit").is_some() {
+            return Err("logs --file 与 --unit 二选一".to_string());
+        }
+        return rr3_tail_file(&dir.join("rrd.log"));
+    }
     let unit = rr3_arg(args, "--unit").ok_or("logs --unit <name>：缺模块名")?;
     if !rr3_unit_name_ok(unit) {
         return Err(format!("模块名非法 {unit}（只认 rr3-<小写字母>）"));
     }
-    let path = std::path::Path::new(&format!("{bus}.log")).join(format!("{unit}.log"));
-    rr3_tail_file(&path)
+    rr3_tail_file(&dir.join(format!("{unit}.log")))
 }
 
 /// `--flag` 后面的值（缺 flag 或缺值 = None）。
@@ -78,6 +86,27 @@ mod tests {
             rr3_unit_log_tail("/tmp/x.sock", &bad).is_err(),
             "非法名应拒"
         );
+    }
+
+    #[test]
+    fn file_tail_reads_rrd_log() {
+        let dir = std::env::temp_dir().join(format!("rr3-ctl-filelog-{}", std::process::id()));
+        let bus = dir.join("rr3-x.sock");
+        let logdir = dir.join("rr3-x.sock.log");
+        std::fs::create_dir_all(&logdir).unwrap();
+        std::fs::write(logdir.join("rrd.log"), "rrd: a\nrrd: b\n").unwrap();
+        let got = rr3_unit_log_tail(bus.to_str().unwrap(), &["--file".to_string()]).unwrap();
+        assert_eq!(got, "rrd: a\nrrd: b", "直读 rrd 自身落盘日志尾部");
+        let both = vec![
+            "--file".to_string(),
+            "--unit".to_string(),
+            "rr3-sense".to_string(),
+        ];
+        assert!(
+            rr3_unit_log_tail(bus.to_str().unwrap(), &both).is_err(),
+            "--file 与 --unit 同时给应 fail-closed"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
