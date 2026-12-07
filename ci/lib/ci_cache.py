@@ -9,6 +9,10 @@
 
 分族按缓存键前缀，不猜用途：esp 工具链是唯一的大头（单族能解释九成占用），
 其余各成一族——把诊断信息留在行内，不塞进一个"其他"。
+
+除"总量越 90%"外还判**换代写窗口**（批783）：余量小于现存最大单键时，换代新键
+写入会瞬时越预算，GitHub 按最近访问 LRU 驱逐——可能把仍在用的族误伤，而这一拍
+的 run 照样是绿的。两种风险分开说，越线行负责前者，余量行负责后者。
 """
 
 import json
@@ -84,21 +88,26 @@ def summarize(doc, budget_gb=BUDGET_GB, now=None):
         max(0, EVICT_DAYS - days),
         oldest.get("size_in_bytes", 0) / 1e9,
     )
+    biggest = max(caches, key=lambda c: c.get("size_in_bytes", 0), default={})
     return {
         "n": len(caches),
         "truncated": doc.get("total_count", len(caches)) > len(caches),
         "total": total,
         "budget": budget_gb,
         "pct": 100.0 * total / budget_gb if budget_gb else 0.0,
+        "headroom": budget_gb - total,
         "families": _families(caches),
         "oldest_key": str(oldest.get("key", ""))[:KEY_SHOW],
         "oldest_days": days,
         "evict_note": evict,
+        "big_key": str(biggest.get("key", ""))[:KEY_SHOW],
+        "big_family": _family(str(biggest.get("key", ""))),
+        "big_gb": biggest.get("size_in_bytes", 0) / 1e9,
     }
 
 
 def render(s):
-    """判读结果 → 巡检行（一到两行；第二行只在越过告警线时出现）。"""
+    """判读结果 → 巡检行（一到两行；告警行按风险形态二选一，不叠两遍）。"""
     if not s["n"]:
         return ["CACHE  预算 0.00/%g GB（无缓存条目）" % s["budget"]]
     parts = " / ".join("%s %.2f" % (k, v) for k, v in s["families"])
@@ -112,6 +121,15 @@ def render(s):
         out.append(
             "CACHE  预算 %.0f%% ≥ %.0f%%——新缓存会被静默驱逐（构建退化为冷编，run 仍绿）；"
             "先清陈旧大键%s（本行只诊断，不改退出码）" % (s["pct"], WARN_PCT, s["evict_note"])
+        )
+    elif s["big_gb"] > 0 and 0 <= s["headroom"] < s["big_gb"]:
+        # 未越 90% 但余量小于现存最大单键：换代键写入会瞬时越预算，LRU 按最近访问
+        # 驱逐，可能把仍在用的族（通常就是 max 那族）挤掉——两种风险同源，但触发
+        # 条件不同，越线行已说过的这里不重复（elif 去重）。
+        out.append(
+            "CACHE  余量 %.2f GB < 最大单键 %.2f GB（%s：%s）——换代写新键会瞬时越 %.0f GB，"
+            "LRU 按最近访问驱逐可能误伤在用族；换代选低频窗口，下一拍核对 CACHE 行（只诊断，不改退出码）"
+            % (s["headroom"], s["big_gb"], s["big_family"], s["big_key"], s["budget"])
         )
     return out
 
@@ -145,6 +163,33 @@ def _self_test():
     warn = render(summarize(hot, now=now))
     check("越线告警", len(warn) == 2 and "静默驱逐" in warn[1])
     check("告警带驱逐预计", "3 天后释放 5.00 GB" in warn[1])
+    check("越线不叠余量行", all("余量" not in line for line in warn))
+    # 换代写窗口（批783）：总量未越 90%，但余量 1.74 GB 小于最大单键 2.96 GB。
+    near = {
+        "actions_caches": [
+            {"key": "esp-ubuntu24-esp32s3-v0.17.1", "size_in_bytes": 2_960_000_000,
+             "last_accessed_at": "2026-12-05T00:00:00Z"},
+            {"key": "esp-ubuntu24-esp32-v0.17.1", "size_in_bytes": 2_950_000_000,
+             "last_accessed_at": "2026-12-03T00:00:00Z"},
+            {"key": "br-dl-2024.02.11-abc", "size_in_bytes": 1_050_000_000,
+             "last_accessed_at": "2026-12-04T00:00:00Z"},
+            {"key": "v0-rust-gate-Linux-x64", "size_in_bytes": 790_000_000,
+             "last_accessed_at": "2026-12-02T00:00:00Z"},
+            {"key": "apt-v1-Linux-apt-riscv", "size_in_bytes": 310_000_000,
+             "last_accessed_at": "2026-12-04T00:00:00Z"},
+            {"key": "linux-6.6-source-v1", "size_in_bytes": 140_000_000,
+             "last_accessed_at": "2026-12-06T00:00:00Z"},
+            {"key": "docker.io-library-buildx", "size_in_bytes": 30_000_000,
+             "last_accessed_at": "2026-12-05T00:00:00Z"},
+            {"key": "cargo-esp-Linux-x", "size_in_bytes": 30_000_000,
+             "last_accessed_at": "2026-12-05T00:00:00Z"},
+        ]
+    }
+    n = summarize(near, now=now)
+    near_out = render(n)
+    check("余量小于换代键告警", len(near_out) == 2
+          and "余量 1.74 GB < 最大单键 2.96 GB（esp：esp-ubuntu24-esp32s3" in near_out[1])
+    check("换代告警点名 LRU 误伤", "LRU" in near_out[1] and "esp-ubuntu24-esp32s3" in near_out[1])
     mixed = {
         "actions_caches": [
             {"key": "cargo-esp-Linux-x", "size_in_bytes": 30_000_000,
