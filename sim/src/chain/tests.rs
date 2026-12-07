@@ -252,10 +252,12 @@ fn steady_feed_footer() {
     assert!(agg.mods.contains_key("rr3-sense"));
 }
 
-/// 收尾 status 的健康读数（三个单调计数为 0）。
+/// 收尾 status 的健康读数（三个受判单调计数为 0；拒心跳只入报告，批768）。
 fn steady_tail_ok(agg: &mut Rr3SteadyAgg) {
-    agg.rr3_steady_tail("fan_dropped = 0\nfan_write_timeout = 0\nlog_write = max_us=120 slow=0\n")
-        .unwrap();
+    agg.rr3_steady_tail(
+        "fan_dropped = 0\nfan_write_timeout = 0\nlog_write = max_us=120 slow=0\nbeat_rejected = 0\n",
+    )
+    .unwrap();
 }
 
 #[test]
@@ -305,8 +307,10 @@ fn steady_zero_peak() {
     assert!(e.contains("fan_dropped=3"), "{e}");
     assert!(e.contains("fan_write_timeout=2"), "{e}");
     assert!(e.contains("log_sink_slow=1"), "{e}");
-    agg.rr3_steady_tail("fan_dropped = 0\nfan_write_timeout = 0\nlog_write = max_us=120 slow=0\n")
-        .unwrap();
+    agg.rr3_steady_tail(
+        "fan_dropped = 0\nfan_write_timeout = 0\nlog_write = max_us=120 slow=0\nbeat_rejected = 0\n",
+    )
+    .unwrap();
     agg.rr3_steady_check().unwrap();
     let s = agg.rr3_steady_summary();
     for needle in [
@@ -316,10 +320,40 @@ fn steady_zero_peak() {
         "wr=0",
         "slow=0",
         "log_max_us=120",
+        "br=0",
         "boot_max=?",
     ] {
         assert!(s.contains(needle), "摘要缺 {needle}: {s}");
     }
+}
+
+/// 拒心跳读数只入报告、不设门（批768）：非零不判失败，缺行渲染 `?`——先把健康
+/// 基线采出来，有基线后再决定是否进零判据（与 `fan_dropped` 的分档节奏一致）。
+#[test]
+fn steady_beat_rej_readout() {
+    let mut four = String::new();
+    for m in RR3_STEADY_MODS {
+        four.push_str(&steady_row(m, "running", 200, 1000, 80));
+    }
+    let mut agg = Rr3SteadyAgg::default();
+    agg.rr3_steady_feed(&four).unwrap();
+    agg.rr3_steady_tail(
+        "fan_dropped = 0\nfan_write_timeout = 0\nlog_write = max_us=120 slow=0\nbeat_rejected = 2\n",
+    )
+    .unwrap();
+    agg.rr3_steady_check().unwrap();
+    assert!(
+        agg.rr3_steady_text(60_000).contains("beat_rejected=2"),
+        "报告须带拒心跳读数: {}",
+        agg.rr3_steady_text(60_000)
+    );
+    agg.rr3_steady_tail("fan_dropped = 0\nfan_write_timeout = 0\nlog_write = max_us=120 slow=0\n")
+        .unwrap();
+    assert!(
+        agg.rr3_steady_text(60_000).contains("beat_rejected=?"),
+        "缺行渲染 ?（不拿 0 冒充）: {}",
+        agg.rr3_steady_text(60_000)
+    );
 }
 
 #[test]

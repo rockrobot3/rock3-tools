@@ -12,6 +12,9 @@
 //!
 //! 报告给出每模块峰值与心跳/看门狗配置、以及全局阻塞面读数，数值归 CI/本机回执，不在此
 //! 设"良好/不良"档位——档位需要跨环境基线，先收数。
+//!
+//! 批768：收尾 status 的 `beat_rejected`（拒心跳累计）只**入报告**、暂不设零门——
+//! 先把健康基线采出来（判据同"先收数"纪律），有基线后再决定是否进零判据。
 
 use std::collections::BTreeMap;
 
@@ -54,6 +57,8 @@ pub(crate) struct Rr3SteadyAgg {
     pub(crate) log_slow: Option<u64>,
     /// 单次落盘耗时峰值（us，全程）
     pub(crate) log_max_us: Option<u64>,
+    /// 拒心跳累计（单调；None = 未采到——只入报告，暂不设门，批768）
+    pub(crate) beat_rejected: Option<u64>,
     /// 冷启动基线峰值（ms；全模块 `?` 时 None）
     pub(crate) max_boot_ms: Option<u64>,
 }
@@ -88,11 +93,12 @@ impl Rr3SteadyAgg {
     /// 收尾一次 `rr3-ctl status`：取三个**单调**计数与落盘峰值。
     /// 缺行即点名——静默当 0 会把"没采到"伪装成"很健康"。
     pub(crate) fn rr3_steady_tail(&mut self, status: &str) -> Result<(), String> {
-        let (fd, wr, slow, max_us) = rr3_steady_scan(status)?;
-        self.fan_dropped = Some(fd);
-        self.fan_wr_timeout = Some(wr);
-        self.log_slow = Some(slow);
-        self.log_max_us = max_us;
+        let tail = rr3_steady_scan(status)?;
+        self.fan_dropped = Some(tail.fan_dropped);
+        self.fan_wr_timeout = Some(tail.fan_wr_timeout);
+        self.log_slow = Some(tail.log_slow);
+        self.log_max_us = tail.log_max_us;
+        self.beat_rejected = tail.beat_rejected;
         Ok(())
     }
 
@@ -141,11 +147,12 @@ impl Rr3SteadyAgg {
             ));
         }
         out.push_str(&format!(
-            "阻塞面：fan_dropped={} fan_write_timeout={} log_sink_slow={} log_sink_max_us={}\n",
+            "阻塞面：fan_dropped={} fan_write_timeout={} log_sink_slow={} log_sink_max_us={} beat_rejected={}\n",
             rr3_steady_opt(self.fan_dropped),
             rr3_steady_opt(self.fan_wr_timeout),
             rr3_steady_opt(self.log_slow),
-            rr3_steady_opt(self.log_max_us)
+            rr3_steady_opt(self.log_max_us),
+            rr3_steady_opt(self.beat_rejected)
         ));
         out.push_str(&format!("稳态摘要：{}\n", self.rr3_steady_summary()));
         out
@@ -163,12 +170,13 @@ impl Rr3SteadyAgg {
             wd = wd.min(e.watchdog_ms);
         }
         format!(
-            "since_max={since}ms peak_max={peak}ms wd_min={}ms fd={} wr={} slow={} log_max_us={} boot_max={}",
+            "since_max={since}ms peak_max={peak}ms wd_min={}ms fd={} wr={} slow={} log_max_us={} br={} boot_max={}",
             if wd == u64::MAX { 0 } else { wd },
             rr3_steady_opt(self.fan_dropped),
             rr3_steady_opt(self.fan_wr_timeout),
             rr3_steady_opt(self.log_slow),
             rr3_steady_opt(self.log_max_us),
+            rr3_steady_opt(self.beat_rejected),
             rr3_steady_opt(self.max_boot_ms),
         )
     }
@@ -199,40 +207,83 @@ fn rr3_steady_opt(v: Option<u64>) -> String {
     v.map_or("?".to_string(), |n| n.to_string())
 }
 
-/// 扫 status 文本取四读数（缺行点名）。
-fn rr3_steady_scan(status: &str) -> Result<(u64, u64, u64, Option<u64>), String> {
+/// 收尾 status 的读数（机制面，批768 从元组收成结构体）：三项受判计数是必选项，
+/// 落盘峰值与拒心跳读数可缺（缺 = 报告渲染 `?`，不冒充 0）。
+#[derive(Debug, Default)]
+struct Rr3SteadyTail {
+    fan_dropped: u64,
+    fan_wr_timeout: u64,
+    log_slow: u64,
+    log_max_us: Option<u64>,
+    beat_rejected: Option<u64>,
+}
+
+/// 扫 status 文本取读数（缺行点名；`beat_rejected` 可缺，只入报告）。
+fn rr3_steady_scan(status: &str) -> Result<Rr3SteadyTail, String> {
     let mut fd = None;
     let mut wr = None;
     let mut slow = None;
     let mut max_us = None;
+    let mut br = None;
     for line in status.lines() {
-        rr3_steady_line(line.trim(), &mut fd, &mut wr, &mut slow, &mut max_us)?;
+        rr3_steady_line(
+            line.trim(),
+            &mut fd,
+            &mut wr,
+            &mut slow,
+            &mut max_us,
+            &mut br,
+        )?;
     }
-    Ok((
-        fd.ok_or("status 缺 fan_dropped 行")?,
-        wr.ok_or("status 缺 fan_write_timeout 行")?,
-        slow.ok_or("status 缺 log_write 行")?,
-        max_us,
-    ))
+    Ok(Rr3SteadyTail {
+        fan_dropped: fd.ok_or("status 缺 fan_dropped 行")?,
+        fan_wr_timeout: wr.ok_or("status 缺 fan_write_timeout 行")?,
+        log_slow: slow.ok_or("status 缺 log_write 行")?,
+        log_max_us: max_us,
+        beat_rejected: br,
+    })
 }
 
-/// 扫一行 status：命中三读数行则写入对应槽位，其余行忽略。
+/// 扫一行 status：先试计数行，再试落盘行；其余行忽略。
 fn rr3_steady_line(
     line: &str,
     fd: &mut Option<u64>,
     wr: &mut Option<u64>,
     slow: &mut Option<u64>,
     max_us: &mut Option<u64>,
+    br: &mut Option<u64>,
 ) -> Result<(), String> {
-    if let Some(v) = line.strip_prefix("fan_dropped = ") {
-        *fd = Some(rr3_steady_num(v, line, "fan_dropped")?);
-    } else if let Some(v) = line.strip_prefix("fan_write_timeout = ") {
-        *wr = Some(rr3_steady_num(v, line, "fan_write_timeout")?);
-    } else if let Some((max, s)) = rr3_steady_log_line(line)? {
+    if rr3_steady_counter(line, fd, wr, br)? {
+        return Ok(());
+    }
+    if let Some((max, s)) = rr3_steady_log_line(line)? {
         *max_us = Some(max);
         *slow = Some(s);
     }
     Ok(())
+}
+
+/// 全局计数行（`fan_dropped` / `fan_write_timeout` / `beat_rejected`）：
+/// 命中即写槽并返回 true（每行至多属一个槽）。
+fn rr3_steady_counter(
+    line: &str,
+    fd: &mut Option<u64>,
+    wr: &mut Option<u64>,
+    br: &mut Option<u64>,
+) -> Result<bool, String> {
+    if let Some(v) = line.strip_prefix("fan_dropped = ") {
+        *fd = Some(rr3_steady_num(v, line, "fan_dropped")?);
+        return Ok(true);
+    }
+    if let Some(v) = line.strip_prefix("fan_write_timeout = ") {
+        *wr = Some(rr3_steady_num(v, line, "fan_write_timeout")?);
+        return Ok(true);
+    }
+    if let Some(v) = line.strip_prefix("beat_rejected = ") {
+        *br = Some(rr3_steady_num(v, line, "beat_rejected")?);
+        return Ok(true);
+    }
+    Ok(false)
 }
 
 /// `log_write = max_us=N slow=M` 一行；不是该行回 None。
