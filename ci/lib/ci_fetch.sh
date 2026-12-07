@@ -255,3 +255,32 @@ fetch_runs_soft() { # <url> <out>
   done
   return 1
 }
+
+# 外部故障态解析（批805）：githubstatus 组件表 → "Actions" 组件状态（找不到/坏档
+# 回空）。纯函数，自检直测；巡检只在非 operational 时渲染 OUTAGE 行。
+rr3_outage_state() { # <components.json>
+  python3 - "$1" <<'PY'
+import json, sys
+try:
+    with open(sys.argv[1], encoding="utf-8") as f:
+        d = json.load(f)
+except Exception:
+    sys.exit(0)
+for c in d.get("components", []):
+    if c.get("name") == "Actions":
+        print(c.get("status", ""))
+        break
+PY
+}
+
+# OUTAGE 行（批805）：Actions 故障期推送不产生 run，"缺 run"不是仓库覆盖缺口。
+# 只诊断不改退出码；取不到状态（网络/坏档）静默——诊断面不阻断主判据。
+rr3_outage_note() { # <落盘路径>
+  local st
+  curl -s -m 5 https://www.githubstatus.com/api/v2/components.json -o "$1" || return 0
+  st=$(rr3_outage_state "$1")
+  case "$st" in
+  "" | operational) return 0 ;;
+  esac
+  printf 'OUTAGE  GitHub Actions: %s（外部故障；缺 run 按未定计，不是覆盖缺口）\n' "$st"
+}

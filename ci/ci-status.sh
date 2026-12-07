@@ -186,6 +186,9 @@ if [ -n "$head_override" ]; then
   rr3_audit_exit
 fi
 window="$tmpd/window.json"
+# 外部故障显形（批805）：Actions 故障期推送不产生 run，缺 run 不是仓库覆盖缺口；
+# 先把故障状态点出来，读者不必按仓库问题排查。只诊断，不改退出码。
+rr3_outage_note "$tmpd/gh-status.json"
 fetch_json "https://api.github.com/repos/${repo}/actions/runs?branch=${enc}&per_page=20" \
   "$window" window "$tmpd/window.hdr"
 files=("$window")

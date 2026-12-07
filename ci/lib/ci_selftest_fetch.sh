@@ -72,6 +72,26 @@ st_window_ok_cases() { # <夹具目录>
   fi
 }
 
+# 外部故障态（批805）：operational 原样回、major_outage 点名、坏档静默（诊断面
+# 不得把"取不到状态"渲染成仓库问题；OUTAGE 行由 rr3_outage_note 判非 operational）。
+st_outage_cases() { # <夹具目录>
+  local d=$1 out ok=1
+  printf '{"components":[{"name":"Actions","status":"operational"}]}' >"$d/gh-ok.json"
+  printf '{"components":[{"name":"Actions","status":"major_outage"}]}' >"$d/gh-bad.json"
+  out=$(rr3_outage_state "$d/gh-ok.json")
+  [ "$out" = "operational" ] || ok=0
+  out=$(rr3_outage_state "$d/gh-bad.json")
+  [ "$out" = "major_outage" ] || ok=0
+  out=$(rr3_outage_state "$d/gh-none.json")
+  [ -z "$out" ] || ok=0
+  if [ "$ok" -eq 1 ]; then
+    printf 'PASS  self-test/外部故障态（operational/outage/坏档）\n'
+  else
+    printf 'FAIL  self-test/外部故障态（operational/outage/坏档）\n'
+    st_fail=1
+  fi
+}
+
 # 软取数失败原因（批544）：假 curl 退 23，rr3_fetch_err 必须带 curl rc；调用方
 # 把它带进 RED-JOB/CHIPS 行，红时也能分清限流、网络与响应形状。
 st_fetch_soft_cases() { # <夹具目录>

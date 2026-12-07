@@ -180,6 +180,7 @@ self_test() {
   st_fetch_soft_cases "$d"
   st_json_shape_cases "$d"
   st_window_ok_cases "$d"
+  st_outage_cases "$d"
   st_fetch_hard_cases "$d"
   st_runs_ok_cases "$d"
   st_runs_ok_now_cases "$d"
