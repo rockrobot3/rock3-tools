@@ -8,7 +8,9 @@
 ⑫ 均值从 2.48 漂到 2.53、Python 度量面打空、⑪ 把仍在场的豁免误报成"源码已无豁免"。
 
 口径：伞仓索引 + 各固定挂载点的已拆叶子仓索引，统一映射成伞仓相对路径。
-未拆出的叶（尚无 `.git`）仍由伞仓索引覆盖，不重复计入。输出排序去重。
+挂载点按目录递归发现（P5 起 modules/ 是管理仓、六个 rr3-* 是二级嵌套叶子仓，
+P6 起 docs/ 同样两级）；未拆出的叶（尚无 `.git`）仍由伞仓索引覆盖，不重复计入。
+输出排序去重。
 
 用法：
   workspace_files.py '*.rs' ['*.py' ...]    # pathspec：无斜杠按文件名匹配，有斜杠按路径匹配
@@ -16,9 +18,13 @@
 退出码：0 = 枚举完成；2 = git 不可用（fail-closed，调用方不得当空面放行）。
 """
 
+import os
 import pathlib
 import subprocess
 import sys
+
+# 递归发现挂载点时剪掉的目录：元数据与构建产物永不承载产品源码。
+_SKIP_DIRS = {".git", "target", "build", "node_modules", "__pycache__", ".embuild"}
 
 
 def _git_ls(cwd):
@@ -52,15 +58,27 @@ def _match(rel, specs):
     return False
 
 
+def _repo_dirs(root):
+    """root 及递归发现的全部嵌套仓库目录（管理仓下的叶子仓是二级挂载）。"""
+    root = pathlib.Path(root)
+    yield root
+    for dirpath, dirnames, _files in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if d not in _SKIP_DIRS)
+        path = pathlib.Path(dirpath)
+        if path != root and _is_repo(path):
+            yield path
+
+
 def iter_files(root, specs=()):
-    """伞仓相对路径列表（含已拆叶子的内容）。"""
+    """伞仓相对路径列表（含已拆叶子与嵌套叶子的内容）。"""
     root = pathlib.Path(root)
     found = set(_git_ls(root))
-    for mount in sorted(root.iterdir()):
-        if not mount.is_dir() or not _is_repo(mount):
+    for repo in _repo_dirs(root):
+        if repo == root:
             continue
-        for rel in _git_ls(mount):
-            found.add(f"{mount.name}/{rel}")
+        prefix = repo.relative_to(root).as_posix()
+        for rel in _git_ls(repo):
+            found.add(f"{prefix}/{rel}")
     return sorted(rel for rel in found if _match(rel, specs))
 
 
