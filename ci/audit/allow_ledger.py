@@ -30,6 +30,8 @@ import re
 import subprocess
 import sys
 
+from workspace_files import iter_files
+
 LEDGER = "tools/ci/baseline/allow-ledger.txt"
 # 两类豁免：`#` 之后可有行内注释；带 cfg_attr 的行不算。内层属性
 # `#![allow(...)]`（整文件豁免，如测试支撑件）同属豁免，一并计数。
@@ -48,10 +50,8 @@ ROW = re.compile(
 
 
 def _files(root, spec=None):
-    # `-z`：非 ASCII 文件名在默认 quotePath 下会被加引号与转义，读文件时找不到。
-    cmd = ["git", "ls-files", "-z"] + ([spec] if spec else [])
-    out = subprocess.run(cmd, cwd=root, capture_output=True, check=True).stdout
-    return [f.decode("utf-8", "surrogateescape") for f in out.split(b"\0") if f]
+    # P4：跨挂载点枚举——base/tools 拆为独立叶后，伞仓索引不再列出它们的源码。
+    return iter_files(root, (spec,) if spec else ())
 
 
 def _lines(root, rel):

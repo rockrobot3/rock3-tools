@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
-# ⑯ 源文件行数门步骤体（git ls-files 的 .rs/.py/.sh；500 行硬线）。
+# ⑯ 源文件行数门步骤体（跨挂载点的 .rs/.py/.sh；500 行硬线）。
 # 由 check.sh 在启动段 source；函数读写入口的全局 fail。
 #
 # 判据：≥500 = 铁律破坏（2026-11-22 硬线由 600 收紧到 500，存量已清零）。
 # 基线键 hard_500，缺键或形状坏 fail-closed；扫面打空亦红（防 glob 失效）。
+# 枚举走 workspace_files.py：base/tools 拆为独立叶后，伞仓 git ls-files 只覆盖自身。
 
 rr3_step_16() {
   lines_base_file="tools/ci/baseline/gate-lines-baseline.txt"
@@ -34,10 +35,10 @@ rr3_step_16() {
       hard_cnt=$((hard_cnt + 1))
       hard_list+=("$n  $f")
     fi
-  done < <(git -c core.quotepath=false ls-files '*.rs' '*.py' '*.sh')
+  done < <(python3 tools/ci/audit/workspace_files.py '*.rs' '*.py' '*.sh')
 
   if [ "$scanned" -eq 0 ]; then
-    printf 'FAIL  ⑯ 扫面打空（git ls-files .rs/.py/.sh 零命中，门禁失效）\n'
+    printf 'FAIL  ⑯ 扫面打空（工作区 .rs/.py/.sh 零命中，门禁失效）\n'
     fail=1
     return
   fi

@@ -27,6 +27,7 @@ import subprocess
 import sys
 
 from metrics_scan import production_part, strip_code
+from workspace_files import iter_files
 
 CALL = re.compile(
     r"\b(?:std::)?fs::read_to_string\s*\(|\b(?:std::)?fs::read\s*\("
@@ -86,10 +87,8 @@ def scan_src(src):
 
 
 def scoped_files(root):
-    out = subprocess.run(
-        ["git", "ls-files", "*.rs"], cwd=root, capture_output=True, text=True, check=True
-    )
-    return [f for f in out.stdout.splitlines() if in_scope(f) and not excluded(f)]
+    # P4：跨挂载点枚举；in_scope 里的 base/、tools/ 前缀在拆叶后仍需被看见。
+    return [f for f in iter_files(root, ("*.rs",)) if in_scope(f) and not excluded(f)]
 
 
 def scan_root(root):

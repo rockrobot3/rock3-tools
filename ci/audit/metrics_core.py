@@ -67,6 +67,7 @@ SLEEP_LITERAL = re.compile(
 )
 # cfg(test) 门 mod 的形状：属性本体 +（可连挂的其他属性）+ mod 声明。
 from metrics_py import functions as py_functions
+from workspace_files import iter_files
 from metrics_scan import (
     cyclomatic,
     functions,
@@ -88,11 +89,8 @@ def repo_root():
 
 
 def rust_files(root):
-    out = subprocess.run(
-        ["git", "ls-files", "*.rs"],
-        cwd=root, capture_output=True, text=True, check=True,
-    )
-    return [f for f in out.stdout.splitlines() if f]
+    # P4：跨挂载点枚举（伞仓索引 + 已拆叶子仓索引），否则拆叶后扫面会静默缩水。
+    return iter_files(root, ("*.rs",))
 
 
 def script_files(root):
@@ -101,12 +99,10 @@ def script_files(root):
     CC / panic / 函数体量 / 长名四项是 Rust 口径（语法级），脚本面尚未有同族判据；
     把文本级重复率先扩过来，是因为它不依赖语言解析、成本为零，而拷贝粘贴在脚本面
     同样是真缺陷。CC 面的普查读数见 check.sh ⑫ 的文档与计划册批695 条目。
+
+    P4 起同样跨挂载点枚举（`.py/.sh` 多在 tools 叶）。
     """
-    out = subprocess.run(
-        ["git", "ls-files", "*.py", "*.sh"],
-        cwd=root, capture_output=True, text=True, check=True,
-    )
-    return [f for f in out.stdout.splitlines() if f]
+    return iter_files(root, ("*.py", "*.sh"))
 
 
 def _src_of(root, rel):

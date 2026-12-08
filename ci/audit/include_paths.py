@@ -16,32 +16,31 @@
 
 import os
 import re
-import subprocess
 import sys
+
+from workspace_files import iter_files, repo_root
 
 PAT = re.compile(r'include_(?:str|bytes)!\s*\(\s*"([^"]+)"\s*\)')
 
 
 def main():
     try:
-        out = subprocess.run(
-            ["git", "ls-files", "*.rs"], capture_output=True, text=True, check=True
-        ).stdout
-    except (OSError, subprocess.CalledProcessError) as e:
-        print(f"include 路径门：git ls-files 失败（{e}）", file=sys.stderr)
+        root = repo_root()
+        files = iter_files(root, ("*.rs",))
+    except OSError as e:
+        print(f"include 路径门：工作区枚举失败（{e}）", file=sys.stderr)
         return 2
-    files = out.split()
     if not files:
         print("include 路径门：扫面打空（fail-closed）", file=sys.stderr)
         return 1
     total = 0
     bad = []
     for f in files:
-        with open(f, encoding="utf-8", errors="ignore") as fh:
+        with open(os.path.join(root, f), encoding="utf-8", errors="ignore") as fh:
             text = fh.read()
         for m in PAT.finditer(text):
             total += 1
-            path = os.path.normpath(os.path.join(os.path.dirname(f), m.group(1)))
+            path = os.path.normpath(os.path.join(root, os.path.dirname(f), m.group(1)))
             if not os.path.exists(path):
                 bad.append(f"{f}: {m.group(1)}（解析为 {path}）")
     if bad:
