@@ -20,4 +20,4 @@ name = "rr3-mkmod"
 path = "src/main.rs"
 
 [dependencies]
-rr-registry = { path = "../../../base/runtime/rr-registry" }
+rr-registry = { path = "../../../base/runtime/services/rr-registry" }

@@ -14,7 +14,7 @@ description = "0.0.5 增补轮五 批D③ 音频上行收流端：板面 rr3-sen
 [dependencies]
 # 依赖闭包（std + rr-ipc + serde_json）：串口/帧语义/b64 全部 rr-ipc 单点，
 # 零第二份帧层；事件体 JSON 解析用 serde_json。
-rr-ipc = { path = "../../../base/runtime/rr-ipc" }
+rr-ipc = { path = "../../../base/runtime/protocols/rr-ipc" }
 serde_json = "1"
 
 [[bin]]

@@ -54,14 +54,14 @@ gs_measure() {
   # 扫面打空 / 计数为 0 一律红（批436 实证：0 ≤ 钉数曾判 PASS 并只提示下调基线，
   # 目录改名或 find 失效时同形函数腿整条静默失效——与 ⑩/⑮ 的"扫面打空即
   # 门禁失效"同纪律）。
-  gs_shape_files=$(find base/runtime/rr-registry/src -name '*.rs' -not -path '*/tests/*' 2>/dev/null \
+  gs_shape_files=$(find base/runtime/services/rr-registry/src -name '*.rs' -not -path '*/tests/*' 2>/dev/null \
     | wc -l | tr -d ' ')
   if [ "$gs_shape_files" -eq 0 ]; then
-    printf 'FAIL  ⑭ 同形函数扫面打空（base/runtime/rr-registry/src 无 .rs）——门禁失效，不放行\n'
+    printf 'FAIL  ⑭ 同形函数扫面打空（base/runtime/services/rr-registry/src 无 .rs）——门禁失效，不放行\n'
     gs_fail=1
     return 1
   fi
-  gs_shapes=$(find base/runtime/rr-registry/src -name '*.rs' -not -path '*/tests/*' -print0 \
+  gs_shapes=$(find base/runtime/services/rr-registry/src -name '*.rs' -not -path '*/tests/*' -print0 \
     | xargs -0 grep -hoE 'fn rr3_[a-z_0-9]*(from_text|is_empty|contains|check)[a-z_0-9]*\(' \
     | sort -u | wc -l | tr -d ' ')
   if [ "$gs_shapes" -eq 0 ]; then

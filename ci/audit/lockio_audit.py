@@ -12,7 +12,7 @@
 #      链跨行书写同样命中（批436 实证：只按单行匹配时
 #      `rr3_lock(&m)\n    .rr3_reg_fanout(..)` 判 PASS，规则等于没落地）。
 #
-# 扫面 = base/runtime/rrd/src 下全部 .rs 的生产面（行注释剥离；`#[cfg(test)]`
+# 扫面 = base/runtime/services/rrd/src 下全部 .rs 的生产面（行注释剥离；`#[cfg(test)]`
 # 的 mod 块与 mod 声明摘除——只摘块、不截尾）。扫面打空即门禁失效，不放行。
 # 本门不做全控制流分析：只拦上述三种形态，其余形态靠评审。
 #
@@ -24,7 +24,7 @@ import sys
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
-SRC = ROOT / "base" / "runtime" / "rrd" / "src"
+SRC = ROOT / "base" / "runtime" / "services" / "rrd" / "src"
 
 COND_KW = re.compile(r"\b(if|while|match)\b")
 R3 = re.compile(r"rr3_lock\([^)]*\)\s*\.\s*rr3_reg_(?:fanout|shadow|ctr_merge)\s*\(")

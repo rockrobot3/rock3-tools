@@ -13,8 +13,8 @@ description = "W4/P0-C 树莓派 4B 板侧五端口后端（std/Linux：UART/I2C
 
 [dependencies]
 # 线上契约（帧 + 字节流）与端口契约：与 esp32 板档共用同一份真值，本 crate 只写端口实现。
-rr-ipc = { path = "../../../base/runtime/rr-ipc" }
-rr-periph-proto = { path = "../../../base/runtime/rr-periph-proto" }
+rr-ipc = { path = "../../../base/runtime/protocols/rr-ipc" }
+rr-periph-proto = { path = "../../../base/runtime/mechanisms/rr-periph-proto" }
 # 机制核（帧收发 / OLED 编码 / 舵机缓速与轨压判定）：P0-A 析出，换平台零改动。
 periph-mech = { path = "../../libs/periph-mech" }
 serde_json = "1"

@@ -21,8 +21,8 @@ esp-idf-sys = { version = "=0.35.0", features = ["binstart"] }
 esp-idf-hal = "=0.44.1"
 # 机制核消费者面（全案 §2.1 修订版 9 口径：不另写状态机）——path 依赖主仓两个
 # no_std crate：rr-ipc（字节契约 + 窄缝 + blanket conn）与 rr-core（运行时状态机）。
-rr-ipc = { path = "../../../base/runtime/rr-ipc" }
-rr-core = { path = "../../../base/runtime/rr-core" }
+rr-ipc = { path = "../../../base/runtime/protocols/rr-ipc" }
+rr-core = { path = "../../../base/runtime/kernel/rr-core" }
 # JSON-RPC 体组包/拆包（上行 RPC 与应答解析；依赖闭包 L1 档位，与 rr-bus 同口径）。
 serde_json = "1"
 

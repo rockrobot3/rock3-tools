@@ -14,7 +14,7 @@
 st_cover_cases() { # <夹具目录>
   local d=$1
   printf 'docs/a.md\nREADME.md\n' >"$d/files-docs.txt"
-  printf 'docs/a.md\nbase/runtime/rrd/src/cli.rs\n' >"$d/files-code.txt"
+  printf 'docs/a.md\nbase/runtime/services/rrd/src/cli.rs\n' >"$d/files-code.txt"
   if rr3_only_docs <"$d/files-docs.txt"; then
     printf 'PASS  self-test/纯文档改动缺席合法\n'
   else

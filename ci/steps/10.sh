@@ -39,7 +39,7 @@ gd_den_export() {
   gd_dom_decl="$(grep -h -m1 -oE 'RR3_DOMAIN_KEYS: \[&str; [0-9]+\]' $prof_src | grep -oE '[0-9]+\]' | tr -d ']')"
   while IFS= read -r f; do
     awk '/pub const RR3_ACT_PROFILE_FIELDS/{f=1} f{print} f && /^\];/{exit}' "$f"
-  done < <(find base/runtime/rr-hal-api/src -name '*.rs' -not -path '*/tests/*' | sort) \
+  done < <(find base/runtime/sdk/rr-hal-api/src -name '*.rs' -not -path '*/tests/*' | sort) \
     | grep -oE 'key: "[^"]+"' | sed 's/key: "/axis\//;s/"$//' | sort -u > "$gd_axis"
 }
 

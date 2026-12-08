@@ -50,9 +50,9 @@ export PYTHONDONTWRITEBYTECODE=1
 # 装配单真值面源码集（B9 起 profile.rs 按 模型/解析/装载 三分）：定义点落在
 # 主文件或 profile/ 子模块都算单点——门禁按"内容"执法，不按文件名执法，结构
 # 重构（搬文件）不再失锚；测试面（profile/tests/）不计入声明扫描。
-prof_src="$(printf '%s\n' base/runtime/rrd/src/profile.rs; find base/runtime/rrd/src/profile -name '*.rs' -not -path '*/tests/*' 2>/dev/null)"
+prof_src="$(printf '%s\n' base/runtime/services/rrd/src/profile.rs; find base/runtime/services/rrd/src/profile -name '*.rs' -not -path '*/tests/*' 2>/dev/null)"
 if [ -z "$prof_src" ]; then
-  echo "ERROR: 装配单真值面源码集为空（base/runtime/rrd/src/profile* 不存在），规约门拒绝执行。" >&2
+  echo "ERROR: 装配单真值面源码集为空（base/runtime/services/rrd/src/profile* 不存在），规约门拒绝执行。" >&2
   exit 1
 fi
 

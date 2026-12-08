@@ -8,9 +8,9 @@ rr3_step_9z() {
     gate_z_fail=1
     printf 'FAIL  ⑨-z 契约四册名单单点缺席（装配单模块须定义 pub const RR3_CONTRACT_BOOKS（profile/boot.rs）——字面唯一份，基-40）\n'
   fi
-  if ! grep -q 'pub const RR3_CONTRACT_FILES: \[&str; 4\] = crate::profile::RR3_CONTRACT_BOOKS' base/runtime/rrd/src/contracts.rs; then
+  if ! grep -q 'pub const RR3_CONTRACT_FILES: \[&str; 4\] = crate::profile::RR3_CONTRACT_BOOKS' base/runtime/services/rrd/src/contracts.rs; then
     gate_z_fail=1
-    printf 'FAIL  ⑨-z 判据面清单未共读单点（base/runtime/rrd/src/contracts.rs 的 RR3_CONTRACT_FILES 须引用 crate::profile::RR3_CONTRACT_BOOKS——自检判据面不得自带第二份字面，基-40）\n'
+    printf 'FAIL  ⑨-z 判据面清单未共读单点（base/runtime/services/rrd/src/contracts.rs 的 RR3_CONTRACT_FILES 须引用 crate::profile::RR3_CONTRACT_BOOKS——自检判据面不得自带第二份字面，基-40）\n'
   fi
   if ! grep -rq 'rrd::profile::rr3_truth_set(' tools/cli/rr3-pack/src; then
     gate_z_fail=1

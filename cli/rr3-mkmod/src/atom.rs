@@ -24,7 +24,7 @@ fn rr3_atom_name_ok(name: &str) -> bool {
 fn atom_manifest_toml(name: &str, slot: &str) -> String {
     format!(
         r#"# {name} 原子件 manifest（三层 manifest 的 Atom 层，ADR-0019）
-# 契约：base/runtime/rr-registry/src/atom.schema.toml；查册门查 contracts/slots.toml 同一张表
+# 契约：base/runtime/services/rr-registry/src/atom.schema.toml；查册门查 contracts/slots.toml 同一张表
 schema_version = 1
 
 [atom]

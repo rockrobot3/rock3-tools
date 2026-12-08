@@ -19,9 +19,9 @@ ga_tmp_files() {
 # 代码侧键集：装配单 traits/desc 常量与 profile 的 pin 键声明面。
 ga_export_code() {
   awk '/pub const RR3_ASSEMBLE_HANDLE_TRAITS/{f=1} f{print} f && /\];/{exit}' \
-    base/runtime/rr-registry/src/assemble.rs | grep -oE '"[^"]+"' | tr -d '"' > "$ga_traits"
+    base/runtime/services/rr-registry/src/assemble.rs | grep -oE '"[^"]+"' | tr -d '"' > "$ga_traits"
   awk '/pub const RR3_ASSEMBLE_DESC_KEYS/{f=1} f{print} f && /\];/{exit}' \
-    base/runtime/rr-registry/src/assemble.rs | grep -oE '"[^"]+"' | tr -d '"' > "$ga_desc"
+    base/runtime/services/rr-registry/src/assemble.rs | grep -oE '"[^"]+"' | tr -d '"' > "$ga_desc"
   awk '/const RR3_PIN_KEYS/{f=1} f{print} f && /\];/{exit}' \
     $prof_src | grep -oE '"[^"]+"' | tr -d '"' > "$ga_pins"
   decl_pin_n="$(grep -h -m1 -oE 'RR3_PIN_KEYS: \[&str; [0-9]+\]' $prof_src | grep -oE '[0-9]+\]' | tr -d ']')"

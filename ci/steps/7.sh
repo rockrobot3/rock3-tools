@@ -11,11 +11,11 @@ rr3_step_7() {
   # 扫描面唯一真值（0.0.5 批M MC-10 L-4）：⑦-a 执法与 ⑦-e 自指判等共用此数组；文档两处口径
   # （conventions §2 ⑦ 行、tools/ci/README.md ⑦ 行）向它看齐——改面只改这里一处，⑦-e 拦住漏同步。
   mech_surfaces=(
-    base/runtime/rr-mech/src/*.rs
-    base/runtime/rr-core/src/*.rs
-    base/runtime/rr-hal-api/src/*.rs
-    base/runtime/rr-ipc/src/protocol/*.rs
-    base/runtime/rr-ipc/src/transport/mod.rs
+    base/runtime/kernel/rr-mech/src/*.rs
+    base/runtime/kernel/rr-core/src/*.rs
+    base/runtime/sdk/rr-hal-api/src/*.rs
+    base/runtime/protocols/rr-ipc/src/protocol/*.rs
+    base/runtime/protocols/rr-ipc/src/transport/mod.rs
     modules/*/atoms/*/*.rs
   )
   rr3_7a_policy
@@ -185,7 +185,7 @@ rr3_7e_selfref() {
   [ "$static_fail" -eq 0 ] && printf 'PASS  ⑦-e 门禁清单自指判等（扫面名集 A 逐名在 conventions §2 与 tools/ci/README.md ⑦ 行齐 + xtensa 门目标集 ⊆ A）\n'
 }
 
-# ⑦-e 扫面名归一：从 mech_surfaces 归一出面名集 A（`base/runtime/<crate>/…` → `<crate>`；
+# ⑦-e 扫面名归一：从 mech_surfaces 归一出面名集 A（`base/runtime/<层>/<crate>/…` → `<crate>`；
 #     `modules/*/atoms/…` → `atoms`）；无归属规则或归一出空即红（fail-closed，不猜）。
 #     方向单向：代码是唯一真值，文档向代码看齐，门不由代码迁就文档。
 rr3_7e_names() {
@@ -193,7 +193,7 @@ rr3_7e_names() {
   mech_surfaces_names=""
   for s in "${mech_surfaces[@]}"; do
     case "$s" in
-      base/runtime/*)    n="$(printf '%s' "$s" | awk -F/ '{print $3}')" ;;
+      base/runtime/*)    n="$(printf '%s' "$s" | awk -F/ '{print $4}')" ;;
       modules/*/atoms/*) n="atoms" ;;
       *) printf 'FAIL  ⑦-e 自指判等: 扫面条目 %s 无归属规则（fail-closed，不猜）\n' "$s"; static_fail=1; continue ;;
     esac

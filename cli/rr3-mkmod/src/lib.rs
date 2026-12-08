@@ -125,8 +125,8 @@ path = "src/main.rs"
 
 [dependencies]
 # M2 接入总线时启用（path 依赖，勿用 crates.io 同名包）：
-# rr-ipc = {{ path = "../../base/runtime/rr-ipc" }}
-# rr-bus = {{ path = "../../base/runtime/rr-bus" }}
+# rr-ipc = {{ path = "../../base/runtime/protocols/rr-ipc" }}
+# rr-bus = {{ path = "../../base/runtime/kernel/rr-bus" }}
 "#
     )
 }
@@ -164,7 +164,7 @@ fn readme(id: &str) -> String {
 
 | 文件 | 作用 |
 |---|---|
-| `module.toml` | manifest，字段契约见 `base/runtime/rr-registry/src/module.schema.toml` |
+| `module.toml` | manifest，字段契约见 `base/runtime/services/rr-registry/src/module.schema.toml` |
 | `config.toml` | 运行期配置（密钥不入库，见 docs/architecture/conventions.md） |
 | `Cargo.toml` | 独立 crate，M2 起 path 依赖 `rr-ipc`/`rr-bus` |
 | `src/main.rs` | 入口骨架（声明六段） |

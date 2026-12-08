@@ -33,7 +33,7 @@
 #   拆分。Python 侧暂不排除 test 支撑件（`*_selftest.py`/`*fixtures*`）——脚本面
 #   没有 `tests/` 目录约定，先看全量，待拆分时把基线一并下调。
 # - 长睡字面量（长阻塞主循环的静态半边）：只扫**模块与 rrd 守护**的生产路径
-#   （`modules/rr3-*` 与 `base/runtime/rrd/src`，排除 bin），计
+#   （`modules/rr3-*` 与 `base/runtime/services/rrd/src`，排除 bin），计
 #   `sleep(Duration::from_millis|from_secs(数字))` 且 ≥1000ms 的落点，基线 0。
 #   局限如实写：动态等待（`sleep(tick)`）、阻塞 IO、锁内长临界区不在本项扫面，
 #   它们归评审与运行时观测；本项只钉"有人把秒级 sleep 写进主循环"这一种。
@@ -237,11 +237,11 @@ def _sleep_scope(rel):
     - tools/firmware/esp32-periph-base/src/boot.rs（1s 上电稳、30s 配网窗口）
     - tools/firmware/esp32-periph-base/src/httpd/serve/start.rs（1s 监听重试退避）
     - tools/firmware/espidf-sentinel/src/main.rs（30s 哨兵巡检周期）
-    - base/runtime/rrd/src/bin/sim_peer.rs（仿真常驻心跳）
+    - base/runtime/services/rrd/src/bin/sim_peer.rs（仿真常驻心跳）
     """
     if rel.startswith("modules/rr3-"):
         return True
-    return rel.startswith("base/runtime/rrd/src/") and "/bin/" not in rel
+    return rel.startswith("base/runtime/services/rrd/src/") and "/bin/" not in rel
 
 
 def _long_sleeps(rel, src):
