@@ -34,12 +34,14 @@ st_prepare() {
 		>"$st_dir/repo/profiles/p.toml"
 	cp "$st_dir/repo/profiles/p.toml" "$st_dir/inst/profiles/p.toml"
 	# 契约四册 + 档位平台册：装机侧与仓内逐字节一致才算过。
-	for b in topics slots roles devices; do
+	for b in messaging/topics capability/slots capability/roles capability/devices; do
+		mkdir -p "$st_dir/repo/contracts/$(dirname "$b")" "$st_dir/inst/contracts/$(dirname "$b")"
 		printf '# %s\n' "$b" >"$st_dir/repo/contracts/$b.toml"
 		cp "$st_dir/repo/contracts/$b.toml" "$st_dir/inst/contracts/$b.toml"
 	done
-	printf '# ck\n' >"$st_dir/repo/contracts/platform/ck.toml"
-	cp "$st_dir/repo/contracts/platform/ck.toml" "$st_dir/inst/contracts/platform/ck.toml"
+	mkdir -p "$st_dir/repo/hardware/soc" "$st_dir/inst/hardware/soc"
+	printf '# ck\n' >"$st_dir/repo/hardware/soc/ck.toml"
+	cp "$st_dir/repo/hardware/soc/ck.toml" "$st_dir/inst/hardware/soc/ck.toml"
 	# 装载真值集 hardware 面（机型册 + 共享 axis）：与装机侧逐字节一致才算过。
 	printf '[[wire]]\nconnector = "J0"\n' >"$st_dir/repo/hardware/machines/p.toml"
 	cp "$st_dir/repo/hardware/machines/p.toml" "$st_dir/inst/hardware/machines/p.toml"
@@ -105,9 +107,9 @@ st_cases_local() {
 	st_case 装配单漂移红 1
 	# 还原取仓侧原件而非再抄一份字面量：profile 字段长了以后手抄必然漏（批166 实测）。
 	cp "$st_dir/repo/profiles/p.toml" "$st_dir/inst/profiles/p.toml"
-	printf '# drift\n' >"$st_dir/inst/contracts/topics.toml"
+	printf '# drift\n' >"$st_dir/inst/contracts/messaging/topics.toml"
 	st_case 契约册漂移红 1
-	cp "$st_dir/repo/contracts/topics.toml" "$st_dir/inst/contracts/topics.toml"
+	cp "$st_dir/repo/contracts/messaging/topics.toml" "$st_dir/inst/contracts/messaging/topics.toml"
 	printf '[[wire]]\nconnector = "JX"\n' >"$st_dir/inst/hardware/machines/p.toml"
 	st_case wiring漂移红 1
 	cp "$st_dir/repo/hardware/machines/p.toml" "$st_dir/inst/hardware/machines/p.toml"

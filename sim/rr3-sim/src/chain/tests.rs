@@ -165,7 +165,8 @@ fn chain_args_exclusion() {
 #[test]
 fn chain_real_contract() {
     // 钉住"演练用的名字/主题必须真实在契约里"——契约改名时这里红，不是演练跑到一半红
-    let contract = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../contracts/topics.toml");
+    let contract =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../contracts/messaging/topics.toml");
     let text = std::fs::read_to_string(&contract)
         .unwrap_or_else(|e| panic!("读 {}: {e}", contract.display()));
     for needle in [

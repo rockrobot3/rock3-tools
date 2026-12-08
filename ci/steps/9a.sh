@@ -36,7 +36,7 @@ ga_export_contracts() {
     in_s && $1 == "name"   { v = $3; gsub(/[",]/, "", v); nm = v }
     in_s && $1 == "layer"  { v = $3; gsub(/[",]/, "", v); ly = v }
     in_s && $1 == "status" { v = $3; gsub(/[",]/, "", v); print nm "\t" v "\t" ly; in_s = 0 }
-  ' contracts/slots.toml > "$ga_slots"
+  ' contracts/capability/slots.toml > "$ga_slots"
   awk '
     function flush() { if (nm != "") printf "%s\t%s\t%s\t%s\t%s\n", nm, sl, ifc, rq, dv }
     /^\[\[role\]\]/    { flush(); nm = ""; sl = ""; ifc = ""; rq = ""; dv = ""; next }
@@ -48,7 +48,7 @@ ga_export_contracts() {
     $1 == "derives"    { line = $0; dv = ""
                          while (match(line, /"[^"]+"/)) { dv = dv substr(line, RSTART+1, RLENGTH-2) " "; line = substr(line, RSTART+RLENGTH) } }
     END { flush() }
-  ' contracts/roles.toml > "$ga_roles"
+  ' contracts/capability/roles.toml > "$ga_roles"
   awk '
     function flush() { if (nm != "") printf "%s\t%s\t%s\n", nm, st, pu }
     /^\[\[role\]\]/       { flush(); nm = ""; st = ""; pu = ""; next }
@@ -56,7 +56,7 @@ ga_export_contracts() {
     $1 == "status"        { v = $3; gsub(/[",]/, "", v); st = v }
     $1 == "planned_until" { v = $3; gsub(/[",]/, "", v); pu = v }
     END { flush() }
-  ' contracts/roles.toml > "$ga_status"
+  ' contracts/capability/roles.toml > "$ga_status"
 }
 
 # 扫面前件：任一键集导出打空即门禁失效，不放行（fail-closed）；

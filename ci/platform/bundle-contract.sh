@@ -93,11 +93,11 @@ check_data() {
 		rel="${f#"$repo"/}"
 		[ -f "$dir/$rel" ] || fail "缺 $rel"
 	done
-	for f in topics slots roles devices; do
+	for f in messaging/topics capability/slots capability/roles capability/devices; do
 		[ -f "$dir/contracts/$f.toml" ] || fail "缺 contracts/$f.toml"
 	done
-	for f in "$repo"/contracts/platform/*.toml; do
-		rel="contracts/platform/$(basename "$f")"
+	for f in "$repo"/hardware/soc/*.toml; do
+		rel="hardware/soc/$(basename "$f")"
 		[ -f "$dir/$rel" ] || fail "缺 $rel"
 	done
 	for f in "$repo"/hardware/machines/*.toml; do

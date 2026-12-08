@@ -30,8 +30,8 @@ echo "== RK3566 数据面 =="
 for f in \
   profiles/reference/default.toml profiles/variants/distro.toml \
   hardware/machines/default.toml hardware/machines/distro.toml \
-  contracts/platform/rk3566.toml contracts/slots.toml contracts/roles.toml \
-  contracts/devices.toml contracts/topics.toml \
+  hardware/soc/rk3566.toml contracts/capability/slots.toml contracts/capability/roles.toml \
+  contracts/capability/devices.toml contracts/messaging/topics.toml \
   base/os/buildroot/board/radxa-zero3/genimage.cfg \
   base/os/buildroot/board/radxa-zero3/extlinux.conf \
   base/os/distro/units/rrd.service; do
@@ -74,7 +74,7 @@ for d in default distro; do
 done
 
 echo "== 平台表来源注记 =="
-grep -q '待器件\|演练实例\|来源' contracts/platform/rk3566.toml \
+grep -q '待器件\|演练实例\|来源' hardware/soc/rk3566.toml \
   && ok "rk3566.toml 保留来源/待器件注记（不冒充已核对）" \
   || warned "rk3566.toml 无来源/待器件注记（真板对账前应有）"
 

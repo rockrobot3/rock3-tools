@@ -9,7 +9,7 @@ rr3_step_9c() {
   #     起由"报告模式"转执法：红账 21→0 连带基线归零，此后任何新红即 FAIL；全案 §8
   #     门 a / §24.1 第 5 条 + 裁-6，批N2 件六建步、P1 件四转执法）。
   #     四腿键集全部自代码常量/契约表导出（单真值点，不抄第二份；⑨-n 先例）：
-  #       slots ← contracts/slots.toml；roles ← contracts/roles.toml；
+  #       slots ← contracts/capability/slots.toml；roles ← contracts/capability/roles.toml；
   #       TRAITS/DESC_KEYS ← rr-registry/src/assemble.rs 两在册表；
   #       PIN_KEYS ← 装配单模块 RR3_PIN_KEYS（profile/model.rs）（声明数/实解析数判等）。
   #     报告三段（裁定配套 (a)：走 stdout 可见面，不走被 Stdio::null() 吞掉的面）：

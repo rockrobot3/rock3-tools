@@ -10,7 +10,7 @@
 //! 4 情绪态 + 5 情绪/彩蛋态）；零 I2C、零时序、零引脚（SSD1306 页写传输面留
 //! [`crate::oled`] 薄壳，眨眼/扫视间隔与窗口等时间窗策略留 [`crate::state`] 状态机）。
 //!
-//! 表情白名单键与 `RR3_FACE_EXPRS` 同源档案（contracts/face-expressions.toml，帧面/
+//! 表情白名单键与 `RR3_FACE_EXPRS` 同源档案（contracts/capability/face-expressions.toml，帧面/
 //! 指令面守门）；`expr_eye_base` 查表兜底 fail-safe（未知表情正目全开），白名单扩员
 //! 不哑不红。
 

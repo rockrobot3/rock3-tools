@@ -9,7 +9,7 @@
 三个真值口径（后续任何探针都必须用这里的定义，不得再各写一套）：
 
 1. **帧面**：magic、头长与各字段偏移见 [`envelope_gen.py`](envelope_gen.py)
-   ——由 `contracts/envelope.schema.json` 生成，探针侧零手抄。帧与帧之间的字节
+   ——由 `contracts/wire/envelope.schema.json` 生成，探针侧零手抄。帧与帧之间的字节
    不是「坏头」，而是一个待分类的**段**。
 2. **段分类**（[`classify_segment`]）：段内全部字节都是可打印 ASCII（0x20–0x7E
    加 CR/LF/TAB）→ 判为**行面回包文本**（合法流量，不计误码）；段内出现任何非
@@ -32,7 +32,7 @@ import termios
 import time
 import zlib
 
-# 帧面常量只读生成物（真值点 contracts/envelope.schema.json；重生成与漂移
+# 帧面常量只读生成物（真值点 contracts/wire/envelope.schema.json；重生成与漂移
 # 检查由 rr3-codegen --check 承担，探针里不再写第二份）。
 from envelope_gen import (
     HEADER_LEN, LEN_PAYLOAD_CRC32, LEN_PAYLOAD_LEN, MAGIC, OFF_PAYLOAD_CRC32,

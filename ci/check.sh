@@ -205,7 +205,7 @@ rr3_step_7
 
 # ⑧ 件级判据三门（0.0.5 批K H2，architecture §4.0.3 判据② + §13 表；全 fail-closed，
 #    上线即全绿——既有步序不得由 FAIL 变 SKIP，新门同理）。步序与条数登记 conventions §2。
-# ⑧-a 件级两腿对拍计数门：格两轴读 contracts/slots.toml（C9/C17：豁免数据化，门内无
+# ⑧-a 件级两腿对拍计数门：格两轴读 contracts/capability/slots.toml（C9/C17：豁免数据化，门内无
 #     硬编码 if）——`status` 判分母（normal / placeholder / retired 三态），`tier_scope`
 #     记档位适用（非空且为 host|rtos|bare 子集，缺/非法即 fail-closed；0.0.5 批M
 #     MC-10 L-2 扩读，收 R-8——此前只读 status、tier_scope 门禁不读）。normal 格的落点
@@ -235,7 +235,7 @@ rr3_step_8
 # —— ⑨-d 生成物一致性门（门 f：重跑生成器 diff 为空；全案 §8/§4.5，批N1 n1-8）
 # 真值点 contracts/{topics,face-expressions}.toml → topics_gen.rs、
 # hardware/machines/axis/esp32-mini-*.toml → axis_gen.rs、
-# contracts/envelope.schema.json → pi-periph-probe/envelope_gen.py
+# contracts/wire/envelope.schema.json → pi-periph-probe/envelope_gen.py
 # （rr3-codegen --check 只比对不写，三份生成物同一判据）。
 step "⑨-d 生成物一致性（真值点 → 板侧常量表/探针布局，重跑 rr3-codegen diff 为空）"
 rr3_step_9d
@@ -314,7 +314,7 @@ rr3_step_9aa
 #       分母 = 五路字段并集（全部自代码常量/契约表导出——单真值点，⑨-a/⑨-n 先例）：
 #         ops/<slot>   ← modules/*/atoms/*/assemble.toml 的 ops 槽；
 #         pin/<field>  ← 装配单模块 RR3_PIN_KEYS（⑨-a 同款 awk，声明数判等）；
-#         role/<req>   ← contracts/roles.toml requires 逐项（⑨-a 同款拆词）；
+#         role/<req>   ← contracts/capability/roles.toml requires 逐项（⑨-a 同款拆词）；
 #         domain/<f>   ← 装配单模块 RR3_DOMAIN_KEYS（声明数判等）；
 #         axis/<field> ← rr-hal-api 的 RR3_ACT_PROFILE_FIELDS 十四键（该常量已
 #                        按契约族拆进 src/ 子模块，扫描面随内容走、不钉单文件名）。

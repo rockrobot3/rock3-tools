@@ -24,7 +24,7 @@ fn rr3_atom_name_ok(name: &str) -> bool {
 fn atom_manifest_toml(name: &str, slot: &str) -> String {
     format!(
         r#"# {name} 原子件 manifest（三层 manifest 的 Atom 层，ADR-0019）
-# 契约：base/runtime/services/rr-registry/src/atom.schema.toml；查册门查 contracts/slots.toml 同一张表
+# 契约：base/runtime/services/rr-registry/src/atom.schema.toml；查册门查 contracts/capability/slots.toml 同一张表
 schema_version = 1
 
 [atom]
@@ -106,7 +106,7 @@ fn atom_private_rs(name: &str) -> String {
 ///
 /// `out_root` 语义 = 原子根目录（惯例 `modules/<组合件>/atoms`），产物落
 /// `<out_root>/<name>/`。生成后当场回灌 `rr3_atom_gate`（字段契约 +
-/// slots 查册门 + 板无关断言）：`out_root` 须位于仓内以向上定位 `contracts/slots.toml`，
+/// slots 查册门 + 板无关断言）：`out_root` 须位于仓内以向上定位 `contracts/capability/slots.toml`，
 /// 校验不过即整体丢弃（staging→rename，不留半成品）。
 pub fn rr3_mkmod_gen_atom(
     name: &str,

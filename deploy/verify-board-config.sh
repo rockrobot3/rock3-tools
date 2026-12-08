@@ -103,8 +103,8 @@ rr3_profile_guard() {
 		printf '档位 %s 无 [platform].chip——平台册无从对上\n' "$rel" >&2
 		return 1
 	}
-	[ -f "$repo/contracts/platform/$chip.toml" ] || {
-		printf '平台册缺件：contracts/platform/%s.toml（档位 %s 的 chip）\n' "$chip" "$profile" >&2
+	[ -f "$repo/hardware/soc/$chip.toml" ] || {
+		printf '平台册缺件：hardware/soc/%s.toml（档位 %s 的 chip）\n' "$chip" "$profile" >&2
 		return 1
 	}
 	return 0
@@ -116,7 +116,7 @@ rr3_profile_guard() {
 # 的 legacy/多档模式不猜芯片，只比四册（平台册按 MISS 计会误报）。
 rr3_manifest_contracts() {
 	local repo="$1" profile="$2" b f chip="" rel
-	for b in topics slots roles devices; do
+	for b in messaging/topics capability/slots capability/roles capability/devices; do
 		[ -f "$repo/contracts/$b.toml" ] \
 			&& printf 'contracts/%s.toml|contracts/%s.toml|full\n' "$b" "$b"
 	done
@@ -125,8 +125,8 @@ rr3_manifest_contracts() {
 	[ -n "$rel" ] || return 0
 	chip="$(rr3_chip_of "$repo/$rel")"
 	[ -n "$chip" ] || return 0
-	f="$repo/contracts/platform/$chip.toml"
-	[ -f "$f" ] && printf 'contracts/platform/%s.toml|contracts/platform/%s.toml|full\n' "$chip" "$chip"
+	f="$repo/hardware/soc/$chip.toml"
+	[ -f "$f" ] && printf 'hardware/soc/%s.toml|hardware/soc/%s.toml|full\n' "$chip" "$chip"
 	return 0
 }
 

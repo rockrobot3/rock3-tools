@@ -3,7 +3,7 @@
 板上线/现场批的**取证工具**：全部从 Pi 的 PL011（`/dev/ttyAMA0`，1.5M 档）直连板，
 绕开宿主栈直接采线面与执行面证据。判据口径单点在 [`probe_common.py`](probe_common.py)
 （波特率解析、开口、收流、帧扫描与字节分类只此一处实现）；帧面常量只读
-[`envelope_gen.py`](envelope_gen.py)（由 `contracts/envelope.schema.json` 经
+[`envelope_gen.py`](envelope_gen.py)（由 `contracts/wire/envelope.schema.json` 经
 `rr3-codegen` 生成，探针侧零手抄）。
 
 ## 0 通用前置

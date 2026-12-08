@@ -12,7 +12,7 @@ use crate::console::Hex;
 
 // ---------------------------------------------------------------------------
 // 启动 dump：与宿主 ipct003_dump 七行逐字节同构（字段值、行名、顺序全同），
-// header 行与 contracts/golden/event-header-128.hex 直接可比。
+// header 行与 contracts/wire/golden/event-header-128.hex 直接可比。
 // ---------------------------------------------------------------------------
 
 /// dump 头（payload_len=96，与 golden 同一条头）

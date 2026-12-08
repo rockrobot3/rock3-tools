@@ -6,12 +6,12 @@ use std::time::{Duration, Instant};
 
 use super::*;
 
-/// 从 `start` 向上找仓根：判定标记是 `contracts/topics.toml` 存在——
+/// 从 `start` 向上找仓根：判定标记是 `contracts/messaging/topics.toml` 存在——
 /// 它是单一事实源（SC 层），比认 `Cargo.toml`（会撞上子 crate）或 `.git`（裸拷贝仓没有）可靠。
 pub fn rr3_find_repo_root(start: &Path) -> Option<PathBuf> {
     let mut dir = Some(start);
     while let Some(d) = dir {
-        if d.join("contracts/topics.toml").is_file() {
+        if d.join("contracts/messaging/topics.toml").is_file() {
             return Some(d.to_path_buf());
         }
         dir = d.parent();
@@ -64,7 +64,7 @@ pub fn rr3_repo_locate(a: &Rr3SimArgs) -> Result<PathBuf, String> {
             .ok()
             .and_then(|cwd| rr3_find_repo_root(&cwd))
             .ok_or(
-                "找不到仓根（缺 contracts/topics.toml）：请在仓内运行，或 --repo <路径>"
+                "找不到仓根（缺 contracts/messaging/topics.toml）：请在仓内运行，或 --repo <路径>"
                     .to_string(),
             ),
     }

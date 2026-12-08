@@ -97,7 +97,7 @@ else
   mkdir -p "$stage"
 fi
 tar -xzf "$BUNDLE" -C "$stage" --strip-components=1
-for f in bin/rrd bin/rr3-ctl bin/rr3-ota-ctl contracts/topics.toml; do
+for f in bin/rrd bin/rr3-ctl bin/rr3-ota-ctl contracts/messaging/topics.toml; do
   [ -f "$stage/$f" ] || die "解包后缺 ${f}（包内容与 A10 契约不符）"
 done
 
@@ -109,7 +109,7 @@ if [ -n "$profile" ] && [ -f "$profile" ]; then
 fi
 
 # 必需件预检（批311）：与解包后断言同源，但前移到停 rrd 之前——缺件不该换来停机。
-for f in bin/rrd bin/rr3-ctl bin/rr3-ota-ctl contracts/topics.toml contracts/slots.toml; do
+for f in bin/rrd bin/rr3-ctl bin/rr3-ota-ctl contracts/messaging/topics.toml contracts/capability/slots.toml; do
   grep -qx "$top/$f" <<<"$list" || die "包内缺 ${f}（A10 必需件，未停 rrd）"
 done
 if [ -n "$profile" ]; then

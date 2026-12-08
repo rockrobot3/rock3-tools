@@ -144,8 +144,8 @@ rr3_br_modules() {
 rr3_br_install() {
   local p
   for p in /usr/lib/rockrobot3/profiles/variants/distro.toml \
-    /usr/lib/rockrobot3/contracts/topics.toml \
-    /usr/lib/rockrobot3/contracts/platform/rk3566.toml \
+    /usr/lib/rockrobot3/contracts/messaging/topics.toml \
+    /usr/lib/rockrobot3/hardware/soc/rk3566.toml \
     /usr/lib/rockrobot3/hardware/machines/distro.toml; do
     rr3_br_need rr_a.ext4 "$p" "装配缺安装位"
   done

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! 探针帧布局常量生成：真值点 `contracts/envelope.schema.json` 的
+//! 探针帧布局常量生成：真值点 `contracts/wire/envelope.schema.json` 的
 //! `properties.header.properties.fields.x-offset-table`，生成物
 //! `tools/probes/pi-periph-probe/envelope_gen.py`。
 //!
@@ -15,7 +15,7 @@ use serde_json::Value;
 
 /// 生成物路径（仓根相对）。
 pub(crate) const OUT: &str = "tools/probes/pi-periph-probe/envelope_gen.py";
-const SRC: &str = "contracts/envelope.schema.json";
+const SRC: &str = "contracts/wire/envelope.schema.json";
 
 /// 偏移表一行；`value`/`wire` 只有 magic 行携带（用于小端自证）。
 struct Row {

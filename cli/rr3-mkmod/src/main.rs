@@ -46,7 +46,7 @@ fn run_module(name: &str, out: Option<&str>, argc: usize) {
     let out_root = rr3_out_root(out.unwrap_or("modules"), "输出");
     let files = rr3_gen(rr3_mkmod::rr3_mkmod_generate(name, &out_root));
     print_files("模块骨架", &files);
-    println!("\n下一步：在 contracts/topics.toml 登记主题（见模块 README）");
+    println!("\n下一步：在 contracts/messaging/topics.toml 登记主题（见模块 README）");
 }
 
 /// 输出根目录：建目录失败即点名退 1（`kind` 区分"输出/原子"两口径文案）。

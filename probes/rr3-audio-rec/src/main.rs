@@ -56,7 +56,7 @@ pub(crate) const RR3_PERIPH_TASK: u64 = 2;
 /// 采样率兜底（Hz）：只在流内**未声明** `rate` 时用（板面 `mic::MIC_SR_HZ` 缺省）。
 /// 声明的值才是真值——硬编码会让板面换采样档后宿主静默写错 wav 头。
 pub(crate) const NOMINAL_RATE_FALLBACK_HZ: u32 = 16000;
-/// 音频 PCM 上行主题（在册 stream L1：contracts/topics.toml）。
+/// 音频 PCM 上行主题（在册 stream L1：contracts/messaging/topics.toml）。
 pub(crate) const RR3_AUDIO_TOPIC: &str = "rr3-sense/audio/pcm";
 /// 停滞死线（看门狗）：**武装后的收流期**内无新分片字节即判停滞。分片节拍
 /// 128ms/片，10s ≈ 78 片空窗——正常流不可达；重连握手重试期（≈90s 骑行窗）

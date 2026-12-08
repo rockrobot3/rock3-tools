@@ -33,7 +33,7 @@ gd_den_export() {
       line = $0
       while (match(line, /"[^"]+"/)) { print substr(line, RSTART+1, RLENGTH-2); line = substr(line, RSTART+RLENGTH) }
     }
-  ' contracts/roles.toml | sed 's/^/role\//' | sort -u > "$gd_role"
+  ' contracts/capability/roles.toml | sed 's/^/role\//' | sort -u > "$gd_role"
   awk '/const RR3_DOMAIN_KEYS/{f=1} f{print} f && /\];/{exit}' $prof_src \
     | grep -oE '"[^"]+"' | tr -d '"' | sed 's/^/domain\//' | sort -u > "$gd_dom"
   gd_dom_decl="$(grep -h -m1 -oE 'RR3_DOMAIN_KEYS: \[&str; [0-9]+\]' $prof_src | grep -oE '[0-9]+\]' | tr -d ']')"

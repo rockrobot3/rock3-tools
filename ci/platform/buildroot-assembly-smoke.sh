@@ -111,8 +111,8 @@ for rel in profiles contracts hardware; do
 done
 [ -f "$TARGET/usr/lib/rockrobot3/profiles/variants/distro.toml" ] &&
 	ok "distro.toml 装机（S99rrd --profile 机型档）" || bad "distro.toml 缺席"
-[ -f "$TARGET/usr/lib/rockrobot3/contracts/platform/rk3566.toml" ] &&
-	ok "platform/rk3566.toml 装机（distro.toml chip 外键装载前件）" || bad "platform/rk3566.toml 缺席"
+[ -f "$TARGET/usr/lib/rockrobot3/hardware/soc/rk3566.toml" ] &&
+	ok "hardware/soc/rk3566.toml 装机（distro.toml chip 外键装载前件）" || bad "hardware/soc/rk3566.toml 缺席"
 [ -f "$TARGET/usr/lib/rockrobot3/hardware/machines/distro.toml" ] &&
 	ok "hardware/machines/distro.toml 装机（接线档装载推导同布局）" || bad "hardware/machines/distro.toml 缺席"
 

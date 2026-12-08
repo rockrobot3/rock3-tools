@@ -42,19 +42,19 @@ fn assert_truth(root: &std::path::Path) {
         DISTRO_PROFILE
     );
     assert_eq!(
-        fs::read_to_string(root.join("contracts/slots.toml")).unwrap(),
+        fs::read_to_string(root.join("contracts/capability/slots.toml")).unwrap(),
         "# slots\n"
     );
     assert_eq!(
-        fs::read_to_string(root.join("contracts/roles.toml")).unwrap(),
+        fs::read_to_string(root.join("contracts/capability/roles.toml")).unwrap(),
         "# roles\n"
     );
     assert_eq!(
-        fs::read_to_string(root.join("contracts/devices.toml")).unwrap(),
+        fs::read_to_string(root.join("contracts/capability/devices.toml")).unwrap(),
         "# devices\n"
     );
     assert_eq!(
-        fs::read_to_string(root.join("contracts/platform/rk3566.toml")).unwrap(),
+        fs::read_to_string(root.join("hardware/soc/rk3566.toml")).unwrap(),
         "# platform rk3566\n",
         "平台事实表按装配单 [platform].chip 选册随包（基-25）"
     );
@@ -387,7 +387,7 @@ fn install_tree_lands_modules() {
     assert!(root.join("modules/rr3-act/config.toml").is_file());
     assert!(root.join("modules/rr3-brain/rr3-brain").is_file());
     assert!(root.join("profiles/variants/distro.toml").is_file());
-    assert!(root.join("contracts/topics.toml").is_file());
+    assert!(root.join("contracts/messaging/topics.toml").is_file());
     assert!(root.join("hardware/machines/distro.toml").is_file());
     assert!(!target.join("DEBIAN").exists());
     assert!(!target.join("usr/lib/systemd").exists());

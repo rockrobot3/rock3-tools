@@ -7,7 +7,7 @@
 
 use std::path::PathBuf;
 
-/// 演练里两个真模块的身份（名字必须真实存在于 contracts/topics.toml 的 owner 集）。
+/// 演练里两个真模块的身份（名字必须真实存在于 contracts/messaging/topics.toml 的 owner 集）。
 /// brain/chain 演练里 A=sense（发布 pcm/vad_start，前缀归属按名字首段判）、B=interact。
 pub const RR3_SIM_MODULE_A: &str = "rr3-sense";
 pub const RR3_SIM_MODULE_B: &str = "rr3-interact";
@@ -31,7 +31,7 @@ pub const RR3_SIM_PANEL_ADDR: &str = "127.0.0.1:18080";
 pub struct Rr3SimArgs {
     /// 套接字路径（缺省：临时目录下按进程号起名）
     pub socket: Option<PathBuf>,
-    /// 仓根（缺省：从当前目录向上找 `contracts/topics.toml`）
+    /// 仓根（缺省：从当前目录向上找 `contracts/messaging/topics.toml`）
     pub repo: Option<PathBuf>,
     /// 收尾不杀 rrd（保留现场人工排查）
     pub keep: bool,

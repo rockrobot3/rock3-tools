@@ -3,7 +3,7 @@
 //!
 //! 职责一，xtensa 运行期 dump（第二重证据）：启动时经 UART0 控制台打印与宿主
 //! `ipct003_dump` 逐字节同构的七行（header + 五种 payload 类型整帧 + version），宿主抓取
-//! 后与 `contracts/golden/event-header-128.hex` 对拍——真机运行期编码的物理复核。
+//! 后与 `contracts/wire/golden/event-header-128.hex` 对拍——真机运行期编码的物理复核。
 //!
 //! 职责二，板级 echo：UART2（GPIO16/17，115200）收帧回发——合法帧（128B 头 + payload）
 //! 整帧原样回发；坏 magic / reserved 非零 / 超长 payload / 半帧静默拒收并打日志，注入后

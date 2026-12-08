@@ -6,7 +6,7 @@
 # 塞进门禁等于让无容器环境的机器永远红。登记与步序见 docs/process/conventions.md §2。
 #
 # 做五件事：
-#   1. 宿主跑 `ipct003_dump`，header 行对 `contracts/golden/event-header-128.hex`；
+#   1. 宿主跑 `ipct003_dump`，header 行对 `contracts/wire/golden/event-header-128.hex`；
 #   2. 已装 `aarch64-unknown-linux-gnu` 目标则交叉 `cargo check`——header.rs 的编译期
 #      const 断言随之在 aarch64 目标上求值（不需要链接器）；
 #   3. 已装 `riscv64gc-unknown-linux-gnu` 目标则同样交叉 `cargo check`——RISC-V 的
@@ -37,7 +37,7 @@ cd "$root" || exit 1
 . "$root/tools/ci/lib/cargo-net.sh"
 
 manifest=base/runtime/Cargo.toml
-golden=contracts/golden/event-header-128.hex
+golden=contracts/wire/golden/event-header-128.hex
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 fail=0
@@ -53,7 +53,7 @@ fi
 sed -n 's/^header //p' "$tmp/host.txt" > "$tmp/host.header"
 printf '%s\n' "$(cat "$golden")" > "$tmp/golden.header"
 if diff -q "$tmp/golden.header" "$tmp/host.header" > /dev/null; then
-  echo "PASS  宿主 header 行 == contracts/golden/event-header-128.hex"
+  echo "PASS  宿主 header 行 == contracts/wire/golden/event-header-128.hex"
 else
   echo "FAIL  宿主 header 行与 golden 向量不一致"
   diff "$tmp/golden.header" "$tmp/host.header"

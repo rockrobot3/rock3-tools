@@ -177,7 +177,7 @@ fn readme(id: &str) -> String {
 
 ## 下一步
 
-1. 在 `contracts/topics.toml` 登记本模块的主题与 owner（改契约要走 review）
+1. 在 `contracts/messaging/topics.toml` 登记本模块的主题与 owner（改契约要走 review）
 2. 打开 `Cargo.toml` 里的 `rr-ipc`/`rr-bus` 依赖注释，接入 UDS（M2）
 3. 反射环（若有）留在本进程内，永不进总线（ADR-0007 裁定 1）
 "#
@@ -293,14 +293,15 @@ mod tests {
     use super::*;
 
     /// 临时根：落在系统临时目录（源码区严禁任何构建/集成产物）；把仓内
-    /// `contracts/slots.toml` 复制到 `<tmp>/contracts/`，让回灌门沿祖先目录
+    /// `contracts/capability/slots.toml` 复制到 `<tmp>/contracts/`，让回灌门沿祖先目录
     /// 定位契约的既有语义在临时树上同样成立。tag + pid 隔离并行用例。
     fn scratch_root(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("rr3-mkmod-{}-{tag}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("contracts")).unwrap();
-        let slots = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../contracts/slots.toml");
-        std::fs::copy(&slots, dir.join("contracts/slots.toml")).unwrap();
+        std::fs::create_dir_all(dir.join("contracts/capability")).unwrap();
+        let slots = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../contracts/capability/slots.toml");
+        std::fs::copy(&slots, dir.join("contracts/capability/slots.toml")).unwrap();
         dir
     }
 

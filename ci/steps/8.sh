@@ -136,8 +136,8 @@ parity_gate() {
 # 否则会先被 lang 门（而非对拍计数）拦下——自证要证明的是"对拍计数拦得住空件"。
 c10_fixture_tree() {
   local c10_dir="$1"
-  mkdir -p "$c10_dir/contracts" "$c10_dir/modules/rr3-stub/atoms/stub" "$c10_dir/modules/rr3-stub/src"
-  cat > "$c10_dir/contracts/slots.toml" <<'EOF'
+  mkdir -p "$c10_dir/contracts/capability" "$c10_dir/modules/rr3-stub/atoms/stub" "$c10_dir/modules/rr3-stub/src"
+  cat > "$c10_dir/contracts/capability/slots.toml" <<'EOF'
 schema_version = 2
 [[slot]]
 name = "stub.slot"
@@ -192,7 +192,7 @@ c10_selftest() {
   c10_dir="$(mktemp -d)" || { echo "ERROR: mktemp 失败。" >&2; exit 1; }
   c10_fixture_tree "$c10_dir"
   c10_fixture_mech "$c10_dir"
-  c10_out="$(parity_gate "$c10_dir/contracts/slots.toml" "$c10_dir/modules" 2>&1)" && c10_rc=0 || c10_rc=$?
+  c10_out="$(parity_gate "$c10_dir/contracts/capability/slots.toml" "$c10_dir/modules" 2>&1)" && c10_rc=0 || c10_rc=$?
   if [ "$c10_rc" -eq 0 ] || ! printf '%s' "$c10_out" | grep -q 'normal 格两腿不齐'; then
     printf 'FAIL  ⑧-a C10 反例自证: stub 件（恒输出0+只有腿一）未被**对拍计数**拦下（rc=%s）——门对空件发奖即门禁失效\n' "$c10_rc"
     printf '%s\n' "$c10_out"
@@ -243,7 +243,7 @@ injection_gate() {
 rr3_step_8() {
   gate_fail=0
   c10_selftest
-  parity_gate contracts/slots.toml modules || gate_fail=1
+  parity_gate contracts/capability/slots.toml modules || gate_fail=1
   closure_gate
   if [ "$gate_fail" -ne 0 ]; then
     fail=1

@@ -44,7 +44,7 @@ rr3_smoke_file() {
 	local img="$1" out rc=0 brief
 	if ! docker run --rm --entrypoint sh "$img" -c '
 			test -x /usr/bin/rrd || { echo "缺 /usr/bin/rrd"; exit 1; }
-			test -f /usr/lib/rockrobot3/contracts/topics.toml || { echo "缺 contracts/topics.toml"; exit 1; }
+			test -f /usr/lib/rockrobot3/contracts/messaging/topics.toml || { echo "缺 contracts/messaging/topics.toml"; exit 1; }
 			test -f /usr/lib/rockrobot3/profiles/variants/distro.toml || { echo "缺 profiles/variants/distro.toml"; exit 1; }
 		'; then
 		echo "::error title=image-smoke::装机树缺件（镜像内的运行面不完整）"

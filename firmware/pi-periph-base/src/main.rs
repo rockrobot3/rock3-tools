@@ -30,7 +30,7 @@ mod ports;
 #[allow(dead_code)] // 同上：servo 原子件 pi 侧只消费 Axis/换算子集
 #[path = "../../esp32-periph-base/atoms/servo/mech.rs"]
 mod servo;
-// 生成的主题常量表（真值点 contracts/topics.toml）：整表随生成物入库，
+// 生成的主题常量表（真值点 contracts/messaging/topics.toml）：整表随生成物入库，
 // 本板只取用其中若干主题，未用常量不构成死码。
 #[allow(dead_code)] // 同上：主题常量表整表随生成物入库，pi 只取用到的几项
 #[path = "../../esp32-periph-base/src/topics_gen.rs"]

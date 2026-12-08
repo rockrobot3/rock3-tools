@@ -11,7 +11,7 @@
 
 生成器是规约的**执行器**，不是模板拷贝：命名规则（`^rr3-[a-z]+$`，词干只许小写字母）、
 五件结构、主题前缀必须等于 `manifest.name` 都在代码里强制。写错名字直接拒绝，
-已存在目录拒绝覆盖。产出后仍需人工把主题 append 进 `contracts/topics.toml`
+已存在目录拒绝覆盖。产出后仍需人工把主题 append 进 `contracts/messaging/topics.toml`
 （契约只增不改，改契约 = 走 review），否则运行时引用会被契约测试拒绝。
 
 自检：`rr3_mkmod_generate` 落盘后立即调用 `rr-registry` 的

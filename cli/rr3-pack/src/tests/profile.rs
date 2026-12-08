@@ -18,11 +18,7 @@ fn seed_named_profile(repo: &std::path::Path) {
     )
     .unwrap();
     // chip 选册的平台事实表随 --profile 机型（基-25 清单成员）
-    fs::write(
-        repo.join("contracts/platform/esp32.toml"),
-        "# platform esp32\n",
-    )
-    .unwrap();
+    fs::write(repo.join("hardware/soc/esp32.toml"), "# platform esp32\n").unwrap();
     // 机型接线档随 --profile 同名落位（基-25 清单成员）
     fs::create_dir_all(repo.join("hardware/machines")).unwrap();
     fs::write(
@@ -53,7 +49,7 @@ fn check_named_stage(stage: &std::path::Path) {
         "指定机型装配单零改写落位"
     );
     assert_eq!(
-        fs::read_to_string(stage.join("usr/lib/rockrobot3/contracts/platform/esp32.toml")).unwrap(),
+        fs::read_to_string(stage.join("usr/lib/rockrobot3/hardware/soc/esp32.toml")).unwrap(),
         "# platform esp32\n",
         "平台事实表按机型 chip 选册随包（基-25）"
     );
@@ -120,11 +116,11 @@ fn profile_flag_absent() {
 #[test]
 fn stage_refuses_miss() {
     let (payload, repo) = fixture();
-    fs::remove_file(repo.join("contracts/platform/rk3566.toml")).unwrap();
+    fs::remove_file(repo.join("hardware/soc/rk3566.toml")).unwrap();
     let (cfg, _) = cfg_of(&payload, &repo);
     let e = rr3_stage(&cfg).unwrap_err();
     assert!(e.contains("真值集缺册"), "{e}");
-    assert!(e.contains("contracts/platform/rk3566.toml"), "{e}");
+    assert!(e.contains("hardware/soc/rk3566.toml"), "{e}");
 }
 
 /// 基-25 打包预验判据（与装载同判据单点）：装配单坏形 → 拒出包，出包时红早于

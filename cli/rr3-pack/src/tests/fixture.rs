@@ -57,18 +57,20 @@ pub(super) fn fixture() -> (PathBuf, PathBuf) {
     }
     fs::create_dir_all(repo.join("profiles/variants")).unwrap();
     fs::write(repo.join("profiles/variants/distro.toml"), DISTRO_PROFILE).unwrap();
-    fs::write(repo.join("contracts/topics.toml"), "# topics\n").unwrap();
-    fs::write(repo.join("contracts/slots.toml"), "# slots\n").unwrap();
+    fs::create_dir_all(repo.join("contracts/messaging")).unwrap();
+    fs::create_dir_all(repo.join("contracts/capability")).unwrap();
+    fs::write(repo.join("contracts/messaging/topics.toml"), "# topics\n").unwrap();
+    fs::write(repo.join("contracts/capability/slots.toml"), "# slots\n").unwrap();
     // boot 真值集（基-25 清单 files 成员）：roles/devices 契约 + 平台事实表
     //（按装配单 [platform].chip 选册）+ 机型接线档
-    fs::write(repo.join("contracts/roles.toml"), "# roles\n").unwrap();
-    fs::write(repo.join("contracts/devices.toml"), "# devices\n").unwrap();
-    fs::create_dir_all(repo.join("contracts/platform")).unwrap();
+    fs::write(repo.join("contracts/capability/roles.toml"), "# roles\n").unwrap();
     fs::write(
-        repo.join("contracts/platform/rk3566.toml"),
-        "# platform rk3566\n",
+        repo.join("contracts/capability/devices.toml"),
+        "# devices\n",
     )
     .unwrap();
+    fs::create_dir_all(repo.join("hardware/soc")).unwrap();
+    fs::write(repo.join("hardware/soc/rk3566.toml"), "# platform rk3566\n").unwrap();
     fs::create_dir_all(repo.join("hardware/machines")).unwrap();
     fs::write(repo.join("hardware/machines/distro.toml"), "# wiring\n").unwrap();
     (payload, repo)

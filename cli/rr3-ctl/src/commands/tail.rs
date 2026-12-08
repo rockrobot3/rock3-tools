@@ -8,7 +8,7 @@
 //!
 //! 身份固定为 `rr3-tail`（`^rr3-[a-z]+$` 不含数字，同机同一时刻只允许一个 tail；重复注册
 //! 由 rrd 回 Busy 并点名）。订阅面声明 `events.subscribes = [topic]`，topic 必须已在
-//! `contracts/topics.toml` 登记——拼错在注册门被拒，不会静默看不到事件。
+//! `contracts/messaging/topics.toml` 登记——拼错在注册门被拒，不会静默看不到事件。
 //! 输出形状（stdout，一行一条）：`{"ts_ms":<转发时刻>,"src_task":<发布者>,"body":{...}}`。
 //! body 是线上原样事件体（含 `topic`），`jq '.body.doa.deg'` 即取 DoA 标定读数；诊断与
 //! 退出摘要走 stderr，stdout 保持可管道。
