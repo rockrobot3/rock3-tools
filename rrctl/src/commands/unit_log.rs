@@ -38,20 +38,40 @@ fn rr3_unit_name_ok(name: &str) -> bool {
         .is_some_and(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_lowercase()))
 }
 
-/// 读文件尾部 50 行：一次读入后按行切片（per-unit 文件有轮转上界，量级 MB）。
+/// 日志尾块上界（64 KiB，批828）：只取最近 50 行，读取量不由文件体量决定
+/// （50 行 × 常见行长 ~80B 远小于此）；起点不在文件头时首行可能截断，丢弃。
+const RR3_LOG_TAIL_MAX: u64 = 64 * 1024;
+
+/// 读文件尾部 50 行：先定位尾块再读，不整读（per-unit 文件可跨重启存活）。
 fn rr3_tail_file(path: &std::path::Path) -> Result<String, String> {
-    let text = std::fs::read_to_string(path).map_err(|e| {
-        format!(
-            "读 {} 失败: {e}（模块未起过 / --bus-path 指向的实例不对）",
-            path.display()
-        )
-    })?;
-    let all: Vec<&str> = text.lines().collect();
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(path).map_err(|e| rr3_tail_err(path, &e))?;
+    let len = f.metadata().map_err(|e| rr3_tail_err(path, &e))?.len();
+    let start = len.saturating_sub(RR3_LOG_TAIL_MAX);
+    f.seek(SeekFrom::Start(start))
+        .map_err(|e| rr3_tail_err(path, &e))?;
+    let mut bytes = Vec::new();
+    f.take(RR3_LOG_TAIL_MAX)
+        .read_to_end(&mut bytes)
+        .map_err(|e| rr3_tail_err(path, &e))?;
+    let text = String::from_utf8_lossy(&bytes);
+    let mut all: Vec<&str> = text.lines().collect();
+    if start > 0 && !all.is_empty() {
+        all.remove(0);
+    }
     let tail = all[all.len().saturating_sub(50)..].join("\n");
     if tail.is_empty() {
         return Ok(format!("（{} 无内容）", path.display()));
     }
     Ok(tail)
+}
+
+/// 尾读失败文案（模块未起过 / 路径指错两类嫌疑一并点名）。
+fn rr3_tail_err(path: &std::path::Path, e: &std::io::Error) -> String {
+    format!(
+        "读 {} 失败: {e}（模块未起过 / --bus-path 指向的实例不对）",
+        path.display()
+    )
 }
 
 #[cfg(test)]
@@ -117,6 +137,26 @@ mod tests {
         std::fs::write(&path, "a\nb\nc\nd\ne\n").unwrap();
         assert_eq!(rr3_tail_file(&path).unwrap(), "a\nb\nc\nd\ne");
         assert!(rr3_tail_file(&dir.join("rr3-absent.log")).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 尾块带上界（批828）：超 64 KiB 的文件只读尾块，首行残行丢弃，末 50 行完整
+    #[test]
+    fn tail_block_capped() {
+        let dir = std::env::temp_dir().join(format!("rr3-ctl-biglog-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("big.log");
+        let mut text = "x".repeat((RR3_LOG_TAIL_MAX + 10) as usize);
+        text.push('\n');
+        for i in 0..60 {
+            text.push_str(&format!("line{i}\n"));
+        }
+        std::fs::write(&path, &text).unwrap();
+        let got = rr3_tail_file(&path).unwrap();
+        let lines: Vec<&str> = got.lines().collect();
+        assert_eq!(lines.len(), 50, "只留末 50 行");
+        assert_eq!(lines[0], "line10", "最旧 10 行被截掉");
+        assert_eq!(lines[49], "line59");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
