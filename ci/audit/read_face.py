@@ -3,10 +3,11 @@
 """生产面整读点门（批823，check.sh ⑨-aa）：运行时/模块面禁止无上界整读文本。
 
 判据：`base/runtime/**/src/**` 与 `modules/**/src/**` 的生产面
-（`fs::read_to_string(` 零命中。测试面按度量门同口径裁除（`tests/` 目录、
-`tests.rs`、`test_*.rs`、`testdata/` 与 `#[cfg(test)]` 块）——夹具读文件不是
-产品面。为什么只钉这个 API：`File::open` + `take(n)` 是带帽读（正路），
-`read_to_string` 的读取量由文件体量决定，一旦落到守护/模块线程就是内存峰值面。
+`fs::read_to_string(` 与 `fs::read(` 零命中。测试面按度量门同口径裁除
+（`tests/` 目录、`tests.rs`、`test_*.rs`、`testdata/` 与 `#[cfg(test)]` 块）
+——夹具读文件不是产品面。为什么钉这两个 API：`File::open` + `take(n)` 是
+带帽读（正路），而 `read_to_string`/`read` 的读取量由文件体量决定，一旦落到
+守护/模块线程就是内存峰值面（批824 扩到整文件字节读）。
 注释与字符串先剥（`metrics_scan.strip_code`），文案里提到 API 不算命中。
 
 用法：read_face.py [--self-test]
@@ -19,7 +20,9 @@ import sys
 
 from metrics_scan import production_part, strip_code
 
-CALL = re.compile(r"\b(?:std::)?fs::read_to_string\s*\(")
+CALL = re.compile(
+    r"\b(?:std::)?fs::read_to_string\s*\(|\b(?:std::)?fs::read\s*\("
+)
 TEST_ONLY = ("test_support.rs", "test_fixtures.rs")
 
 
@@ -73,11 +76,16 @@ def scan_root(root):
 
 
 def self_test():
-    """自检三例：生产命中必红；cfg(test) 块与注释不误报。"""
+    """自检四例：两种整读 API 命中必红；cfg(test) 块与注释不误报。"""
     cases = [
         (
             "生产面命中",
             'fn f(p: &std::path::Path) { let _ = std::fs::read_to_string(p); }',
+            1,
+        ),
+        (
+            "整文件字节读命中",
+            "fn f(p: &std::path::Path) -> std::io::Result<Vec<u8>> { std::fs::read(p) }",
             1,
         ),
         (
@@ -115,7 +123,9 @@ def main():
                 file=sys.stderr,
             )
         return 1
-    print(f"PASS  ⑨-aa 生产面整读点 0（{total} 份生产源，fs::read_to_string 零命中）")
+    print(
+        f"PASS  ⑨-aa 生产面整读点 0（{total} 份生产源，read_to_string/read 零命中）"
+    )
     return 0
 
 
