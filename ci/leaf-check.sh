@@ -110,14 +110,16 @@ else
 fi
 
 if git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  # 两个检测器与 ⑬ 步骤体持有被禁模式串本身（自检夹具/判据），与伞仓 ⑬ 同口径排除。
+  # 两个检测器、⑬ 步骤体与本门禁自身持有被禁模式串（自检夹具/判据），
+  # 与伞仓 ⑬ 排除 self 同口径。
   if git -C "$root" grep -IE -n \
       -e '/Users/[A-Za-z0-9._-]+/' \
       -e 'trae_projects' \
       -e 'C:\\\\Users\\\\' \
       -- . ':(exclude)ci/audit/commit_msg_audit.py' \
           ':(exclude)ci/audit/path_scan.py' \
-          ':(exclude)ci/steps/13.sh' >/dev/null 2>&1; then
+          ':(exclude)ci/steps/13.sh' \
+          ':(exclude)ci/leaf-check.sh' >/dev/null 2>&1; then
     echo "FAIL  tools 仓追踪面含本机绝对路径"
     fail=1
   else
