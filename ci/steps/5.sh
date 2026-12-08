@@ -86,7 +86,7 @@ docs_scatter() {
 
 # 敞口表 ↔ 分类视图对表（批697）：同一事实的两处手写已漂过两次（status.md 自述
 # 批576/批580）。表加机读状态列后，视图名单必须与它逐号相等；双向差集都点名。
-# 夹具仓没有 docs/status.md 即跳过——自检不为此再造一份真值。
+# 夹具仓没有 docs/docs-rock/status.md 即跳过——自检不为此再造一份真值。
 docs_status_view() {
   local py
   py="$(cd "$(dirname "${BASH_SOURCE[0]}")/../audit" 2>/dev/null && pwd)/status_view.py"
@@ -94,8 +94,8 @@ docs_status_view() {
     printf 'FAIL  ⑤ 敞口表对表脚本缺位（%s，门禁失效，不放行）\n' "$py"
     return 1
   fi
-  [ -f docs/status.md ] || return 0
-  python3 "$py" docs/status.md
+  [ -f docs/docs-rock/status.md ] || return 0
+  python3 "$py" docs/docs-rock/status.md
 }
 
 check_docs() {
@@ -180,7 +180,7 @@ docs_selftest_core() {
   [ "$ok" -eq 1 ]
 }
 
-# 豁免三例：docs/status.md / base/os 板卡笔记 / 仓根 README_zh.md 必须放行。
+# 豁免三例：docs/docs-rock/status.md / base/os 板卡笔记 / 仓根 README_zh.md 必须放行。
 # ⑤-s 的机读最小夹具：敞口表一行 + 视图名单。夹具必须与真文件同形——⑤-s 是
 # fail-closed 的（视图段缺即红），"随便写一行 status.md"不再能当豁免样本用。
 rr3_dstat_fixture() { # <目标文件> <视图名单行（反引号内编号）>
@@ -196,12 +196,14 @@ rr3_dstat_fixture() { # <目标文件> <视图名单行（反引号内编号）>
 docs_selftest_exempt() {
   local root="$1" td="$2" ok=1
   rr3_docs_case "$td" dstat >/dev/null \
-    && rr3_dstat_fixture "$td/dstat/docs/status.md" '`#1`' \
+    && mkdir -p "$td/dstat/docs/docs-rock" \
+    && rr3_dstat_fixture "$td/dstat/docs/docs-rock/status.md" '`#1`' \
     && ( cd "$td/dstat" && git add -A ) \
-    && rr3_docs_expect "$root" "$td/dstat" 0 "" "docs/status.md 豁免通过" || ok=0
+    && rr3_docs_expect "$root" "$td/dstat" 0 "" "docs/docs-rock/status.md 豁免通过" || ok=0
   # ⑤-s 负例（批697）：视图多列一个编号即红——判据不是装饰，夹具与真文件同形。
   rr3_docs_case "$td" dstat-bad >/dev/null \
-    && rr3_dstat_fixture "$td/dstat-bad/docs/status.md" '`#1`/`#2`' \
+    && mkdir -p "$td/dstat-bad/docs/docs-rock" \
+    && rr3_dstat_fixture "$td/dstat-bad/docs/docs-rock/status.md" '`#1`/`#2`' \
     && ( cd "$td/dstat-bad" && git add -A ) \
     && rr3_docs_expect "$root" "$td/dstat-bad" 1 "敞口表与分类视图不一致" \
       "status.md 视图漂移即红" || ok=0

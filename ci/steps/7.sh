@@ -212,7 +212,7 @@ rr3_7e_names() {
 #     任一行读不到即门禁失效红，缺名逐条点名。
 rr3_7e_docs() {
   local conv_row ci_row n
-  conv_row="$(grep -m1 -E '^\| ⑦ \|' docs/process/conventions.md || true)"
+  conv_row="$(grep -m1 -E '^\| ⑦ \|' docs/docs-rock/process/conventions.md || true)"
   ci_row="$(grep -m1 -E '^\| ⑦ \|' tools/ci/README.md || true)"
   if [ -z "$conv_row" ] || [ -z "$ci_row" ]; then
     printf 'FAIL  ⑦-e 自指判等: 文档 ⑦ 行读不到（conventions=%s README=%s；门禁失效，不放行）\n' \

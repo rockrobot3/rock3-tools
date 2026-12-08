@@ -1,10 +1,10 @@
 # tools/cli/rr3-ctl —— `rr3-ctl` 总线侧运维 CLI
 
-八个**查询/控制**子命令经 UDS **真连 rrd 的事务面**（F3 / [ADR-0010](../../../docs/process/adr/ADR-0010-控制通道与查询面.md)；
+八个**查询/控制**子命令经 UDS **真连 rrd 的事务面**（F3 / [ADR-0010](../../../docs/docs-rock/process/adr/ADR-0010-控制通道与查询面.md)；
 0.0.4 补 `counters`/`reboot`，续轮十五补 `wiring`/`contracts`——只读渲染；
 CLI 与 ctl 白名单逐一同名对齐，`domain.set` 写口按安全链评审单列）：
 查在册模块、看健康状态、取日志、读运维计数、读装配快照与契约审计；OTA 恒拒随 M6
-（[ADR-0007](../../../docs/process/adr/ADR-0007-控制面分层与模块级升级.md) 决策二的
+（[ADR-0007](../../../docs/docs-rock/process/adr/ADR-0007-控制面分层与模块级升级.md) 决策二的
 模块级更新轨道）；reboot 由 rrd 执行面双重门把守（cfg(linux) 且 env
 `RR3_REBOOT_OK=1`，缺省恒拒），**CLI 不加本地门**——rrd 的双重门是唯一真值点。
 第九个子命令 `tail` 语义不同：注册为在册观察者，持续收 Event（见下）。

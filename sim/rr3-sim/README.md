@@ -1,6 +1,6 @@
 # tools/sim/rr3-sim —— `rr3-sim` x86 全链路联调入口
 
-规划（[`architecture.md`](../../../docs/architecture/architecture.md) §3 与 §5 的 `sim` 后端）：
+规划（[`architecture.md`](../../../docs/docs-rock/architecture/architecture.md) §3 与 §5 的 `sim` 后端）：
 mock HAL 设备源 + 假模块，让整条链路在没有 RK3566 板子的机器上跑起来。
 F4 起本入口是**脚本化全链路演练**：全部真进程、真套接字、真契约，一条命令走完——
 
@@ -57,4 +57,4 @@ sim 设备源（`devices.rs`，`rr-hal` 的 sim 后端消费方）保留：报�
 单测（参数解析 / 仓根搜索 / manifest 文本 / status 表解析 / 注入式轮询）全部平台无关，
 与编排（Unix-only）分居 `drill.rs` / `main.rs`；测试
 `cargo test --manifest-path tools/sim/rr3-sim/Cargo.toml`，编译由 check.sh 第 ④ 步覆盖。
-本文件不记进度，欠账见 [`docs/status.md`](../../../docs/status.md)。
+本文件不记进度，欠账见 [`docs/status.md`](../../../docs/docs-rock/status.md)。

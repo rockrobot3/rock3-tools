@@ -1,6 +1,6 @@
 # RR3 板侧固件烧录（发布制品）
 
-**部署态口径（2026-11-25 批47 裁定，见 [decisions §2](../../docs/process/decisions.md)）**：
+**部署态口径（2026-11-25 批47 裁定，见 [decisions §2](../../docs/docs-rock/process/decisions.md)）**：
 MCU 的交付形态 = 只烧基本功能档（classic `safe`），全链档只作验证选项；
 MCU 无 A/B 分区，升级一律线下重烧。每个芯片平台独立部署，没有主/副板。
 
@@ -11,7 +11,7 @@ MCU 无 A/B 分区，升级一律线下重烧。每个芯片平台独立部署�
 ## 平台 × 入口 × 判据（到货即执行）
 
 每个芯片平台独立部署，没有主/副板；下表只登记**脚本入口与判据**，实板做到了哪一步的
-唯一落点是 [`docs/status.md`](../../docs/status.md)（敞口 6/10/11）。"实板状态"列里
+唯一落点是 [`docs/status.md`](../../docs/docs-rock/status.md)（敞口 6/10/11）。"实板状态"列里
 "结构就绪"= 脚本与文档可在仓内复跑，**未在实板执行过**。
 
 | 平台 | 承载档 | 制品 | 入口 | 验收判据 |
@@ -38,11 +38,11 @@ MCU 无 A/B 分区，升级一律线下重烧。每个芯片平台独立部署�
 ## 两条烧录链的现状（0.0.8 发布点，2026-11-27 批70 对表）
 
 只登记**做到哪一步**与**命令从哪来**；实况的唯一落点仍是
-[`docs/status.md`](../../docs/status.md)（敞口 6/10/11），本节不复述进度。
+[`docs/status.md`](../../docs/docs-rock/status.md)（敞口 6/10/11），本节不复述进度。
 
 | 链 | 已跑（可回查的证据） | 待实板 | 命令来源 |
 |---|---|---|---|
-| ESP32 基本功能档（classic `safe`） | 烧录链本身跑过：S3 首烧（`espflash flash`，[三平台验证计划 §6.6](../../docs/process/dev/0.0.8/0.0.8版本通用底座三平台验证计划.md)）；classic 真板复烧后 60s 零复位（[证据 0014](../../docs/evidence/实测/0014.md)）；S3 侧此后 0018/0019/0021/0022 四份真板复验 | classic **safe 整片**（`rr3-esp32-safe-merged.bin`）单条命令的产线式实烧回执；S3 外设接线后的复验 | `tools/deploy/image-esp32.sh` 装配整片 → `esptool.py write_flash 0x0`；单件走 `tools/deploy/flash-artifact.sh`（校验 sha 后烧，缺 `spool` 分区即拒） |
+| ESP32 基本功能档（classic `safe`） | 烧录链本身跑过：S3 首烧（`espflash flash`，[三平台验证计划 §6.6](../../docs/docs-rock/process/dev/0.0.8/0.0.8版本通用底座三平台验证计划.md)）；classic 真板复烧后 60s 零复位（[证据 0014](../../docs/docs-rock/evidence/实测/0014.md)）；S3 侧此后 0018/0019/0021/0022 四份真板复验 | classic **safe 整片**（`rr3-esp32-safe-merged.bin`）单条命令的产线式实烧回执；S3 外设接线后的复验 | `tools/deploy/image-esp32.sh` 装配整片 → `esptool.py write_flash 0x0`；单件走 `tools/deploy/flash-artifact.sh`（校验 sha 后烧，缺 `spool` 分区即拒） |
 | RK3566 maskrom（Buildroot 保底轨） | 构建面全绿：全量 make + 六分区/内容断言（run `44035094772`，详见 status 能力表"Buildroot OS 层"行）；操作序文档在册 | **全链未跑**：目标板 Radxa ZERO 3 未采购，`rkdeveloptool` 实烧与串口出 shell 均未发生 | [`flash-maskrom.md`](../../base/os/buildroot/board/radxa-zero3/flash-maskrom.md)（idbloader 32K / itb 6M / boot.vfat 16M）+ `buildroot.yml` 的 image job 产物 |
 
 ## 版本化部署包契约（A10，主机档）
@@ -77,7 +77,7 @@ config 验 DRIFT 点名并还原），最后以坏 `rrd` 包验回滚。判据�
 `/etc` 部署副本与 unit drop-in 只承担 CI 的 sim 环境，不进包、不改仓。三段时延（boot /
 换树窗口 / 回滚恢复）以 notice 回传并带**上限判据**（批265：boot/换树各 10000ms、
 回滚 15000ms，超限即红并打印实测/上限；上限按四拍实测留 3-5 倍余量，基线数值见
-[status 敞口 29](../../docs/status.md)）。
+[status 敞口 29](../../docs/docs-rock/status.md)）。
 
 **发布面（2026-11-27 批174）**：打 `v*` 标签时 `publish.yml` 的 `distro-bundle` 腿用同一
 `pack-bundle.sh` 出包、过 `tools/ci/platform/bundle-contract.sh` 的 A10 断言，随 release

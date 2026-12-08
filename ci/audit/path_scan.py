@@ -22,8 +22,8 @@ import sys
 from md_prose import strip_code
 
 FILES = [
-    "docs/process/conventions.md",
-    "docs/process/conventions-receipts.md",
+    "docs/docs-rock/process/conventions.md",
+    "docs/docs-rock/process/conventions-receipts.md",
 ]
 BANNED = re.compile(r"/Users/[A-Za-z0-9._-]+/|trae_projects|C:\\Users\\")
 
