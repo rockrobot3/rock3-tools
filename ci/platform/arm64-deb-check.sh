@@ -92,7 +92,7 @@ assert_tree() {
     usr/lib/systemd/system/rrd.service; do
     grep -q " ./$b\$" <<<"$list" || die "deb 缺 $b"
   done
-  for b in profiles/distro.toml contracts/topics.toml contracts/slots.toml \
+  for b in profiles/variants/distro.toml contracts/topics.toml contracts/slots.toml \
     contracts/roles.toml contracts/devices.toml contracts/platform/rk3566.toml \
     hardware/machines/distro.toml; do
     grep -q " ./usr/lib/rockrobot3/$b\$" <<<"$list" || die "deb 缺 $b"
@@ -113,7 +113,7 @@ assert_content() {
   dpkg-deb -x "$deb" "$tmp" || die "dpkg-deb -x 失败"
   dpkg-deb -e "$deb" "$WORK/ctl" || die "dpkg-deb -e 失败"
   [ -x "$WORK/ctl/postinst" ] || die "postinst 缺可执行位"
-  grep -q '^ExecStart=.*--profile /usr/lib/rockrobot3/profiles/distro.toml' \
+  grep -q '^ExecStart=.*--profile /usr/lib/rockrobot3/profiles/variants/distro.toml' \
     "$tmp/usr/lib/systemd/system/rrd.service" \
     || die "unit 的 --profile 未指向装机位"
   for b in usr/bin/rrd usr/bin/rr3-ctl usr/bin/rr3-ota-ctl; do

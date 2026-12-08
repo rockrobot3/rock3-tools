@@ -143,7 +143,7 @@ rr3_br_modules() {
 # 参考机（distro 档 chip=rk3566），换机型档时这四类路径随装配单改，不在此盲猜。
 rr3_br_install() {
   local p
-  for p in /usr/lib/rockrobot3/profiles/distro.toml \
+  for p in /usr/lib/rockrobot3/profiles/variants/distro.toml \
     /usr/lib/rockrobot3/contracts/topics.toml \
     /usr/lib/rockrobot3/contracts/platform/rk3566.toml \
     /usr/lib/rockrobot3/hardware/machines/distro.toml; do
@@ -166,7 +166,7 @@ rr3_br_slots() {
       rr3_br_need "$img" "$p" "对侧/恢复槽未装入（切换或恢复会 brick）"
       rr3_br_exec "$img" "$p"
     done
-    rr3_br_need "$img" /usr/lib/rockrobot3/profiles/distro.toml "对侧/恢复槽缺装配单"
+    rr3_br_need "$img" /usr/lib/rockrobot3/profiles/variants/distro.toml "对侧/恢复槽缺装配单"
     echo "PASS  ${img} 含 rrd/S99rrd/装配单（可执行，与 rr_a 同源）"
   done
 }

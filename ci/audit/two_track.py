@@ -14,7 +14,7 @@
 - 板级 drop-in（`boards/*/etc/systemd/system/rrd.service.d/*.conf`）**不得重定义
   启动面**（批506）：drop-in 改 `ExecStart` 时 unit 文本不变，两轨对表会照旧判绿，
   而板上真正跑的命令已经换掉——这是"对表同源"覆盖不到的盲区；
-- `--profile` 的装机名必须在仓内有源（`profiles/<名>`，批507）：两轨可以"同源但
+- `--profile` 的装机名必须在仓内有源（`profiles/<kind>/<名>.toml`，ADR-0034；批507）：两轨可以"同源但
   都错"（同一个拼写错误），同源判据抓不到目标缺失。
 
 退出码：0 = 同源；1 = 有不同源项（逐条点名）；2 = 取数失败/用法错。
@@ -91,15 +91,25 @@ def dropin_problems(root):
 
 
 def target_problems(unit_text, root):
-    """同源不等于正确：装机后的 `--profile` 目标必须在仓内有源（批507）。"""
+    """同源不等于正确：装机后的 `--profile` 目标必须在仓内有源（批507）。
+
+    ADR-0034 起装配单分四类落 `profiles/<kind>/<名>.toml`，装机路径与仓内相对布局
+    同形；兼容平铺 `profiles/<名>.toml`（历史装机/夹具）。
+    """
     trio = params_of_service(unit_text)
     if trio is None:
         return []  # 解析失败由 problems() 点名，这里不重复报
-    profile = Path(trio[2]).name
-    if (root / "profiles" / profile).is_file():
-        return []
-    return [f"--profile 指向 {trio[2]}，但仓内 profiles/{profile} 不存在"
-            f"（两轨同源 ≠ 两轨都对：改装配单名须同步建文件）"]
+    target = trio[2]
+    tail = target.split("/profiles/", 1)
+    rels = []
+    if len(tail) == 2:
+        rels.append("profiles/" + tail[1])
+    rels.append("profiles/" + Path(target).name)
+    for rel in rels:
+        if (root / rel).is_file():
+            return []
+    return [f"--profile 指向 {target}，但仓内 {rels[0]} 不存在"
+            f"（两轨同源 ≠ 两轨都对：改装配单名须同步建文件；ADR-0034 分四类落位）"]
 
 
 def _unit_fixture():
@@ -107,14 +117,14 @@ def _unit_fixture():
             f"ExecStartPre=-/usr/bin/{AMIXER}\n"
             "ExecStart=/usr/bin/rrd --socket /var/run/rock3-ipc.sock "
             "--contracts /usr/lib/rockrobot3/contracts "
-            "--profile /usr/lib/rockrobot3/profiles/distro.toml\n")
+            "--profile /usr/lib/rockrobot3/profiles/variants/distro.toml\n")
 
 
 def _s99_fixture():
     return ("\t\tif ! start-stop-daemon -S -b -m -p /var/run/rrd.pid \\\n"
             "\t\t-x /usr/bin/rrd-supervise -- /usr/bin/rrd --socket /var/run/rock3-ipc.sock \\\n"
             "\t\t--contracts /usr/lib/rockrobot3/contracts \\\n"
-            "\t\t--profile /usr/lib/rockrobot3/profiles/distro.toml; then\n"
+            "\t\t--profile /usr/lib/rockrobot3/profiles/variants/distro.toml; then\n"
             "\t\t\texport RR3_REBOOT_OK=1\n"
             f"\t\t\t{AMIXER} >/dev/null 2>&1\n")
 
@@ -123,7 +133,8 @@ def self_test():
     """四例：同源零误报；只改一侧被抓；drop-in 覆盖被抓；装配单缺件被抓。"""
     unit, s99 = _unit_fixture(), _s99_fixture()
     ok = not problems(unit, s99)
-    bad = problems(unit, s99.replace("profiles/distro.toml", "profiles/default.toml"))
+    bad = problems(unit, s99.replace(
+        "profiles/variants/distro.toml", "profiles/reference/default.toml"))
     hit = any("--profile" in b for b in bad)
     print(("PASS  " if ok else "FAIL  ") + "self-test/两轨同源夹具零误报")
     print(("PASS  " if hit else "FAIL  ") + "self-test/只改出厂侧 profile 被抓")
@@ -148,12 +159,13 @@ def _target_fixture():
     """临时根：装配单在场零误报；删掉后点名（同源≠都对）。"""
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
-        (root / "profiles").mkdir()
-        f = root / "profiles" / "distro.toml"
+        (root / "profiles/variants").mkdir(parents=True)
+        f = root / "profiles" / "variants" / "distro.toml"
         f.write_text("", encoding="utf-8")
         ok = not target_problems(_unit_fixture(), root)
         f.unlink()
-        hit = any("profiles/distro.toml" in b for b in target_problems(_unit_fixture(), root))
+        hit = any("profiles/variants/distro.toml" in b
+                  for b in target_problems(_unit_fixture(), root))
         return ok and hit
 
 

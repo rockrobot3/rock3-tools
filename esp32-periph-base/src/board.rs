@@ -285,7 +285,7 @@ pub(crate) fn rr3_bindings_check(b: &Rr3BoardBindings) -> usize {
     for (k, got, want) in table {
         if got != Some(want) {
             eprintln!(
-                "[periph] 绑定对账 ✗ {k}: 注入 {got:?} ≠ 装配 GPIO{want}（查 profiles/esp32-mini.toml [hardware] 与下发链）"
+                "[periph] 绑定对账 ✗ {k}: 注入 {got:?} ≠ 装配 GPIO{want}（查 profiles/variants/esp32-mini.toml [hardware] 与下发链）"
             );
             bad += 1;
         }

@@ -36,7 +36,7 @@ const PARITY_CALL_ID: u64 = 9002;
 const WATCHDOG_BASE_SECS: u64 = 30;
 /// 每拍看门狗预算（hb 名义 + 传输/调度余量的宽松上界）。
 const WATCHDOG_PER_BEAT_MS: u64 = 1_000;
-/// ⑦ 对表判据（profiles/esp32-mini.toml `[supplies]` 声明：tick_period_ms=200
+/// ⑦ 对表判据（profiles/variants/esp32-mini.toml `[supplies]` 声明：tick_period_ms=200
 /// 即 heartbeat_ms、tick_jitter_ms=100）：单拍间隔允许窗 = [period-50, period+jitter]；
 /// 均值窗 = [period-20, period+50]。下限防"拍点漂移早发"，上限就是声明的抖动预算。
 const BEAT_FLOOR_SLACK_MS: i64 = 50;

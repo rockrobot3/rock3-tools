@@ -9,8 +9,9 @@ use crate::Rr3PackConfig;
 /// 真仓装配单（基-25：打包预验走 rrd 解析器，夹具必须给合法装配单——空文本过不了
 /// 解析器。include_str! 相对源文件 src/tests/，到仓根五级）。distro chip=rk3566、
 /// esp32-mini chip=esp32，平台事实表册位随之。
-pub(super) const DISTRO_PROFILE: &str = include_str!("../../../../profiles/distro.toml");
-pub(super) const ESP32_MINI_PROFILE: &str = include_str!("../../../../profiles/esp32-mini.toml");
+pub(super) const DISTRO_PROFILE: &str = include_str!("../../../../profiles/variants/distro.toml");
+pub(super) const ESP32_MINI_PROFILE: &str =
+    include_str!("../../../../profiles/variants/esp32-mini.toml");
 
 /// 夹具根唯一序号：并行测试各占一个目录（ZST 指针恒同、pid 同批相同，都当不得唯一键）
 pub(super) fn fixture_seq() -> u64 {
@@ -53,7 +54,8 @@ pub(super) fn fixture() -> (PathBuf, PathBuf) {
         .unwrap();
         fs::write(repo.join(format!("modules/{m}/config.toml")), "[x]\n").unwrap();
     }
-    fs::write(repo.join("profiles/distro.toml"), DISTRO_PROFILE).unwrap();
+    fs::create_dir_all(repo.join("profiles/variants")).unwrap();
+    fs::write(repo.join("profiles/variants/distro.toml"), DISTRO_PROFILE).unwrap();
     fs::write(repo.join("contracts/topics.toml"), "# topics\n").unwrap();
     fs::write(repo.join("contracts/slots.toml"), "# slots\n").unwrap();
     // boot 真值集（基-25 清单 files 成员）：roles/devices 契约 + 平台事实表
@@ -79,7 +81,7 @@ pub(super) fn cfg_of(payload: &Path, repo: &Path) -> (Rr3PackConfig, PathBuf) {
             repo: repo.to_path_buf(),
             out: out.clone(),
             arch: "arm64".to_string(),
-            profile: "distro".to_string(),
+            profile: "profiles/variants/distro.toml".to_string(),
             stage_only: true,
             install_root: None,
         },

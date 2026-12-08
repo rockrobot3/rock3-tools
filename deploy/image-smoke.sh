@@ -45,7 +45,7 @@ rr3_smoke_file() {
 	if ! docker run --rm --entrypoint sh "$img" -c '
 			test -x /usr/bin/rrd || { echo "缺 /usr/bin/rrd"; exit 1; }
 			test -f /usr/lib/rockrobot3/contracts/topics.toml || { echo "缺 contracts/topics.toml"; exit 1; }
-			test -f /usr/lib/rockrobot3/profiles/distro.toml || { echo "缺 profiles/distro.toml"; exit 1; }
+			test -f /usr/lib/rockrobot3/profiles/variants/distro.toml || { echo "缺 profiles/variants/distro.toml"; exit 1; }
 		'; then
 		echo "::error title=image-smoke::装机树缺件（镜像内的运行面不完整）"
 		exit 1
@@ -67,12 +67,12 @@ rr3_smoke_run() {
 	docker run --rm --entrypoint sh "$img" -c '
 		set -e
 		cp -a /usr/lib/rockrobot3 /tmp/rr3root
-		sed -i "s/^hal_backend = \"linux\"/hal_backend = \"sim\"/" /tmp/rr3root/profiles/distro.toml
-		grep -q "hal_backend = \"sim\"" /tmp/rr3root/profiles/distro.toml
+		sed -i "s/^hal_backend = \"linux\"/hal_backend = \"sim\"/" /tmp/rr3root/profiles/variants/distro.toml
+		grep -q "hal_backend = \"sim\"" /tmp/rr3root/profiles/variants/distro.toml
 		RR3_DATA_DIR=/tmp RR3_BRAIN_CLOUD=mock RR3_PROBE=sim \
 			/usr/bin/rrd --socket /tmp/s.rrd \
 				--contracts /tmp/rr3root/contracts \
-				--profile /tmp/rr3root/profiles/distro.toml >/tmp/rrd.log 2>&1 &
+				--profile /tmp/rr3root/profiles/variants/distro.toml >/tmp/rrd.log 2>&1 &
 		pid=$!
 		ok=""
 		for _ in $(seq 1 45); do

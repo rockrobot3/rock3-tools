@@ -109,7 +109,7 @@ for rel in profiles contracts hardware; do
 	[ -d "$TARGET/usr/lib/rockrobot3/$rel" ] &&
 		ok "真值集 $rel/ 随装" || bad "真值集 $rel/ 缺席"
 done
-[ -f "$TARGET/usr/lib/rockrobot3/profiles/distro.toml" ] &&
+[ -f "$TARGET/usr/lib/rockrobot3/profiles/variants/distro.toml" ] &&
 	ok "distro.toml 装机（S99rrd --profile 机型档）" || bad "distro.toml 缺席"
 [ -f "$TARGET/usr/lib/rockrobot3/contracts/platform/rk3566.toml" ] &&
 	ok "platform/rk3566.toml 装机（distro.toml chip 外键装载前件）" || bad "platform/rk3566.toml 缺席"
@@ -121,7 +121,7 @@ echo "断言：S99rrd（基-23 装载正门——三参数与 rrd.service ExecSt
 	grep -q -- '--contracts /usr/lib/rockrobot3/contracts' "$TARGET/etc/init.d/S99rrd" &&
 	ok "S99rrd 传 --contracts（运行期契约目录）" || bad "S99rrd 未传 --contracts"
 [ -x "$TARGET/etc/init.d/S99rrd" ] &&
-	grep -q -- '--profile /usr/lib/rockrobot3/profiles/distro.toml' "$TARGET/etc/init.d/S99rrd" &&
+	grep -q -- '--profile /usr/lib/rockrobot3/profiles/variants/distro.toml' "$TARGET/etc/init.d/S99rrd" &&
 	ok "S99rrd 传 --profile（装配单装机正门）" || bad "S99rrd 未传 --profile"
 # 判据是"参数面不得有 --manifest"：剥掉注释行再 grep——S99rrd 生成段注释里解释
 # 为什么删它时点名了 --manifest 字样，注释不是启动参数

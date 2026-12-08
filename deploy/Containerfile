@@ -30,4 +30,4 @@ EXPOSE 8080 18080
 ENTRYPOINT ["/usr/bin/rrd"]
 CMD ["--socket", "/run/rrd/rrd.sock", \
      "--contracts", "/usr/lib/rockrobot3/contracts", \
-     "--profile", "/usr/lib/rockrobot3/profiles/distro.toml"]
+     "--profile", "/usr/lib/rockrobot3/profiles/variants/distro.toml"]

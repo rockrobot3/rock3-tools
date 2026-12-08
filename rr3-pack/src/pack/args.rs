@@ -4,7 +4,7 @@
 use super::*;
 
 fn usage() -> String {
-    "用法: rr3-pack --payload <dir> --repo <dir> (--out <file.deb> [--arch <arch>] [--stage-only] | --install-root <dir>) [--profile <name>]\n      rr3-pack --print-slots --repo <dir> [--profile <name>]\n说明: --install-root 直接把 usr/bin 三件、模块树与装载真值集落到目标根（Buildroot TARGET_DIR），不写 DEBIAN/systemd、不调 dpkg-deb；与 deb 轨共用同一套 entry 改写与真值集裁定。--payload 是两轨同源的注入产物目录（rrd、rr3-ctl、rr3-ota-ctl；模块 rr3-modules/<name>/{bin,manifest.toml}）；--repo 是仓根（读 profiles/<name>.toml、contracts/{topics,slots,roles,devices}.toml、hardware/machines/<name>.toml、modules/<name>/config.toml）。--profile 选装机装配单（缺省 distro 不破坏既有调用方；H4/C2 批K：出包链不再只认一份装配单，换板只改装配单）。--arch 缺省 arm64（出厂目标），容器冒烟传本机 dpkg 架构。--stage-only 只落 staging 树不调 dpkg-deb（macOS 本机无 dpkg，装配单测/演练用）。--print-slots 只打装配单 [enabled_slots] 的模块名（升序一行一个，供 Buildroot 注入循环与镜像断言同源消费）。".to_string()
+    "用法: rr3-pack --payload <dir> --repo <dir> (--out <file.deb> [--arch <arch>] [--stage-only] | --install-root <dir>) [--profile <path>]\n      rr3-pack --print-slots --repo <dir> [--profile <path>]\n说明: --install-root 直接把 usr/bin 三件、模块树与装载真值集落到目标根（Buildroot TARGET_DIR），不写 DEBIAN/systemd、不调 dpkg-deb；与 deb 轨共用同一套 entry 改写与真值集裁定。--payload 是两轨同源的注入产物目录（rrd、rr3-ctl、rr3-ota-ctl；模块 rr3-modules/<name>/{bin,manifest.toml}）；--repo 是仓根（读 profiles/<kind>/<name>.toml、contracts/{topics,slots,roles,devices}.toml、hardware/machines/<machine>.toml、modules/<name>/config.toml）。--profile 选装机装配单，取仓根相对路径（如 profiles/variants/distro.toml；缺省不破坏既有调用方；H4/C2 批K：出包链不再只认一份装配单，换板只改装配单）。--arch 缺省 arm64（出厂目标），容器冒烟传本机 dpkg 架构。--stage-only 只落 staging 树不调 dpkg-deb（macOS 本机无 dpkg，装配单测/演练用）。--print-slots 只打装配单 [enabled_slots] 的模块名（升序一行一个，供 Buildroot 注入循环与镜像断言同源消费）。".to_string()
 }
 
 fn rr3_need(args: &[String], i: usize, flag: &str) -> Result<String, String> {
@@ -87,7 +87,7 @@ pub fn rr3_pack_parse(args: &[String]) -> Result<Rr3PackConfig, String> {
         repo: PathBuf::new(),
         out: PathBuf::new(),
         arch: "arm64".to_string(),
-        profile: "distro".to_string(),
+        profile: "profiles/variants/distro.toml".to_string(),
         stage_only: false,
         install_root: None,
     };
@@ -107,6 +107,13 @@ fn rr3_pack_finish(cfg: Rr3PackConfig) -> Result<Rr3PackConfig, String> {
 /// 必给项在场门：payload/repo 恒必给；出包出口 `--out` 与 `--install-root` 二选一
 /// （同给是歧义，fail-closed 拒收，不猜调用方意图）。
 fn rr3_pack_required(cfg: &Rr3PackConfig) -> Result<(), String> {
+    if !cfg.profile.starts_with("profiles/") {
+        return Err(format!(
+            "--profile 须给仓根相对装配单路径（profiles/...，如 profiles/variants/distro.toml），收到「{}」\n{}",
+            cfg.profile,
+            usage()
+        ));
+    }
     if cfg.payload.as_os_str().is_empty() || cfg.repo.as_os_str().is_empty() {
         return Err(format!("--payload/--repo 必给\n{}", usage()));
     }

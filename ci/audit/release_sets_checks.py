@@ -130,7 +130,7 @@ def check_derived(text, rel, truth):
 
 def profile_modules(root):
     """distro 装配单 [enabled_slots] 的模块名集（键 `rr3-<name>`，排序后返回）。"""
-    text = _read(root, "profiles", "distro.toml")
+    text = _read(root, "profiles", "variants", "distro.toml")
     if text is None:
         return None
     mods = set()
@@ -157,13 +157,13 @@ def check_buildroot_image(text, profile, policy):
     由构造保证（同一文件既喂装配又喂断言）；任一环被拆掉退回手抄即红。
     """
     if profile is None:
-        return ["profiles/distro.toml 不存在（镜像装配失去对拍对象）"]
+        return ["profiles/variants/distro.toml 不存在（镜像装配失去对拍对象）"]
     want = set(profile)
     bad = diff(policy, want)
     if bad:
-        bad = ["profiles/distro.toml [enabled_slots] 与发布策略不一致：" + "；".join(bad)]
+        bad = ["profiles/variants/distro.toml [enabled_slots] 与发布策略不一致：" + "；".join(bad)]
     if not want:
-        bad.append("profiles/distro.toml 无 [enabled_slots] 条目（镜像装配失去判据）")
+        bad.append("profiles/variants/distro.toml 无 [enabled_slots] 条目（镜像装配失去判据）")
         return bad
     if "--print-slots" not in text:
         bad.append("buildroot.yml 未调 rr3-pack --print-slots（镜像模块集退回手抄）")

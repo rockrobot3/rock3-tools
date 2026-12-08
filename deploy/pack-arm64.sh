@@ -30,9 +30,17 @@ mods=$(rr3_modules .) || {
 
 TARGET=aarch64-unknown-linux-musl
 PROFILE="${RR3_PROFILE:-distro}"
-PROFILE_TOML="profiles/$PROFILE.toml"
-if [ ! -f "$PROFILE_TOML" ]; then
-  echo "缺装配单 ${PROFILE_TOML}（RR3_PROFILE=${PROFILE}）" >&2
+# 档位名 → 仓根相对装配单路径（ADR-0034：profiles/<kind>/<name>.toml；兼容平铺）。
+# rr3-pack --profile 要这条相对路径，staging 也按它落位。
+PROFILE_REL=""
+for cand in "profiles/$PROFILE.toml" profiles/*/"$PROFILE.toml"; do
+  if [ -f "$cand" ]; then
+    PROFILE_REL="$cand"
+    break
+  fi
+done
+if [ -z "$PROFILE_REL" ]; then
+  echo "缺装配单 profiles/*/${PROFILE}.toml（RR3_PROFILE=${PROFILE}）" >&2
   exit 2
 fi
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-/tmp/rr3-arm64-target}"
@@ -90,7 +98,7 @@ bash "$(dirname "$0")/build-onboard.sh" "$RR3_ONBOARD_HOST" "$OUT"
 
 echo "== ④ rr3-pack --stage-only（staging deb 布局树）=="
 mkdir -p "$OUT"
-"$RR3_PACK" --payload "$PAY" --repo "$(pwd)" --arch arm64 --profile "$PROFILE" \
+"$RR3_PACK" --payload "$PAY" --repo "$(pwd)" --arch arm64 --profile "$PROFILE_REL" \
   --out "$OUT/rockrobot3_${VER}_arm64.deb" --stage-only
 
 STAGE="$OUT/rockrobot3_${VER}_arm64.deb.stage"
@@ -99,7 +107,7 @@ test -x "$STAGE/usr/bin/rrd"
 test -x "$STAGE/usr/bin/rr3-ctl"
 test -x "$STAGE/usr/bin/rr3-ota-ctl"
 test -f "$STAGE/usr/lib/systemd/system/rrd.service"
-test -f "$STAGE/usr/lib/rockrobot3/profiles/$PROFILE.toml"
+test -f "$STAGE/usr/lib/rockrobot3/$PROFILE_REL"
 test -f "$STAGE/usr/lib/rockrobot3/contracts/topics.toml"
 test -f "$STAGE/usr/lib/rockrobot3/contracts/slots.toml"
 for m in $mods; do

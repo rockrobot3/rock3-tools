@@ -8,7 +8,7 @@
 # 真板才发现。GitHub hosted runner 是带 systemd 的 VM，本检查因此装真 deb、由
 # unit 拉起 rrd，再以真 unit 跑 bundle 换树与坏包回滚。
 #
-# 部署真值零改：仓内 profiles/distro.toml 是 hal_backend=linux（真板语义），CI 机
+# 部署真值零改：仓内 profiles/variants/distro.toml 是 hal_backend=linux（真板语义），CI 机
 # 没有硬件面。装配单是部署数据，本脚本只在 /etc 铺一份 sim 部署副本、以 unit
 # drop-in 把 --profile 指过去（与 distro-smoke ⑥、tools/sim::assemble 同一纪律）；
 # 仓源与 bundle 逐字节不动，换树后才能用 verify-board-config 以**真包**判装机面
@@ -158,7 +158,7 @@ install_deb() {
 # 这份副本，其余命令行逐字取自已装 unit（unit 改形时自动跟随）。探测档同由
 # drop-in 注入。
 sim_deploy() {
-  local src="$ROOT/profiles/distro.toml" etc=/etc/rockrobot3
+  local src="$ROOT/profiles/variants/distro.toml" etc=/etc/rockrobot3
   local drop=/etc/systemd/system/rrd.service.d line override
   grep -q '^hal_backend = "linux"' "$src" \
     || die "装机装配单缺 hal_backend=linux（deb 面漂移）"

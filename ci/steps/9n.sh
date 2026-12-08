@@ -9,7 +9,7 @@ rr3_step_9n() {
     | grep -oE '"[^"]+"' | tr -d '"' > "$keys_file"
   decl_n="$(grep -h -m1 -oE 'RR3_PIN_DERIVED_KEYS: \[&str; [0-9]+\]' $prof_src | grep -oE '[0-9]+\]' | tr -d ']')"
   real_n="$(grep -c . "$keys_file" || true)"
-  prof_n="$(find profiles -maxdepth 1 -name '*.toml' 2>/dev/null | wc -l | tr -d ' ')"
+  prof_n="$(find profiles -type f -name '*.toml' ! -name 'index.toml' 2>/dev/null | wc -l | tr -d ' ')"
   if [ -z "$decl_n" ] || [ "$real_n" -eq 0 ] || [ "$decl_n" -ne "$real_n" ] || [ "$prof_n" -eq 0 ]; then
     printf 'FAIL  ⑨-n 扫面前件不成立（键名单声明数=%s 实解析数=%s，profiles 份数=%s）——门禁失效，不放行\n' \
       "${decl_n:-空}" "$real_n" "$prof_n"
@@ -20,7 +20,7 @@ rr3_step_9n() {
   if [ "$gate_n_fail" -eq 0 ]; then
     hits_file="$(mktemp)" || { echo "ERROR: mktemp 失败。" >&2; exit 1; }
     key_alt="$(tr '\n' '|' < "$keys_file")"; key_alt="${key_alt%|}"
-    for f in profiles/*.toml; do
+    for f in $(find profiles -type f -name '*.toml' ! -name 'index.toml' | sort); do
       awk -v alt="$key_alt" '
         /^[[:space:]]*#/ {next}                       # TOML 注释先剥（键名住注释是合法表述，同 ⑨-w 口径）
         /^\[/ {in_hw = ($0 ~ /^\[hardware\]/); next}  # 段界：进 [hardware]，遇下一节头（含 [[…]]）即出

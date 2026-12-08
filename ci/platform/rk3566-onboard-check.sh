@@ -28,7 +28,7 @@ check_file() {
 
 echo "== RK3566 数据面 =="
 for f in \
-  profiles/default.toml profiles/distro.toml \
+  profiles/reference/default.toml profiles/variants/distro.toml \
   hardware/machines/default.toml hardware/machines/distro.toml \
   contracts/platform/rk3566.toml contracts/slots.toml contracts/roles.toml \
   contracts/devices.toml contracts/topics.toml \
@@ -38,14 +38,14 @@ for f in \
   check_file "$f"
 done
 
-for p in profiles/default.toml profiles/distro.toml; do
+for p in profiles/reference/default.toml profiles/variants/distro.toml; do
   grep -Eq '^chip = "rk3566"' "$p" && ok "$p chip=rk3566" || bad "$p chip 不是 rk3566"
   grep -Eq '^tier = "host"' "$p" && ok "$p tier=host" || bad "$p tier 不是 host"
   grep -Eq '^hal_backend = "linux"' "$p" && ok "$p hal_backend=linux" || bad "$p hal_backend 不是 linux"
 done
 
 echo "== 装配单引用面 =="
-mods="$(awk -F'"' '/^"[a-z0-9._-]+" *= *"/ {print $4}' profiles/default.toml | sort -u)"
+mods="$(awk -F'"' '/^"[a-z0-9._-]+" *= *"/ {print $4}' profiles/reference/default.toml | sort -u)"
 [ -n "$mods" ] || bad "default.toml bindings 为空"
 for m in $mods; do
   [ -f "modules/$m/module.toml" ] && ok "bindings → modules/$m" || bad "bindings 引用未在册模块 $m"

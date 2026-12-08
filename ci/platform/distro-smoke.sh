@@ -100,7 +100,7 @@ docker run --rm -v "$(pwd)":/work -w /work -v "$SUM_FILE:/tmp/rr3-timing" "$IMAG
   must_dir /var/lib/rockrobot3 # postinst 建目录（RR3_DATA_DIR，0.0.6 批E-R3）
   # 注：本文件 ⑤-⑧ 整体在 docker bash -c 单引号串内，注释/文案禁用 ASCII 撇号
   # （撇号曾把 -c 串提前闭合，L93 起溢出到宿主执行——run#1-5 五连败根因）
-  must_file /usr/lib/rockrobot3/profiles/distro.toml
+  must_file /usr/lib/rockrobot3/profiles/variants/distro.toml
   must_file /usr/lib/rockrobot3/contracts/topics.toml
   must_file /usr/lib/rockrobot3/contracts/slots.toml
   must_file /usr/lib/rockrobot3/contracts/roles.toml
@@ -119,9 +119,9 @@ docker run --rm -v "$(pwd)":/work -w /work -v "$SUM_FILE:/tmp/rr3-timing" "$IMAG
     /usr/lib/rockrobot3/modules/rr3-act/module.toml # entry 已装机绝对化
 
   echo "== ⑥ 装机装配单 sim 变换（部署真值零改；容器无 RK3566 硬件面，见文件头）=="
-  must_grep "hal_backend = \"linux\"" /usr/lib/rockrobot3/profiles/distro.toml # 变换前在位
-  sed -i "s/^hal_backend = \"linux\"/hal_backend = \"sim\"/" /usr/lib/rockrobot3/profiles/distro.toml
-  must_grep "hal_backend = \"sim\"" /usr/lib/rockrobot3/profiles/distro.toml # 变换后生效
+  must_grep "hal_backend = \"linux\"" /usr/lib/rockrobot3/profiles/variants/distro.toml # 变换前在位
+  sed -i "s/^hal_backend = \"linux\"/hal_backend = \"sim\"/" /usr/lib/rockrobot3/profiles/variants/distro.toml
+  must_grep "hal_backend = \"sim\"" /usr/lib/rockrobot3/profiles/variants/distro.toml # 变换后生效
 
   echo "== ⑦ rrd 装配单正门冒烟（参数与 rrd.service 的 ExecStart 一致，仅套接字换测试位；RR3_DATA_DIR 同 unit Environment）=="
   SOCK=/tmp/smoke-ipc.sock
@@ -136,7 +136,7 @@ docker run --rm -v "$(pwd)":/work -w /work -v "$SUM_FILE:/tmp/rr3-timing" "$IMAG
   START_MS=$(date +%s%3N)
   RR3_DATA_DIR=/var/lib/rockrobot3 RR3_BRAIN_CLOUD=mock RR3_PROBE=sim /usr/bin/rrd --socket "$SOCK" \
     --contracts /usr/lib/rockrobot3/contracts \
-    --profile /usr/lib/rockrobot3/profiles/distro.toml >/tmp/rrd-smoke.log 2>&1 &
+    --profile /usr/lib/rockrobot3/profiles/variants/distro.toml >/tmp/rrd-smoke.log 2>&1 &
   RRDPID=$!
   trap "kill $RRDPID 2>/dev/null || true" EXIT
 

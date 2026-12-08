@@ -38,7 +38,7 @@ fn assert_bins(stage: &std::path::Path) {
 /// 数据真值位零改写：装配单/契约、平台事实表按 chip 选册、接线档落装机位。
 fn assert_truth(root: &std::path::Path) {
     assert_eq!(
-        fs::read_to_string(root.join("profiles/distro.toml")).unwrap(),
+        fs::read_to_string(root.join("profiles/variants/distro.toml")).unwrap(),
         DISTRO_PROFILE
     );
     assert_eq!(
@@ -239,10 +239,10 @@ fn miss_pieces_named() {
     assert!(e.contains("无模块"), "{e}");
     // repo 缺装配单
     let (payload, repo) = fixture();
-    fs::remove_file(repo.join("profiles/distro.toml")).unwrap();
+    fs::remove_file(repo.join("profiles/variants/distro.toml")).unwrap();
     let (cfg, _) = cfg_of(&payload, &repo);
     let e = rr3_stage(&cfg).unwrap_err();
-    assert!(e.contains("profiles/distro.toml"), "{e}");
+    assert!(e.contains("profiles/variants/distro.toml"), "{e}");
     // repo 缺机型接线档（boot 真值集第五册，Z-4：deb 缺它 rrd 装载即拒 boot）
     let (payload, repo) = fixture();
     fs::remove_file(repo.join("hardware/machines/distro.toml")).unwrap();
@@ -316,8 +316,8 @@ fn parse_knows_stage() {
     assert!(cfg.stage_only);
     assert_eq!(cfg.arch, "arm64");
     assert_eq!(
-        cfg.profile, "distro",
-        "缺省机型 = distro（既有调用方零改动）"
+        cfg.profile, "profiles/variants/distro.toml",
+        "缺省机型 = distro 装配单路径（既有调用方零改动）"
     );
     let cfg = rr3_pack_parse(&v(&[
         "--payload",
@@ -327,10 +327,24 @@ fn parse_knows_stage() {
         "--out",
         "o.deb",
         "--profile",
-        "esp32-mini",
+        "profiles/products/esp32s3-mini.toml",
     ]))
     .unwrap();
-    assert_eq!(cfg.profile, "esp32-mini");
+    assert_eq!(cfg.profile, "profiles/products/esp32s3-mini.toml");
+    assert!(
+        rr3_pack_parse(&v(&[
+            "--payload",
+            "p",
+            "--repo",
+            "r",
+            "--out",
+            "o.deb",
+            "--profile",
+            "esp32-mini"
+        ]))
+        .is_err(),
+        "裸机型名不再接受，须给仓根相对装配单路径"
+    );
     assert!(rr3_pack_parse(&v(&["--payload", "p"])).is_err());
     assert!(rr3_pack_parse(&v(&["--payload", "p", "--repo", "r"])).is_err());
     assert!(rr3_pack_parse(&v(&["--bogus"])).is_err());
@@ -372,7 +386,7 @@ fn install_tree_lands_modules() {
     assert!(root.join("modules/rr3-act/rr3-act").is_file());
     assert!(root.join("modules/rr3-act/config.toml").is_file());
     assert!(root.join("modules/rr3-brain/rr3-brain").is_file());
-    assert!(root.join("profiles/distro.toml").is_file());
+    assert!(root.join("profiles/variants/distro.toml").is_file());
     assert!(root.join("contracts/topics.toml").is_file());
     assert!(root.join("hardware/machines/distro.toml").is_file());
     assert!(!target.join("DEBIAN").exists());
@@ -389,7 +403,7 @@ fn print_slots_from_profile() {
         "--repo".to_string(),
         repo.display().to_string(),
         "--profile".to_string(),
-        "distro".to_string(),
+        "profiles/variants/distro.toml".to_string(),
     ];
     let out = rr3_print_slots(&args).expect("装配单可读");
     assert_eq!(
@@ -409,12 +423,12 @@ fn print_slots_from_profile() {
 #[test]
 fn print_slots_miss_profile() {
     let (_payload, repo) = fixture();
-    fs::remove_file(repo.join("profiles/distro.toml")).unwrap();
+    fs::remove_file(repo.join("profiles/variants/distro.toml")).unwrap();
     let args = vec![
         "--print-slots".to_string(),
         "--repo".to_string(),
         repo.display().to_string(),
     ];
     let e = rr3_print_slots(&args).unwrap_err();
-    assert!(e.contains("profiles/distro.toml"), "{e}");
+    assert!(e.contains("profiles/variants/distro.toml"), "{e}");
 }

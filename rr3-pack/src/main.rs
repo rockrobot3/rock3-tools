@@ -55,10 +55,11 @@ pub struct Rr3PackConfig {
     /// deb Architecture 字段。缺省 arm64（出厂目标 aarch64）；CI 容器冒烟按
     /// `dpkg --print-architecture` 传 amd64——架构跟着真产物走，不硬编码。
     arch: String,
-    /// 装机装配单名（不带 .toml）。缺省 distro 不破坏既有调用方（CI distro-smoke、
-    /// pack-arm64.sh）；换机型 = `--profile <name>`，staging 装机位 profiles/<name>.toml
-    /// 零改写落位——出包链不再只认 distro 一份（H4/C2，0.0.5 批K）。
-    /// rrd.service ExecStart 的装机位随名同步改写（缺省 distro 恒等，见模块头注②）。
+    /// 装机装配单仓根相对路径（如 `profiles/variants/distro.toml`）。缺省
+    /// distro 装配单不破坏既有调用方（CI distro-smoke、pack-arm64.sh）；换机型 =
+    /// `--profile <path>`，staging 装机位按同一相对路径零改写落位——出包链不再只认
+    /// distro 一份（H4/C2，0.0.5 批K）。
+    /// rrd.service ExecStart 的装机位随路径同步改写（缺省 distro 恒等，见模块头注②）。
     profile: String,
     stage_only: bool,
     /// 直接落到一棵已存在的目标根（Buildroot TARGET_DIR）：只装 usr/bin 三件 +
@@ -147,10 +148,9 @@ fn main() {
 fn rr3_print_slots(args: &[String]) -> Result<String, String> {
     let repo =
         rr3_slot_arg(args, "--repo").ok_or("--print-slots 需要 --repo <仓根>".to_string())?;
-    let profile = rr3_slot_arg(args, "--profile").unwrap_or_else(|| "distro".to_string());
-    let path = Path::new(&repo)
-        .join("profiles")
-        .join(format!("{profile}.toml"));
+    let profile = rr3_slot_arg(args, "--profile")
+        .unwrap_or_else(|| "profiles/variants/distro.toml".to_string());
+    let path = Path::new(&repo).join(&profile);
     // 批831：装配单读取走 rrd 的带帽入口（打包器不另写第二份读逻辑）。
     let text = rrd::read::rr3_text_read(&path, rrd::read::RR3_TEXT_FILE_MAX)
         .map_err(|e| format!("读装配单 {} 失败: {e}", path.display()))?;

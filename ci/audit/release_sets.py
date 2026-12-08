@@ -85,7 +85,7 @@ done
           echo "$d"
       - run: bash tools/ci/platform/buildroot-image-check.sh /tmp/br-out/images /tmp/br-out/host /tmp/rr3-slots.txt
 """,
-    "profiles/distro.toml": """# 夹具：镜像装配对拍对象
+    "profiles/variants/distro.toml": """# 夹具：镜像装配对拍对象
 [enabled_slots]
 rr3-act = ["act.servo"]
 rr3-brain = ["cognition.dialog"]

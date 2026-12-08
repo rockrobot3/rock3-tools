@@ -55,7 +55,7 @@ fn write_evidence(
         "UNIX 起止: {t0_unix} .. {t1_unix}（{}s）\n",
         t1_unix.saturating_sub(t0_unix)
     ));
-    text.push_str("对表名义: heartbeat_ms（注册 manifest 在场值）/ tick_jitter_ms=100（profiles/esp32-mini.toml）\n");
+    text.push_str("对表名义: heartbeat_ms（注册 manifest 在场值）/ tick_jitter_ms=100（profiles/variants/esp32-mini.toml）\n");
     text.push_str("=== 样本数 ===\n");
     text.push_str(&format!(
         "心跳间隔 {} 拍；parity 逐拍对拍 1 次（{} 八组原语）\n",

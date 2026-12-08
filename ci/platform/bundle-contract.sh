@@ -89,8 +89,8 @@ check_modules() {
 # 不写名单字面量——名单的真值在仓里，包少一件就是漏装，多一件不判（向前兼容）。
 check_data() {
 	local dir="$1" f rel
-	for f in "$repo"/profiles/*.toml; do
-		rel="profiles/$(basename "$f")"
+	for f in $(find "$repo/profiles" -type f -name '*.toml' ! -name index.toml | sort); do
+		rel="${f#"$repo"/}"
 		[ -f "$dir/$rel" ] || fail "缺 $rel"
 	done
 	for f in topics slots roles devices; do

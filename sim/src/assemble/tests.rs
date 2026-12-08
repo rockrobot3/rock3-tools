@@ -118,9 +118,9 @@ fn stage_module(repo: &Path) {
 
 /// 夹具装配单：schema_version=5 形状，host 档合法不适用显式写，只走形状解析。
 fn stage_profile(repo: &Path) {
-    std::fs::create_dir_all(repo.join("profiles")).unwrap();
+    std::fs::create_dir_all(repo.join("profiles/reference")).unwrap();
     std::fs::write(
-        repo.join("profiles/default.toml"),
+        repo.join("profiles/reference/default.toml"),
         // schema_version=5 形状（批N5 [runtime] 进场，F-30 环容量落数据）：host 档
         // 合法不适用显式写；本夹具不声明 [pins]，"a.b" 是夹具自造格位，本函数
         // 只走形状解析（rr3_profile_parse），不查册。
@@ -152,7 +152,7 @@ fn stage_wiring(repo: &Path) {
     .unwrap();
 }
 
-/// 临时“仓”：profiles/default.toml + modules/rr3-pa（rust）+ 接线档。
+/// 临时“仓”：profiles/reference/default.toml + modules/rr3-pa（rust）+ 接线档。
 fn stage_fixture_repo() -> std::path::PathBuf {
     let repo = std::env::temp_dir().join(format!("rr3-assemble-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&repo);
@@ -172,7 +172,7 @@ fn layout_asserts(
     // 装配单原文零改
     assert_eq!(
         std::fs::read_to_string(profile_dst).unwrap(),
-        std::fs::read_to_string(repo.join("profiles/default.toml")).unwrap()
+        std::fs::read_to_string(repo.join("profiles/reference/default.toml")).unwrap()
     );
     // 接线档同批原文零改
     assert_eq!(
@@ -204,7 +204,8 @@ fn layout_shape_repo() {
     let repo = stage_fixture_repo();
     let work = std::env::temp_dir().join(format!("rr3-assemble-w-{}", std::process::id()));
     let (profile_dst, entries) =
-        rr3_assemble_layout(&repo, &work, &repo.join("profiles/default.toml")).expect("布局装配");
+        rr3_assemble_layout(&repo, &work, &repo.join("profiles/reference/default.toml"))
+            .expect("布局装配");
     layout_asserts(&repo, &work, &profile_dst, &entries);
     std::fs::remove_dir_all(&repo).ok();
     std::fs::remove_dir_all(&work).ok();
@@ -216,7 +217,8 @@ fn layout_shape_repo() {
 #[test]
 fn repo_def_slots_ready() {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let profile_text = std::fs::read_to_string(repo.join("profiles/default.toml")).unwrap();
+    let profile_text =
+        std::fs::read_to_string(repo.join("profiles/reference/default.toml")).unwrap();
     let profile = rr3_profile_parse(&profile_text).expect("default 装配单可解析");
     assert_eq!(profile.enabled_slots.len(), 6, "default 机六模块满配");
     assert!(

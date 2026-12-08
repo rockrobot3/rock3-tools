@@ -11,7 +11,12 @@ use crate::rr3_stage;
 
 // 指定机型装配单及其随装件的仓储侧铺料（--profile 正例前置）
 fn seed_named_profile(repo: &std::path::Path) {
-    fs::write(repo.join("profiles/esp32-mini.toml"), ESP32_MINI_PROFILE).unwrap();
+    fs::create_dir_all(repo.join("profiles/variants")).unwrap();
+    fs::write(
+        repo.join("profiles/variants/esp32-mini.toml"),
+        ESP32_MINI_PROFILE,
+    )
+    .unwrap();
     // chip 选册的平台事实表随 --profile 机型（基-25 清单成员）
     fs::write(
         repo.join("contracts/platform/esp32.toml"),
@@ -42,7 +47,8 @@ fn seed_named_profile(repo: &std::path::Path) {
 // 指定机型装机位落位与 distro 不夹带的断言面（--profile 正例）
 fn check_named_stage(stage: &std::path::Path) {
     assert_eq!(
-        fs::read_to_string(stage.join("usr/lib/rockrobot3/profiles/esp32-mini.toml")).unwrap(),
+        fs::read_to_string(stage.join("usr/lib/rockrobot3/profiles/variants/esp32-mini.toml"))
+            .unwrap(),
         ESP32_MINI_PROFILE,
         "指定机型装配单零改写落位"
     );
@@ -70,7 +76,7 @@ fn check_named_stage(stage: &std::path::Path) {
         .is_file());
     // deb 只装 --profile 指的那一份装配单/接线档，不顺手带上 distro
     assert!(!stage
-        .join("usr/lib/rockrobot3/profiles/distro.toml")
+        .join("usr/lib/rockrobot3/profiles/variants/distro.toml")
         .exists());
     assert!(!stage
         .join("usr/lib/rockrobot3/hardware/machines/distro.toml")
@@ -79,11 +85,11 @@ fn check_named_stage(stage: &std::path::Path) {
     // 非 distro 机型出包，单元不得再指向包里不存在的 distro.toml
     let staged_unit = fs::read_to_string(stage.join("usr/lib/systemd/system/rrd.service")).unwrap();
     assert!(
-        staged_unit.contains("--profile /usr/lib/rockrobot3/profiles/esp32-mini.toml"),
+        staged_unit.contains("--profile /usr/lib/rockrobot3/profiles/variants/esp32-mini.toml"),
         "ExecStart 装机位须随 --profile 改写"
     );
     assert!(
-        !staged_unit.contains("profiles/distro.toml"),
+        !staged_unit.contains("profiles/variants/distro.toml"),
         "非 distro 机型的单元不得残留 distro 装机位"
     );
 }
@@ -93,18 +99,18 @@ fn check_named_stage(stage: &std::path::Path) {
 /// 缺席点名到具体机型文件，不静默回落 distro）。
 #[test]
 fn profile_flag_absent() {
-    // 正例：--profile esp32-mini → 装机位 profiles/esp32-mini.toml，字节零改写
+    // 正例：--profile profiles/variants/esp32-mini.toml → 装机位同相对路径，字节零改写
     //（真仓文本：rtos 档装配单过打包预验 = 过装载同判据，chip=esp32）
     let (payload, repo) = fixture();
     seed_named_profile(&repo);
     let (mut cfg, _) = cfg_of(&payload, &repo);
-    cfg.profile = "esp32-mini".to_string();
+    cfg.profile = "profiles/variants/esp32-mini.toml".to_string();
     let stage = rr3_stage(&cfg).unwrap();
     check_named_stage(&stage);
     // 反例：指定机型缺席 → 点名到具体文件
     let (payload, repo) = fixture();
     let (mut cfg, _) = cfg_of(&payload, &repo);
-    cfg.profile = "esp32-mini".to_string();
+    cfg.profile = "profiles/variants/esp32-mini.toml".to_string();
     let e = rr3_stage(&cfg).unwrap_err();
     assert!(e.contains("esp32-mini.toml"), "{e}");
 }
@@ -131,7 +137,7 @@ fn stage_rej_criteria() {
         &format!("schema_version = {}", 99),
     );
     assert_ne!(bad, DISTRO_PROFILE, "替换须命中（schema_version 行在册）");
-    fs::write(repo.join("profiles/distro.toml"), bad).unwrap();
+    fs::write(repo.join("profiles/variants/distro.toml"), bad).unwrap();
     let (cfg, _) = cfg_of(&payload, &repo);
     let e = rr3_stage(&cfg).unwrap_err();
     assert!(e.contains("预验失败"), "{e}");
@@ -144,10 +150,10 @@ fn stage_rej_criteria() {
 #[test]
 fn s3_truth_members_exist() {
     let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let text = fs::read_to_string(repo.join("profiles/esp32s3-mini.toml"))
-        .expect("profiles/esp32s3-mini.toml 必须在树");
+    let text = fs::read_to_string(repo.join("profiles/products/esp32s3-mini.toml"))
+        .expect("profiles/products/esp32s3-mini.toml 必须在树");
     let p = rrd::profile::rr3_profile_parse(&text).expect("esp32s3-mini 必须可解析");
-    let t = rrd::profile::rr3_truth_set(&p, "esp32s3-mini");
+    let t = rrd::profile::rr3_truth_set(&p, "profiles/products/esp32s3-mini.toml", "esp32s3-mini");
     for rel in &t.files {
         assert!(repo.join(rel).is_file(), "真值集成员不在树: {rel}");
     }

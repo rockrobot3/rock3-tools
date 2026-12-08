@@ -16,7 +16,7 @@ pub fn rr3_install_tree(cfg: &Rr3PackConfig) -> Result<PathBuf, String> {
         .install_root
         .clone()
         .ok_or("内部错误：install_root 未给出")?;
-    let (names, _profile, truth) = rr3_stage_check(cfg)?;
+    let (names, _profile, _machine, truth) = rr3_stage_check(cfg)?;
     rr3_install_dirs(&target)?;
     rr3_stage_bins(cfg, &target)?;
     let root = target.join("usr/lib/rockrobot3");
@@ -39,8 +39,8 @@ fn rr3_install_dirs(target: &Path) -> Result<(), String> {
 /// staging 装配（纯 Rust）：把两份真值落成 deb 布局树，返回 staging 目录路径。
 /// 路径 = `--out` 值加 `.stage` 后缀（与产物相邻，清掉即重来，不污染别处）。
 pub fn rr3_stage(cfg: &Rr3PackConfig) -> Result<PathBuf, String> {
-    let (names, profile_name, truth) = rr3_stage_check(cfg)?;
-    rr3_stage_tree(cfg, &names, &profile_name, &truth)
+    let (names, profile_name, machine, truth) = rr3_stage_check(cfg)?;
+    rr3_stage_tree(cfg, &names, &profile_name, &machine, &truth)
 }
 
 /// 骨架 + 逐模块装配（预验已过，这里只落树）。
@@ -48,10 +48,11 @@ fn rr3_stage_tree(
     cfg: &Rr3PackConfig,
     names: &[String],
     profile_name: &str,
+    machine: &str,
     truth: &rrd::profile::Rr3RuntimeTruthSet,
 ) -> Result<PathBuf, String> {
     let (stage, root) = rr3_stage_root(cfg)?;
-    rr3_stage_skeleton(cfg, &stage, &root, profile_name, truth)?;
+    rr3_stage_skeleton(cfg, &stage, &root, profile_name, machine, truth)?;
     rr3_stage_modules(cfg, &root, names)?;
     Ok(stage)
 }
@@ -76,27 +77,28 @@ fn rr3_stage_skeleton(
     stage: &Path,
     root: &Path,
     profile_name: &str,
+    machine: &str,
     truth: &rrd::profile::Rr3RuntimeTruthSet,
 ) -> Result<(), String> {
-    rr3_stage_layout(cfg, stage)?;
+    rr3_stage_layout(cfg, stage, machine)?;
     rr3_stage_unit(stage, profile_name)?;
     rr3_stage_truth(cfg, root, truth)?;
-    rr3_stage_board(cfg, root)
+    rr3_stage_board(cfg, root, machine)
 }
 
-/// 板级资产（发行版快路档）：`base/os/distro/boards/<profile>/` 存在即整树随装，
-/// 缺席合法跳过（distro 等无板级文件的档零扰动）。`<profile>` 用 cfg.profile 的
-/// **裸机型名**（与 postinst 同源；`profile_name` 形参是 `distro.toml`，只供
-/// 单元路径改写）。布局约定 `etc/**` 是装机 `/etc/**` 的源：postinst 按
+/// 板级资产（发行版快路档）：`base/os/distro/boards/<machine>/` 存在即整树随装，
+/// 缺席合法跳过（distro 等无板级文件的档零扰动）。`<machine>` 取装配单顶层
+/// `machine` 键（与 postinst 同源；`profile_name` 形参是 `profiles/...` 相对路径，
+/// 只供单元路径改写）。布局约定 `etc/**` 是装机 `/etc/**` 的源：postinst 按
 /// "etc/systemd 归包管、其余只铺缺失件"落盘——板上不再手改 /etc/asound.conf
 /// 与 drop-in，仓内是唯一真值。
-fn rr3_stage_board(cfg: &Rr3PackConfig, root: &Path) -> Result<(), String> {
-    let src = cfg.repo.join("base/os/distro/boards").join(&cfg.profile);
+fn rr3_stage_board(cfg: &Rr3PackConfig, root: &Path, machine: &str) -> Result<(), String> {
+    let src = cfg.repo.join("base/os/distro/boards").join(machine);
     if !src.is_dir() {
         return Ok(());
     }
-    rr3_copy_dir(&src, &root.join("boards").join(&cfg.profile))
-        .map_err(|e| format!("复制板级资产 {} 失败: {e}", cfg.profile))
+    rr3_copy_dir(&src, &root.join("boards").join(machine))
+        .map_err(|e| format!("复制板级资产 {machine} 失败: {e}"))
 }
 
 /// 逐模块：manifest（entry 改写）+ 产物 + config。
@@ -122,10 +124,18 @@ fn rr3_stage_reset(stage: &Path) -> Result<(), String> {
 /// 装机半成品比不出包更危险）。
 fn rr3_stage_check(
     cfg: &Rr3PackConfig,
-) -> Result<(Vec<String>, String, rrd::profile::Rr3RuntimeTruthSet), String> {
+) -> Result<
+    (
+        Vec<String>,
+        String,
+        String,
+        rrd::profile::Rr3RuntimeTruthSet,
+    ),
+    String,
+> {
     let names = rr3_stage_names(cfg)?;
-    let (profile_name, truth) = rr3_truth_ready(cfg)?;
-    Ok((names, profile_name, truth))
+    let (profile_name, machine, truth) = rr3_truth_ready(cfg)?;
+    Ok((names, profile_name, machine, truth))
 }
 
 /// 注入产物两入口在场门 + 模块名单（缺件逐件点名）。
@@ -158,10 +168,10 @@ fn rr3_bin_ready(cfg: &Rr3PackConfig, bin: &str) -> Result<(), String> {
 }
 
 /// deb 骨架：目录 + 两个入口产物 + control/postinst。
-fn rr3_stage_layout(cfg: &Rr3PackConfig, stage: &Path) -> Result<(), String> {
+fn rr3_stage_layout(cfg: &Rr3PackConfig, stage: &Path, machine: &str) -> Result<(), String> {
     rr3_stage_dirs(stage)?;
     rr3_stage_bins(cfg, stage)?;
-    rr3_stage_debian(cfg, stage)
+    rr3_stage_debian(cfg, stage, machine)
 }
 
 /// 入口产物落 usr/bin（错误文案带产物名）。
@@ -186,11 +196,11 @@ fn rr3_stage_dirs(stage: &Path) -> Result<(), String> {
 }
 
 /// control + postinst（postinst 落位即置可执行位）。
-fn rr3_stage_debian(cfg: &Rr3PackConfig, stage: &Path) -> Result<(), String> {
+fn rr3_stage_debian(cfg: &Rr3PackConfig, stage: &Path, machine: &str) -> Result<(), String> {
     fs::write(stage.join("DEBIAN/control"), rr3_control_text(&cfg.arch))
         .map_err(|e| format!("写 control 失败: {e}"))?;
     let postinst = stage.join("DEBIAN/postinst");
-    fs::write(&postinst, rr3_postinst_text(&cfg.profile))
+    fs::write(&postinst, rr3_postinst_text(machine))
         .map_err(|e| format!("写 postinst 失败: {e}"))?;
     rr3_make_executable(&postinst);
     Ok(())
@@ -200,7 +210,7 @@ fn rr3_stage_debian(cfg: &Rr3PackConfig, stage: &Path) -> Result<(), String> {
 /// 模板锚定缺省机型 distro.toml，非 distro 机型照抄则 systemd 拉起的 rrd 找不到
 /// 装配单；锚点缺席先报错（对表 base/os/distro/units/rrd.service），不静默照抄。
 fn rr3_stage_unit(stage: &Path, profile_name: &str) -> Result<(), String> {
-    const SERVICE_PROFILE_ANCHOR: &str = "/usr/lib/rockrobot3/profiles/distro.toml";
+    const SERVICE_PROFILE_ANCHOR: &str = "/usr/lib/rockrobot3/profiles/variants/distro.toml";
     if !RR3_SERVICE_UNIT.contains(SERVICE_PROFILE_ANCHOR) {
         return Err(format!(
             "rrd.service 模板缺 --profile 装机位锚点 {SERVICE_PROFILE_ANCHOR}——对表 base/os/distro/units/rrd.service 后再出包"
@@ -210,7 +220,7 @@ fn rr3_stage_unit(stage: &Path, profile_name: &str) -> Result<(), String> {
         stage.join("usr/lib/systemd/system/rrd.service"),
         RR3_SERVICE_UNIT.replace(
             SERVICE_PROFILE_ANCHOR,
-            &format!("{RR3_INSTALL_ROOT}/profiles/{profile_name}"),
+            &format!("{RR3_INSTALL_ROOT}/{profile_name}"),
         ),
     )
     .map_err(|e| format!("写 rrd.service 失败: {e}"))
@@ -271,23 +281,26 @@ fn rr3_stage_one_dir(cfg: &Rr3PackConfig, root: &Path, rel: &str) -> Result<(), 
 /// `rr3_truth_set` 一份；坏单/缺册都拒出包，不在打包面自带第二份文件清单。
 fn rr3_truth_ready(
     cfg: &Rr3PackConfig,
-) -> Result<(String, rrd::profile::Rr3RuntimeTruthSet), String> {
-    let profile_name = format!("{}.toml", cfg.profile);
-    let profile_src = cfg.repo.join("profiles").join(&profile_name);
+) -> Result<(String, String, rrd::profile::Rr3RuntimeTruthSet), String> {
+    let profile_name = cfg.profile.clone();
+    let profile_src = cfg.repo.join(&profile_name);
     // 打包先按装载同判据预验装配单（rr3_profile_parse，与 boot 链同一函数）：坏单
     // 拒出包——出包时红比装机 boot 红早一个环节（块-15：装载必需件缺席而装机验证全绿
     // 才是最贵的洞）；预验同时给出 [platform].chip，平台事实表按它选册。
     let profile = rr3_profile_precheck(&profile_src)?;
-    let truth = rr3_truth_collect(cfg, &profile)?;
-    Ok((profile_name, truth))
+    let machine = rrd::profile::rr3_profile_machine(&profile_src)?;
+    let truth = rr3_truth_collect(cfg, &profile, &profile_name, &machine)?;
+    Ok((profile_name, machine, truth))
 }
 
 /// 真值集构造 + 缺册门（清单真值只有 rrd `rr3_truth_set` 一份）。
 fn rr3_truth_collect(
     cfg: &Rr3PackConfig,
     profile: &rrd::profile::Rr3Profile,
+    profile_name: &str,
+    machine: &str,
 ) -> Result<rrd::profile::Rr3RuntimeTruthSet, String> {
-    let truth = rrd::profile::rr3_truth_set(profile, &cfg.profile);
+    let truth = rrd::profile::rr3_truth_set(profile, profile_name, machine);
     rr3_truth_missing(cfg, &truth)?;
     Ok(truth)
 }

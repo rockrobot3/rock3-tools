@@ -68,25 +68,39 @@ rr3_deploy_manifest() {
 	rr3_manifest_hardware "$repo" "$profile"
 }
 
+# 档位 → 仓内装配单相对路径（ADR-0034：profiles/<kind>/<name>.toml；兼容平铺
+# profiles/<name>.toml——self-test/legacy 夹具）。找不到输出空。
+rr3_profile_rel() {
+	local repo="$1" name="$2" p
+	if [ -f "$repo/profiles/$name.toml" ]; then
+		printf 'profiles/%s.toml\n' "$name"
+		return 0
+	fi
+	p="$(find "$repo/profiles" -mindepth 2 -maxdepth 2 -type f -name "$name.toml" -print -quit 2>/dev/null)"
+	[ -n "$p" ] && printf '%s\n' "${p#"$repo"/}"
+	return 0
+}
+
 # 档位 → 平台册名（[platform].chip）：派生单点。rr3_manifest_contracts 与
 # rr3_profile_guard 都从这里取值，避免两处 sed 各自漂移。
 rr3_chip_of() {
 	sed -n '/^\[platform\]/,/^\[/s/^chip[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' \
-		"$1/profiles/$2.toml" | head -n 1
+		"$1" | head -n 1
 }
 
 # 档位面自洽（2026-11-27 批166）：--profile 的装配单不存在、或不带 [platform].chip、
 # 或该芯片的平台册不在仓内时，rr3_deploy_manifest 会**静默少列**相应成员——漂移门
 # 照样打绿，而没比的正是该档最要紧的几件。这里前置判不自洽，退出码 2 与用法错误同权。
 rr3_profile_guard() {
-	local repo="$1" profile="$2" chip
-	[ -f "$repo/profiles/$profile.toml" ] || {
-		printf '档位不存在：profiles/%s.toml（--profile 拼写？）\n' "$profile" >&2
+	local repo="$1" profile="$2" rel chip
+	rel="$(rr3_profile_rel "$repo" "$profile")"
+	[ -n "$rel" ] || {
+		printf '档位不存在：profiles/*/%s.toml（--profile 拼写？）\n' "$profile" >&2
 		return 1
 	}
-	chip="$(rr3_chip_of "$repo" "$profile")"
+	chip="$(rr3_chip_of "$repo/$rel")"
 	[ -n "$chip" ] || {
-		printf '档位 profiles/%s.toml 无 [platform].chip——平台册无从对上\n' "$profile" >&2
+		printf '档位 %s 无 [platform].chip——平台册无从对上\n' "$rel" >&2
 		return 1
 	}
 	[ -f "$repo/contracts/platform/$chip.toml" ] || {
@@ -101,14 +115,15 @@ rr3_profile_guard() {
 # 对账面，名单变化须同批改两处）。平台册按档位 [platform].chip 选一；无 --profile
 # 的 legacy/多档模式不猜芯片，只比四册（平台册按 MISS 计会误报）。
 rr3_manifest_contracts() {
-	local repo="$1" profile="$2" b f chip=""
+	local repo="$1" profile="$2" b f chip="" rel
 	for b in topics slots roles devices; do
 		[ -f "$repo/contracts/$b.toml" ] \
 			&& printf 'contracts/%s.toml|contracts/%s.toml|full\n' "$b" "$b"
 	done
 	[ -n "$profile" ] || return 0
-	[ -f "$repo/profiles/$profile.toml" ] || return 0
-	chip="$(rr3_chip_of "$repo" "$profile")"
+	rel="$(rr3_profile_rel "$repo" "$profile")"
+	[ -n "$rel" ] || return 0
+	chip="$(rr3_chip_of "$repo/$rel")"
 	[ -n "$chip" ] || return 0
 	f="$repo/contracts/platform/$chip.toml"
 	[ -f "$f" ] && printf 'contracts/platform/%s.toml|contracts/platform/%s.toml|full\n' "$chip" "$chip"
@@ -143,15 +158,17 @@ rr3_manifest_boards() {
 }
 
 rr3_manifest_profiles() {
-	local repo="$1" profile="$2" p
+	local repo="$1" profile="$2" rel p
 	if [ -n "$profile" ]; then
-		p="$repo/profiles/$profile.toml"
-		[ -f "$p" ] && printf 'profiles/%s.toml|profiles/%s.toml|full\n' "$profile" "$profile"
+		rel="$(rr3_profile_rel "$repo" "$profile")"
+		[ -n "$rel" ] && printf '%s|%s|full\n' "$rel" "$rel"
 		return 0
 	fi
-	for p in "$repo"/profiles/*.toml; do
-		[ -f "$p" ] && printf 'profiles/%s|profiles/%s|full\n' "$(basename "$p")" "$(basename "$p")"
-	done
+	find "$repo/profiles" -type f -name '*.toml' ! -name 'index.toml' 2>/dev/null | sort |
+		while IFS= read -r p; do
+			rel="${p#"$repo"/}"
+			printf '%s|%s|full\n' "$rel" "$rel"
+		done
 }
 
 rr3_manifest_units() {
