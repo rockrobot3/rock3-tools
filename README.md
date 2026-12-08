@@ -6,7 +6,7 @@
 
 | 目录 | bin | 用途 |
 |---|---|---|
-| `cli/rr3-mkmod/` | `rr3-mkmod` | 生成合规模块骨架，落盘**五个文件**（`module.toml` / `config.toml` / `Cargo.toml` / `src/main.rs` / `README.md`），产出物自动过 schema 校验 |
+| `cli/rr3-mkmod/` | `rr3-mkmod` | 生成合规模块骨架，落盘**十个文件**（`module.toml` / `config.toml` / `Cargo.toml` / `src/main.rs` / `src/{app,domain,ports,adapters,rpc}/mod.rs` / `README.md`），产出物自动过 schema 校验 |
 | `cli/rr3-ctl/` | `rr3-ctl` | 订阅总线查状态/日志/触发 OTA 的运维 CLI（命令面与参数见其 README） |
 | `cli/rr3-codegen/` | `rr3-codegen` | 契约真值 → 板侧常量表生成器 |
 | `cli/rr3-pack/` | `rr3-pack` | deb 打包器 |

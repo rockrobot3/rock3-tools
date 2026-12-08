@@ -127,9 +127,10 @@ rr3_7c_composites() {
     alt=""
     case "$lang" in
       # rust 组合件实体（批N26 件二订正，0.0.8 W-A 批1 起）：装配入口 src/main.rs 必在；
-      # 运行机制实体 src/composite.rs（五件套②）与拆分后 src/dispatch.rs（0.0.8 方案 §4
-      # 各批目标树）至少其一——过渡期未拆模块持 composite.rs、已拆模块持 dispatch.rs，双态可判。
-      rust)   req="src/main.rs"; alt="src/composite.rs src/dispatch.rs" ;;
+      # 运行机制实体 src/composite.rs（五件套②）与拆分后 src/dispatch.rs 至少其一——
+      # 过渡期未拆模块持 composite.rs、已拆模块持 dispatch.rs，双态可判；ADR-0034 六段
+      # 落位后 dispatch 在 src/app/dispatch.rs，旧位一并认，避免搬文件即红。
+      rust)   req="src/main.rs"; alt="src/composite.rs src/dispatch.rs src/app/dispatch.rs" ;;
       *)
         printf 'FAIL  ⑦-c 五件套(组合件): %s 模块 %s 的 lang=%s（缺/非法即 fail-closed）\n' "$c" "$mod" "${lang:-<空>}"
         static_fail=1; continue

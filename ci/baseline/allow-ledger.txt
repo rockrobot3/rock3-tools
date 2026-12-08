@@ -11,7 +11,7 @@
 #
 modules/rr3-connect/atoms/bt/mech.rs dead_code 5 | 蓝牙三态状态机骨架（0.0.4 批E）：转移矩阵由单测钉死，事件面（主题）未登记、主循环不构造该相位 | BlueZ 真后端批接线后移除豁免；在此之前不得当作"已实装"读
 tools/firmware/pi-periph-base/src/main.rs dead_code 3 | 共享原子件整文件 `#[path]` 引入：pi 只消费子集（face/servo/topics_gen 均有消费点，见 app/face_cmd/oled/motion），未消费项由 esp32 侧消费，不是死码 | 原子件按消费面拆分后逐项收窄
-modules/rr3-interact/src/panel/server.rs dead_code 2 | covers/applies 词表真值：消费方是门禁 ⑩ 的源码读取（`steps/10.sh` 的 awk 取表），Rust 侧无调用点 | 词表迁到契约文件后退役
+modules/rr3-interact/src/adapters/panel/server.rs dead_code 2 | covers/applies 词表真值：消费方是门禁 ⑩ 的源码读取（`steps/10.sh` 的 awk 取表），Rust 侧无调用点 | 词表迁到契约文件后退役
 modules/rr3-brain/atoms/dialog/mech.rs dead_code 1 | 历史轮次记录类型：生产路径只写入（`rr3_record`），字段读取在单测与后续日志面；字段集是契约形状，删字段等于改形状 | 对话日志面接读历史后移除
 base/runtime/rrd/tests/support/mod.rs dead_code 1 | 测试支撑件按需取用（源码行已注明"没用到不算死码"） | 无（测试夹具的常规形态）
 base/runtime/rrd/tests/support/mod.rs unused_imports 5 | 四个子模块的 glob 重导出是 support 的对外面：每个测试二进制只消费一两组，其余组按二进制口径被判"未用导入"——是分包口径产物，不是漏用 | 测试面改为按组显式导入（成本高于收益，暂不做）

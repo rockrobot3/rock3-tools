@@ -50,7 +50,7 @@ fn rr3_rej_bad_name() {
 }
 
 #[test]
-fn rr3_mkmod_five_files() {
+fn rr3_mkmod_ten_files() {
     let root = tmp("files");
     with_contract(&root);
     let made = rr3_mkmod_generate("rr3-demo", &root).expect("生成失败");
@@ -68,6 +68,11 @@ fn rr3_mkmod_five_files() {
         "rr3-demo/config.toml",
         "rr3-demo/Cargo.toml",
         "rr3-demo/src/main.rs",
+        "rr3-demo/src/app/mod.rs",
+        "rr3-demo/src/domain/mod.rs",
+        "rr3-demo/src/ports/mod.rs",
+        "rr3-demo/src/adapters/mod.rs",
+        "rr3-demo/src/rpc/mod.rs",
         "rr3-demo/README.md",
     ] {
         assert!(

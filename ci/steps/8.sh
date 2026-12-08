@@ -37,8 +37,8 @@ parity_slot_tier() {
 # 结构化拆分后机制实体的单测可能搬进 `<实体>/tests/`，门按内容执法、不按文件名执法。
 parity_leg_counts() {
   local mod_dir="$1" atom_dir="$2" atom_name="$3" leg1=0 leg2=0 f
-  local mech_files=("$atom_dir/mech.rs" "$mod_dir/src/composite.rs" "$mod_dir/src/dispatch.rs" "$mod_dir/src/rpc.rs")
-  local mech_dirs=("$mod_dir/src/composite" "$mod_dir/src/dispatch" "$mod_dir/src/rpc")
+  local mech_files=("$atom_dir/mech.rs" "$mod_dir/src/composite.rs" "$mod_dir/src/dispatch.rs" "$mod_dir/src/rpc.rs" "$mod_dir/src/app/dispatch.rs")
+  local mech_dirs=("$mod_dir/src/composite" "$mod_dir/src/dispatch" "$mod_dir/src/rpc" "$mod_dir/src/app/dispatch")
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     leg1=$((leg1 + $(grep -cE "fn parity_leg1_${atom_name}_[a-z0-9_]+" "$f" || true)))

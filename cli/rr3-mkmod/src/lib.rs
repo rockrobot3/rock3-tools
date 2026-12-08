@@ -135,6 +135,12 @@ fn main_rs(id: &str) -> String {
     format!(
         r#"//! {id} 骨架。业务实现见 modules/{id}/README.md 的首个里程碑。
 
+mod adapters;
+mod app;
+mod domain;
+mod ports;
+mod rpc;
+
 fn main() {{
     // 门 r（批N4 件八）：骨架生成即合规——stdout 被 supervisor 接成 null，留痕走 stderr
     eprintln!("{id} 0.0.1 (骨架，未接入总线)");
@@ -142,6 +148,9 @@ fn main() {{
 "#
     )
 }
+
+/// 六段之一的空骨架：只有段职责说明，业务件随里程碑逐段落位。
+const SEGMENT_HEAD: &str = "// SPDX-License-Identifier: Apache-2.0\n//! ";
 
 fn readme(id: &str) -> String {
     format!(
@@ -151,14 +160,19 @@ fn readme(id: &str) -> String {
 
 ## 落位
 
-生成器落盘**五个文件**（四类结构角色 + crate 清单，见 docs/architecture/naming.md §4）：
+生成器落盘**十个文件**（四类结构角色 + crate 清单 + 六段骨架，见 docs/architecture/naming.md §4）：
 
 | 文件 | 作用 |
 |---|---|
 | `module.toml` | manifest，字段契约见 `base/runtime/rr-registry/src/module.schema.toml` |
 | `config.toml` | 运行期配置（密钥不入库，见 docs/architecture/conventions.md） |
 | `Cargo.toml` | 独立 crate，M2 起 path 依赖 `rr-ipc`/`rr-bus` |
-| `src/main.rs` | 入口骨架 |
+| `src/main.rs` | 入口骨架（声明六段） |
+| `src/app/mod.rs` | 应用段：启动装配与会话编排 |
+| `src/domain/mod.rs` | 领域段：纯规则与值类型 |
+| `src/ports/mod.rs` | 端口段：领域依赖的出站接口 |
+| `src/adapters/mod.rs` | 适配段：设备/网络/存储的具体实现 |
+| `src/rpc/mod.rs` | 协议段：RPC 请求解析与载荷组装 |
 | `README.md` | 本文件：能力表 + 事件表 + 配置说明 |
 
 ## 下一步
@@ -185,6 +199,26 @@ pub fn rr3_mkmod_generate(name: &str, out_root: &Path) -> Result<Vec<PathBuf>, R
         ("config.toml", config_toml(&id)),
         ("Cargo.toml", crate_toml(&id)),
         ("src/main.rs", main_rs(&id)),
+        (
+            "src/app/mod.rs",
+            format!("{SEGMENT_HEAD}应用段：启动装配与会话编排。\n"),
+        ),
+        (
+            "src/domain/mod.rs",
+            format!("{SEGMENT_HEAD}领域段：纯规则与值类型，不含 I/O。\n"),
+        ),
+        (
+            "src/ports/mod.rs",
+            format!("{SEGMENT_HEAD}端口段：领域依赖的出站接口。\n"),
+        ),
+        (
+            "src/adapters/mod.rs",
+            format!("{SEGMENT_HEAD}适配段：把设备、网络与存储的具体实现接到领域面。\n"),
+        ),
+        (
+            "src/rpc/mod.rs",
+            format!("{SEGMENT_HEAD}协议段：RPC 请求解析与载荷组装面。\n"),
+        ),
         ("README.md", readme(&id)),
     ];
     rr3_mkmod_commit(&staging, &target, &files)

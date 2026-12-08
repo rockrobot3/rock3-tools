@@ -51,12 +51,12 @@ gd_den_export() {
 #   （批N13 件一注记：读的是运行态与注入绑定，不在 ⑩ 分母五路）＝本源贡献零行。
 gd_cov_export() {
   { awk '/pub const RR3_PANEL_ROUTES/{f=1} f{print} f && /^\];/{exit}' \
-      modules/rr3-interact/src/panel/server.rs
+      modules/rr3-interact/src/adapters/panel/server.rs
     awk '/pub\(crate\) const RR3_BOARD_ROUTES/{f=1} f{print} f && /^\];/{exit}' \
       tools/firmware/esp32-periph-base/src/httpd.rs; } \
     | grep -oE '"[^"/][^"]*/[^"]*"' | tr -d '"' > "$gd_cov_raw"
   awk '/pub const RR3_PANEL_COVER_SETS/{f=1} f{print} f && /\];/{exit}' \
-    modules/rr3-interact/src/panel/server.rs | grep -oE '"[^"]+"' | tr -d '"' | sort -u > "$gd_sets"
+    modules/rr3-interact/src/adapters/panel/server.rs | grep -oE '"[^"]+"' | tr -d '"' | sort -u > "$gd_sets"
 }
 
 # 扫面前件（键集导出打空属门禁失效，fail-closed，⑨-a 同款）。
@@ -108,7 +108,7 @@ gd_cov_shape() {
 gd_apply_export() {
   gd_apply_sets="$gd_dir/apply_sets"; gd_apply_rows="$gd_dir/apply_rows"
   awk '/pub const RR3_PANEL_APPLY_MODES/{f=1} f{print} f && /\];/{exit}' \
-    modules/rr3-interact/src/panel/server.rs | grep -oE '"[^"]+"' | tr -d '"' | sort -u > "$gd_apply_sets"
+    modules/rr3-interact/src/adapters/panel/server.rs | grep -oE '"[^"]+"' | tr -d '"' | sort -u > "$gd_apply_sets"
   awk '/pub const RR3_PANEL_ROUTES/{f=1;next} f && /^\];/{exit} f {
     n = 0; line = $0
     while (match(line, /"[^"]*"/)) {
@@ -116,7 +116,7 @@ gd_apply_export() {
     }
     if (n >= 3) printf "%s|%s|%d|%s\n", val[1], val[2], n - 3, val[n]
     else printf "MALFORMED|%s\n", $0
-  }' modules/rr3-interact/src/panel/server.rs > "$gd_apply_rows"
+  }' modules/rr3-interact/src/adapters/panel/server.rs > "$gd_apply_rows"
   gd_apply_sets_n="$(grep -c . "$gd_apply_sets" || true)"
   gd_apply_n="$(grep -c . "$gd_apply_rows" || true)"
   gd_apply_declared=0; gd_apply_bad=0
