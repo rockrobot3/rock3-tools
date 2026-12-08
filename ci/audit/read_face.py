@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """生产面整读点门（批823，check.sh ⑨-aa）：运行时/模块面禁止无上界整读文本。
 
-判据：`base/runtime/**/src/**` 与 `modules/**/src/**` 的生产面
-`fs::read_to_string(` 与 `fs::read(` 零命中。测试面按度量门同口径裁除
+判据：`base/runtime/**/src/**`、`base/ota/**/src/**` 与 `modules/**/src/**`
+的生产面 `fs::read_to_string(` 与 `fs::read(` 零命中。测试面按度量门同口径裁除
 （`tests/` 目录、`tests.rs`、`test_*.rs`、`testdata/` 与 `#[cfg(test)]` 块）
 ——夹具读文件不是产品面。为什么钉这两个 API：`File::open` + `take(n)` 是
 带帽读（正路），而 `read_to_string`/`read` 的读取量由文件体量决定，一旦落到
@@ -30,7 +30,11 @@ def in_scope(rel):
     """扫面：运行时/模块生产源（`*/src/*.rs`）。"""
     if not rel.endswith(".rs"):
         return False
-    if not (rel.startswith("base/runtime/") or rel.startswith("modules/")):
+    if not (
+        rel.startswith("base/runtime/")
+        or rel.startswith("base/ota/")
+        or rel.startswith("modules/")
+    ):
         return False
     return "/src/" in rel
 
