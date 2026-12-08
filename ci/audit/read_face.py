@@ -12,6 +12,12 @@
 守护/模块线程就是内存峰值面（批824 扩到整文件字节读）。
 注释与字符串先剥（`metrics_scan.strip_code`），文案里提到 API 不算命中。
 
+判据两族（批837 补导入形态）：① 调用形态 `fs::read_to_string(` / `fs::read(`
+零命中；② 导入形态零命中——`use std::fs::read_to_string;` 后裸名调用、
+`use std::fs::{read, …};` 组导入、`use std::fs as f;` 别名调用，在调用点文本
+上都不再出现 `fs::read`，是同一缺陷的绕过面。`use std::fs;` 本身放行
+（目录/元数据操作用得上），只点“把整读 API 直接拉进名字空间”的写法。
+
 用法：read_face.py [--self-test]
 """
 
@@ -25,6 +31,15 @@ from metrics_scan import production_part, strip_code
 CALL = re.compile(
     r"\b(?:std::)?fs::read_to_string\s*\(|\b(?:std::)?fs::read\s*\("
 )
+# 导入形态兜底（批837）：`use std::fs::read_to_string;` 之后裸名调用、组导入或
+# 把 fs 起别名后调用，调用点文本面都不再出现 `fs::read`——这三种写法在生产面
+# 同属整读面，在导入处就点名。`use std::fs;` 本身放行（目录/元数据操作仍要用）。
+IMPORT = re.compile(
+    r"\buse\s+(?:::)?(?:std::)?fs::(?:read_to_string|read)\b"
+    r"|\buse\s+(?:::)?(?:std::)?fs::\{[^}]*\bread(?:_to_string)?\b"
+    r"|\buse\s+(?:::)?(?:std::)?fs\s+as\s+\w+"
+)
+PATTERNS = (CALL, IMPORT)
 TEST_ONLY = ("test_support.rs", "test_fixtures.rs")
 
 
@@ -57,9 +72,17 @@ def excluded(rel):
 
 
 def scan_src(src):
-    """生产面整读点行号列表（注释/字符串已剥，cfg(test) 块已摘）。"""
+    """生产面整读点行号列表（注释/字符串已剥，cfg(test) 块已摘）。
+
+    两族判据：调用形态（`fs::read*`）与导入形态（裸名/组导入/fs 别名）——
+    导入形态是批837 的绕过面兜底。"""
     body = production_part(strip_code(src))
-    return [body.count("\n", 0, m.start()) + 1 for m in CALL.finditer(body)]
+    lines = {
+        body.count("\n", 0, m.start()) + 1
+        for pat in PATTERNS
+        for m in pat.finditer(body)
+    }
+    return sorted(lines)
 
 
 def scoped_files(root):
@@ -85,7 +108,7 @@ def scan_root(root):
 
 
 def self_test():
-    """自检四例：两种整读 API 命中必红；cfg(test) 块与注释不误报。"""
+    """自检八例：整读 API 两形与导入三形命中必红；cfg(test)/注释/无关导入不误报。"""
     cases = [
         (
             "生产面命中",
@@ -104,6 +127,10 @@ def self_test():
             0,
         ),
         ("注释放行", "// std::fs::read_to_string(x)\nfn f() {}\n", 0),
+        ("导入裸名必红", "use std::fs::read_to_string;\nfn f() {}\n", 1),
+        ("fs 别名必红", "use std::fs as f;\nfn g() {}\n", 1),
+        ("组导入含 read 必红", "use std::fs::{read, write};\nfn h() {}\n", 1),
+        ("组导入无关必放行", "use std::fs::{File, OpenOptions};\nfn i() {}\n", 0),
     ]
     ok = True
     for name, src, want in cases:
