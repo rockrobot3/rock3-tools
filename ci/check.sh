@@ -79,6 +79,7 @@ trap 'rm -f "$tmpout"; exit 130' INT TERM
 . "$root/tools/ci/steps/9r.sh"
 . "$root/tools/ci/steps/9w.sh"
 . "$root/tools/ci/steps/9y.sh"
+. "$root/tools/ci/steps/9aa.sh"
 . "$root/tools/ci/steps/9z.sh"
 . "$root/tools/ci/steps/10.sh"
 . "$root/tools/ci/steps/13.sh"
@@ -306,6 +307,8 @@ step "⑨-z 真值集三方成员判等（单点在位＋判据面/打包面共�
 rr3_step_9z
 step "⑨-y 跨平台可编面（base 层 Windows 红 crate 数基线钉数，门 y）"
 rr3_step_9y
+step "⑨-aa 生产面整读点门（运行时/模块面 fs::read_to_string 零命中，测试面裁除）"
+rr3_step_9aa
 # —— ⑩ 门 d 面板覆盖率对账·基线钉数门（当前上限 0）（基-19↔本步；interact I-19，批N4 件三；全案 §8
 #     门 d / conventions §2 拟步 ⑩）。判据（字段级分母 + covers 申报制分子）：
 #       分母 = 五路字段并集（全部自代码常量/契约表导出——单真值点，⑨-a/⑨-n 先例）：
