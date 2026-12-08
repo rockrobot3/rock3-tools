@@ -16,7 +16,7 @@ rr3_step_9e() {
        ":(exclude)tools/ci/steps/${self}" > "$travel_hits" 2>/dev/null || true
   if [ -s "$travel_hits" ]; then
     cat "$travel_hits"
-    printf 'FAIL  ⑨-e 行程字面零命中被击穿（见上行号）——行程唯一真值点 = hardware/<形态>/axis/*.toml 的 center/lo/hi，出现即读者回流：撤字面量改引注入/生成表\n'
+    printf 'FAIL  ⑨-e 行程字面零命中被击穿（见上行号）——行程唯一真值点 = hardware/machines/axis/esp32-mini-*.toml 的 center/lo/hi，出现即读者回流：撤字面量改引注入/生成表\n'
     fail=1
   else
     printf 'PASS  ⑨-e 行程真值单点（旧行程键名与板侧旧行程常量名全仓零命中，读者仅档案→装配注入/生成表两路）\n'

@@ -25,7 +25,7 @@ pub type Rr3AssembleEntry = (String, PathBuf);
 /// 演练夹具：把仓源真值装进 workdir 的装机布局（modules-root），返回
 /// (夹具装配单路径, 模块产物清单)。
 /// 装配单经 [`rr3_asm_sim_text`] sim 变换后落位（仓源原文零改）；接线档
-/// 同批原文拷贝零改（`hardware/<形态>/wiring.toml`，校验⑦ 要求装机档必在，缺件
+/// 同批原文拷贝零改（`hardware/machines/<machine>.toml`，校验⑦ 要求装机档必在，缺件
 /// fail-fast）；manifest 仅 entry 绝对化；config 同目录就位。
 pub fn rr3_assemble_layout(
     repo: &Path,
@@ -85,7 +85,7 @@ fn rr3_asm_parse(sim_text: &str, profile_src: &Path) -> Result<Rr3Profile, Strin
     })
 }
 
-/// 接线档同批装机（文件名主干定 `hardware/<形态>/wiring.toml`）。
+/// 接线档同批装机（文件名主干定 `hardware/machines/<machine>.toml`）。
 fn rr3_asm_wiring(repo: &Path, workdir: &Path, profile_src: &Path) -> Result<(), String> {
     let stem = rr3_layout_stem(profile_src)?;
     rr3_layout_wiring(repo, workdir, stem)
@@ -207,7 +207,7 @@ fn rr3_layout_name(profile_src: &Path) -> Result<&std::ffi::OsStr, String> {
         .ok_or_else(|| format!("装配单路径 {} 无文件名", profile_src.display()))
 }
 
-/// 装配单文件名主干（接线档目录名，`hardware/<stem>/wiring.toml`）。
+/// 装配单文件名主干（接线档文件名，`hardware/machines/<stem>.toml`）。
 fn rr3_layout_stem(profile_src: &Path) -> Result<&str, String> {
     profile_src
         .file_stem()
@@ -215,14 +215,18 @@ fn rr3_layout_stem(profile_src: &Path) -> Result<&str, String> {
         .ok_or_else(|| format!("装配单路径 {} 无文件名", profile_src.display()))
 }
 
-/// 接线档同批装机（原文零改）：装载期校验⑦要求 hardware/<形态>/wiring.toml
+/// 接线档同批装机（原文零改）：装载期校验⑦要求 hardware/machines/<machine>.toml
 /// 必在，仓源缺件在这里红，不让演练跑一半才红。
 fn rr3_layout_wiring(repo: &Path, workdir: &Path, stem: &str) -> Result<(), String> {
-    let wiring_src = repo.join("hardware").join(stem).join("wiring.toml");
-    let wiring_dst_dir = workdir.join("hardware").join(stem);
+    let wiring_src = repo
+        .join("hardware")
+        .join("machines")
+        .join(format!("{stem}.toml"));
+    let wiring_dst_dir = workdir.join("hardware").join("machines");
+    let wiring_dst = wiring_dst_dir.join(format!("{stem}.toml"));
     std::fs::create_dir_all(&wiring_dst_dir)
         .map_err(|e| format!("建 {wiring_dst_dir:?} 失败: {e}"))?;
-    std::fs::copy(&wiring_src, wiring_dst_dir.join("wiring.toml"))
+    std::fs::copy(&wiring_src, &wiring_dst)
         .map(|_| ())
         .map_err(|e| format!("仓源接线档 {wiring_src:?} 拷贝失败: {e}（校验⑦要求装机档必在）"))
 }

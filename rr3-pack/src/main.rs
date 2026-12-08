@@ -2,7 +2,7 @@
 //! rr3-pack —— 发行版快路 deb 打包器（ADR-0013 裁定 5）：两份真值 → 一个 deb。
 //!
 //! 输入：`--payload` 注入产物（rrd / rr3-ctl / rr3-ota-ctl / 模块 bin 或包树 + manifest）；
-//! `--repo` 仓根（装配单、contracts 六册、`hardware/<机型>/` 与轴档案、模块 config）。
+//! `--repo` 仓根（装配单、contracts 六册、`hardware/machines/` 与轴档案、模块 config）。
 //! 成员清单真值只有 rrd `rr3_truth_set` 一份——打包面照单收口；打包前按装载同判据预验，
 //! 坏单不出包。
 //!

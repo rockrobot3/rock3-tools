@@ -94,7 +94,7 @@ assert_tree() {
   done
   for b in profiles/distro.toml contracts/topics.toml contracts/slots.toml \
     contracts/roles.toml contracts/devices.toml contracts/platform/rk3566.toml \
-    hardware/distro/wiring.toml; do
+    hardware/machines/distro.toml; do
     grep -q " ./usr/lib/rockrobot3/$b\$" <<<"$list" || die "deb 缺 $b"
   done
   for m in $MODULES; do

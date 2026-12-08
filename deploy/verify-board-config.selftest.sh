@@ -24,7 +24,7 @@ st_prepare() {
 	mkdir -p "$st_dir/repo/modules/rr3-a" "$st_dir/inst/modules/rr3-a" \
 		"$st_dir/repo/profiles" "$st_dir/inst/profiles" \
 		"$st_dir/repo/contracts/platform" "$st_dir/inst/contracts/platform" \
-		"$st_dir/repo/hardware/p/axis" "$st_dir/inst/hardware/p/axis" \
+		"$st_dir/repo/hardware/machines/axis" "$st_dir/inst/hardware/machines/axis" \
 		"$st_dir/repo/base/os/distro/units" "$UNIT_DIR" \
 		"$st_dir/repo/base/os/distro/boards/p/etc/systemd/system/rrd.service.d" \
 		"$st_dir/inst-etc/systemd/system/rrd.service.d"
@@ -40,11 +40,12 @@ st_prepare() {
 	done
 	printf '# ck\n' >"$st_dir/repo/contracts/platform/ck.toml"
 	cp "$st_dir/repo/contracts/platform/ck.toml" "$st_dir/inst/contracts/platform/ck.toml"
-	# 装载真值集 hardware 面（wiring + axis）：与装机侧逐字节一致才算过。
-	printf '[[wire]]\nconnector = "J0"\n' >"$st_dir/repo/hardware/p/wiring.toml"
-	cp "$st_dir/repo/hardware/p/wiring.toml" "$st_dir/inst/hardware/p/wiring.toml"
-	printf 'schema = 1\n' >"$st_dir/repo/hardware/p/axis/pan.toml"
-	cp "$st_dir/repo/hardware/p/axis/pan.toml" "$st_dir/inst/hardware/p/axis/pan.toml"
+	# 装载真值集 hardware 面（机型册 + 共享 axis）：与装机侧逐字节一致才算过。
+	printf '[[wire]]\nconnector = "J0"\n' >"$st_dir/repo/hardware/machines/p.toml"
+	cp "$st_dir/repo/hardware/machines/p.toml" "$st_dir/inst/hardware/machines/p.toml"
+	printf 'schema = 1\n' >"$st_dir/repo/hardware/machines/axis/p-pan.toml"
+	cp "$st_dir/repo/hardware/machines/axis/p-pan.toml" \
+		"$st_dir/inst/hardware/machines/axis/p-pan.toml"
 	# unit 口径：装机侧 ExecStart 已被 rr3-pack 改写（换 --profile），其余行必须一致。
 	printf '[Service]\nExecStartPre=-/usr/bin/amixer -c Device sset PCM 100%%\nExecStart=/usr/bin/rrd --profile /x\n' \
 		>"$st_dir/repo/base/os/distro/units/rrd.service"
@@ -107,12 +108,13 @@ st_cases_local() {
 	printf '# drift\n' >"$st_dir/inst/contracts/topics.toml"
 	st_case 契约册漂移红 1
 	cp "$st_dir/repo/contracts/topics.toml" "$st_dir/inst/contracts/topics.toml"
-	printf '[[wire]]\nconnector = "JX"\n' >"$st_dir/inst/hardware/p/wiring.toml"
+	printf '[[wire]]\nconnector = "JX"\n' >"$st_dir/inst/hardware/machines/p.toml"
 	st_case wiring漂移红 1
-	cp "$st_dir/repo/hardware/p/wiring.toml" "$st_dir/inst/hardware/p/wiring.toml"
-	printf 'schema = 2\n' >"$st_dir/inst/hardware/p/axis/pan.toml"
+	cp "$st_dir/repo/hardware/machines/p.toml" "$st_dir/inst/hardware/machines/p.toml"
+	printf 'schema = 2\n' >"$st_dir/inst/hardware/machines/axis/p-pan.toml"
 	st_case 轴档漂移红 1
-	cp "$st_dir/repo/hardware/p/axis/pan.toml" "$st_dir/inst/hardware/p/axis/pan.toml"
+	cp "$st_dir/repo/hardware/machines/axis/p-pan.toml" \
+		"$st_dir/inst/hardware/machines/axis/p-pan.toml"
 	printf '[Service]\nExecStartPre=-/usr/bin/amixer -c Device sset PCM 100%%\nExecStart=/usr/bin/rrd --profile /x\n' \
 		>"$UNIT_DIR/rrd.service"
 	printf '[Service]\nExecStartPre=-\nExecStart=/usr/bin/rrd --profile /y\n' >"$UNIT_DIR/rrd.service"
@@ -148,9 +150,10 @@ st_cases_remote() {
 	printf '[Service]\nExecStartPre=-/usr/bin/amixer -c Device sset PCM 100%%\nExecStart=/usr/bin/rrd --profile /z\n' \
 		>"$UNIT_DIR/rrd.service"
 	st_case_remote 远端unit口径仍过 0
-	rm "$st_dir/inst/hardware/p/axis/pan.toml"
+	rm "$st_dir/inst/hardware/machines/axis/p-pan.toml"
 	st_case_remote 远端缺件红 1
-	cp "$st_dir/repo/hardware/p/axis/pan.toml" "$st_dir/inst/hardware/p/axis/pan.toml"
+	cp "$st_dir/repo/hardware/machines/axis/p-pan.toml" \
+		"$st_dir/inst/hardware/machines/axis/p-pan.toml"
 	st_remote_single_trip
 	st_remote_unreachable
 }

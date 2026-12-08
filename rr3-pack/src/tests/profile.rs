@@ -19,16 +19,24 @@ fn seed_named_profile(repo: &std::path::Path) {
     )
     .unwrap();
     // 机型接线档随 --profile 同名落位（基-25 清单成员）
-    fs::create_dir_all(repo.join("hardware/esp32-mini")).unwrap();
+    fs::create_dir_all(repo.join("hardware/machines")).unwrap();
     fs::write(
-        repo.join("hardware/esp32-mini/wiring.toml"),
+        repo.join("hardware/machines/esp32-mini.toml"),
         "# esp32-mini 接线档\n",
     )
     .unwrap();
     // 轴档案目录在则整目录随装（基-25 清单 dirs 成员，rtos 机型）
-    fs::create_dir_all(repo.join("hardware/esp32-mini/axis")).unwrap();
-    fs::write(repo.join("hardware/esp32-mini/axis/pan.toml"), "# pan\n").unwrap();
-    fs::write(repo.join("hardware/esp32-mini/axis/tilt.toml"), "# tilt\n").unwrap();
+    fs::create_dir_all(repo.join("hardware/machines/axis")).unwrap();
+    fs::write(
+        repo.join("hardware/machines/axis/esp32-mini-pan.toml"),
+        "# pan\n",
+    )
+    .unwrap();
+    fs::write(
+        repo.join("hardware/machines/axis/esp32-mini-tilt.toml"),
+        "# tilt\n",
+    )
+    .unwrap();
 }
 
 // 指定机型装机位落位与 distro 不夹带的断言面（--profile 正例）
@@ -44,25 +52,29 @@ fn check_named_stage(stage: &std::path::Path) {
         "平台事实表按机型 chip 选册随包（基-25）"
     );
     assert_eq!(
-        fs::read_to_string(stage.join("usr/lib/rockrobot3/hardware/esp32-mini/wiring.toml"))
+        fs::read_to_string(stage.join("usr/lib/rockrobot3/hardware/machines/esp32-mini.toml"))
             .unwrap(),
         "# esp32-mini 接线档\n",
         "指定机型接线档落同名装机位（装载推导同布局）"
     );
     assert_eq!(
-        fs::read_to_string(stage.join("usr/lib/rockrobot3/hardware/esp32-mini/axis/pan.toml"))
-            .unwrap(),
+        fs::read_to_string(
+            stage.join("usr/lib/rockrobot3/hardware/machines/axis/esp32-mini-pan.toml")
+        )
+        .unwrap(),
         "# pan\n",
         "轴档案目录在则整目录随装（基-25 清单 dirs 成员）"
     );
     assert!(stage
-        .join("usr/lib/rockrobot3/hardware/esp32-mini/axis/tilt.toml")
+        .join("usr/lib/rockrobot3/hardware/machines/axis/esp32-mini-tilt.toml")
         .is_file());
     // deb 只装 --profile 指的那一份装配单/接线档，不顺手带上 distro
     assert!(!stage
         .join("usr/lib/rockrobot3/profiles/distro.toml")
         .exists());
-    assert!(!stage.join("usr/lib/rockrobot3/hardware/distro").exists());
+    assert!(!stage
+        .join("usr/lib/rockrobot3/hardware/machines/distro.toml")
+        .exists());
     // rrd.service ExecStart 的装机位随 --profile 同步改写（深挖收口 P1）：
     // 非 distro 机型出包，单元不得再指向包里不存在的 distro.toml
     let staged_unit = fs::read_to_string(stage.join("usr/lib/systemd/system/rrd.service")).unwrap();

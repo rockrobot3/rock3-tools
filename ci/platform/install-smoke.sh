@@ -153,7 +153,7 @@ install_deb() {
 }
 
 # 部署环境注入（仓源与 bundle 都不改）：在 /etc 铺一份与装机同形的 sim 部署副本
-# （profiles/<档>.toml + hardware/<档>/wiring.toml——rrd 按装配单两级父目录推导
+# （profiles/<档>.toml + hardware/machines/<档>.toml——rrd 按装配单两级父目录推导
 # hardware-root，副本必须同形）；unit 用 drop-in 重写 ExecStart 的 --profile 指向
 # 这份副本，其余命令行逐字取自已装 unit（unit 改形时自动跟随）。探测档同由
 # drop-in 注入。
@@ -162,10 +162,10 @@ sim_deploy() {
   local drop=/etc/systemd/system/rrd.service.d line override
   grep -q '^hal_backend = "linux"' "$src" \
     || die "装机装配单缺 hal_backend=linux（deb 面漂移）"
-  as_root mkdir -p "$etc/profiles" "$etc/hardware/distro" "$drop"
+  as_root mkdir -p "$etc/profiles" "$etc/hardware/machines" "$drop"
   as_root install -m644 "$src" "$etc/profiles/distro.toml"
-  as_root install -m644 "$ROOT/hardware/distro/wiring.toml" \
-    "$etc/hardware/distro/wiring.toml"
+  as_root install -m644 "$ROOT/hardware/machines/distro.toml" \
+    "$etc/hardware/machines/distro.toml"
   # modules-root 与 contracts 直接链到装机树：rrd 由装配单两级父目录推导
   # modules-root（profile_root），副本根必须能看见模块面；链而不是拷，换树后
   # 自动跟到新树，且不在 /etc 复制第二份二进制。先删再链：重跑时不把链建到旧链里。

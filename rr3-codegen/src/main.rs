@@ -7,8 +7,8 @@
 //!
 //! 生成物三份（各域一格，互不串读写）：`tools/esp32-periph-base/src/topics_gen.rs`
 //! （主题串 + 表情白名单 ← contracts/topics.toml / face-expressions.toml）、
-//! `tools/esp32-periph-base/src/axis_gen.rs`（轴行程常量表 ← hardware/esp32-mini/axis/
-//! *.toml）、`tools/pi-periph-probe/envelope_gen.py`（A-IPC 帧头 magic/偏移/宽度 ←
+//! `tools/esp32-periph-base/src/axis_gen.rs`（轴行程常量表 ← hardware/machines/axis/
+//! esp32-mini-*.toml）、`tools/pi-periph-probe/envelope_gen.py`（A-IPC 帧头 magic/偏移/宽度 ←
 //! contracts/envelope.schema.json，探针零手抄）。
 //!
 //! 用法：`cargo run -p rr3-codegen`（仓根执行，写生成文件）；`-- --check`（只比对不写，

@@ -109,7 +109,7 @@ docker run --rm -v "$(pwd)":/work -w /work -v "$SUM_FILE:/tmp/rr3-timing" "$IMAG
   # 册位随装配单 [platform].chip 选册（distro→rk3566）；清单真值 = rrd
   # rr3_runtime_truth_set（基-25），本断言集与 rr3-pack 打包面同单对账。
   must_file /usr/lib/rockrobot3/contracts/platform/rk3566.toml
-  must_file /usr/lib/rockrobot3/hardware/distro/wiring.toml
+  must_file /usr/lib/rockrobot3/hardware/machines/distro.toml
   for m in $MODS; do
     must_exec "/usr/lib/rockrobot3/modules/rr3-$m/rr3-$m"
     must_file "/usr/lib/rockrobot3/modules/rr3-$m/module.toml"

@@ -66,8 +66,8 @@ pub(super) fn fixture() -> (PathBuf, PathBuf) {
         "# platform rk3566\n",
     )
     .unwrap();
-    fs::create_dir_all(repo.join("hardware/distro")).unwrap();
-    fs::write(repo.join("hardware/distro/wiring.toml"), "# wiring\n").unwrap();
+    fs::create_dir_all(repo.join("hardware/machines")).unwrap();
+    fs::write(repo.join("hardware/machines/distro.toml"), "# wiring\n").unwrap();
     (payload, repo)
 }
 

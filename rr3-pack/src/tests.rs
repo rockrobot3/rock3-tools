@@ -59,11 +59,11 @@ fn assert_truth(root: &std::path::Path) {
         "平台事实表按装配单 [platform].chip 选册随包（基-25）"
     );
     assert_eq!(
-        fs::read_to_string(root.join("hardware/distro/wiring.toml")).unwrap(),
+        fs::read_to_string(root.join("hardware/machines/distro.toml")).unwrap(),
         "# wiring\n",
-        "接线档落装机位 hardware/<机型>/wiring.toml（装载推导同布局）"
+        "接线档落装机位 hardware/machines/<机型>.toml（装载推导同布局）"
     );
-    assert!(!root.join("hardware/distro/axis").exists());
+    assert!(!root.join("hardware/machines/axis").exists());
 }
 
 /// systemd 单元 + control + postinst（数据目录与 ctl 属组幂等建组）。
@@ -245,10 +245,10 @@ fn miss_pieces_named() {
     assert!(e.contains("profiles/distro.toml"), "{e}");
     // repo 缺机型接线档（boot 真值集第五册，Z-4：deb 缺它 rrd 装载即拒 boot）
     let (payload, repo) = fixture();
-    fs::remove_file(repo.join("hardware/distro/wiring.toml")).unwrap();
+    fs::remove_file(repo.join("hardware/machines/distro.toml")).unwrap();
     let (cfg, _) = cfg_of(&payload, &repo);
     let e = rr3_stage(&cfg).unwrap_err();
-    assert!(e.contains("hardware/distro/wiring.toml"), "{e}");
+    assert!(e.contains("hardware/machines/distro.toml"), "{e}");
     // 缺 config（模块开机即读，缺件必重启环）
     let (payload, repo) = fixture();
     fs::remove_file(repo.join("modules/rr3-act/config.toml")).unwrap();
@@ -374,7 +374,7 @@ fn install_tree_lands_modules() {
     assert!(root.join("modules/rr3-brain/rr3-brain").is_file());
     assert!(root.join("profiles/distro.toml").is_file());
     assert!(root.join("contracts/topics.toml").is_file());
-    assert!(root.join("hardware/distro/wiring.toml").is_file());
+    assert!(root.join("hardware/machines/distro.toml").is_file());
     assert!(!target.join("DEBIAN").exists());
     assert!(!target.join("usr/lib/systemd").exists());
 }

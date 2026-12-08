@@ -5,7 +5,7 @@
 //! 板侧经桥执行）；板侧执行面**不冒领格主**、不立 atom.toml——`provides` 恰一格是格主面法则。
 //!
 //! **机制与策略分离**：本文件零策略字面量——行程/中位读生成表（真值点
-//! hardware/esp32-mini/axis/*.toml），duty 锚点（`DUTY_MIN`/`DUTY_MAX`）由调用方
+//! hardware/machines/axis/esp32-mini-*.toml），duty 锚点（`DUTY_MIN`/`DUTY_MAX`）由调用方
 //! （[`crate::board`] 策略面）**按参传入**；换板/换舵机只动 board.rs，本文件零板名。
 //! 行程生成物自本件引入（include! 路径相对本文件）；策略面经 `use
 //! crate::servo::RR3_AXIS_*` 取中位锚——策略→机制单向依赖。
@@ -14,7 +14,7 @@
 //! 三处调用方共用同一判据同一文案，杜绝控制/运行口径漂移。
 
 // 板侧行程常量表生成物（RR3_AXIS_<INSTANCE> 三元组 + rr3_axis_travel 查表）——
-// 真值点 hardware/esp32-mini/axis/*.toml、生成器 tools/rr3-codegen（批N3 件五
+// 真值点 hardware/machines/axis/esp32-mini-*.toml、生成器 tools/rr3-codegen（批N3 件五
 // 门 g 收敛：行程唯一真值点在档案，任何文件不得手写行程字面量；WANDER/SCAN/
 // 越程拒收的判据全部读生成表）。include! 路径相对本文件（atoms/servo/）。
 include!("../../src/axis_gen.rs");

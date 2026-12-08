@@ -29,7 +29,7 @@ check_file() {
 echo "== RK3566 数据面 =="
 for f in \
   profiles/default.toml profiles/distro.toml \
-  hardware/default/wiring.toml hardware/distro/wiring.toml \
+  hardware/machines/default.toml hardware/machines/distro.toml \
   contracts/platform/rk3566.toml contracts/slots.toml contracts/roles.toml \
   contracts/devices.toml contracts/topics.toml \
   base/os/buildroot/board/radxa-zero3/genimage.cfg \
@@ -55,20 +55,20 @@ for m in $mods; do
 done
 
 echo "== 接线与轴档案 =="
-grep -q '^\[\[wire\]\]' hardware/default/wiring.toml \
-  && ok "hardware/default/wiring.toml 有 [[wire]]" \
-  || bad "hardware/default/wiring.toml 无 [[wire]]"
-grep -q '^\[\[wire\]\]' hardware/distro/wiring.toml \
-  && ok "hardware/distro/wiring.toml 有 [[wire]]" \
-  || bad "hardware/distro/wiring.toml 无 [[wire]]"
+grep -q '^\[\[wire\]\]' hardware/machines/default.toml \
+  && ok "hardware/machines/default.toml 有 [[wire]]" \
+  || bad "hardware/machines/default.toml 无 [[wire]]"
+grep -q '^\[\[wire\]\]' hardware/machines/distro.toml \
+  && ok "hardware/machines/distro.toml 有 [[wire]]" \
+  || bad "hardware/machines/distro.toml 无 [[wire]]"
 for d in default distro; do
-  if compgen -G "hardware/$d/axis/*.toml" >/dev/null; then
-    ok "hardware/$d/axis/*.toml 在位"
+  if compgen -G "hardware/machines/axis/$d-*.toml" >/dev/null; then
+    ok "hardware/machines/axis/$d-*.toml 在位"
   else
     if [ "$strict" -eq 1 ]; then
-      bad "hardware/$d/axis/*.toml 缺席（发布前必须标定）"
+      bad "hardware/machines/axis/$d-*.toml 缺席（发布前必须标定）"
     else
-      warned "hardware/$d/axis/*.toml 缺席（真板标定前允许，归 A-PLAT/A-VOL）"
+      warned "hardware/machines/axis/$d-*.toml 缺席（真板标定前允许，归 A-PLAT/A-VOL）"
     fi
   fi
 done

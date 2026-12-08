@@ -161,30 +161,31 @@ rr3_manifest_units() {
 	done
 }
 
-# 装载真值集的 hardware 面（wiring + axis）：rr3-pack 随包落
-# <装机根>/hardware/<stem>/…，rrd 装载期直接消费——它漂了 boot 就拒，
+# 装载真值集的 hardware 面（机型册 + 共享 axis）：rr3-pack 随包落
+# <装机根>/hardware/machines/…，rrd 装载期直接消费——它漂了 boot 就拒，
 # 与模块 config 同权必须比对（2026-11-27 批149：此前漏扫，门绿而 wiring 可漂）。
 rr3_manifest_hardware() {
-	local repo="$1" profile="$2" hw name f
+	local repo="$1" profile="$2" hw name
 	if [ -n "$profile" ]; then
-		hw="$repo/hardware/$profile"
+		hw="$repo/hardware/machines/$profile.toml"
 		rr3_manifest_hw_one "$profile" "$hw"
 		return 0
 	fi
-	for hw in "$repo"/hardware/*/; do
-		name="$(basename "$hw")"
+	for hw in "$repo"/hardware/machines/*.toml; do
+		[ -f "$hw" ] || continue
+		name="$(basename "$hw" .toml)"
 		rr3_manifest_hw_one "$name" "$hw"
 	done
 }
 
-# 单档 hardware 两条目：wiring.toml 与 axis/*.toml。
+# 单档 hardware 两条目：机型册 <machine>.toml 与本机前缀轴档 axis/<machine>-*.toml。
 rr3_manifest_hw_one() {
-	local name="$1" hw="$2" f
-	[ -f "$hw/wiring.toml" ] \
-		&& printf 'hardware/%s/wiring.toml|hardware/%s/wiring.toml|full\n' "$name" "$name"
-	for f in "$hw"/axis/*.toml; do
-		[ -f "$f" ] && printf 'hardware/%s/axis/%s|hardware/%s/axis/%s|full\n' \
-			"$name" "$(basename "$f")" "$name" "$(basename "$f")"
+	local name="$1" hw="$2" f axis_dir
+	printf 'hardware/machines/%s.toml|hardware/machines/%s.toml|full\n' "$name" "$name"
+	axis_dir="$(dirname "$hw")/axis"
+	for f in "$axis_dir"/"$name"-*.toml; do
+		[ -f "$f" ] && printf 'hardware/machines/axis/%s|hardware/machines/axis/%s|full\n' \
+			"$(basename "$f")" "$(basename "$f")"
 	done
 }
 

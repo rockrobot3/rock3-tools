@@ -142,9 +142,9 @@ fn stage_profile(repo: &Path) {
 
 /// 夹具接线档：vcc/gnd-only 单线组，对夹具不声明 [pins] 免疫。
 fn stage_wiring(repo: &Path) {
-    std::fs::create_dir_all(repo.join("hardware/default")).unwrap();
+    std::fs::create_dir_all(repo.join("hardware/machines")).unwrap();
     std::fs::write(
-        repo.join("hardware/default/wiring.toml"),
+        repo.join("hardware/machines/default.toml"),
         "[[wire]]\nconnector = \"J-T\"\nhdr_pin = [1, 2]\nsignal = [\"vcc\", \"gnd\"]\n\
              net = \"rail5v\"\nfeeds = []\nmate = \"none\"\nkeyed = false\nrated_a = 1.0\n\
              gnd_common = \"star-1\"\n",
@@ -176,8 +176,8 @@ fn layout_asserts(
     );
     // 接线档同批原文零改
     assert_eq!(
-        std::fs::read_to_string(work.join("hardware/default/wiring.toml")).unwrap(),
-        std::fs::read_to_string(repo.join("hardware/default/wiring.toml")).unwrap()
+        std::fs::read_to_string(work.join("hardware/machines/default.toml")).unwrap(),
+        std::fs::read_to_string(repo.join("hardware/machines/default.toml")).unwrap()
     );
     // 模块就位：entry 指与 rr3-sim 同 target-dir 的产物
     assert_eq!(entries.len(), 1);
@@ -220,8 +220,8 @@ fn repo_def_slots_ready() {
     let profile = rr3_profile_parse(&profile_text).expect("default 装配单可解析");
     assert_eq!(profile.enabled_slots.len(), 6, "default 机六模块满配");
     assert!(
-        repo.join("hardware/default/wiring.toml").is_file(),
-        "default 机缺仓源接线档（校验⑦ 要求 hardware/<形态>/wiring.toml 必在）"
+        repo.join("hardware/machines/default.toml").is_file(),
+        "default 机缺仓源接线档（校验⑦ 要求 hardware/machines/<machine>.toml 必在）"
     );
     for module in profile.enabled_slots.keys() {
         let dir = repo.join("modules").join(module);

@@ -146,7 +146,7 @@ rr3_br_install() {
   for p in /usr/lib/rockrobot3/profiles/distro.toml \
     /usr/lib/rockrobot3/contracts/topics.toml \
     /usr/lib/rockrobot3/contracts/platform/rk3566.toml \
-    /usr/lib/rockrobot3/hardware/distro/wiring.toml; do
+    /usr/lib/rockrobot3/hardware/machines/distro.toml; do
     rr3_br_need rr_a.ext4 "$p" "装配缺安装位"
   done
   for p in /usr/bin/rr3-ctl /usr/bin/rr3-ota-ctl /usr/bin/rrd-supervise; do

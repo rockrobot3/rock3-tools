@@ -214,7 +214,7 @@ pub(crate) const DUTY_MAX: u32 = 2048;
 //
 // 行程三元组（lo, hi, center）与其消费（Axis::range/center_deg、axis_check、
 // axis_scan_points、wander_step）已迁 servo 机制件（行程唯一真值点 =
-// hardware/esp32-mini/axis/*.toml，生成物 axis_gen.rs 随迁）。
+// hardware/machines/axis/esp32-mini-*.toml，生成物 axis_gen.rs 随迁）。
 //
 // 真板实锤（批C v0.3.2 与现场排障）：云台机械行程远小于 SG90 全程 0–180°——
 // 旧版 WANDER 全行程扫摆 / SCAN 五点（0/45/90/135/180）会把舵机推到机械死点

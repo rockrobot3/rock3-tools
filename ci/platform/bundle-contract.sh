@@ -100,8 +100,8 @@ check_data() {
 		rel="contracts/platform/$(basename "$f")"
 		[ -f "$dir/$rel" ] || fail "缺 $rel"
 	done
-	for f in "$repo"/hardware/*/wiring.toml; do
-		rel="hardware/$(basename "$(dirname "$f")")/wiring.toml"
+	for f in "$repo"/hardware/machines/*.toml; do
+		rel="hardware/machines/$(basename "$f")"
 		[ -f "$dir/$rel" ] || fail "缺 $rel"
 	done
 }
