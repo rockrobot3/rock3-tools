@@ -13,6 +13,7 @@ modules/rr3-connect | 同上：rr3mod 的 bootstrap/serve 为 cfg(unix)
 modules/rr3-interact | 同上：rr3mod 的 bootstrap/serve 为 cfg(unix)
 modules/rr3-power | 同上：rr3mod 的 bootstrap/serve 为 cfg(unix)
 modules/rr3-sense | 同上：rr3mod 的 bootstrap/serve 为 cfg(unix)
+modules/rr3-sdk | 门面只重导出 rr3mod 与能力面类型；bootstrap/serve 为 cfg(unix)，非 Unix 目标无独立编译面
 tools/firmware/esp32-periph-base | xtensa-esp32-espidf 专用工程，Windows 宿主工具链不适用
 tools/firmware/esp32-uart-echo | xtensa-esp32-none-elf 专用工程，Windows 宿主工具链不适用
 tools/firmware/espidf-sentinel | xtensa-esp32-espidf 专用工程，Windows 宿主工具链不适用

@@ -10,7 +10,10 @@
 dep_init() {
   dep_fail=0
   dep_hits="$(mktemp)" || { echo "ERROR: mktemp 失败。" >&2; exit 1; }
-  unit_manifests="$(find modules -maxdepth 2 -name Cargo.toml -not -path '*/target/*' | sort)"
+  # 单元 = 带 src/main.rs 的可部署 crate；modules/ 下的共享库叶（rr3-sdk）不是
+  # 单元，其依赖面由该叶自己的 ci/check.sh 判（依赖面 = 能力面）。
+  unit_manifests="$(find modules -maxdepth 2 -name Cargo.toml -not -path '*/target/*' \
+    -exec sh -c '[ -f "$(dirname "$1")/src/main.rs" ] && printf "%s\n" "$1"' _ {} \; | sort)"
   if [ -z "$unit_manifests" ]; then
     printf 'FAIL  ⑨-w 单元 Cargo.toml 枚举打空（门禁失效，不放行）\n'
     dep_fail=1

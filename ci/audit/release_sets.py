@@ -105,6 +105,8 @@ def _fixture(tmp, mods=("act", "brain", "connect", "interact", "sense", "power")
         d.mkdir(parents=True, exist_ok=True)
         (d / "module.toml").write_text(f'[module]\nname = "rr3-{m}"\n', encoding="utf-8")
         (d / "Cargo.toml").write_text(f'[package]\nname = "rr3-{m}"\n', encoding="utf-8")
+        (d / "src").mkdir(exist_ok=True)
+        (d / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
     for rel, body in FIX_FILES.items():
         p = root / rel
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -164,9 +166,11 @@ def _special_cases(root, base):
     ok &= _expect(bad_g, "发布策略", "新增模块未入发布策略")
     ok &= _expect(bad_g, "同批改三处", "漂移报错自带改法")
     root_p = _copy(root, pathlib.Path(base) / "pair")
-    (root_p / "modules" / "rr3-ghost").mkdir(parents=True, exist_ok=True)
-    (root_p / "modules" / "rr3-ghost" / "Cargo.toml").write_text(
+    ghost = root_p / "modules" / "rr3-ghost"
+    (ghost / "src").mkdir(parents=True, exist_ok=True)
+    (ghost / "Cargo.toml").write_text(
         '[package]\nname = "rr3-ghost"\n', encoding="utf-8")
+    (ghost / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
     ok &= _expect(check(root_p), "缺 module.toml", "模块 crate 漏写 module.toml")
     root_c = _copy(root, pathlib.Path(base) / "masked")
     f = root_c / "tools/deploy/image-smoke.sh"
@@ -203,7 +207,7 @@ def _copy(root, dst, mutate=None):
         if mutate and mutate[0] in rel:
             text = re.sub(r"\b" + mutate[1] + r"\b", "", text)
         p.write_text(text, encoding="utf-8")
-    for p in root.glob("modules/rr3-*/*.toml"):
+    for p in list(root.glob("modules/rr3-*/*.toml")) + list(root.glob("modules/rr3-*/src/main.rs")):
         d = dst / p.parent.relative_to(root)
         d.mkdir(parents=True, exist_ok=True)
         (d / p.name).write_text(p.read_text(encoding="utf-8"), encoding="utf-8")

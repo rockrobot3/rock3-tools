@@ -55,7 +55,10 @@ def check_board(root):
 
 
 def check_units(root):
-    files = sorted(root.glob(UNIT_MANIFESTS))
+    # 单元 = 带 src/main.rs 的可部署 crate；modules/ 下的共享库叶（rr3-sdk）只有
+    # src/lib.rs，不是单元，其依赖面由本叶 ci/check.sh 判。
+    files = sorted(p for p in root.glob(UNIT_MANIFESTS)
+                   if (p.parent / "src" / "main.rs").is_file())
     if not files:
         return ["FAIL  ⑨-w 单元 Cargo.toml 枚举打空（门禁失效，不放行）"], True, 0
     lines, bad = [], False

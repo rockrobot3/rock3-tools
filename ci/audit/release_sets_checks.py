@@ -43,14 +43,18 @@ def diff(want, got):
 
 
 def check_pairing(root, truth):
-    """模块目录成对：Cargo.toml 与 module.toml 必须同在（真值面自身的盲区）。
+    """模块目录成对：可部署 crate 与 module.toml 必须同在（真值面自身的盲区）。
 
     新建模块 crate 却漏写 module.toml → 真值派生的每个载体都看不见它，流水线全绿，
     装上板才发现少一个模块；反向（只有 module.toml）则是清单指向不存在的 crate。
+
+    单元 = 带 src/main.rs 的 crate（ADR-0034 裁定 4 的模块入口）。modules/ 下的
+    共享库叶（rr3-sdk，只有 src/lib.rs）不是可部署件，不进打包面，无需 module.toml。
     """
     crates = sorted(p.parent.name[len("rr3-"):] for p in root.glob("modules/rr3-*/Cargo.toml"))
+    units = sorted(p.parents[1].name[len("rr3-"):] for p in root.glob("modules/rr3-*/src/main.rs"))
     bad = []
-    for m in sorted(set(crates) - set(truth)):
+    for m in sorted(set(units) - set(truth)):
         bad.append(f"modules/rr3-{m} 有 Cargo.toml 但缺 module.toml（打包面不可见，载体静默缺件）")
     for m in sorted(set(truth) - set(crates)):
         bad.append(f"modules/rr3-{m} 有 module.toml 但缺 Cargo.toml（清单指向不存在的模块）")
