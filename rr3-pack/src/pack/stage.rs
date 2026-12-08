@@ -315,7 +315,8 @@ fn rr3_truth_missing(
 
 /// 装配单读取 + 预验（打包与装载同一判据，坏单点名拒收）。
 fn rr3_profile_precheck(profile_src: &Path) -> Result<rrd::profile::Rr3Profile, String> {
-    let text = fs::read_to_string(profile_src)
+    // 批831：装配单读取走 rrd 的带帽入口。
+    let text = rrd::read::rr3_text_read(profile_src, rrd::read::RR3_TEXT_FILE_MAX)
         .map_err(|e| format!("读不到装配单 {}: {e}", profile_src.display()))?;
     rrd::profile::rr3_profile_parse(&text).map_err(|errs| {
         format!(

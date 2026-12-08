@@ -95,7 +95,9 @@ fn rr3_facts_text(manifest_src: &Path, name: &str) -> Result<String, String> {
             manifest_src.display()
         ));
     }
-    fs::read_to_string(manifest_src).map_err(|e| format!("读 {} 失败: {e}", manifest_src.display()))
+    // 批831：manifest 读取走 rrd 的带帽入口。
+    rrd::read::rr3_text_read(manifest_src, rrd::read::RR3_TEXT_FILE_MAX)
+        .map_err(|e| format!("读 {} 失败: {e}", manifest_src.display()))
 }
 
 /// manifest 文本解析（坏形点名注入产物来源）。

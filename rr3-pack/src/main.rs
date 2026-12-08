@@ -151,8 +151,9 @@ fn rr3_print_slots(args: &[String]) -> Result<String, String> {
     let path = Path::new(&repo)
         .join("profiles")
         .join(format!("{profile}.toml"));
-    let text =
-        fs::read_to_string(&path).map_err(|e| format!("读装配单 {} 失败: {e}", path.display()))?;
+    // 批831：装配单读取走 rrd 的带帽入口（打包器不另写第二份读逻辑）。
+    let text = rrd::read::rr3_text_read(&path, rrd::read::RR3_TEXT_FILE_MAX)
+        .map_err(|e| format!("读装配单 {} 失败: {e}", path.display()))?;
     let parsed = rrd::profile::rr3_profile_parse(&text)
         .map_err(|errs| format!("装配单 {} 解析失败: {}", path.display(), errs.join("; ")))?;
     if parsed.enabled_slots.is_empty() {
