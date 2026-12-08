@@ -144,11 +144,11 @@ JOB_STEPS = {
     # 工具）是已知覆盖缺口，改子集须同批评审。
     "host-windows": [
         "cargo check --locked --workspace",
-        "tools/mkmodule",
-        "tools/periph-mech",
-        "tools/rr3-codegen",
-        "tools/rr3-pack",
-        "tools/rrctl",
+        "tools/cli/rr3-mkmod",
+        "tools/libs/periph-mech",
+        "tools/cli/rr3-codegen",
+        "tools/cli/rr3-pack",
+        "tools/cli/rr3-ctl",
     ],
     "autonomy-face": ["tools/ci/platform/autonomy-face.sh"],
     "ipct003": ["tools/ci/platform/ipct003.sh --strict"],

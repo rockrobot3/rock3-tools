@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# ESP32 echo 固件编译门（0.0.7 批C）。check.sh ④ 特意排除 tools/esp32-uart-echo：
+# ESP32 echo 固件编译门（0.0.7 批C）。check.sh ④ 特意排除 tools/firmware/esp32-uart-echo：
 # xtensa-esp32-none-elf 目标编译需 esp fork 工具链（cargo +esp）+ Xtensa esp-gcc
 # （链接走 ldproxy，rust-lld 吃不下 exception.x 的 location counter 回退），宿主
 # 工具链 check 必红，本脚本单独覆盖该工程。
@@ -11,7 +11,7 @@ root="$(git rev-parse --show-toplevel 2>/dev/null)" || {
   echo "ERROR: git rev-parse --show-toplevel 失败——当前目录不在 git 仓库内。" >&2
   exit 1
 }
-cd "$root/tools/esp32-uart-echo" || { echo "ERROR: 无法进入 tools/esp32-uart-echo" >&2; exit 1; }
+cd "$root/tools/firmware/esp32-uart-echo" || { echo "ERROR: 无法进入 tools/firmware/esp32-uart-echo" >&2; exit 1; }
 # 产物定位共享单点：target-dir 由仓根 .cargo/config.toml 移出源码区，不得写死
 # crate 内 target/（否则编译成功也会被判"ELF 不在树"）。
 . "$root/tools/ci/lib/cargo-artifact.sh"

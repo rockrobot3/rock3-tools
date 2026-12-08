@@ -12,16 +12,16 @@
 # 仍以 0 退出（fail-open），只看退出码会在过滤器笔误/测试集改名时静默放行；
 # 退出码仍是首要信号（编译错误、错误 --test 目标名照样红）。① 不跑测试，只看得退出码。
 # ④ 是独立工程编译步（不是测试步）：modules/、tools/、base/ota 各自成 workspace，①/①b 覆盖不到。
-#    例外：tools/esp32-uart-echo 是 ESP32 固件工程（xtensa-esp32-none-elf 目标），编译需 esp fork
+#    例外：tools/firmware/esp32-uart-echo 是 ESP32 固件工程（xtensa-esp32-none-elf 目标），编译需 esp fork
 #    工具链（cargo +esp）+ Xtensa esp-gcc，宿主工具链 check 必红——它由专用门
 #    tools/ci/platform/esp-uart-echo-check.sh 覆盖（工具链缺位时本地 SKIP / CI 即红，编译成功还断言 ELF 出树）。
-#    同例：tools/espidf-std-hello（0.0.5 增补轮四 批W1，xtensa-esp32-espidf 目标 + build-std +
+#    同例：tools/firmware/espidf-std-hello（0.0.5 增补轮四 批W1，xtensa-esp32-espidf 目标 + build-std +
 #    esp-idf-sys，还须 ESP-IDF 克隆与乐鑫 esp-clang）——专用门 tools/ci/platform/espidf-std-check.sh，
-#    SKIP 纪律同上（本地 SKIP / CI 即红）。同例：tools/espidf-sentinel（0.0.7 批D1 层③ 哨兵，同款 espidf 工具链
+#    SKIP 纪律同上（本地 SKIP / CI 即红）。同例：tools/firmware/espidf-sentinel（0.0.7 批D1 层③ 哨兵，同款 espidf 工具链
 #    + 主仓 rr-core/rr-ipc path 依赖）——专用门 tools/ci/platform/espidf-sentinel-check.sh（甲面
 #    xtensa 构建 = 双证之①），SKIP 纪律同上（本地 SKIP / CI 即红）；其宿主对手件是普通独立工程
-#    tools/rr3-sentinel-harness（不在哨兵目录内的原因见其 Cargo.toml 注记），照常进 ④/⑥。
-#    同例：tools/esp32-periph-base（0.0.5 增补轮五 批B 外设底座档，同款 espidf
+#    tools/harness/rr3-sentinel-harness（不在哨兵目录内的原因见其 Cargo.toml 注记），照常进 ④/⑥。
+#    同例：tools/firmware/esp32-periph-base（0.0.5 增补轮五 批B 外设底座档，同款 espidf
 #    工具链，OLED/舵机/UART2 指令面）——专用门 tools/ci/platform/esp32-periph-base-check.sh，
 #    SKIP 纪律同上（本地 SKIP / CI 即红）。
 #    批686：本地 check.sh 不运行这些专用门；④/⑥ 输出各打一行 `SKIP ④-esp/⑥-esp`
@@ -114,12 +114,12 @@ run sh -c 'cargo clippy --locked -q --all-targets --manifest-path base/runtime/C
 step "② manifest schema 校验 + 注册表形状 pin"
 run_tests sh -c 'cd base/runtime && cargo test --locked -p rr-registry --test contract'
 step "②b mkmod 输出即契约用例（方案 P3）"
-run_tests sh -c 'cargo test --locked --manifest-path tools/mkmodule/Cargo.toml'
+run_tests sh -c 'cargo test --locked --manifest-path tools/cli/rr3-mkmod/Cargo.toml'
 # ②c（批356 补盲）：rr3-pack 的单测一直存在却从未在任何门里跑过——④ 只做
 # `cargo check --all-targets`（类型面），用例体不执行。装配面是两轨共用的裁定
 # （entry 改写/真值集/槽位读口），其用例必须真跑，否则"测试在册、机制空转"。
 step "②c rr3-pack 装配用例（两轨共用裁定）"
-run_tests sh -c 'cargo test --locked --manifest-path tools/rr3-pack/Cargo.toml'
+run_tests sh -c 'cargo test --locked --manifest-path tools/cli/rr3-pack/Cargo.toml'
 
 step "③ 主题前缀归属"
 run_tests sh -c 'cd base/runtime && cargo test --locked -p rr-registry topics_prefix'
@@ -140,9 +140,9 @@ while IFS= read -r -d '' manifest; do
     fail=1
   fi
 done < <(find modules tools base -name Cargo.toml -not -path "*/target/*" \
-                    -not -path "base/runtime/*" -not -path "tools/esp32-uart-echo/*" \
-                    -not -path "tools/espidf-std-hello/*" -not -path "tools/espidf-sentinel/*" \
-                    -not -path "tools/esp32-periph-base/*" \
+                    -not -path "base/runtime/*" -not -path "tools/firmware/esp32-uart-echo/*" \
+                    -not -path "tools/firmware/espidf-std-hello/*" -not -path "tools/firmware/espidf-sentinel/*" \
+                    -not -path "tools/firmware/esp32-periph-base/*" \
                     -print0 | sort -z)
 if [ "$found" -eq 0 ]; then
   printf 'FAIL  ④ 未发现任何独立 Rust 工程（find 打空属门禁失效，不放行）\n'
@@ -176,7 +176,7 @@ rr3_step_5
 
 # ⑥ 格格双达标·接线 CI（architecture §13，0.0.5 批E；收口批 E' 扩全量）："双达标"
 #    之 tests 侧必须真跑在门禁里，"有测试未接线 = 未达标"。批E 只扫 modules/——
-#    深挖发现 tools/sim 的 23 条 #[test] 处于"④ 只 check 编译测试目标、无任何步骤
+#    深挖发现 tools/sim/rr3-sim 的 23 条 #[test] 处于"④ 只 check 编译测试目标、无任何步骤
 #    真跑"的死角（重铺五版恰好动了它们钉的面），批E' 起 find 扩为与 ④ 同口径
 #    （modules + tools + base 全部独立工程，esp 两工程排除同 ④）；≥1 通过断言与
 #    ①b 同口径，0 测试工程在此红（不许"接线了但没测"）。批N32 件四起 rr3-brain
@@ -273,8 +273,8 @@ rr3_step_9e
 #        rr_hal::provision_store::*  配网凭据存储面（第 8 能力面 trait 住实现 crate；
 #                                    句柄面契约分母 7 冻结，迁移属分母变更须另裁）；
 #        rr_hal::Rr3PcmStream        std 侧承载类型（rr-hal-api 定形要点 F1 明文留 rr-hal）。
-#   3) 板侧（tools/esp32-periph-base）Cargo 依赖不得出现实现 crate rr-hal / rr-bus / rrd
-#      （architecture §14 全量口径；今日零依赖，钉住防漂）。tools/sim 是 CI/无头开发
+#   3) 板侧（tools/firmware/esp32-periph-base）Cargo 依赖不得出现实现 crate rr-hal / rr-bus / rrd
+#      （architecture §14 全量口径；今日零依赖，钉住防漂）。tools/sim/rr3-sim 是 CI/无头开发
 #      承载工具（工具层），不在单元分母，豁免。
 #   4) 单元（modules/*/Cargo.toml）承载面必依契约 crate rr-bus-api 且不得列实现层
 #      rr-bus（基-35 窄化②/批N9 件一，§25.8 #2——"单元绑实现 crate"同族的第二次

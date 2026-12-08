@@ -7,7 +7,7 @@
 # 件四起 brain 也是 Rust，随 deb 装机进 boot 队列，distro.toml 四格绑定兑现）。
 # 容器无 RK3566 硬件面：装机 distro.toml 的部署真值 hal_backend=linux 在容器内
 # 不可兑现（P0-3 起 supervisor 按装配单注入子进程），⑥ 前把装机副本变换为
-# sim（与 tools/sim::assemble 沙箱变换同一语义——仓源装配单零改，只改装机副本）。
+# sim（与 tools/sim/rr3-sim::assemble 沙箱变换同一语义——仓源装配单零改，只改装机副本）。
 # macOS 本机无法真装 deb（0.0.2 方案 P1）——打包器装配单测本机跑，真装只认这里（远端回执才算数）。
 #
 # 仅 CI 调用（需 docker）；本地想单跑装配逻辑用 rr3-pack --stage-only。
@@ -34,12 +34,12 @@ docker run --rm -v "$(pwd)":/work -w /work -v "$SUM_FILE:/tmp/rr3-timing" "$IMAG
   for m in $MODS; do
     cargo build -q --locked --release --manifest-path "modules/rr3-$m/Cargo.toml"
   done
-  cargo build -q --locked --release --manifest-path tools/rrctl/Cargo.toml
+  cargo build -q --locked --release --manifest-path tools/cli/rr3-ctl/Cargo.toml
   cargo build -q --locked --release --manifest-path base/ota/rr3-ota-ctl/Cargo.toml
-  cargo build -q --locked --release --manifest-path tools/rr3-pack/Cargo.toml
+  cargo build -q --locked --release --manifest-path tools/cli/rr3-pack/Cargo.toml
 
   echo "== ② 打包器单测（D8 判据：打包脚本单测）=="
-  cargo test -q --locked --manifest-path tools/rr3-pack/Cargo.toml
+  cargo test -q --locked --manifest-path tools/cli/rr3-pack/Cargo.toml
 
   echo "== ③ 组装注入产物（两轨同源约定：rr3-modules/<name>/{bin,manifest.toml}）=="
   PAY=/tmp/rr3-payload
@@ -125,7 +125,7 @@ docker run --rm -v "$(pwd)":/work -w /work -v "$SUM_FILE:/tmp/rr3-timing" "$IMAG
 
   echo "== ⑦ rrd 装配单正门冒烟（参数与 rrd.service 的 ExecStart 一致，仅套接字换测试位；RR3_DATA_DIR 同 unit Environment）=="
   SOCK=/tmp/smoke-ipc.sock
-  # RR3_BRAIN_CLOUD=mock：brain 云端压成确定性行为（不发网络，与 tools/sim 演练同一纪律）
+  # RR3_BRAIN_CLOUD=mock：brain 云端压成确定性行为（不发网络，与 tools/sim/rr3-sim 演练同一纪律）
   # RR3_PROBE=sim：容器是 linux 目标但**没有硬件面**——缺省探测会走五面真值探测
   # （sysfs PWM/GPIO、I2C/SPI 节点、ALSA 卡），于是 act.servo/act.led/act.relay、
   # ui.face、power.charger、audio.* 八格恒判缺，三个模块被"缺格"拒起、⑥ 的六

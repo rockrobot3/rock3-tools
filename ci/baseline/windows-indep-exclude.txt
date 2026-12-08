@@ -13,12 +13,12 @@ modules/rr3-connect | 同上：rr3mod 的 bootstrap/serve 为 cfg(unix)
 modules/rr3-interact | 同上：rr3mod 的 bootstrap/serve 为 cfg(unix)
 modules/rr3-power | 同上：rr3mod 的 bootstrap/serve 为 cfg(unix)
 modules/rr3-sense | 同上：rr3mod 的 bootstrap/serve 为 cfg(unix)
-tools/esp32-periph-base | xtensa-esp32-espidf 专用工程，Windows 宿主工具链不适用
-tools/esp32-uart-echo | xtensa-esp32-none-elf 专用工程，Windows 宿主工具链不适用
-tools/espidf-sentinel | xtensa-esp32-espidf 专用工程，Windows 宿主工具链不适用
-tools/espidf-std-hello | xtensa-esp32-espidf 专用工程，Windows 宿主工具链不适用
-tools/pi-periph-base | 树莓派板侧工程（板级 GPIO/UART 假设），不是 Windows 宿主面
-tools/rr3-audio-rec | 走 UDS 总线录音，非 Unix 无承载
-tools/rr3-bridge | UDS/termios 桥，Windows 无实现
-tools/rr3-sentinel-harness | 直接用 rr_ipc::transport::uart（raw termios），Windows 无实现
-tools/sim | UDS 总线演练器，非 Unix 无承载
+tools/firmware/esp32-periph-base | xtensa-esp32-espidf 专用工程，Windows 宿主工具链不适用
+tools/firmware/esp32-uart-echo | xtensa-esp32-none-elf 专用工程，Windows 宿主工具链不适用
+tools/firmware/espidf-sentinel | xtensa-esp32-espidf 专用工程，Windows 宿主工具链不适用
+tools/firmware/espidf-std-hello | xtensa-esp32-espidf 专用工程，Windows 宿主工具链不适用
+tools/firmware/pi-periph-base | 树莓派板侧工程（板级 GPIO/UART 假设），不是 Windows 宿主面
+tools/probes/rr3-audio-rec | 走 UDS 总线录音，非 Unix 无承载
+tools/services/rr3-bridge | UDS/termios 桥，Windows 无实现
+tools/harness/rr3-sentinel-harness | 直接用 rr_ipc::transport::uart（raw termios），Windows 无实现
+tools/sim/rr3-sim | UDS 总线演练器，非 Unix 无承载

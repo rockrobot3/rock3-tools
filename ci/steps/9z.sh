@@ -12,9 +12,9 @@ rr3_step_9z() {
     gate_z_fail=1
     printf 'FAIL  ⑨-z 判据面清单未共读单点（base/runtime/rrd/src/contracts.rs 的 RR3_CONTRACT_FILES 须引用 crate::profile::RR3_CONTRACT_BOOKS——自检判据面不得自带第二份字面，基-40）\n'
   fi
-  if ! grep -rq 'rrd::profile::rr3_truth_set(' tools/rr3-pack/src; then
+  if ! grep -rq 'rrd::profile::rr3_truth_set(' tools/cli/rr3-pack/src; then
     gate_z_fail=1
-    printf 'FAIL  ⑨-z 打包面未共读真值点（tools/rr3-pack 须调 rrd::profile::rr3_truth_set 照单收口——打包面自带清单即块-15 同病，基-25/实-12）\n'
+    printf 'FAIL  ⑨-z 打包面未共读真值点（tools/cli/rr3-pack 须调 rrd::profile::rr3_truth_set 照单收口——打包面自带清单即块-15 同病，基-25/实-12）\n'
   fi
   gz_lit="$(grep -rn --include='*.rs' '"topics.toml", "slots.toml", "roles.toml", "devices.toml"' \
     base modules tools 2>/dev/null \

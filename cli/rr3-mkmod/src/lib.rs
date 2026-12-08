@@ -1,0 +1,338 @@
+// SPDX-License-Identifier: Apache-2.0
+//! # rr3-mkmod
+//!
+//! 生成 `modules/rr3-<名>/` 骨架：manifest + config + 空 Rust 程序 + README。
+//! 生成物当场用 `rr-registry` 的契约校验，不合规即中止（architecture.md §7）。
+//!
+//! 0.0.5 批B② 扩产（ADR-0019）：原子件五件套生成（`rr3_mkmod_gen_atom`）——
+//! ① `atom.toml`（Atom manifest，契约=`rr-registry/src/atom.schema.toml`）
+//! ② 入口（`<名>.rs`，只声明公开面）· ③ 实现（`mech.rs`，机制主体）
+//! ④ 装配清单（`assemble.toml`，注入面声明）· ⑤ 唯一私有头（`private.rs`）。
+//! 产物当场回灌 `rr3_atom_gate`（字段契约 + slots 查册门 + 板无关断言）。
+
+use std::path::{Path, PathBuf};
+
+mod atom;
+pub use atom::rr3_mkmod_gen_atom;
+
+#[derive(Debug)]
+pub enum Rr3MkmodError {
+    InvalidName(String),
+    AlreadyExists(PathBuf),
+    Io(std::io::Error),
+    Manifest(Vec<String>),
+}
+
+impl From<std::io::Error> for Rr3MkmodError {
+    fn from(e: std::io::Error) -> Self {
+        Self::Io(e)
+    }
+}
+
+impl std::fmt::Display for Rr3MkmodError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidName(n) => write!(
+                f,
+                "名字非法: {n}（模块要求 rr3-[a-z]+，词干 2..=24 个小写字母；原子要求 ^[a-z][a-z_]*$，2..=24 字符）"
+            ),
+            Self::AlreadyExists(p) => write!(f, "目录已存在: {}", p.display()),
+            Self::Io(e) => write!(f, "IO 失败: {e}"),
+            Self::Manifest(errs) => write!(f, "生成的 manifest 不合规:\n  {}", errs.join("\n  ")),
+        }
+    }
+}
+
+const RR3_NAME_HEAD: &str = "rr3-";
+
+/// 归一化：允许 `audio` 或 `rr3-audio`，产出 `rr3-audio`
+/// 词干必须匹配方案 §4 的 `^rr3-[a-z]+$`（小写字母，不含数字/连字符），长度 2..=24
+fn rr3_mkmod_stem(name: &str) -> Result<String, Rr3MkmodError> {
+    let stem = name.strip_prefix(RR3_NAME_HEAD).unwrap_or(name);
+    if !rr3_mkmod_stem_ok(stem) {
+        return Err(Rr3MkmodError::InvalidName(name.to_string()));
+    }
+    Ok(format!("{RR3_NAME_HEAD}{stem}"))
+}
+
+/// 词干形制：2..=24 个小写 ASCII 字母。
+fn rr3_mkmod_stem_ok(stem: &str) -> bool {
+    (2..=24).contains(&stem.len()) && stem.chars().all(|c| c.is_ascii_lowercase())
+}
+
+fn module_toml(id: &str) -> String {
+    format!(
+        r#"[manifest]
+schema_version = 1
+name = "{id}"
+version = "0.0.1"
+type = "module"
+lang = "rust"
+entry = "{id}"
+
+[provides]
+capabilities = []
+
+[depends]
+required = ["bus.publish"]
+optional = []
+
+[events]
+publishes = []
+subscribes = []
+
+[resources]
+restart_policy = "on-failure"
+mem_limit_mb = 32
+start_priority = 100
+
+[health]
+heartbeat_ms = 2000
+watchdog_timeout_ms = 10000
+
+# 按需补充（缺省即合规，ADR-0007 决策二）：
+# [upgrades]
+# min_from_semver = "0.0.1"
+# staging = true
+"#
+    )
+}
+
+fn config_toml(id: &str) -> String {
+    format!(
+        r#"# {id} 运行期配置（由模块自己读取；secret 一律走环境变量，不落盘）
+[{id}]
+log_level = "info"
+"#
+    )
+}
+
+fn crate_toml(id: &str) -> String {
+    format!(
+        r#"[package]
+name = "{id}"
+version = "0.0.1"
+edition = "2021"
+license = "UNLICENSED"
+publish = false
+
+# 独立工程：modules/ 不在 base/runtime workspace 内
+[workspace]
+
+[[bin]]
+name = "{id}"
+path = "src/main.rs"
+
+[dependencies]
+# M2 接入总线时启用（path 依赖，勿用 crates.io 同名包）：
+# rr-ipc = {{ path = "../../base/runtime/rr-ipc" }}
+# rr-bus = {{ path = "../../base/runtime/rr-bus" }}
+"#
+    )
+}
+
+fn main_rs(id: &str) -> String {
+    format!(
+        r#"//! {id} 骨架。业务实现见 modules/{id}/README.md 的首个里程碑。
+
+fn main() {{
+    // 门 r（批N4 件八）：骨架生成即合规——stdout 被 supervisor 接成 null，留痕走 stderr
+    eprintln!("{id} 0.0.1 (骨架，未接入总线)");
+}}
+"#
+    )
+}
+
+fn readme(id: &str) -> String {
+    format!(
+        r#"# {id}
+
+由 `tools/cli/rr3-mkmod`（`rr3-mkmod`）生成的模块骨架。
+
+## 落位
+
+生成器落盘**五个文件**（四类结构角色 + crate 清单，见 docs/architecture/naming.md §4）：
+
+| 文件 | 作用 |
+|---|---|
+| `module.toml` | manifest，字段契约见 `base/runtime/rr-registry/src/module.schema.toml` |
+| `config.toml` | 运行期配置（密钥不入库，见 docs/architecture/conventions.md） |
+| `Cargo.toml` | 独立 crate，M2 起 path 依赖 `rr-ipc`/`rr-bus` |
+| `src/main.rs` | 入口骨架 |
+| `README.md` | 本文件：能力表 + 事件表 + 配置说明 |
+
+## 下一步
+
+1. 在 `contracts/topics.toml` 登记本模块的主题与 owner（改契约要走 review）
+2. 打开 `Cargo.toml` 里的 `rr-ipc`/`rr-bus` 依赖注释，接入 UDS（M2）
+3. 反射环（若有）留在本进程内，永不进总线（ADR-0007 裁定 1）
+"#
+    )
+}
+
+/// 在 `out_root` 下生成 `<id>/` 全套骨架；返回生成的文件列表。
+///
+/// 返回的路径均以调用方传入的 `out_root` 为根原样拼接：`out_root` 为绝对路径时
+/// 返回绝对路径，为相对路径时返回相对路径（其解析依赖调用方当前工作目录）。
+/// 本函数不会把 `out_root` 规范化为绝对路径。
+pub fn rr3_mkmod_generate(name: &str, out_root: &Path) -> Result<Vec<PathBuf>, Rr3MkmodError> {
+    let (id, target) = rr3_mkmod_target(name, out_root)?;
+
+    // 先写临时目录，manifest 校验通过后再 rename，避免留下半成品模块
+    let staging = out_root.join(format!(".staging-{id}"));
+    let files: Vec<(&str, String)> = vec![
+        ("module.toml", module_toml(&id)),
+        ("config.toml", config_toml(&id)),
+        ("Cargo.toml", crate_toml(&id)),
+        ("src/main.rs", main_rs(&id)),
+        ("README.md", readme(&id)),
+    ];
+    rr3_mkmod_commit(&staging, &target, &files)
+}
+
+/// 归一化名字并确认目标目录尚不存在。
+fn rr3_mkmod_target(name: &str, out_root: &Path) -> Result<(String, PathBuf), Rr3MkmodError> {
+    let id = rr3_mkmod_stem(name)?;
+    let target = out_root.join(&id);
+    rr3_mkmod_free(&target)?;
+    Ok((id, target))
+}
+
+/// staging 落盘 + 校验 + rename（成功返回产物路径）。
+fn rr3_mkmod_commit(
+    staging: &Path,
+    target: &Path,
+    files: &[(&str, String)],
+) -> Result<Vec<PathBuf>, Rr3MkmodError> {
+    rr3_mkmod_stage(staging, files)?;
+
+    std::fs::rename(staging, target)?;
+    Ok(files.iter().map(|(rel, _)| target.join(rel)).collect())
+}
+
+/// 目标目录必须尚不存在（已存在即拒，不覆盖）。
+fn rr3_mkmod_free(target: &Path) -> Result<(), Rr3MkmodError> {
+    if target.exists() {
+        return Err(Rr3MkmodError::AlreadyExists(target.to_path_buf()));
+    }
+    Ok(())
+}
+
+/// 临时树落盘 + manifest 回灌门（不合规即整体丢弃，不留半成品）。
+fn rr3_mkmod_stage(staging: &Path, files: &[(&str, String)]) -> Result<(), Rr3MkmodError> {
+    let _ = std::fs::remove_dir_all(staging);
+    std::fs::create_dir_all(staging.join("src"))?;
+    rr3_mkmod_write(staging, files)?;
+    rr3_mkmod_gate(staging)
+}
+
+/// manifest 回灌门（不合规即整体丢弃，不留半成品）。
+fn rr3_mkmod_gate(staging: &Path) -> Result<(), Rr3MkmodError> {
+    let report = rr_registry::rr3_manifest_gate(&staging.join("module.toml"));
+    if !report.ok() {
+        let _ = std::fs::remove_dir_all(staging);
+        return Err(Rr3MkmodError::Manifest(report.errors));
+    }
+    Ok(())
+}
+
+/// 把生成物逐件落到 staging 树（相对路径带子目录时按需建父目录）。
+fn rr3_mkmod_write(out: &Path, files: &[(&str, String)]) -> Result<(), Rr3MkmodError> {
+    for (rel, body) in files {
+        let path = out.join(rel);
+        rr3_mkmod_mkdir(&path)?;
+        std::fs::write(&path, body)?;
+    }
+    Ok(())
+}
+
+/// 落盘前建父目录（无父目录即 no-op）。
+fn rr3_mkmod_mkdir(path: &Path) -> Result<(), Rr3MkmodError> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 临时根：落在系统临时目录（源码区严禁任何构建/集成产物）；把仓内
+    /// `contracts/slots.toml` 复制到 `<tmp>/contracts/`，让回灌门沿祖先目录
+    /// 定位契约的既有语义在临时树上同样成立。tag + pid 隔离并行用例。
+    fn scratch_root(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("rr3-mkmod-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("contracts")).unwrap();
+        let slots = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../contracts/slots.toml");
+        std::fs::copy(&slots, dir.join("contracts/slots.toml")).unwrap();
+        dir
+    }
+
+    /// 原子五件套：五文件齐全 + atom.toml 回灌过查册门与板无关断言
+    #[test]
+    fn atom_passes_val() {
+        let root = scratch_root("ok");
+        let files =
+            rr3_mkmod_gen_atom("sample_atom", "power.battery", &root).expect("合法生成必须成功");
+        assert_eq!(files.len(), 5, "五件套缺一不可");
+        for rel in [
+            "sample_atom/atom.toml",
+            "sample_atom/sample_atom.rs",
+            "sample_atom/mech.rs",
+            "sample_atom/assemble.toml",
+            "sample_atom/private.rs",
+        ] {
+            assert!(root.join(rel).is_file(), "缺 {rel}");
+        }
+        // 生成物独立再过一遍校验器（回灌发生在 staging 期，rename 后幂等）
+        let errs = rr_registry::rr3_atom_gate(&root.join("sample_atom/atom.toml"));
+        assert!(errs.is_empty(), "{errs:?}");
+    }
+
+    /// C16 件面形状 × C3 模板成对（0.0.5 批I）：生成五件套不得出现 serde_json——
+    /// 件面只留纯机制（结构体+判定函数），载荷组装归组合件承载层（ADR-0019 修订 4）。
+    /// 模板漂移反向断言（模块设计索引 X-5 教训：模板不改，新件一生成就违规）。
+    #[test]
+    fn generated_no_json() {
+        let root = scratch_root("closure");
+        rr3_mkmod_gen_atom("sample_atom", "power.battery", &root).unwrap();
+        for rel in [
+            "sample_atom/atom.toml",
+            "sample_atom/sample_atom.rs",
+            "sample_atom/mech.rs",
+            "sample_atom/assemble.toml",
+            "sample_atom/private.rs",
+        ] {
+            let text = std::fs::read_to_string(root.join(rel)).unwrap();
+            assert!(!text.contains("serde_json"), "{rel} 不得出现 serde_json");
+        }
+    }
+
+    /// 非法输入三类：坏原子名、已存在目录、未登记格位（查册门回灌拒绝）
+    #[test]
+    fn atom_rej_bad_inputs() {
+        let root = scratch_root("bad");
+        assert!(matches!(
+            rr3_mkmod_gen_atom("Bad-Atom", "power.battery", &root),
+            Err(Rr3MkmodError::InvalidName(_))
+        ));
+        rr3_mkmod_gen_atom("dupe", "power.battery", &root).unwrap();
+        assert!(matches!(
+            rr3_mkmod_gen_atom("dupe", "power.battery", &root),
+            Err(Rr3MkmodError::AlreadyExists(_))
+        ));
+        let e = rr3_mkmod_gen_atom("nosuch", "power.solar", &root).unwrap_err();
+        let Rr3MkmodError::Manifest(errs) = e else {
+            panic!("未登记格位必须由回灌拒绝")
+        };
+        assert!(
+            errs.iter().any(|e| e.contains("未登记格位 power.solar")),
+            "{errs:?}"
+        );
+        // 失败不留半成品
+        assert!(!root.join(".staging-nosuch").exists());
+        assert!(!root.join("nosuch").exists());
+    }
+}

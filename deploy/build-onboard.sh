@@ -67,8 +67,8 @@ echo "== ② 源码同步（rsync 排除 target/、.git/ 与四个 ESP32 宿主�
 # 与之配套的判据：本脚本永不信任 target/ 的存在，只信任 mtime 与源码的新旧关系。
 rsync -a --checksum --delete \
   --exclude 'target/' --exclude '.git/' \
-  --exclude 'tools/esp32-periph-base/' --exclude 'tools/espidf-sentinel/' \
-  --exclude 'tools/espidf-std-hello/' --exclude 'tools/esp32-uart-echo/' \
+  --exclude 'tools/firmware/esp32-periph-base/' --exclude 'tools/firmware/espidf-sentinel/' \
+  --exclude 'tools/firmware/espidf-std-hello/' --exclude 'tools/firmware/esp32-uart-echo/' \
   ./ "$HOST:$RMT_SRC/"
 echo "-- 刷新源码 mtime（防 cargo 复用陈旧产物）"
 rrun "find $RMT_SRC/base $RMT_SRC/modules -name '*.rs' -o -name 'Cargo.toml' -o -name 'Cargo.lock' | xargs -r touch"

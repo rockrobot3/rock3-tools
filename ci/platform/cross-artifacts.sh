@@ -81,7 +81,7 @@ done
 cargo build -q --locked --release --target "$target" \
   --manifest-path base/runtime/Cargo.toml -p rrd
 cargo build -q --locked --release --target "$target" \
-  --manifest-path tools/rrctl/Cargo.toml
+  --manifest-path tools/cli/rr3-ctl/Cargo.toml
 for m in $selected; do
   cargo build -q --locked --release --target "$target" \
     --manifest-path "modules/rr3-$m/Cargo.toml"

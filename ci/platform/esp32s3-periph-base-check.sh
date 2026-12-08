@@ -27,7 +27,7 @@ export CARGO_TERM_COLOR=never
 export RR3_ALLOW_DEV_ADMIN_TOKEN=1
 fail=0
 
-cd "$root/tools/esp32-periph-base" || { echo "ERROR: 无法进入 tools/esp32-periph-base" >&2; exit 1; }
+cd "$root/tools/firmware/esp32-periph-base" || { echo "ERROR: 无法进入 tools/firmware/esp32-periph-base" >&2; exit 1; }
 # 产物定位共享单点：target-dir 由仓根 .cargo/config.toml 移出源码区，不得写死
 # crate 内 target/（否则编译成功也会被判"ELF 不在树"）。
 . "$root/tools/ci/lib/cargo-artifact.sh"
@@ -89,7 +89,7 @@ rr3_esp_step autonomy+tts rr3_esp_build "S3 autonomy+tts 档构建（W4-2 播放
 # ⑦g W7-b1a 分区表落地核验（ADR-0031）：两芯片共用 partitions.csv，S3 腿同样
 #     必须看到 spool 条目（跨芯片快速部署是本项目核心口径，不按芯片漂移）。
 if rr3_partition_has xtensa-esp32s3-espidf spool "$part_marker" \
-     "$root/tools/esp32-periph-base/partitions.csv"; then
+     "$root/tools/firmware/esp32-periph-base/partitions.csv"; then
   echo "PASS  S3 分区表含 spool 条目（W7-b1a 存储承载）"
 else
   echo "FAIL  S3 分区表未含 spool（查 sdkconfig.defaults CUSTOM/FILENAME 与 partitions.csv）" >&2
@@ -127,7 +127,7 @@ rel_boot="$RR3_ESP_REL_BOOT"
 if [ -f "$rel_elf" ]; then
   merged=/tmp/rr3-build/esp32s3-full-merged.bin
   img_args=(--elf "$rel_elf" --chip esp32s3 --flash-size 16mb --out "$merged"
-            --partitions "$root/tools/esp32-periph-base/partitions.csv")
+            --partitions "$root/tools/firmware/esp32-periph-base/partitions.csv")
   [ -n "${rel_boot:-}" ] && img_args+=(--bootloader "$rel_boot")
   rr3_esp_image S3 "$merged" /tmp/rr3-esp32s3-merge.log \
     "$root/tools/deploy/image-esp32.sh" ${img_args[@]+"${img_args[@]}"} || fail=1

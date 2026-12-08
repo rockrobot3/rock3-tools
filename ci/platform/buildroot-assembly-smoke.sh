@@ -10,13 +10,13 @@
 #
 # 前置：宿主原生 rr3-pack。CI 由 integration 的 buildroot-assembly job 构建并
 # 用 RR3_PACK_BIN 指入；本地可先 `cargo build --release --manifest-path
-# tools/rr3-pack/Cargo.toml`，缺省读 /tmp/rr3-build/release/rr3-pack。
+# tools/cli/rr3-pack/Cargo.toml`，缺省读 /tmp/rr3-build/release/rr3-pack。
 set -eu -o pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 POST_BUILD="$REPO_ROOT/base/os/buildroot/board/radxa-zero3/post-build.sh"
 PACK="${RR3_PACK_BIN:-/tmp/rr3-build/release/rr3-pack}"
 [ -x "$PACK" ] || {
-	echo "缺宿主 rr3-pack: ${PACK}（先构建 tools/rr3-pack，或用 RR3_PACK_BIN 指定）" >&2
+	echo "缺宿主 rr3-pack: ${PACK}（先构建 tools/cli/rr3-pack，或用 RR3_PACK_BIN 指定）" >&2
 	exit 2
 }
 

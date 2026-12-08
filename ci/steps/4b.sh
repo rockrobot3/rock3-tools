@@ -6,8 +6,8 @@ rr3_step_4b() {
   while IFS= read -r -d '' manifest; do
     run sh -c "cargo clippy --locked -q --all-targets --manifest-path '$manifest' -- -D warnings"
   done < <(find modules tools base/ota -name Cargo.toml -not -path "*/target/*" \
-                      -not -path "base/runtime/*" -not -path "tools/esp32-uart-echo/*" \
-                      -not -path "tools/espidf-std-hello/*" -not -path "tools/espidf-sentinel/*" \
-                      -not -path "tools/esp32-periph-base/*" \
+                      -not -path "base/runtime/*" -not -path "tools/firmware/esp32-uart-echo/*" \
+                      -not -path "tools/firmware/espidf-std-hello/*" -not -path "tools/firmware/espidf-sentinel/*" \
+                      -not -path "tools/firmware/esp32-periph-base/*" \
                       -print0 | sort -z)
 }

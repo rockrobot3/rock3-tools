@@ -14,9 +14,9 @@ from workflow_graph import needs_of
 # 只在装机后才暴露——build 腿的清单按名钉住，增删须同批评审。
 PUBLISH_MODULES = ("act", "brain", "connect", "interact", "sense", "power")
 PUBLISH_TOOLS = (
-    "tools/rrctl/Cargo.toml",
+    "tools/cli/rr3-ctl/Cargo.toml",
     "base/ota/rr3-ota-ctl/Cargo.toml",
-    "tools/rr3-pack/Cargo.toml",
+    "tools/cli/rr3-pack/Cargo.toml",
 )
 
 

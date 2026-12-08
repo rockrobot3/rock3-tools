@@ -55,7 +55,7 @@ rr3_fw_magic() {
 
 # ② 分区表 spool 条目：发布面必拦（板侧没有 spool = 存储承载缺失）。
 rr3_fw_parts() {
-  cp "$root/tools/esp32-periph-base/partitions.csv" "$out/rr3-partitions.csv"
+  cp "$root/tools/firmware/esp32-periph-base/partitions.csv" "$out/rr3-partitions.csv"
   if ! grep -Eq '^[[:space:]]*spool' "$out/rr3-partitions.csv"; then
     echo "::error title=fw-partitions::rr3-partitions.csv 缺 spool 条目"
     exit 1

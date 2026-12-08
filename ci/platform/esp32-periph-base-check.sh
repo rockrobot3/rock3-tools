@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 # ESP32 外设底座构建门（0.0.5 增补轮五 批B）。check.sh ④/⑥ 显式排除
-# tools/esp32-periph-base：xtensa-esp32-espidf 目标编译需 esp fork 工具链
+# tools/firmware/esp32-periph-base：xtensa-esp32-espidf 目标编译需 esp fork 工具链
 # （cargo +esp）+ build-std + esp-idf-sys（ESP-IDF v5.2.2 本地克隆 + ldproxy +
 # 乐鑫 LLVM fork esp-clang），宿主工具链 check 必红，本脚本单独覆盖。SKIP 纪律
 # 同 espidf-sentinel-check.sh：工具链缺位 = 本地 SKIP / CI 即红（tools/ci/lib/skip.sh）；工具链在位但
@@ -22,7 +22,7 @@ export RR3_ALLOW_DEV_ADMIN_TOKEN=1
 fail=0
 
 # ---- 甲面：xtensa 外设底座（工具链缺位 = 本地整门 SKIP / CI 即红，同 espidf-sentinel-check.sh 口径）----
-cd "$root/tools/esp32-periph-base" || { echo "ERROR: 无法进入 tools/esp32-periph-base" >&2; exit 1; }
+cd "$root/tools/firmware/esp32-periph-base" || { echo "ERROR: 无法进入 tools/firmware/esp32-periph-base" >&2; exit 1; }
 # 产物定位共享单点：target-dir 由仓根 .cargo/config.toml 移出源码区，不得写死
 # crate 内 target/（否则编译成功也会被判"ELF 不在树"）。
 . "$root/tools/ci/lib/cargo-artifact.sh"
@@ -99,7 +99,7 @@ rr3_esp_step autonomy+tts rr3_esp_build "classic autonomy+tts 档构建（W4-2 �
 #     partition-table.bin 里。CONFIG_PARTITION_TABLE_CUSTOM 未生效时编译照绿，
 #     但板上没有 spool——配置漂移必须点名，不能靠烧录后才发现。
 if rr3_partition_has xtensa-esp32-espidf spool "$part_marker" \
-     "$root/tools/esp32-periph-base/partitions.csv"; then
+     "$root/tools/firmware/esp32-periph-base/partitions.csv"; then
   echo "PASS  classic 分区表含 spool 条目（W7-b1a 存储承载）"
 else
   echo "FAIL  classic 分区表未含 spool（查 sdkconfig.defaults CUSTOM/FILENAME 与 partitions.csv）" >&2
@@ -136,7 +136,7 @@ rel_boot="$RR3_ESP_REL_BOOT"
 if [ -f "$rel_elf" ]; then
   merged=/tmp/rr3-build/esp32-classic-safe-merged.bin
   img_args=(--elf "$rel_elf" --chip esp32 --flash-size 4mb --out "$merged"
-            --partitions "$root/tools/esp32-periph-base/partitions.csv")
+            --partitions "$root/tools/firmware/esp32-periph-base/partitions.csv")
   [ -n "${rel_boot:-}" ] && img_args+=(--bootloader "$rel_boot")
   rr3_esp_image classic "$merged" /tmp/rr3-esp32-merge.log \
     "$root/tools/deploy/image-esp32.sh" ${img_args[@]+"${img_args[@]}"} || fail=1

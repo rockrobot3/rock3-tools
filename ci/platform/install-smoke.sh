@@ -10,7 +10,7 @@
 #
 # 部署真值零改：仓内 profiles/variants/distro.toml 是 hal_backend=linux（真板语义），CI 机
 # 没有硬件面。装配单是部署数据，本脚本只在 /etc 铺一份 sim 部署副本、以 unit
-# drop-in 把 --profile 指过去（与 distro-smoke ⑥、tools/sim::assemble 同一纪律）；
+# drop-in 把 --profile 指过去（与 distro-smoke ⑥、tools/sim/rr3-sim::assemble 同一纪律）；
 # 仓源与 bundle 逐字节不动，换树后才能用 verify-board-config 以**真包**判装机面
 # 一致。探测档与云端同由 drop-in 显式注入：RR3_PROBE=sim、RR3_BRAIN_CLOUD=mock。
 #
@@ -119,11 +119,11 @@ build_all() {
       --manifest-path "modules/rr3-$m/Cargo.toml"
   done
   cargo build -q --locked --release --target "$TRIPLE" \
-    --manifest-path tools/rrctl/Cargo.toml
+    --manifest-path tools/cli/rr3-ctl/Cargo.toml
   cargo build -q --locked --release --target "$TRIPLE" \
     --manifest-path base/ota/rr3-ota-ctl/Cargo.toml
   cargo build -q --locked --release --target "$TRIPLE" \
-    --manifest-path tools/rr3-pack/Cargo.toml
+    --manifest-path tools/cli/rr3-pack/Cargo.toml
 }
 
 # 注入载荷（两轨同源约定：rr3-modules/<name>/{bin,manifest.toml}）。

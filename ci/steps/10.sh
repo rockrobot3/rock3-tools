@@ -45,7 +45,7 @@ gd_den_export() {
 
 # covers 原串导出（两源同一段扫描逻辑复用，批N13 件二扩入板侧）：
 #   host 侧 RR3_PANEL_ROUTES 区段 ＋ 板侧 RR3_BOARD_ROUTES 区段
-#   （tools/esp32-periph-base/src/httpd.rs，pub(crate) 声明）——区段内带斜杠
+#   （tools/firmware/esp32-periph-base/src/httpd.rs，pub(crate) 声明）——区段内带斜杠
 #   且不以 / 开头的字符串：path 以 / 开头被排除，method 无斜杠不匹配；
 #   "rr3-act/..." 类 topic 字面量不住本区段。板侧首笔两端点 covers 全空
 #   （批N13 件一注记：读的是运行态与注入绑定，不在 ⑩ 分母五路）＝本源贡献零行。
@@ -53,7 +53,7 @@ gd_cov_export() {
   { awk '/pub const RR3_PANEL_ROUTES/{f=1} f{print} f && /^\];/{exit}' \
       modules/rr3-interact/src/panel/server.rs
     awk '/pub\(crate\) const RR3_BOARD_ROUTES/{f=1} f{print} f && /^\];/{exit}' \
-      tools/esp32-periph-base/src/httpd.rs; } \
+      tools/firmware/esp32-periph-base/src/httpd.rs; } \
     | grep -oE '"[^"/][^"]*/[^"]*"' | tr -d '"' > "$gd_cov_raw"
   awk '/pub const RR3_PANEL_COVER_SETS/{f=1} f{print} f && /\];/{exit}' \
     modules/rr3-interact/src/panel/server.rs | grep -oE '"[^"]+"' | tr -d '"' | sort -u > "$gd_sets"

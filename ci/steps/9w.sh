@@ -57,7 +57,7 @@ dep_use_allow() {
 # 判据 3：板侧禁实现 crate（rr-hal/rr-bus/rrd；用 `名 =` 形状匹配依赖键，不误伤 rr-hal-api）。
 dep_board_crate() {
   local board_dep
-  board_dep="$(grep -E '^[[:space:]]*(rr-hal|rr-bus|rrd)[[:space:]]*=' tools/esp32-periph-base/Cargo.toml 2>/dev/null || true)"
+  board_dep="$(grep -E '^[[:space:]]*(rr-hal|rr-bus|rrd)[[:space:]]*=' tools/firmware/esp32-periph-base/Cargo.toml 2>/dev/null || true)"
   if [ -n "$board_dep" ]; then
     printf '%s\n' "$board_dep"
     printf 'FAIL  ⑨-w 板侧 Cargo 出现实现 crate 依赖（rr-hal/rr-bus/rrd，architecture §14 全量口径）\n'

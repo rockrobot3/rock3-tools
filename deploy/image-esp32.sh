@@ -16,7 +16,7 @@ BUILD=debug
 ELF=""
 OUT=""
 BOOT=""
-PARTS="tools/esp32-periph-base/partitions.csv"
+PARTS="tools/firmware/esp32-periph-base/partitions.csv"
 CHIP=esp32
 FLASH=4mb
 trap 'echo "FAIL  意外退出：${BASH_COMMAND}（行 ${LINENO}；镜像 ${OUT:-未定}；芯片 ${CHIP}）" >&2' ERR
@@ -54,7 +54,7 @@ if [ -z "$ELF" ]; then
   if [ "$BUILD" = release ]; then verif_args+=(--release); fi
   bash tools/deploy/flash-esp32.sh --check-only ${verif_args[@]+"${verif_args[@]}"} \
     || die "验证面未过（flash-esp32.sh --check-only）"
-  ELF="$( cd tools/esp32-periph-base \
+  ELF="$( cd tools/firmware/esp32-periph-base \
     && rr3_cargo_artifact xtensa-esp32-espidf "$BUILD" esp32-periph-base )" \
     || die "无法解析 cargo target_directory（metadata 不可用）"
   [ -n "$OUT" ] || OUT="$(dirname "$ELF")/esp32-periph-base-merged.bin"

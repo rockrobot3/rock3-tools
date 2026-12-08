@@ -3,7 +3,7 @@
 """生产面整读点门（批823，check.sh ⑨-aa）：运行时/模块面禁止无上界整读文本。
 
 判据：`base/runtime/**/src/**`、`base/ota/**/src/**`、`modules/**/src/**`
-与产品工具 `tools/rrctl`、`tools/rr3-pack`、板侧 `tools/pi-periph-base` 的
+与产品工具 `tools/cli/rr3-ctl`、`tools/cli/rr3-pack`、板侧 `tools/firmware/pi-periph-base` 的
 `src/**` 生产面
 `fs::read_to_string(` 与 `fs::read(` 零命中。测试面按度量门同口径裁除
 （`tests/` 目录、`tests.rs`、`test_*.rs`、`testdata/` 与 `#[cfg(test)]` 块）
@@ -51,9 +51,9 @@ def in_scope(rel):
         rel.startswith("base/runtime/")
         or rel.startswith("base/ota/")
         or rel.startswith("modules/")
-        or rel.startswith("tools/rrctl/")
-        or rel.startswith("tools/pi-periph-base/")
-        or rel.startswith("tools/rr3-pack/")
+        or rel.startswith("tools/cli/rr3-ctl/")
+        or rel.startswith("tools/firmware/pi-periph-base/")
+        or rel.startswith("tools/cli/rr3-pack/")
     ):
         return False
     return "/src/" in rel

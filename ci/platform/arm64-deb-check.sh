@@ -46,7 +46,7 @@ build_all() {
   export CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc
   export AR_aarch64_unknown_linux_gnu=aarch64-linux-gnu-ar
   bash tools/ci/platform/cross-artifacts.sh "$TARGET" "$ELF" any with-brain
-  cargo build -q --locked --release --manifest-path tools/rr3-pack/Cargo.toml
+  cargo build -q --locked --release --manifest-path tools/cli/rr3-pack/Cargo.toml
 }
 
 # 注入载荷（两轨同源约定：rr3-modules/<name>/{bin,manifest.toml}）。

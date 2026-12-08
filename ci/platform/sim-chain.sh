@@ -12,8 +12,8 @@ cd "$REPO_ROOT"
 
 echo "== 构建 rrd + rr3-ctl + rr3-sim =="
 ( cd base/runtime && cargo build --locked -q -p rrd )
-cargo build --locked -q --manifest-path tools/rrctl/Cargo.toml
-cargo build --locked -q --manifest-path tools/sim/Cargo.toml
+cargo build --locked -q --manifest-path tools/cli/rr3-ctl/Cargo.toml
+cargo build --locked -q --manifest-path tools/sim/rr3-sim/Cargo.toml
 
 echo "== 构建全链四模块 =="
 for m in rr3-act rr3-sense rr3-interact rr3-brain; do
@@ -40,7 +40,7 @@ log="${TMPDIR:-/tmp}/rr3-sim-chain.log"
 rc=0
 for attempt in 1 2; do
         rc=0
-        cargo run --locked -q --manifest-path tools/sim/Cargo.toml -- "${args[@]}" 2>&1 | tee "$log" || rc=$?
+        cargo run --locked -q --manifest-path tools/sim/rr3-sim/Cargo.toml -- "${args[@]}" 2>&1 | tee "$log" || rc=$?
         [ "$rc" -eq 0 ] && break
         if [ "$attempt" -eq 1 ] && grep -Eq 'log_sink_slow=[1-9]' "$log"; then
                 echo "::warning title=sim-chain::首次稳态失败为落盘慢写抖动（log_sink_slow>0），重跑一拍"

@@ -9,7 +9,7 @@
 dev/build/target 专属）的键名，下面三条判据因此不再有形式旁路。
 
 判据（与 steps/9w.sh 同文）：
-  ① 板侧 `tools/esp32-periph-base/Cargo.toml` 不得依赖实现 crate
+  ① 板侧 `tools/firmware/esp32-periph-base/Cargo.toml` 不得依赖实现 crate
      `rr-hal` / `rr-bus` / `rrd`（architecture §14）；
   ② 单元 `modules/*/Cargo.toml` 必须直依 `rr-hal-api`（契约符号不走实现 crate re-export）；
   ③ 单元必须直依 `rr-bus-api` 且不得列 `rr-bus`（基-35 窄化②）。
@@ -23,7 +23,7 @@ from pathlib import Path
 
 BANNED_BOARD = {"rr-hal", "rr-bus", "rrd"}
 UNIT_MANIFESTS = "modules/*/Cargo.toml"
-BOARD_MANIFEST = "tools/esp32-periph-base/Cargo.toml"
+BOARD_MANIFEST = "tools/firmware/esp32-periph-base/Cargo.toml"
 DEP_TABLES = {"dependencies", "dev-dependencies", "build-dependencies"}
 
 

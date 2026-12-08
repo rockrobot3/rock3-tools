@@ -22,7 +22,7 @@
 #
 # 前置门（产线脚本语义：缺件 FAIL 点名，非 CI 门 SKIP 口径）：espflash 4.x（实测
 # 4.6.0）、esp 工具链含 rust-src（esp-1.90.0.0）、ldproxy、esp-clang、ESP-IDF v5.2.2
-# 本地克隆（版本钉死登记表见 tools/espidf-std-hello/README.md）。IDF_PATH 必须由本
+# 本地克隆（版本钉死登记表见 tools/firmware/espidf-std-hello/README.md）。IDF_PATH 必须由本
 # 脚本显式导出：esp-idf-sys 在 IDF_PATH 缺位时回落 managed 仓库（v5.2.1 且会联网探查），
 # 与工具链钉版本不一致时构建即失败——门脚本同款导出口径。
 set -euo pipefail
@@ -32,7 +32,7 @@ cd "$(dirname "$0")/../.." # 仓根
 # crate 内 target/（否则编译成功也会被判"ELF 不在树"）。
 . tools/ci/lib/cargo-artifact.sh
 
-PROJ=tools/esp32-periph-base
+PROJ=tools/firmware/esp32-periph-base
 ELF_NAME=esp32-periph-base
 PARTITIONS="$PROJ/partitions.csv"
 trap 'echo "FAIL  意外退出：${BASH_COMMAND}（行 ${LINENO}；固件 ${ELF_NAME}；串口 ${PORT:-自动}）" >&2' ERR
@@ -75,7 +75,7 @@ esp_sysroot="$(rustc +esp --print sysroot 2>/dev/null)" || die "rustc +esp 不�
 command -v ldproxy >/dev/null 2>&1 || die "ldproxy 未安装（cargo install ldproxy）"
 rr3_esp_clang_lib >/dev/null || die "esp-clang 缺位（~/.espup/esp-clang 无 libclang.dylib/.so，bindgen 需 Xtensa 后端）"
 [ -f "$HOME/.espressif/frameworks/esp-idf-v5.2.2/tools/idf.py" ] \
-  || die "ESP-IDF v5.2.2 本地克隆缺位（~/.espressif/frameworks，见 tools/espidf-std-hello/README.md 登记表）"
+  || die "ESP-IDF v5.2.2 本地克隆缺位（~/.espressif/frameworks，见 tools/firmware/espidf-std-hello/README.md 登记表）"
 export IDF_PATH="$HOME/.espressif/frameworks/esp-idf-v5.2.2"
 echo "PASS  $espflash_ver + esp 工具链（rust-src 在位）+ ldproxy + esp-clang + IDF v5.2.2"
 

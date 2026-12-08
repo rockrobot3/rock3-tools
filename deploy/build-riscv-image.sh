@@ -56,7 +56,7 @@ done
 bash tools/ci/platform/cross-artifacts.sh "$target" RISC-V any with-brain
 
 # 2) 打包器必须是宿主原生（stage-image 会执行它，riscv 二进制在 x86 跑不了）。
-cargo build -q --locked --release --manifest-path tools/rr3-pack/Cargo.toml
+cargo build -q --locked --release --manifest-path tools/cli/rr3-pack/Cargo.toml
 pack="$CARGO_TARGET_DIR/release/rr3-pack"
 [ -x "$pack" ] || { echo "FAIL  宿主 rr3-pack 不在树: $pack" >&2; exit 1; }
 

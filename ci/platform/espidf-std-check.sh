@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# ESP-IDF std 构建链冒烟门（0.0.5 增补轮四 批W1）。check.sh ④ 显式排除 tools/espidf-std-hello：
+# ESP-IDF std 构建链冒烟门（0.0.5 增补轮四 批W1）。check.sh ④ 显式排除 tools/firmware/espidf-std-hello：
 # xtensa-esp32-espidf 目标编译需 esp fork 工具链（cargo +esp）+ build-std + esp-idf-sys
 # （ESP-IDF v5.2.2 本地克隆 + ldproxy + 乐鑫 LLVM fork esp-clang——上游 libclang 无 Xtensa
 # 后端，bindgen 会报 unknown target triple 'xtensa'），宿主工具链 check 必红，本脚本单独覆盖。
@@ -11,7 +11,7 @@ root="$(git rev-parse --show-toplevel 2>/dev/null)" || {
   echo "ERROR: git rev-parse --show-toplevel 失败——当前目录不在 git 仓库内。" >&2
   exit 1
 }
-cd "$root/tools/espidf-std-hello" || { echo "ERROR: 无法进入 tools/espidf-std-hello" >&2; exit 1; }
+cd "$root/tools/firmware/espidf-std-hello" || { echo "ERROR: 无法进入 tools/firmware/espidf-std-hello" >&2; exit 1; }
 # 产物定位共享单点：target-dir 由仓根 .cargo/config.toml 移出源码区，不得写死
 # crate 内 target/（否则编译成功也会被判"ELF 不在树"）。
 . "$root/tools/ci/lib/cargo-artifact.sh"
@@ -21,7 +21,7 @@ cd "$root/tools/espidf-std-hello" || { echo "ERROR: 无法进入 tools/espidf-st
 export PATH="$HOME/.cargo/bin:$PATH"
 
 # 前置（工具链/目标/IDF/esp-clang/镜像/venv）走公共实现：四条 esp 门共用一份
-# （2026-11-27 批128 收敛；安装方式见 tools/espidf-std-hello/README.md）。
+# （2026-11-27 批128 收敛；安装方式见 tools/firmware/espidf-std-hello/README.md）。
 . "$root/tools/ci/lib/esp-env.sh"
 rr3_esp_preflight xtensa-esp32-espidf "espidf std 冒烟门"
 

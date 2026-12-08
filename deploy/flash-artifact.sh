@@ -49,7 +49,7 @@ root="$(git rev-parse --show-toplevel 2>/dev/null)" || {
   echo "ERROR: 不在 git 仓库内（需从仓库任意子目录运行）" >&2
   exit 1
 }
-csv="$root/tools/esp32-periph-base/partitions.csv"
+csv="$root/tools/firmware/esp32-periph-base/partitions.csv"
 die() { echo "ERROR: $*" >&2; exit 1; }
 
 echo "== ① 输入校验（制品 + 工具链，不构建）=="

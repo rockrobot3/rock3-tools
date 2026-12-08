@@ -58,7 +58,7 @@ gy_header() {
         "$f" "$need" "$c"
       hdr_bad=1
     fi
-  done < <(git -c core.quotepath=false ls-files 'tools/*/src/*.rs' | grep -E '(esp|espidf)')
+  done < <(git -c core.quotepath=false ls-files 'tools/*/*/src/*.rs' | grep -E '(esp|espidf)')
   if [ "$hdr_bad" -ne 0 ]; then
     fail=1
   else

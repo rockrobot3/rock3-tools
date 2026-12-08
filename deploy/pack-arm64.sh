@@ -55,7 +55,7 @@ RR3_PACK="$CARGO_TARGET_DIR/release/rr3-pack" # 打包器本身按宿主架构�
 echo "== ① 交叉编译（$TARGET 静态，rust-lld）=="
 export RUSTFLAGS="-C linker=rust-lld"
 cargo build -q --locked --release --manifest-path base/runtime/Cargo.toml --target "$TARGET" -p rrd
-cargo build -q --locked --release --manifest-path tools/rrctl/Cargo.toml --target "$TARGET"
+cargo build -q --locked --release --manifest-path tools/cli/rr3-ctl/Cargo.toml --target "$TARGET"
 cargo build -q --locked --release --manifest-path base/ota/rr3-ota-ctl/Cargo.toml --target "$TARGET"
 # 模块全集走 musl 静态；**brain 不在此列**——其云端客户端用 ureq+rustls(ring)，
 # ring 需要 C 工具链（aarch64-linux-musl-gcc），与 alsa 同属"宿主交叉结构性不覆盖"类，
@@ -69,7 +69,7 @@ for m in $mods; do
   cargo build -q --locked --release --manifest-path "modules/rr3-$m/Cargo.toml" --target "$TARGET"
 done
 unset RUSTFLAGS
-cargo build -q --locked --release --manifest-path tools/rr3-pack/Cargo.toml # 打包器按宿主跑
+cargo build -q --locked --release --manifest-path tools/cli/rr3-pack/Cargo.toml # 打包器按宿主跑
 
 echo "== ② 组装注入产物（两轨同源约定）=="
 rm -rf "$PAY"

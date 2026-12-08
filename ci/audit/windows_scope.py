@@ -92,12 +92,15 @@ def classify(projects, roots, excludes):
 
 
 def projects(root):
-    """独立工程清单（modules/tools/base/ota 的直接子目录）。"""
+    """独立工程清单（modules/base/ota 的直接子目录；tools 按类别多一层）。"""
     out = []
     for base in BASES:
         d = root / base
-        if d.is_dir():
-            out.extend(str(p.parent.relative_to(root)) for p in sorted(d.glob("*/Cargo.toml")))
+        if not d.is_dir():
+            continue
+        out.extend(str(p.parent.relative_to(root)) for p in sorted(d.glob("*/Cargo.toml")))
+        if base == "tools":
+            out.extend(str(p.parent.relative_to(root)) for p in sorted(d.glob("*/*/Cargo.toml")))
     return sorted(out)
 
 
