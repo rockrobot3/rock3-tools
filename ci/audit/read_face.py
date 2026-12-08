@@ -3,8 +3,8 @@
 """生产面整读点门（批823，check.sh ⑨-aa）：运行时/模块面禁止无上界整读文本。
 
 判据：`base/runtime/**/src/**`、`base/ota/**/src/**`、`modules/**/src/**`
-与产品运维 CLI `tools/rrctl/**/src/**` 的生产面 `fs::read_to_string(` 与
-`fs::read(` 零命中。测试面按度量门同口径裁除
+与产品工具 `tools/rrctl`、板侧 `tools/pi-periph-base` 的 `src/**` 生产面
+`fs::read_to_string(` 与 `fs::read(` 零命中。测试面按度量门同口径裁除
 （`tests/` 目录、`tests.rs`、`test_*.rs`、`testdata/` 与 `#[cfg(test)]` 块）
 ——夹具读文件不是产品面。为什么钉这两个 API：`File::open` + `take(n)` 是
 带帽读（正路），而 `read_to_string`/`read` 的读取量由文件体量决定，一旦落到
@@ -36,6 +36,7 @@ def in_scope(rel):
         or rel.startswith("base/ota/")
         or rel.startswith("modules/")
         or rel.startswith("tools/rrctl/")
+        or rel.startswith("tools/pi-periph-base/")
     ):
         return False
     return "/src/" in rel

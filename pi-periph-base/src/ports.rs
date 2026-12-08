@@ -211,10 +211,24 @@ fn wait_dir(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// pwm 读数上界（64 字节，批829）：sysfs 读数是十进制整数，超界即坏挂载/误指。
+const RR3_PWM_READ_MAX: u64 = 64;
+
 fn read_u64(path: &Path) -> Option<u64> {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|s| s.trim().parse::<u64>().ok())
+    rr3_read_text(path)?.trim().parse::<u64>().ok()
+}
+
+/// 带帽读 sysfs 短文本（板侧常驻内存不由文件体量决定；超界按不可读处理）。
+fn rr3_read_text(path: &Path) -> Option<String> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|f| f.take(RR3_PWM_READ_MAX + 1).read_to_end(&mut bytes))
+        .ok()?;
+    if bytes.len() as u64 > RR3_PWM_READ_MAX {
+        return None;
+    }
+    String::from_utf8(bytes).ok()
 }
 
 fn write_u64(path: &Path, val: u64) -> Result<(), String> {

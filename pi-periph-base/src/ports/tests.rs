@@ -280,3 +280,17 @@ fn clock_nondecreasing() {
     assert!(b >= a, "单调时钟不得回退: {a} -> {b}");
     assert!(b > a, "5ms 间隔必须可辨: {a} -> {b}");
 }
+
+/// sysfs 读数带上界（批829）：超界按不可读处理，不整读（板侧常驻内存）。
+#[test]
+fn read_cap_oversize() {
+    let dir = std::env::temp_dir().join(format!("rr3-pi-pwm-cap-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let p = dir.join("duty_cycle");
+    fs::write(&p, vec![b'9'; (RR3_PWM_READ_MAX + 1) as usize]).unwrap();
+    assert_eq!(read_u64(&p), None, "超界读数按不可读处理");
+    fs::write(&p, "1500\n").unwrap();
+    assert_eq!(read_u64(&p), Some(1500), "正常读数不受影响");
+    let _ = fs::remove_dir_all(&dir);
+}
