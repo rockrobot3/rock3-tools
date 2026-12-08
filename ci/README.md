@@ -4,15 +4,16 @@
 
     bash tools/ci/check.sh
 
-必须从仓库根或任意子目录执行——脚本自己 `git rev-parse --show-toplevel` 定位仓库根，
-不在 git 仓库内则直接拒绝执行。
+本脚本是**伞仓**判据：按 `rock3.toml` 定位伞仓根（`ROCK3_ROOT` 优先，其次从脚本
+目录向上找清单），找不到清单即拒绝执行。`tools/` 已拆为独立叶子仓，叶子自检用
+`ci/leaf-check.sh`，不经本文件。
 
 **目录地图（2026-11-25 分层）**：根目录只留入口与本文，其余按职责归四层——
 新件按这张表落位，不再往根目录平铺。
 
 | 目录 | 放什么 | 件 |
 |---|---|---|
-| 根 | 入口 | `check.sh`（规约门）、`ci-status.sh`（漂红巡检）、本文 |
+| 根 | 入口 | `check.sh`（伞仓规约门）、`leaf-check.sh`（tools 叶子自检）、`ci-status.sh`（漂红巡检）、本文 |
 | `steps/` | `check.sh` 的步骤体，由入口显式 source | `<门号>.sh` |
 | `lib/` | 公共件与巡检专用件 | `skip.sh`、`cargo-artifact.sh`、`cargo-net.sh`、`fetch.sh`、`log-digest.sh`、`release-tag.sh`、`runtime-members.sh`、`esp-env.sh`（esp 门公共件：前置四查＋panic 形态能力探测、镜像与 venv 兼容、clippy、`RR3_ESP_MIRROR`/`RR3_ESP_TEST_RF` 常量、`rr3_esp_cargo`/`rr3_esp_build`/`rr3_esp_test_build`/`rr3_esp_release`/`rr3_esp_image` 五个判据档，批696 收敛两门复制体）、`check_lib.sh`（check.sh 通用助手：PASS/FAIL/注解/测试门/lang，批593）；巡检十七件 `ci_verdict.py`（CLI 命令面：子命令分发与取数适配）/ `ci_runs.py`（runs 面判据，批594 拆分）/ `ci_jobs.py`（作业面判据：红作业/分类/五芯片腿/注解根因，批575/588）/ `ci_sched.py`（周程）/ `ci_release.py`（发布面：标签触发 run 的结论，批571）/ `ci_busy.py`（卡点：未收口腿的时长与在跑步骤，批572）/ `ci_cache.py`（缓存预算：分族占用/最旧项/90% 告警线，批694）/ `ci_fetch.sh`（取数）/ `ci_status_notes.sh`（渲染族：作业级点名、注解根因、五芯片覆盖与卡点渲染，批547/572/588）/ `ci_status_aux.sh`（辅助判据编排：卡点/周程/发布面与合流，批575 拆分）/ `ci_status_remote.sh`（远端面：推送状态与三远端一致性，批569 拆分）/ `ci_status_flow.sh`（取数/收口助手：补取记忆、文档面与 workflow 触发面、覆盖缺口、异常退出映射，批603 拆分）/ `ci_selftest.sh`（自检入口与通用件）/ `ci_selftest_assert.sh`（自检通用断言助手：退出码/输出断言与打印，批604 拆分）/ `ci_selftest_cover.sh`（本地头覆盖域自检，批546 拆分）/ `ci_selftest_fetch.sh`（取数域自检，批564 拆分）/ `ci_selftest_stuck.sh`（卡点域自检，批572 拆分）/ `ci_selftest_ann.sh`（注解域自检，批588 拆分）；发布面齐套 `release-verify.sh`（总账）/ `release-verify.selftest.sh` / `release-verify.fixture.py`（见下文专节） |
 | `audit/` | 静态审计与自检（Python，同目录平铺 import） | 度量 `metrics*.py`；流水线 `workflows_audit*.py` / `workflow_*.py`（锚定数据 `workflow_catalog.py`，批582 下沉）；镜像面 `image_scope.py`；两轨对表 `two_track.py`；发布面 `release_sets*.py`（批584 拆分）；基线 `baselines_audit.py`；门清单 `gate_steps_audit.py`；锁内 I/O `lockio_audit.py`；unsafe `unsafe_audit.py`；仓面 `include_paths.py` / `path_scan.py` / `md_prose.py` / `commit_msg_audit.py`；依赖键 `cargo_deps.py`；稳态 `ci_steady.py` |

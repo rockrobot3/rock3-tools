@@ -36,11 +36,28 @@
 #    自证内置）；⑧-b 依赖闭包 grep 门（L0=std::（含 use/extern crate/全限定内联）、
 #    L1=+serde_json，非 test 面）；⑧-c 注入面校验门（contract injection 用例显式过滤器封 fail-open）。
 set -uo pipefail
-root="$(git rev-parse --show-toplevel 2>/dev/null)" || {
-  echo "ERROR: git rev-parse --show-toplevel 失败——当前目录不在 git 仓库内，规约门拒绝执行。" >&2
-  exit 1
+# 根定位：本脚本是**伞仓**判据（步骤体读 base/、modules/、docs/ 等固定挂载点），
+# tools/ 拆为独立叶子仓后 `git rev-parse --show-toplevel` 会停在 tools/ 自身，故改按
+# 清单定位：显式 ROCK3_ROOT 优先，其次从脚本目录向上找 rock3.toml。tools 叶子自检
+# 走 ci/leaf-check.sh，不经过本文件。
+find_rock3_root() {
+  local dir="$1"
+  while [ "$dir" != "/" ] && [ -n "$dir" ]; do
+    if [ -f "$dir/rock3.toml" ]; then
+      printf '%s\n' "$dir"
+      return 0
+    fi
+    dir="$(dirname "$dir")"
+  done
+  return 1
 }
-if [ -z "$root" ] || ! cd "$root"; then
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+root="${ROCK3_ROOT:-$(find_rock3_root "$script_dir/../.." || true)}"
+if [ -z "$root" ] || [ ! -f "$root/rock3.toml" ]; then
+  echo "ERROR: 未找到伞仓清单 rock3.toml——本脚本是伞仓判据，须挂载在 rock3 下运行；tools 叶子自检请用 ci/leaf-check.sh。" >&2
+  exit 1
+fi
+if ! cd "$root"; then
   echo "ERROR: 无法进入仓库根：'$root'，规约门拒绝执行。" >&2
   exit 1
 fi
