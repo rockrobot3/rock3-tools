@@ -196,3 +196,5 @@ use surface::{format_contracts, format_wiring};
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_render;
