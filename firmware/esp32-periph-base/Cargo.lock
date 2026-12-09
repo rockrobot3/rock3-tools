@@ -513,7 +513,6 @@ dependencies = [
 name = "esp32-periph-base"
 version = "0.4.0"
 dependencies = [
- "embuild",
  "esp-idf-hal",
  "esp-idf-sys",
  "periph-mech",
@@ -524,6 +523,7 @@ dependencies = [
  "rr-ipc",
  "rr-mech",
  "rr-periph-proto",
+ "rr3-build-support",
  "serde_json",
 ]
 
@@ -1031,6 +1031,13 @@ version = "0.0.1"
 dependencies = [
  "rr-ipc",
  "serde_json",
+]
+
+[[package]]
+name = "rr3-build-support"
+version = "0.0.1"
+dependencies = [
+ "embuild",
 ]
 
 [[package]]

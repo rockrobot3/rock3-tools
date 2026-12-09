@@ -343,8 +343,8 @@ dependencies = [
 name = "espidf-std-hello"
 version = "0.1.0"
 dependencies = [
- "embuild",
  "esp-idf-sys",
+ "rr3-build-support",
 ]
 
 [[package]]
@@ -729,6 +729,13 @@ dependencies = [
  "libc",
  "normpath",
  "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "rr3-build-support"
+version = "0.0.1"
+dependencies = [
+ "embuild",
 ]
 
 [[package]]

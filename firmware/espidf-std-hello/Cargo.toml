@@ -20,8 +20,8 @@ description = "0.0.5 增补轮四 批W1 espidf std 构建链冒烟件（ESP-IDF 
 esp-idf-sys = { version = "=0.35.0", features = ["binstart"] }
 
 [build-dependencies]
-# 链接参数接力：cargo:rustc-link-arg 只作用于发射包自身的 bins/ctest 面，
-# esp-idf-sys 是 lib 故其发射全部被丢弃——根 crate 必须经 links 元数据
+# 链接参数接力（机制单点）：cargo:rustc-link-arg 只作用于发射包自身的 bins/ctest
+# 面，esp-idf-sys 是 lib 故其发射全部被丢弃——根 crate 必须经 links 元数据
 # （DEP_ESP_IDF_EMBUILD_LINK_ARGS）自行取回并转发（官方 esp-idf-template 同款）。
-# 精确 pin 对齐 esp-idf-sys 0.35.0 自身依赖（其 Cargo.toml.orig 声明 embuild "0.32"）。
-embuild = "=0.32.0"
+# 该逻辑收在 rock3-base/build-support，本工程只调它。
+rr3-build-support = { path = "../../../rock3-base/build-support" }

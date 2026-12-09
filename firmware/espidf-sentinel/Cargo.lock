@@ -513,11 +513,11 @@ dependencies = [
 name = "espidf-sentinel"
 version = "0.1.0"
 dependencies = [
- "embuild",
  "esp-idf-hal",
  "esp-idf-sys",
  "rr-core",
  "rr-ipc",
+ "rr3-build-support",
  "serde_json",
 ]
 
@@ -993,6 +993,13 @@ version = "0.0.1"
 [[package]]
 name = "rr-mech"
 version = "0.0.1"
+
+[[package]]
+name = "rr3-build-support"
+version = "0.0.1"
+dependencies = [
+ "embuild",
+]
 
 [[package]]
 name = "rustc-hash"

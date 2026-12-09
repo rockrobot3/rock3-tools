@@ -27,7 +27,7 @@ rr-core = { path = "../../../rock3-base/runtime/kernel/rr-core" }
 serde_json = "1"
 
 [build-dependencies]
-# 链接参数接力（同 espidf-std-hello build.rs 注释）：esp-idf-sys 的
-# cargo:rustc-link-arg 只作用于它自己包内 bins 面，根 crate 必须经 links 元数据
-# （DEP_ESP_IDF_EMBUILD_LINK_ARGS）自行取回并转发。
-embuild = "=0.32.0"
+# 链接参数接力（机制单点）：esp-idf-sys 的 cargo:rustc-link-arg 只作用于它自己
+# 包内 bins 面，根 crate 必须经 links 元数据（DEP_ESP_IDF_EMBUILD_LINK_ARGS）
+# 自行取回并转发——该逻辑收在 rock3-base/build-support，本工程只调它。
+rr3-build-support = { path = "../../../rock3-base/build-support" }
