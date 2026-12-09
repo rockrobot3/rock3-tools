@@ -57,4 +57,4 @@ sim 设备源（`devices.rs`，`rr-hal` 的 sim 后端消费方）保留：报�
 单测（参数解析 / 仓根搜索 / manifest 文本 / status 表解析 / 注入式轮询）全部平台无关，
 与编排（Unix-only）分居 `drill.rs` / `main.rs`；测试
 `cargo test --manifest-path rock3-tools/sim/rr3-sim/Cargo.toml`，编译由 check.sh 第 ④ 步覆盖。
-本文件不记进度，欠账见 [`rock3-docs/status.md`](../../../rock3-docs/docs-rock/status.md)。
+本文件不记进度，欠账见 [`rock3-docs/status.md`](../../../rock3-docs/docs-closed/status.md)。
