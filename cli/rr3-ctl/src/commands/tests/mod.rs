@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-//! 派发面单测：命令表可派发、拒应答渲染与 UDS 真往返（渲染形状见 `tests_render.rs`）。
+//! 派发面单测：命令表可派发、拒应答渲染与 UDS 真往返（渲染形状见同目录 `render.rs`）。
 
 use super::*;
+
+mod render;
 
 #[test]
 fn every_dispatchable() {

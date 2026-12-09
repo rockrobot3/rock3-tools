@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //! 渲染面单测：各应答 `format_*` 的人读形状判据（按命令族分组）。
 //!
-//! 与 `tests.rs`（派发面 + UDS 真往返）分居两册：本册只碰纯函数，进程外无依赖。
+//! 与同目录 `mod.rs`（派发面 + UDS 真往返）分居两册：本册只碰纯函数，进程外无依赖。
 
-use super::render::{format_counters, format_health, format_logs, format_reboot, format_status};
+use super::super::render::{
+    format_counters, format_health, format_logs, format_reboot, format_status,
+};
 use super::*;
 
 #[test]
