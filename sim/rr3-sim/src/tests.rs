@@ -147,14 +147,17 @@ fn def_bins_share_dir() {
     assert_eq!(rrctl.file_name().unwrap(), "rr3-ctl");
     assert_eq!(rrd.parent(), peer.parent(), "rrd/sim_peer 同 target-dir");
     assert_eq!(rrd.parent(), rrctl.parent(), "rr3-ctl 同 target-dir");
-    // 缺失检查点名 cargo build 命令
-    let e = rr3_require_bins(
-        std::path::Path::new("/nope/rrd"),
-        std::path::Path::new("/nope/sim_peer"),
-        std::path::Path::new("/nope/rr3-ctl"),
-    )
+    // 缺失检查点名 cargo build 命令（件名查表得提示）
+    let e = rr3_require_bins(&[
+        (std::path::Path::new("/nope/rrd"), "rrd"),
+        (std::path::Path::new("/nope/sim_peer"), "sim_peer"),
+        (std::path::Path::new("/nope/rr3-ctl"), "rr3-ctl"),
+    ])
     .unwrap_err();
     assert!(e.contains("cargo build"), "报错要给构建指引: {e}");
+    // 未登记的件名是内部错，不得静默漏提示
+    let e = rr3_require_bins(&[(std::path::Path::new("/nope/x"), "no-such-bin")]).unwrap_err();
+    assert!(e.contains("未在 RR3_BIN_HINTS 登记"), "{e}");
     // 扩展版同一真值：自定义 (路径, 指引) 对照查
     let e = rr3_require_bins_ext(&[
         (std::path::Path::new("/nope/x"), "cargo build -p x"),

@@ -35,26 +35,14 @@ pub(super) fn rr3_brain_bins(a: &Rr3SimArgs) -> Result<Rr3BrainBins, String> {
     Ok(bins)
 }
 
-/// 五件产物存在性校验（缺件逐件点名各自构建命令）。
+/// 五件产物存在性校验（缺件逐件点名各自构建命令；提示文案归 `RR3_BIN_HINTS`）。
 pub(super) fn rr3_brain_bins_check(bins: &Rr3BrainBins) -> Result<(), String> {
-    rr3_require_bins_ext(&[
-        (&bins.rrd, "cargo build -p rrd（在 rock3-base/runtime/ 下）"),
-        (
-            &bins.rrctl,
-            "cargo build --manifest-path rock3-tools/cli/rr3-ctl/Cargo.toml",
-        ),
-        (
-            &bins.sense,
-            "cargo build -p rr3-sense（在 rock3-modules/rr3-sense/ 下）",
-        ),
-        (
-            &bins.interact,
-            "cargo build -p rr3-interact（在 rock3-modules/rr3-interact/ 下）",
-        ),
-        (
-            &bins.brain,
-            "cargo build -p rr3-brain（在 rock3-modules/rr3-brain/ 下）",
-        ),
+    rr3_require_bins(&[
+        (&bins.rrd, "rrd"),
+        (&bins.rrctl, "rr3-ctl"),
+        (&bins.sense, RR3_SIM_MODULE_A),
+        (&bins.interact, RR3_SIM_MODULE_B),
+        (&bins.brain, RR3_SIM_MODULE_BRAIN),
     ])
 }
 

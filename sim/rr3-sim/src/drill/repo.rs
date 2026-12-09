@@ -70,21 +70,53 @@ pub fn rr3_repo_locate(a: &Rr3SimArgs) -> Result<PathBuf, String> {
     }
 }
 
-/// 二进制就位检查：缺了就点名 `cargo build` 命令，不让人对着 ENOENT 猜
-pub fn rr3_require_bins(rrd: &Path, peer: &Path, rrctl: &Path) -> Result<(), String> {
-    for (p, build) in [
-        (rrd, "cargo build -p rrd（在 rock3-base/runtime/ 下）"),
-        (
-            peer,
-            "cargo build -p rrd（在 rock3-base/runtime/ 下，sim_peer 同包产出）",
-        ),
-        (
-            rrctl,
-            "cargo build --manifest-path rock3-tools/cli/rr3-ctl/Cargo.toml",
-        ),
-    ] {
+/// 件名 → 构建命令提示（机制面单点）：调用方只列"我要哪些件"（策略），提示文案
+/// 归此表；新增件在此登记一处，缺件报错即自动带对指引。
+pub(crate) const RR3_BIN_HINTS: &[(&str, &str)] = &[
+    ("rrd", "cargo build -p rrd（在 rock3-base/runtime/ 下）"),
+    (
+        "sim_peer",
+        "cargo build -p rrd（在 rock3-base/runtime/ 下，sim_peer 同包产出）",
+    ),
+    (
+        "rr3-ctl",
+        "cargo build --manifest-path rock3-tools/cli/rr3-ctl/Cargo.toml",
+    ),
+    (
+        "rr3-sense",
+        "cargo build -p rr3-sense（在 rock3-modules/rr3-sense/ 下）",
+    ),
+    (
+        "rr3-interact",
+        "cargo build -p rr3-interact（在 rock3-modules/rr3-interact/ 下）",
+    ),
+    (
+        "rr3-act",
+        "cargo build -p rr3-act（在 rock3-modules/rr3-act/ 下）",
+    ),
+    (
+        "rr3-brain",
+        "cargo build -p rr3-brain（在 rock3-modules/rr3-brain/ 下）",
+    ),
+];
+
+/// 件名查提示（未登记即内部错：新件必须先在 [`RR3_BIN_HINTS`] 登记，否则报错
+/// 无指引——宁可当场红，也不要让人对着 ENOENT 猜）。
+fn rr3_bin_hint(name: &str) -> Result<&'static str, String> {
+    RR3_BIN_HINTS
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, hint)| *hint)
+        .ok_or_else(|| format!("内部错误：件名 {name} 未在 RR3_BIN_HINTS 登记（drill/repo.rs）"))
+}
+
+/// 二进制就位检查（调用方只列"我要哪些件"）：`(路径, 件名)`，件名查
+/// [`RR3_BIN_HINTS`] 得构建命令提示，缺了就点名，不让人对着 ENOENT 猜。
+pub(crate) fn rr3_require_bins(bins: &[(&Path, &str)]) -> Result<(), String> {
+    for (p, name) in bins {
+        let hint = rr3_bin_hint(name)?;
         if !p.is_file() {
-            return Err(format!("缺二进制 {}：先 {build}", p.display()));
+            return Err(format!("缺二进制 {}：先 {hint}", p.display()));
         }
     }
     Ok(())

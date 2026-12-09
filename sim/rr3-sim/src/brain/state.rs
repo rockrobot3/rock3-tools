@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use crate::assemble::rr3_ctl_status_rows;
 use crate::drill::{
-    rr3_require_bins_ext, rr3_wait_modules, Rr3SimArgs, RR3_SIM_MODULE_A, RR3_SIM_MODULE_B,
+    rr3_require_bins, rr3_wait_modules, Rr3SimArgs, RR3_SIM_MODULE_A, RR3_SIM_MODULE_B,
     RR3_SIM_MODULE_BRAIN,
 };
 

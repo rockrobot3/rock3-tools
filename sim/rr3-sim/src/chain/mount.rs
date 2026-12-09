@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use crate::brain::rr3_brain_cfg_text;
 use crate::drill::{
-    rr3_manifest_ext, rr3_require_bins_ext, Rr3SimArgs, RR3_SIM_MODULE_A, RR3_SIM_MODULE_B,
+    rr3_manifest_ext, rr3_require_bins, Rr3SimArgs, RR3_SIM_MODULE_A, RR3_SIM_MODULE_B,
     RR3_SIM_MODULE_BRAIN,
 };
 
@@ -201,30 +201,15 @@ pub(crate) fn rr3_chain_bins(a: &Rr3SimArgs) -> Result<Rr3ChainBins, String> {
     Ok(bins)
 }
 
-/// 六件产物存在性校验（缺件逐件点名各自构建命令）。
+/// 六件产物存在性校验（缺件逐件点名各自构建命令；提示文案归 `RR3_BIN_HINTS`）。
 fn rr3_chain_bins_check(bins: &Rr3ChainBins) -> Result<(), String> {
-    rr3_require_bins_ext(&[
-        (&bins.rrd, "cargo build -p rrd（在 rock3-base/runtime/ 下）"),
-        (
-            &bins.rrctl,
-            "cargo build --manifest-path rock3-tools/cli/rr3-ctl/Cargo.toml",
-        ),
-        (
-            &bins.sense,
-            "cargo build -p rr3-sense（在 rock3-modules/rr3-sense/ 下）",
-        ),
-        (
-            &bins.interact,
-            "cargo build -p rr3-interact（在 rock3-modules/rr3-interact/ 下）",
-        ),
-        (
-            &bins.act,
-            "cargo build -p rr3-act（在 rock3-modules/rr3-act/ 下）",
-        ),
-        (
-            &bins.brain,
-            "cargo build -p rr3-brain（在 rock3-modules/rr3-brain/ 下）",
-        ),
+    rr3_require_bins(&[
+        (&bins.rrd, "rrd"),
+        (&bins.rrctl, "rr3-ctl"),
+        (&bins.sense, RR3_SIM_MODULE_A),
+        (&bins.interact, RR3_SIM_MODULE_B),
+        (&bins.act, RR3_SIM_MODULE_ACT),
+        (&bins.brain, RR3_SIM_MODULE_BRAIN),
     ])
 }
 

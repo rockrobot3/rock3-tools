@@ -200,7 +200,7 @@ fn rr3_sim_bins(
     let rrd = a.rrd.clone().unwrap_or(d_rrd);
     let peer = a.sim_peer.clone().unwrap_or(d_peer);
     let rrctl = a.rrctl.clone().unwrap_or(d_rrctl);
-    rr3_require_bins(&rrd, &peer, &rrctl)?;
+    rr3_require_bins(&[(&rrd, "rrd"), (&peer, "sim_peer"), (&rrctl, "rr3-ctl")])?;
     Ok((rrd, peer, rrctl))
 }
 
