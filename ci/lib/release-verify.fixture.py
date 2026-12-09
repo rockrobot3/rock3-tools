@@ -116,13 +116,14 @@ def distro_tar(path):
     modules = ("rr3-act", "rr3-connect", "rr3-interact", "rr3-power", "rr3-sense")
     with tarfile.open(path, "w:gz") as tf:
         for sub in ("profiles", "contracts", "hardware"):
-            for f in (REPO / sub).rglob("*"):
+            src = REPO / f"rock3-{sub}"
+            for f in src.rglob("*"):
                 if f.is_file():
-                    add_bytes(tf, top, str(f.relative_to(REPO)), f.read_bytes())
+                    add_bytes(tf, top, str(pathlib.PurePath(sub, f.relative_to(src))), f.read_bytes())
         for m in modules:
             add_bytes(tf, top, f"modules/{m}/{m}", ELF, 0o755)
             for name in ("module.toml", "config.toml"):
-                add_bytes(tf, top, f"modules/{m}/{name}", (REPO / "modules" / m / name).read_bytes())
+                add_bytes(tf, top, f"modules/{m}/{name}", (REPO / "rock3-modules" / m / name).read_bytes())
         for b in ("rrd", "rr3-ctl", "rr3-ota-ctl"):
             add_bytes(tf, top, f"bin/{b}", ELF, 0o755)
         add_bytes(

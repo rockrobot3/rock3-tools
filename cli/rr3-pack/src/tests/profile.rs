@@ -11,30 +11,34 @@ use crate::rr3_stage;
 
 // 指定机型装配单及其随装件的仓储侧铺料（--profile 正例前置）
 fn seed_named_profile(repo: &std::path::Path) {
-    fs::create_dir_all(repo.join("profiles/variants")).unwrap();
+    fs::create_dir_all(repo.join("rock3-profiles/variants")).unwrap();
     fs::write(
-        repo.join("profiles/variants/esp32-mini.toml"),
+        repo.join("rock3-profiles/variants/esp32-mini.toml"),
         ESP32_MINI_PROFILE,
     )
     .unwrap();
     // chip 选册的平台事实表随 --profile 机型（基-25 清单成员）
-    fs::write(repo.join("hardware/soc/esp32.toml"), "# platform esp32\n").unwrap();
-    // 机型接线档随 --profile 同名落位（基-25 清单成员）
-    fs::create_dir_all(repo.join("hardware/machines")).unwrap();
     fs::write(
-        repo.join("hardware/machines/esp32-mini.toml"),
+        repo.join("rock3-hardware/soc/esp32.toml"),
+        "# platform esp32\n",
+    )
+    .unwrap();
+    // 机型接线档随 --profile 同名落位（基-25 清单成员）
+    fs::create_dir_all(repo.join("rock3-hardware/machines")).unwrap();
+    fs::write(
+        repo.join("rock3-hardware/machines/esp32-mini.toml"),
         "# esp32-mini 接线档\n",
     )
     .unwrap();
     // 轴档案目录在则整目录随装（基-25 清单 dirs 成员，rtos 机型）
-    fs::create_dir_all(repo.join("hardware/machines/axis")).unwrap();
+    fs::create_dir_all(repo.join("rock3-hardware/machines/axis")).unwrap();
     fs::write(
-        repo.join("hardware/machines/axis/esp32-mini-pan.toml"),
+        repo.join("rock3-hardware/machines/axis/esp32-mini-pan.toml"),
         "# pan\n",
     )
     .unwrap();
     fs::write(
-        repo.join("hardware/machines/axis/esp32-mini-tilt.toml"),
+        repo.join("rock3-hardware/machines/axis/esp32-mini-tilt.toml"),
         "# tilt\n",
     )
     .unwrap();
@@ -85,28 +89,28 @@ fn check_named_stage(stage: &std::path::Path) {
         "ExecStart 装机位须随 --profile 改写"
     );
     assert!(
-        !staged_unit.contains("profiles/variants/distro.toml"),
+        !staged_unit.contains("rock3-profiles/variants/distro.toml"),
         "非 distro 机型的单元不得残留 distro 装机位"
     );
 }
 
 /// H4/C2（0.0.5 批K）：--profile 参数化——出包链不再只认 distro 一份装配单，
-/// "换板只改装配单"在装机路径真走通（staging 按 --profile 名零改写落位；
+/// "换板只改装配单"在装机路径真走通（staging 去掉顶层 `rock3-` 前缀落位；
 /// 缺席点名到具体机型文件，不静默回落 distro）。
 #[test]
 fn profile_flag_absent() {
-    // 正例：--profile profiles/variants/esp32-mini.toml → 装机位同相对路径，字节零改写
+    // 正例：--profile rock3-profiles/variants/esp32-mini.toml → 装机位 profiles/...，字节零改写
     //（真仓文本：rtos 档装配单过打包预验 = 过装载同判据，chip=esp32）
     let (payload, repo) = fixture();
     seed_named_profile(&repo);
     let (mut cfg, _) = cfg_of(&payload, &repo);
-    cfg.profile = "profiles/variants/esp32-mini.toml".to_string();
+    cfg.profile = "rock3-profiles/variants/esp32-mini.toml".to_string();
     let stage = rr3_stage(&cfg).unwrap();
     check_named_stage(&stage);
     // 反例：指定机型缺席 → 点名到具体文件
     let (payload, repo) = fixture();
     let (mut cfg, _) = cfg_of(&payload, &repo);
-    cfg.profile = "profiles/variants/esp32-mini.toml".to_string();
+    cfg.profile = "rock3-profiles/variants/esp32-mini.toml".to_string();
     let e = rr3_stage(&cfg).unwrap_err();
     assert!(e.contains("esp32-mini.toml"), "{e}");
 }
@@ -116,11 +120,11 @@ fn profile_flag_absent() {
 #[test]
 fn stage_refuses_miss() {
     let (payload, repo) = fixture();
-    fs::remove_file(repo.join("hardware/soc/rk3566.toml")).unwrap();
+    fs::remove_file(repo.join("rock3-hardware/soc/rk3566.toml")).unwrap();
     let (cfg, _) = cfg_of(&payload, &repo);
     let e = rr3_stage(&cfg).unwrap_err();
     assert!(e.contains("真值集缺册"), "{e}");
-    assert!(e.contains("hardware/soc/rk3566.toml"), "{e}");
+    assert!(e.contains("rock3-hardware/soc/rk3566.toml"), "{e}");
 }
 
 /// 基-25 打包预验判据（与装载同判据单点）：装配单坏形 → 拒出包，出包时红早于
@@ -133,7 +137,7 @@ fn stage_rej_criteria() {
         &format!("schema_version = {}", 99),
     );
     assert_ne!(bad, DISTRO_PROFILE, "替换须命中（schema_version 行在册）");
-    fs::write(repo.join("profiles/variants/distro.toml"), bad).unwrap();
+    fs::write(repo.join("rock3-profiles/variants/distro.toml"), bad).unwrap();
     let (cfg, _) = cfg_of(&payload, &repo);
     let e = rr3_stage(&cfg).unwrap_err();
     assert!(e.contains("预验失败"), "{e}");
@@ -146,10 +150,14 @@ fn stage_rej_criteria() {
 #[test]
 fn s3_truth_members_exist() {
     let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let text = fs::read_to_string(repo.join("profiles/products/esp32s3-mini.toml"))
-        .expect("profiles/products/esp32s3-mini.toml 必须在树");
+    let text = fs::read_to_string(repo.join("rock3-profiles/products/esp32s3-mini.toml"))
+        .expect("rock3-profiles/products/esp32s3-mini.toml 必须在树");
     let p = rrd::profile::rr3_profile_parse(&text).expect("esp32s3-mini 必须可解析");
-    let t = rrd::profile::rr3_truth_set(&p, "profiles/products/esp32s3-mini.toml", "esp32s3-mini");
+    let t = rrd::profile::rr3_truth_set(
+        &p,
+        "rock3-profiles/products/esp32s3-mini.toml",
+        "esp32s3-mini",
+    );
     for rel in &t.files {
         assert!(repo.join(rel).is_file(), "真值集成员不在树: {rel}");
     }

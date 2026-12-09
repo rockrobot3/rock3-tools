@@ -14,7 +14,7 @@
 - 板级 drop-in（`boards/*/etc/systemd/system/rrd.service.d/*.conf`）**不得重定义
   启动面**（批506）：drop-in 改 `ExecStart` 时 unit 文本不变，两轨对表会照旧判绿，
   而板上真正跑的命令已经换掉——这是"对表同源"覆盖不到的盲区；
-- `--profile` 的装机名必须在仓内有源（`profiles/<kind>/<名>.toml`，ADR-0034；批507）：两轨可以"同源但
+- `--profile` 的装机名必须在仓内有源（`rock3-profiles/<kind>/<名>.toml`，ADR-0034；批507）：两轨可以"同源但
   都错"（同一个拼写错误），同源判据抓不到目标缺失。
 
 退出码：0 = 同源；1 = 有不同源项（逐条点名）；2 = 取数失败/用法错。
@@ -25,12 +25,12 @@ import sys
 import tempfile
 from pathlib import Path
 
-UNIT = Path("base/os/distro/units/rrd.service")
-S99 = Path("base/os/buildroot/board/radxa-zero3/post-build.sh")
+UNIT = Path("rock3-base/os/distro/units/rrd.service")
+S99 = Path("rock3-base/os/buildroot/board/radxa-zero3/post-build.sh")
 TRIO = re.compile(r"--socket\s+([^\s;]+)\s+--contracts\s+([^\s;]+)\s+--profile\s+([^\s;]+)")
 AMIXER = "amixer -c Device sset PCM 100%"
 REBOOT = "RR3_REBOOT_OK=1"
-DROP_GLOB = "base/os/distro/boards/*/etc/systemd/system/rrd.service.d/*.conf"
+DROP_GLOB = "rock3-base/os/distro/boards/*/etc/systemd/system/rrd.service.d/*.conf"
 OVERRIDE = ("ExecStart=", "ExecStartPre=", "ExecStartPost=")
 
 
@@ -93,8 +93,8 @@ def dropin_problems(root):
 def target_problems(unit_text, root):
     """同源不等于正确：装机后的 `--profile` 目标必须在仓内有源（批507）。
 
-    ADR-0034 起装配单分四类落 `profiles/<kind>/<名>.toml`，装机路径与仓内相对布局
-    同形；兼容平铺 `profiles/<名>.toml`（历史装机/夹具）。
+    ADR-0034 起装配单分四类落 `rock3-profiles/<kind>/<名>.toml`，装机路径与仓内相对布局
+    同形；兼容平铺 `rock3-profiles/<名>.toml`（历史装机/夹具）。
     """
     trio = params_of_service(unit_text)
     if trio is None:
@@ -103,8 +103,8 @@ def target_problems(unit_text, root):
     tail = target.split("/profiles/", 1)
     rels = []
     if len(tail) == 2:
-        rels.append("profiles/" + tail[1])
-    rels.append("profiles/" + Path(target).name)
+        rels.append("rock3-profiles/" + tail[1])
+    rels.append("rock3-profiles/" + Path(target).name)
     for rel in rels:
         if (root / rel).is_file():
             return []
@@ -148,7 +148,7 @@ def self_test():
 def _dropin_fixture():
     """临时根造一份重定义 ExecStart 的 drop-in，判它被抓（不触真仓）。"""
     with tempfile.TemporaryDirectory() as td:
-        d = Path(td) / "base/os/distro/boards/x/etc/systemd/system/rrd.service.d"
+        d = Path(td) / "rock3-base/os/distro/boards/x/etc/systemd/system/rrd.service.d"
         d.mkdir(parents=True)
         (d / "x.conf").write_text("[Service]\nExecStart=/usr/bin/rrd --socket /tmp/s\n",
                                   encoding="utf-8")
@@ -159,12 +159,12 @@ def _target_fixture():
     """临时根：装配单在场零误报；删掉后点名（同源≠都对）。"""
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
-        (root / "profiles/variants").mkdir(parents=True)
-        f = root / "profiles" / "variants" / "distro.toml"
+        (root / "rock3-profiles/variants").mkdir(parents=True)
+        f = root / "rock3-profiles" / "variants" / "distro.toml"
         f.write_text("", encoding="utf-8")
         ok = not target_problems(_unit_fixture(), root)
         f.unlink()
-        hit = any("profiles/variants/distro.toml" in b
+        hit = any("rock3-profiles/variants/distro.toml" in b
                   for b in target_problems(_unit_fixture(), root))
         return ok and hit
 

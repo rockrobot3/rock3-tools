@@ -1,10 +1,10 @@
-# tools/cli/rr3-ctl —— `rr3-ctl` 总线侧运维 CLI
+# rock3-tools/cli/rr3-ctl —— `rr3-ctl` 总线侧运维 CLI
 
-八个**查询/控制**子命令经 UDS **真连 rrd 的事务面**（F3 / [ADR-0010](../../../docs/docs-rock/process/adr/ADR-0010-控制通道与查询面.md)；
+八个**查询/控制**子命令经 UDS **真连 rrd 的事务面**（F3 / [ADR-0010](../../../rock3-docs/docs-rock/process/adr/ADR-0010-控制通道与查询面.md)；
 0.0.4 补 `counters`/`reboot`，续轮十五补 `wiring`/`contracts`——只读渲染；
 CLI 与 ctl 白名单逐一同名对齐，`domain.set` 写口按安全链评审单列）：
 查在册模块、看健康状态、取日志、读运维计数、读装配快照与契约审计；OTA 恒拒随 M6
-（[ADR-0007](../../../docs/docs-rock/process/adr/ADR-0007-控制面分层与模块级升级.md) 决策二的
+（[ADR-0007](../../../rock3-docs/docs-rock/process/adr/ADR-0007-控制面分层与模块级升级.md) 决策二的
 模块级更新轨道）；reboot 由 rrd 执行面双重门把守（cfg(linux) 且 env
 `RR3_REBOOT_OK=1`，缺省恒拒），**CLI 不加本地门**——rrd 的双重门是唯一真值点。
 第九个子命令 `tail` 语义不同：注册为在册观察者，持续收 Event（见下）。
@@ -31,7 +31,7 @@ CLI 与 ctl 白名单逐一同名对齐，`domain.set` 写口按安全链评审�
 CLI 回显文案并以非 0 退出——reboot 的解锁面在装机环境（rrd.service 注入
 `RR3_REBOOT_OK=1`）。
 
-独立工程：自带空 `[workspace]`，**不在** `base/runtime` 的 workspace 内（与 rr3-mkmod 同构）。
+独立工程：自带空 `[workspace]`，**不在** `rock3-base/runtime` 的 workspace 内（与 rr3-mkmod 同构）。
 路径依赖 `rr-bus` + `rr-bus-api` + `rr-ipc` + `serde_json`，命令面受同一套契约类型约束。
 `tail` 是唯一的**注册型**子命令：rrd 只向在册连接广播 Event，一次性控制连接收不到
 业务帧，所以它经 `rr-bus-api` 的 `rr3_connect_at`（显式端点入口）注册为观察者模块
@@ -45,10 +45,10 @@ DoA 标定直接取 `.body.doa.deg`：
 
 收满 `--count` 退出 0；超时 / 断链 / 注册失败退出 1（stderr 带已收条数）。
 
-    cargo run -q --manifest-path tools/cli/rr3-ctl/Cargo.toml --bin rr3-ctl -- status
-    cargo test --manifest-path tools/cli/rr3-ctl/Cargo.toml
+    cargo run -q --manifest-path rock3-tools/cli/rr3-ctl/Cargo.toml --bin rr3-ctl -- status
+    cargo test --manifest-path rock3-tools/cli/rr3-ctl/Cargo.toml
 
-编译由 `tools/ci/check.sh` 第 ④ 步覆盖（独立 workspace 不在 ①/①b 的作用域内），
+编译由 `rock3-tools/ci/check.sh` 第 ④ 步覆盖（独立 workspace 不在 ①/①b 的作用域内），
 测试由第 ⑥ 步（独立工程测试接线）执行：`src/commands/tests.rs` 的 UDS 往返用例
 （fake rrd：status/counters/wiring 实答渲染、ota/reboot 恒拒回显），以及
 `tests/tail_bus.rs` 的 tail 端到端四例（真起 `rr3-ctl` 子进程：注册→主题过滤→

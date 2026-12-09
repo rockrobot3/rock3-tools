@@ -1,6 +1,6 @@
 # RR3 板侧固件烧录（发布制品）
 
-**部署态口径（2026-11-25 批47 裁定，见 [decisions §2](../../docs/docs-rock/process/decisions.md)）**：
+**部署态口径（2026-11-25 批47 裁定，见 [decisions §2](../../rock3-docs/docs-rock/process/decisions.md)）**：
 MCU 的交付形态 = 只烧基本功能档（classic `safe`），全链档只作验证选项；
 MCU 无 A/B 分区，升级一律线下重烧。每个芯片平台独立部署，没有主/副板。
 
@@ -11,17 +11,17 @@ MCU 无 A/B 分区，升级一律线下重烧。每个芯片平台独立部署�
 ## 平台 × 入口 × 判据（到货即执行）
 
 每个芯片平台独立部署，没有主/副板；下表只登记**脚本入口与判据**，实板做到了哪一步的
-唯一落点是 [`docs/status.md`](../../docs/docs-rock/status.md)（敞口 6/10/11）。"实板状态"列里
+唯一落点是 [`rock3-docs/status.md`](../../rock3-docs/docs-rock/status.md)（敞口 6/10/11）。"实板状态"列里
 "结构就绪"= 脚本与文档可在仓内复跑，**未在实板执行过**。
 
 | 平台 | 承载档 | 制品 | 入口 | 验收判据 |
 |---|---|---|---|---|
 | ESP32 classic（xtensa LX6） | rtos 轻承载 | `rr3-esp32-safe-merged.bin`（4MB 整片）或 ELF + bootloader + `rr3-partitions.csv` | 整片：`esptool.py --chip esp32 write_flash 0x0 rr3-esp32-safe-merged.bin`；单件：`flash-artifact.sh <elf> --bootloader <bin>` | 串口 115200 前两行 `surface=` 与 `console=uart0@<baud> secondary=none`（采集用 `console-log.py`，先清 DTR/RTS） |
 | ESP32-S3（N16R8） | rtos 轻承载 | `rr3-esp32s3-full-merged.bin`（16MB） | 同上，`--chip esp32s3` | 同上，另有 `[spool]` 周期行；full 档缺 WiFi/API key 会显式点名 |
-| 瑞芯微 RK3566（Radxa ZERO 3）· Buildroot 保底轨 | host 全承载 | `rock3-zero3.img`（`buildroot.yml` 全量构建产出） | 按 [`flash-maskrom.md`](../../base/os/buildroot/board/radxa-zero3/flash-maskrom.md) 走 maskrom（idbloader 32K / itb 6M / boot.vfat 16M） | 串口出 shell；分区标签 `rr_a`/`rr_b`/`rr_factory`/`rr_staging`/`rr_data` 与 `genimage.cfg` 一致 |
-| 瑞芯微 RK3566 · distro 快路轨 | host 全承载 | 版本化 bundle：tag 时 `publish.yml` 出 `rockrobot3-distro-<ver>-aarch64.tar.gz`（release 资产 + `ghcr.io/<owner>/rockrobot3-distro:<tag>`），本机可用 `pack-bundle.sh` 现打 | `sudo bash tools/deploy/install-bundle.sh <bundle.tar.gz>` | `verify-board-config.sh` 装机面漂移门 + `rr3-ctl status` 六模块 running |
+| 瑞芯微 RK3566（Radxa ZERO 3）· Buildroot 保底轨 | host 全承载 | `rock3-zero3.img`（`buildroot.yml` 全量构建产出） | 按 [`flash-maskrom.md`](../../rock3-base/os/buildroot/board/radxa-zero3/flash-maskrom.md) 走 maskrom（idbloader 32K / itb 6M / boot.vfat 16M） | 串口出 shell；分区标签 `rr_a`/`rr_b`/`rr_factory`/`rr_staging`/`rr_data` 与 `genimage.cfg` 一致 |
+| 瑞芯微 RK3566 · distro 快路轨 | host 全承载 | 版本化 bundle：tag 时 `publish.yml` 出 `rockrobot3-distro-<ver>-aarch64.tar.gz`（release 资产 + `ghcr.io/<owner>/rockrobot3-distro:<tag>`），本机可用 `pack-bundle.sh` 现打 | `sudo bash rock3-tools/deploy/install-bundle.sh <bundle.tar.gz>` | `verify-board-config.sh` 装机面漂移门 + `rr3-ctl status` 六模块 running |
 | 英特尔 / AMD（x86_64） | host 全承载 | `ghcr.io/<owner>/rockrobot3:<tag>-amd64`（含 provenance/SBOM） | `docker run` 该镜像，或 bundle 装机 | `image-smoke.sh file` + `image-smoke.sh run`（六模块真起、零拒绝）——流水线每次发布实跑 |
-| 进迭时空（SpacemiT K1/K3，riscv64） | host 全承载 | `ghcr.io/<owner>/rockrobot3:<tag>-riscv64` | `bash tools/deploy/build-riscv-image.sh --push` | 同上两段冒烟；`platforms.yml` 的 `riscv-image` 腿每次 push 复跑 |
+| 进迭时空（SpacemiT K1/K3，riscv64） | host 全承载 | `ghcr.io/<owner>/rockrobot3:<tag>-riscv64` | `bash rock3-tools/deploy/build-riscv-image.sh --push` | 同上两段冒烟；`platforms.yml` 的 `riscv-image` 腿每次 push 复跑 |
 | 树莓派 4B（aarch64）· 参考真板 | host 全承载 | deb / bundle | `pack-arm64.sh`（交叉）或 `build-onboard.sh`（板上原生构建音频件） | 六模块全 running、`denied_publish = 0`、整机重启自愈（0.0.6 真板已验） |
 
 **各自第一个失败点**（按这个顺序查，别从代码开始）：
@@ -38,12 +38,12 @@ MCU 无 A/B 分区，升级一律线下重烧。每个芯片平台独立部署�
 ## 两条烧录链的现状（0.0.8 发布点，2026-11-27 批70 对表）
 
 只登记**做到哪一步**与**命令从哪来**；实况的唯一落点仍是
-[`docs/status.md`](../../docs/docs-rock/status.md)（敞口 6/10/11），本节不复述进度。
+[`rock3-docs/status.md`](../../rock3-docs/docs-rock/status.md)（敞口 6/10/11），本节不复述进度。
 
 | 链 | 已跑（可回查的证据） | 待实板 | 命令来源 |
 |---|---|---|---|
-| ESP32 基本功能档（classic `safe`） | 烧录链本身跑过：S3 首烧（`espflash flash`，[三平台验证计划 §6.6](../../docs/docs-rock/process/dev/0.0.8/0.0.8版本通用底座三平台验证计划.md)）；classic 真板复烧后 60s 零复位（[证据 0014](../../docs/docs-rock/evidence/实测/0014.md)）；S3 侧此后 0018/0019/0021/0022 四份真板复验 | classic **safe 整片**（`rr3-esp32-safe-merged.bin`）单条命令的产线式实烧回执；S3 外设接线后的复验 | `tools/deploy/image-esp32.sh` 装配整片 → `esptool.py write_flash 0x0`；单件走 `tools/deploy/flash-artifact.sh`（校验 sha 后烧，缺 `spool` 分区即拒） |
-| RK3566 maskrom（Buildroot 保底轨） | 构建面全绿：全量 make + 六分区/内容断言（run `44035094772`，详见 status 能力表"Buildroot OS 层"行）；操作序文档在册 | **全链未跑**：目标板 Radxa ZERO 3 未采购，`rkdeveloptool` 实烧与串口出 shell 均未发生 | [`flash-maskrom.md`](../../base/os/buildroot/board/radxa-zero3/flash-maskrom.md)（idbloader 32K / itb 6M / boot.vfat 16M）+ `buildroot.yml` 的 image job 产物 |
+| ESP32 基本功能档（classic `safe`） | 烧录链本身跑过：S3 首烧（`espflash flash`，[三平台验证计划 §6.6](../../rock3-docs/docs-rock/process/dev/0.0.8/0.0.8版本通用底座三平台验证计划.md)）；classic 真板复烧后 60s 零复位（[证据 0014](../../rock3-docs/docs-rock/evidence/实测/0014.md)）；S3 侧此后 0018/0019/0021/0022 四份真板复验 | classic **safe 整片**（`rr3-esp32-safe-merged.bin`）单条命令的产线式实烧回执；S3 外设接线后的复验 | `rock3-tools/deploy/image-esp32.sh` 装配整片 → `esptool.py write_flash 0x0`；单件走 `rock3-tools/deploy/flash-artifact.sh`（校验 sha 后烧，缺 `spool` 分区即拒） |
+| RK3566 maskrom（Buildroot 保底轨） | 构建面全绿：全量 make + 六分区/内容断言（run `44035094772`，详见 status 能力表"Buildroot OS 层"行）；操作序文档在册 | **全链未跑**：目标板 Radxa ZERO 3 未采购，`rkdeveloptool` 实烧与串口出 shell 均未发生 | [`flash-maskrom.md`](../../rock3-base/os/buildroot/board/radxa-zero3/flash-maskrom.md)（idbloader 32K / itb 6M / boot.vfat 16M）+ `buildroot.yml` 的 image job 产物 |
 
 ## 版本化部署包契约（A10，主机档）
 
@@ -59,8 +59,8 @@ MCU 无 A/B 分区，升级一律线下重烧。每个芯片平台独立部署�
 实现单点：[`pack-bundle.sh`](pack-bundle.sh) 的 BUNDLE_VERSION 段、[`install-bundle.sh`](install-bundle.sh)
 的顶层校验与 `rollback()`；改任一侧都要同批改本节。安装成功/回滚行带四段用时（停机 /
 换树 / 二进制 / 启动探针），真板排障先读这一行。包内模块集 = 仓内
-`modules/rr3-*/module.toml` 全集减 brain（musl 交叉无 C 工具链，归板上原生构建），
-出包与契约断言同源在 [`tools/ci/lib/runtime-members.sh`](../ci/lib/runtime-members.sh)，
+`rock3-modules/rr3-*/module.toml` 全集减 brain（musl 交叉无 C 工具链，归板上原生构建），
+出包与契约断言同源在 [`rock3-tools/ci/lib/runtime-members.sh`](../ci/lib/runtime-members.sh)，
 新增模块自动进包/进断言。
 
 **前置（base 层）**：本包是 A10 更新/重装 payload，**不含也不装 systemd unit**——
@@ -73,14 +73,14 @@ MCU 无 A/B 分区，升级一律线下重烧。每个芯片平台独立部署�
 真 unit 跑 `install-bundle.sh` 正例（六模块 running）、换树后跑
 `verify-board-config.sh --local` 判装机面与仓内逐字节一致（bundle 零改写；再改一件
 config 验 DRIFT 点名并还原），最后以坏 `rrd` 包验回滚。判据体在
-[`tools/ci/platform/install-smoke.sh`](../ci/platform/install-smoke.sh)；
+[`rock3-tools/ci/platform/install-smoke.sh`](../ci/platform/install-smoke.sh)；
 `/etc` 部署副本与 unit drop-in 只承担 CI 的 sim 环境，不进包、不改仓。三段时延（boot /
 换树窗口 / 回滚恢复）以 notice 回传并带**上限判据**（批265：boot/换树各 10000ms、
 回滚 15000ms，超限即红并打印实测/上限；上限按四拍实测留 3-5 倍余量，基线数值见
-[status 敞口 29](../../docs/docs-rock/status.md)）。
+[status 敞口 29](../../rock3-docs/docs-rock/status.md)）。
 
 **发布面（2026-11-27 批174）**：打 `v*` 标签时 `publish.yml` 的 `distro-bundle` 腿用同一
-`pack-bundle.sh` 出包、过 `tools/ci/platform/bundle-contract.sh` 的 A10 断言，随 release
+`pack-bundle.sh` 出包、过 `rock3-tools/ci/platform/bundle-contract.sh` 的 A10 断言，随 release
 出 `rockrobot3-distro-<ver>-aarch64.tar.gz` 与 `distro-sha256.txt`，并以 oras 推
 `ghcr.io/<owner>/rockrobot3-distro:<tag>`（不可变标签 + keyless 签名）；日常推送由
 platforms 的 aarch64 腿跑同一条构建/断言，不回退到手工出包。
@@ -88,17 +88,17 @@ platforms 的 aarch64 腿跑同一条构建/断言，不回退到手工出包。
 ### 装机后核验：`verify-board-config.sh`
 
 装机树与仓内真值逐文件 sha256 判等，**覆盖六类**：模块 config（含 esp32/pi4b 档）、
-`profiles/<name>.toml`、契约四册与平台事实表（`contracts/*.toml`，平台册按档位
+`rock3-profiles/<name>.toml`、契约四册与平台事实表（`rock3-contracts/*.toml`，平台册按档位
 `[platform].chip` 选一）、systemd unit（口径忽略 `ExecStart=` 行）、
-`boards/<profile>/etc/**`、`hardware/<stem>/{wiring.toml,axis/*.toml}`（rrd 装载直接
+`boards/<profile>/etc/**`、`rock3-hardware/<stem>/{wiring.toml,axis/*.toml}`（rrd 装载直接
 消费，漂了即拒 boot）。缺件与内容不同同权计漂移。
 
 ```bash
 # 本机装机树 / 远端板卡二选一；--profile 只比该机型（缺省扫全部档）
-bash tools/deploy/verify-board-config.sh --repo . --local /usr/lib/rockrobot3 --profile pi4b-solo
-bash tools/deploy/verify-board-config.sh --repo . --remote <user@host> --profile pi4b-solo
+bash rock3-tools/deploy/verify-board-config.sh --repo . --local /usr/lib/rockrobot3 --profile pi4b-solo
+bash rock3-tools/deploy/verify-board-config.sh --repo . --remote <user@host> --profile pi4b-solo
 # 工具自检（gate ⑥b 同款；例数与范围以 --self-test 输出为准）
-bash tools/deploy/verify-board-config.sh --self-test
+bash rock3-tools/deploy/verify-board-config.sh --self-test
 ```
 
 退出码：`0` 全等 / `1` 有漂移或缺件 / `2` 用法错、档位面不自洽（装配单/芯片/平台册对不上）或远端不可达（未定）/ `3` self-test 失败。
@@ -106,7 +106,7 @@ bash tools/deploy/verify-board-config.sh --self-test
 ## 制品 tag 与 `VERSION` 对表
 
 **版本唯一真源是仓根 `VERSION`（现为 `0.0.8`）**，tag 与它同名且只打在 release 提交上；
-判据单点在 `tools/ci/lib/release-tag.sh`（`publish.yml` 每个发布 job 的第一件就是调它，
+判据单点在 `rock3-tools/ci/lib/release-tag.sh`（`publish.yml` 每个发布 job 的第一件就是调它，
 不同源或非 release 提交即红；自检在 gate 的 scripts job）。
 仓内 tag 只保留 **`v0.0.8`** 一个发布点，历史上的高号 tag 一律归档为
 `archive/v0.0.x/<tag>`（只作回溯，不构成发布承诺）。
@@ -145,10 +145,10 @@ bash tools/deploy/verify-board-config.sh --self-test
 ## 烧录（推荐：仓内脚本，校验后烧）
 
 ```bash
-bash tools/deploy/flash-artifact.sh ./rr3-periph-base-esp32-safe-dev.elf \
+bash rock3-tools/deploy/flash-artifact.sh ./rr3-periph-base-esp32-safe-dev.elf \
   --bootloader ./rr3-bootloader-esp32-dev.bin --monitor
 
-bash tools/deploy/flash-artifact.sh ./rr3-periph-base-esp32s3-full-dev.elf \
+bash rock3-tools/deploy/flash-artifact.sh ./rr3-periph-base-esp32s3-full-dev.elf \
   --chip esp32s3 --bootloader ./rr3-bootloader-esp32s3-dev.bin
 ```
 
@@ -161,7 +161,7 @@ esptool.py --chip esp32   write_flash 0x0 rr3-esp32-safe-merged.bin
 esptool.py --chip esp32s3 write_flash 0x0 rr3-esp32s3-full-merged.bin
 ```
 
-写入后按 §验收 读串口自证。镜像由 `tools/deploy/image-esp32.sh` 装配，
+写入后按 §验收 读串口自证。镜像由 `rock3-tools/deploy/image-esp32.sh` 装配，
 流水线每次推送都跑同一脚本（三点 magic + 整片尺寸 fail-closed）；
 分区表仍以 `rr3-partitions.csv` 为真值，`nvs` 不落在整片覆盖之外时保留凭据
 （整片写入会覆盖 nvs——需保留 WiFi 时改用上面的单件烧录）。
@@ -186,7 +186,7 @@ espflash flash --chip esp32 \
 
 ## 验收（串口 115200）
 
-- **采集方式**：仓内 `tools/deploy/console-log.py`（raw 8N1，打开后**显式清
+- **采集方式**：仓内 `rock3-tools/deploy/console-log.py`（raw 8N1，打开后**显式清
   DTR/RTS**）。不要用裸 `cat`/`stty`——打开 CH340 时 DTR/RTS 常停在置位态，
   芯片被按在复位/下载态，表现为"ROM 日志可读、随后全是噪声"，极易误判成
   固件控制台配错。自实现时同样必须先清两线再收流。

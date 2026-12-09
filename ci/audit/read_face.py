@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """生产面整读点门（批823，check.sh ⑨-aa）：运行时/模块面禁止无上界整读文本。
 
-判据：`base/runtime/**/src/**`、`base/ota/**/src/**`、`modules/**/src/**`
-与产品工具 `tools/cli/rr3-ctl`、`tools/cli/rr3-pack`、板侧 `tools/firmware/pi-periph-base` 的
+判据：`rock3-base/runtime/**/src/**`、`rock3-base/ota/**/src/**`、`rock3-modules/**/src/**`
+与产品工具 `rock3-tools/cli/rr3-ctl`、`rock3-tools/cli/rr3-pack`、板侧 `rock3-tools/firmware/pi-periph-base` 的
 `src/**` 生产面
 `fs::read_to_string(` 与 `fs::read(` 零命中。测试面按度量门同口径裁除
 （`tests/` 目录、`tests.rs`、`test_*.rs`、`testdata/` 与 `#[cfg(test)]` 块）
@@ -49,12 +49,12 @@ def in_scope(rel):
     if not rel.endswith(".rs"):
         return False
     if not (
-        rel.startswith("base/runtime/")
-        or rel.startswith("base/ota/")
-        or rel.startswith("modules/")
-        or rel.startswith("tools/cli/rr3-ctl/")
-        or rel.startswith("tools/firmware/pi-periph-base/")
-        or rel.startswith("tools/cli/rr3-pack/")
+        rel.startswith("rock3-base/runtime/")
+        or rel.startswith("rock3-base/ota/")
+        or rel.startswith("rock3-modules/")
+        or rel.startswith("rock3-tools/cli/rr3-ctl/")
+        or rel.startswith("rock3-tools/firmware/pi-periph-base/")
+        or rel.startswith("rock3-tools/cli/rr3-pack/")
     ):
         return False
     return "/src/" in rel
@@ -87,7 +87,7 @@ def scan_src(src):
 
 
 def scoped_files(root):
-    # P4：跨挂载点枚举；in_scope 里的 base/、tools/ 前缀在拆叶后仍需被看见。
+    # P4：跨挂载点枚举；in_scope 里的 rock3-base/、rock3-tools/ 前缀在拆叶后仍需被看见。
     return [f for f in iter_files(root, ("*.rs",)) if in_scope(f) and not excluded(f)]
 
 

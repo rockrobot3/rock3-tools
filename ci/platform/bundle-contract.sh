@@ -26,8 +26,8 @@ fail() {
 
 # 契约期望的模块集 = 仓内模块全集减 musl 交叉例外 brain（与 pack-bundle 的例外同源：
 # ring 需目标 C 工具链，musl/rust-lld 腿不带，归板上原生构建）。新增模块自动进契约。
-. "$repo/tools/ci/lib/runtime-members.sh"
-mods=$(rr3_modules "$repo") || fail "仓内没有任何 modules/rr3-*/module.toml（模块清单真值缺席）"
+. "$repo/rock3-tools/ci/lib/runtime-members.sh"
+mods=$(rr3_modules "$repo") || fail "仓内没有任何 rock3-modules/rr3-*/module.toml（模块清单真值缺席）"
 
 bundle_mods() {
 	local m
@@ -79,9 +79,9 @@ check_bins() {
 check_modules() {
 	local dir="$1" m
 	for m in $(bundle_mods); do
-		[ -x "$dir/modules/$m/$m" ] || fail "缺 modules/$m/$m 或不可执行"
-		[ -f "$dir/modules/$m/module.toml" ] || fail "缺 modules/$m/module.toml"
-		[ -f "$dir/modules/$m/config.toml" ] || fail "缺 modules/$m/config.toml"
+		[ -x "$dir/modules/$m/$m" ] || fail "缺 rock3-modules/$m/$m 或不可执行"
+		[ -f "$dir/modules/$m/module.toml" ] || fail "缺 rock3-modules/$m/module.toml"
+		[ -f "$dir/modules/$m/config.toml" ] || fail "缺 rock3-modules/$m/config.toml"
 	done
 }
 
@@ -89,19 +89,19 @@ check_modules() {
 # 不写名单字面量——名单的真值在仓里，包少一件就是漏装，多一件不判（向前兼容）。
 check_data() {
 	local dir="$1" f rel
-	for f in $(find "$repo/profiles" -type f -name '*.toml' ! -name index.toml | sort); do
+	for f in $(find "$repo/rock3-profiles" -type f -name '*.toml' ! -name index.toml | sort); do
 		rel="${f#"$repo"/}"
 		[ -f "$dir/$rel" ] || fail "缺 $rel"
 	done
 	for f in messaging/topics capability/slots capability/roles capability/devices; do
-		[ -f "$dir/contracts/$f.toml" ] || fail "缺 contracts/$f.toml"
+		[ -f "$dir/contracts/$f.toml" ] || fail "缺 rock3-contracts/$f.toml"
 	done
 	for f in "$repo"/hardware/soc/*.toml; do
-		rel="hardware/soc/$(basename "$f")"
+		rel="rock3-hardware/soc/$(basename "$f")"
 		[ -f "$dir/$rel" ] || fail "缺 $rel"
 	done
 	for f in "$repo"/hardware/machines/*.toml; do
-		rel="hardware/machines/$(basename "$f")"
+		rel="rock3-hardware/machines/$(basename "$f")"
 		[ -f "$dir/$rel" ] || fail "缺 $rel"
 	done
 }
@@ -110,7 +110,7 @@ check_data() {
 check_elf() {
 	local dir="$1" want="$2" b line m files="bin/rrd bin/rr3-ctl bin/rr3-ota-ctl"
 	for m in $(bundle_mods); do
-		files="$files modules/$m/$m"
+		files="$files rock3-modules/$m/$m"
 	done
 	for b in $files; do
 		line="$(file -b "$dir/$b")"
@@ -151,12 +151,14 @@ main_check() {
 st_build() {
 	local stage="$1" m comps="rrd,rr3-ctl,rr3-ota-ctl" files="bin/rrd bin/rr3-ctl bin/rr3-ota-ctl"
 	mkdir -p "$stage/bin" "$stage/modules"
-	cp -R "$repo/profiles" "$repo/contracts" "$repo/hardware" "$stage/"
+	for d in profiles contracts hardware; do
+		[ -d "$repo/rock3-$d" ] && cp -R "$repo/rock3-$d" "$stage/$d"
+	done
 	for m in $(bundle_mods); do
 		mkdir -p "$stage/modules/$m"
-		cp "$repo/modules/$m/module.toml" "$repo/modules/$m/config.toml" "$stage/modules/$m/"
+		cp "$repo/rock3-modules/$m/module.toml" "$repo/rock3-modules/$m/config.toml" "$stage/modules/$m/"
 		comps="$comps,$m"
-		files="$files modules/$m/$m"
+		files="$files rock3-modules/$m/$m"
 	done
 	for m in $files; do
 		printf '\177ELF\002\001\001\000\000\000\000\000\000\000\000\000\002\000\267\000' >"$stage/$m"

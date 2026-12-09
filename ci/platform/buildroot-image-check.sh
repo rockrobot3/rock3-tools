@@ -19,7 +19,7 @@
 #      Missing FDT / 无串口 / 挂错槽）；⑨ debugfs 抓 Mode 属主可执行位——入口与模块
 #      二进制"在场但不可执行"时板上 spawn EACCES，在场断言看不见。
 #
-# 用法：bash tools/ci/platform/buildroot-image-check.sh [镜像目录] [宿主工具目录] [槽位清单]
+# 用法：bash rock3-tools/ci/platform/buildroot-image-check.sh [镜像目录] [宿主工具目录] [槽位清单]
 #   缺省 /tmp/br-out/images 与 /tmp/br-out/host（buildroot job 的固定产出位）；
 #   槽位清单由 `rr3-pack --print-slots` 产出（装配单 enabled_slots 唯一真值），
 #   缺省 /tmp/rr3-slots.txt，缺席/为空即 br-slots 红（模块名单不许手抄）。

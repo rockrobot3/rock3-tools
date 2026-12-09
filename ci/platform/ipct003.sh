@@ -3,10 +3,10 @@
 # IPC-T-003 跨架构对拍：x86 与 aarch64 字节布局一致（ADR-0006 后果项）。
 #
 # **不在门禁步序内**（check.sh 不调它）：它依赖平台条件（Docker / aarch64 交叉目标），
-# 塞进门禁等于让无容器环境的机器永远红。登记与步序见 docs/process/conventions.md §2。
+# 塞进门禁等于让无容器环境的机器永远红。登记与步序见 rock3-docs/process/conventions.md §2。
 #
 # 做五件事：
-#   1. 宿主跑 `ipct003_dump`，header 行对 `contracts/wire/golden/event-header-128.hex`；
+#   1. 宿主跑 `ipct003_dump`，header 行对 `rock3-contracts/wire/golden/event-header-128.hex`；
 #   2. 已装 `aarch64-unknown-linux-gnu` 目标则交叉 `cargo check`——header.rs 的编译期
 #      const 断言随之在 aarch64 目标上求值（不需要链接器）；
 #   3. 已装 `riscv64gc-unknown-linux-gnu` 目标则同样交叉 `cargo check`——RISC-V 的
@@ -22,7 +22,7 @@
 #      第④路 export IPCT003_CARGO_OFFLINE=1（缓存已齐后离线求值，缺包先按批A'
 #      记录用镜像刷一次缓存）与 IPCT003_CARGO_MIRROR=1（构建依赖走 rsproxy）恢复旧行为。
 #
-# 用法：bash tools/ci/platform/ipct003.sh [--strict]
+# 用法：bash rock3-tools/ci/platform/ipct003.sh [--strict]
 #   --strict：缺 Docker/跨架构环境时不放行（退 2）。供有容器环境的一方使用；
 #   默认宽容（退 0）但每个 SKIP 都打到 stdout，谁看了都知道哪步没跑。
 set -uo pipefail
@@ -34,10 +34,10 @@ root="$(git rev-parse --show-toplevel 2>/dev/null)" || {
   exit 1
 }
 cd "$root" || exit 1
-. "$root/tools/ci/lib/cargo-net.sh"
+. "$root/rock3-tools/ci/lib/cargo-net.sh"
 
-manifest=base/runtime/Cargo.toml
-golden=contracts/wire/golden/event-header-128.hex
+manifest=rock3-base/runtime/Cargo.toml
+golden=rock3-contracts/wire/golden/event-header-128.hex
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 fail=0
@@ -53,7 +53,7 @@ fi
 sed -n 's/^header //p' "$tmp/host.txt" > "$tmp/host.header"
 printf '%s\n' "$(cat "$golden")" > "$tmp/golden.header"
 if diff -q "$tmp/golden.header" "$tmp/host.header" > /dev/null; then
-  echo "PASS  宿主 header 行 == contracts/wire/golden/event-header-128.hex"
+  echo "PASS  宿主 header 行 == rock3-contracts/wire/golden/event-header-128.hex"
 else
   echo "FAIL  宿主 header 行与 golden 向量不一致"
   diff "$tmp/golden.header" "$tmp/host.header"
@@ -97,7 +97,7 @@ if command -v docker > /dev/null 2>&1; then
   if docker run --rm --platform linux/arm64 \
       -v "$root":/w -w /w -e CARGO_TARGET_DIR=/tmp/ipct003-target \
       rust:1-slim \
-      cargo run --locked -q --manifest-path base/runtime/Cargo.toml -p rr-ipc --bin ipct003_dump \
+      cargo run --locked -q --manifest-path rock3-base/runtime/Cargo.toml -p rr-ipc --bin ipct003_dump \
       > "$tmp/arm64.txt"; then
     if diff -u "$tmp/host.txt" "$tmp/arm64.txt"; then
       echo "PASS  宿主与 linux/arm64 容器输出逐字节一致（IPC-T-003 成立）"
@@ -145,7 +145,7 @@ if [ "$fail" -ne 0 ]; then
   echo "IPC-T-003 对拍存在失败项"
   exit 1
 fi
-# SKIP 纪律（tools/ci/lib/skip.sh 同源）：CI 内 SKIP 即红，不靠调用方记得加 --strict。
+# SKIP 纪律（rock3-tools/ci/lib/skip.sh 同源）：CI 内 SKIP 即红，不靠调用方记得加 --strict。
 # 本脚本要先把各路跑完再汇总（不像单门那样当场退出），故在这里按同一口径判：
 # CI 里出现任何 SKIP = 覆盖不全 = 不放行，理由与 exit 2 的 --strict 完全一致。
 if [ "$skip" -ne 0 ] && { [ "$strict" -ne 0 ] || [ "${CI:-}" = "true" ]; }; then

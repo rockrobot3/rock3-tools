@@ -5,8 +5,8 @@
 rr3_step_9r() {
   gate_r_fail=0
   gr_rs="$(grep -rnE '(^|[^A-Za-z_])(println|print)!\(' \
-    modules/rr3-act/src modules/rr3-brain/src modules/rr3-connect/src \
-    modules/rr3-interact/src modules/rr3-power/src modules/rr3-sense/src \
+    rock3-modules/rr3-act/src rock3-modules/rr3-brain/src rock3-modules/rr3-connect/src \
+    rock3-modules/rr3-interact/src rock3-modules/rr3-power/src rock3-modules/rr3-sense/src \
     --include='*.rs' 2>/dev/null || true)"
   if [ -n "$gr_rs" ]; then
     gate_r_fail=1

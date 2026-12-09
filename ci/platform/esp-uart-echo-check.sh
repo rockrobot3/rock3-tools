@@ -1,26 +1,26 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# ESP32 echo 固件编译门（0.0.7 批C）。check.sh ④ 特意排除 tools/firmware/esp32-uart-echo：
+# ESP32 echo 固件编译门（0.0.7 批C）。check.sh ④ 特意排除 rock3-tools/firmware/esp32-uart-echo：
 # xtensa-esp32-none-elf 目标编译需 esp fork 工具链（cargo +esp）+ Xtensa esp-gcc
 # （链接走 ldproxy，rust-lld 吃不下 exception.x 的 location counter 回退），宿主
 # 工具链 check 必红，本脚本单独覆盖该工程。
-# 纪律：工具链缺位 = 本地 SKIP / CI 即红（tools/ci/lib/skip.sh）；
+# 纪律：工具链缺位 = 本地 SKIP / CI 即红（rock3-tools/ci/lib/skip.sh）；
 #       工具链在位但编译失败 = FAIL；编译退出 0 但 ELF 不在树 = FAIL。
 set -uo pipefail
 root="$(git rev-parse --show-toplevel 2>/dev/null)" || {
   echo "ERROR: git rev-parse --show-toplevel 失败——当前目录不在 git 仓库内。" >&2
   exit 1
 }
-cd "$root/tools/firmware/esp32-uart-echo" || { echo "ERROR: 无法进入 tools/firmware/esp32-uart-echo" >&2; exit 1; }
+cd "$root/rock3-tools/firmware/esp32-uart-echo" || { echo "ERROR: 无法进入 rock3-tools/firmware/esp32-uart-echo" >&2; exit 1; }
 # 产物定位共享单点：target-dir 由仓根 .cargo/config.toml 移出源码区，不得写死
 # crate 内 target/（否则编译成功也会被判"ELF 不在树"）。
-. "$root/tools/ci/lib/cargo-artifact.sh"
-. "$root/tools/ci/lib/cargo-net.sh"
-. "$root/tools/ci/lib/skip.sh"
+. "$root/rock3-tools/ci/lib/cargo-artifact.sh"
+. "$root/rock3-tools/ci/lib/cargo-net.sh"
+. "$root/rock3-tools/ci/lib/skip.sh"
 
 export PATH="$HOME/.cargo/bin:$PATH"
 
-# 本门**不**走 tools/ci/lib/esp-env.sh 的公共前置：裸金属档不需要 build-std
+# 本门**不**走 rock3-tools/ci/lib/esp-env.sh 的公共前置：裸金属档不需要 build-std
 # rust-src、ESP-IDF 克隆与 esp-clang，链接面是 Xtensa esp-gcc（不是 espidf 的
 # ldproxy 注入链）——前置集不同，硬套公共实现会把"缺 rust-src"误判成整门 SKIP。
 # esp fork 工具链（rustup alias esp → esp-1.90.0.0，0.0.7 批A'）

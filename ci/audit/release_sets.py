@@ -3,7 +3,7 @@
 """发布/部署面模块清单一致性对拍（批250，2026-11-28）。
 
 为什么需要它：模块清单现在有四处"同一事实的不同写法"——
-  · 仓内真值：modules/rr3-*/module.toml（tools/ci/lib/runtime-members.sh 派生）；
+  · 仓内真值：rock3-modules/rr3-*/module.toml（rock3-tools/ci/lib/runtime-members.sh 派生）；
   · 发布策略：workflow_release.PUBLISH_MODULES 与 publish.yml 的构建循环；
   · 镜像面：stage-image.sh 的两处装机循环、image-smoke.sh 的起齐断言；
   · 板侧包：pack-bundle.sh / pack-arm64.sh 按真值派生、brain 例外。
@@ -37,19 +37,19 @@ FIX_FILES = {
             echo "$m"
           done
 """,
-    "tools/deploy/stage-image.sh": """for m in @MODS@; do
+    "rock3-tools/deploy/stage-image.sh": """for m in @MODS@; do
   test -x "$rel/rr3-$m"
 done
 for m in @MODS@; do
   cp "$rel/rr3-$m" "$pay/"
 done
 """,
-    "tools/deploy/image-smoke.sh": """for m in @MODS@; do
+    "rock3-tools/deploy/image-smoke.sh": """for m in @MODS@; do
   grep -q "spawn rr3-$m pid=" /tmp/rrd.log && n=$((n+1))
 done
 [ "$n" -eq @N@ ] && ok=1
 """,
-    "tools/deploy/pack-bundle.sh": """. "$ROOT/tools/ci/lib/runtime-members.sh"
+    "rock3-tools/deploy/pack-bundle.sh": """. "$ROOT/rock3-tools/ci/lib/runtime-members.sh"
 mods=$(rr3_modules "$ROOT") || die "真值缺席"
 for m in $mods; do
   if [ "$m" = brain ]; then
@@ -57,7 +57,7 @@ for m in $mods; do
   fi
 done
 """,
-    "tools/deploy/pack-arm64.sh": """. tools/ci/lib/runtime-members.sh
+    "rock3-tools/deploy/pack-arm64.sh": """. rock3-tools/ci/lib/runtime-members.sh
 mods=$(rr3_modules .) || { echo "真值缺席" >&2; exit 2; }
 for m in $mods; do
   if [ "$m" = brain ]; then
@@ -83,9 +83,9 @@ done
           fi
           d=/tmp/br-out/images/rr3-modules/rr3-brain
           echo "$d"
-      - run: bash tools/ci/platform/buildroot-image-check.sh /tmp/br-out/images /tmp/br-out/host /tmp/rr3-slots.txt
+      - run: bash rock3-tools/ci/platform/buildroot-image-check.sh /tmp/br-out/images /tmp/br-out/host /tmp/rr3-slots.txt
 """,
-    "profiles/variants/distro.toml": """# 夹具：镜像装配对拍对象
+    "rock3-profiles/variants/distro.toml": """# 夹具：镜像装配对拍对象
 [enabled_slots]
 rr3-act = ["act.servo"]
 rr3-brain = ["cognition.dialog"]
@@ -101,7 +101,7 @@ def _fixture(tmp, mods=("act", "brain", "connect", "interact", "sense", "power")
     """按给定真值铺最小夹具（只含被核文件，不含真实源码）。"""
     root = pathlib.Path(tmp)
     for m in mods:
-        d = root / "modules" / f"rr3-{m}"
+        d = root / "rock3-modules" / f"rr3-{m}"
         d.mkdir(parents=True, exist_ok=True)
         (d / "module.toml").write_text(f'[module]\nname = "rr3-{m}"\n', encoding="utf-8")
         (d / "Cargo.toml").write_text(f'[package]\nname = "rr3-{m}"\n', encoding="utf-8")
@@ -166,14 +166,14 @@ def _special_cases(root, base):
     ok &= _expect(bad_g, "发布策略", "新增模块未入发布策略")
     ok &= _expect(bad_g, "同批改三处", "漂移报错自带改法")
     root_p = _copy(root, pathlib.Path(base) / "pair")
-    ghost = root_p / "modules" / "rr3-ghost"
+    ghost = root_p / "rock3-modules" / "rr3-ghost"
     (ghost / "src").mkdir(parents=True, exist_ok=True)
     (ghost / "Cargo.toml").write_text(
         '[package]\nname = "rr3-ghost"\n', encoding="utf-8")
     (ghost / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
     ok &= _expect(check(root_p), "缺 module.toml", "模块 crate 漏写 module.toml")
     root_c = _copy(root, pathlib.Path(base) / "masked")
-    f = root_c / "tools/deploy/image-smoke.sh"
+    f = root_c / "rock3-tools/deploy/image-smoke.sh"
     f.write_text(f.read_text(encoding="utf-8").replace(
         '[ "$n" -eq 6 ] && ok=1',
         '[ "$n" -eq 9 ] && ok=1\n[ "$unrelated" -eq 6 ]'), encoding="utf-8")
@@ -207,7 +207,7 @@ def _copy(root, dst, mutate=None):
         if mutate and mutate[0] in rel:
             text = re.sub(r"\b" + mutate[1] + r"\b", "", text)
         p.write_text(text, encoding="utf-8")
-    for p in list(root.glob("modules/rr3-*/*.toml")) + list(root.glob("modules/rr3-*/src/main.rs")):
+    for p in list(root.glob("rock3-modules/rr3-*/*.toml")) + list(root.glob("rock3-modules/rr3-*/src/main.rs")):
         d = dst / p.parent.relative_to(root)
         d.mkdir(parents=True, exist_ok=True)
         (d / p.name).write_text(p.read_text(encoding="utf-8"), encoding="utf-8")
@@ -231,7 +231,7 @@ def main():
     for b in bad:
         print("FAIL  " + b)
     if bad:
-        print(f"FAIL  发布/部署面清单漂移 {len(bad)} 处（清单真值见 tools/ci/lib/runtime-members.sh）")
+        print(f"FAIL  发布/部署面清单漂移 {len(bad)} 处（清单真值见 rock3-tools/ci/lib/runtime-members.sh）")
         return 1
     print(summary(root))
     return 0

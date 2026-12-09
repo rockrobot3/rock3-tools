@@ -22,8 +22,8 @@ gd_tmp_files() {
 # 或任一契约族子模块（文件拆分不失锚），逐文件取一次。
 gd_den_export() {
   local f
-  { grep -hoE 'slot = "[^"]+"' modules/*/atoms/*/assemble.toml
-    grep -hoE 'slot = "[^"]+"' modules/*/composite.toml; } \
+  { grep -hoE 'slot = "[^"]+"' rock3-modules/*/atoms/*/assemble.toml
+    grep -hoE 'slot = "[^"]+"' rock3-modules/*/composite.toml; } \
     | sed 's/.*slot = "/ops\//;s/"$//' | sort -u > "$gd_ops"
   awk '/const RR3_PIN_KEYS/{f=1} f{print} f && /\];/{exit}' $prof_src \
     | grep -oE '"[^"]+"' | tr -d '"' | sed 's/^/pin\//' | sort -u > "$gd_pin"
@@ -33,30 +33,30 @@ gd_den_export() {
       line = $0
       while (match(line, /"[^"]+"/)) { print substr(line, RSTART+1, RLENGTH-2); line = substr(line, RSTART+RLENGTH) }
     }
-  ' contracts/capability/roles.toml | sed 's/^/role\//' | sort -u > "$gd_role"
+  ' rock3-contracts/capability/roles.toml | sed 's/^/role\//' | sort -u > "$gd_role"
   awk '/const RR3_DOMAIN_KEYS/{f=1} f{print} f && /\];/{exit}' $prof_src \
     | grep -oE '"[^"]+"' | tr -d '"' | sed 's/^/domain\//' | sort -u > "$gd_dom"
   gd_dom_decl="$(grep -h -m1 -oE 'RR3_DOMAIN_KEYS: \[&str; [0-9]+\]' $prof_src | grep -oE '[0-9]+\]' | tr -d ']')"
   while IFS= read -r f; do
     awk '/pub const RR3_ACT_PROFILE_FIELDS/{f=1} f{print} f && /^\];/{exit}' "$f"
-  done < <(find base/runtime/sdk/rr-hal-api/src -name '*.rs' -not -path '*/tests/*' | sort) \
+  done < <(find rock3-base/runtime/sdk/rr-hal-api/src -name '*.rs' -not -path '*/tests/*' | sort) \
     | grep -oE 'key: "[^"]+"' | sed 's/key: "/axis\//;s/"$//' | sort -u > "$gd_axis"
 }
 
 # covers 原串导出（两源同一段扫描逻辑复用，批N13 件二扩入板侧）：
 #   host 侧 RR3_PANEL_ROUTES 区段 ＋ 板侧 RR3_BOARD_ROUTES 区段
-#   （tools/firmware/esp32-periph-base/src/httpd.rs，pub(crate) 声明）——区段内带斜杠
+#   （rock3-tools/firmware/esp32-periph-base/src/httpd.rs，pub(crate) 声明）——区段内带斜杠
 #   且不以 / 开头的字符串：path 以 / 开头被排除，method 无斜杠不匹配；
 #   "rr3-act/..." 类 topic 字面量不住本区段。板侧首笔两端点 covers 全空
 #   （批N13 件一注记：读的是运行态与注入绑定，不在 ⑩ 分母五路）＝本源贡献零行。
 gd_cov_export() {
   { awk '/pub const RR3_PANEL_ROUTES/{f=1} f{print} f && /^\];/{exit}' \
-      modules/rr3-interact/src/adapters/panel/server.rs
+      rock3-modules/rr3-interact/src/adapters/panel/server.rs
     awk '/pub\(crate\) const RR3_BOARD_ROUTES/{f=1} f{print} f && /^\];/{exit}' \
-      tools/firmware/esp32-periph-base/src/httpd.rs; } \
+      rock3-tools/firmware/esp32-periph-base/src/httpd.rs; } \
     | grep -oE '"[^"/][^"]*/[^"]*"' | tr -d '"' > "$gd_cov_raw"
   awk '/pub const RR3_PANEL_COVER_SETS/{f=1} f{print} f && /\];/{exit}' \
-    modules/rr3-interact/src/adapters/panel/server.rs | grep -oE '"[^"]+"' | tr -d '"' | sort -u > "$gd_sets"
+    rock3-modules/rr3-interact/src/adapters/panel/server.rs | grep -oE '"[^"]+"' | tr -d '"' | sort -u > "$gd_sets"
 }
 
 # 扫面前件（键集导出打空属门禁失效，fail-closed，⑨-a 同款）。
@@ -108,7 +108,7 @@ gd_cov_shape() {
 gd_apply_export() {
   gd_apply_sets="$gd_dir/apply_sets"; gd_apply_rows="$gd_dir/apply_rows"
   awk '/pub const RR3_PANEL_APPLY_MODES/{f=1} f{print} f && /\];/{exit}' \
-    modules/rr3-interact/src/adapters/panel/server.rs | grep -oE '"[^"]+"' | tr -d '"' | sort -u > "$gd_apply_sets"
+    rock3-modules/rr3-interact/src/adapters/panel/server.rs | grep -oE '"[^"]+"' | tr -d '"' | sort -u > "$gd_apply_sets"
   awk '/pub const RR3_PANEL_ROUTES/{f=1;next} f && /^\];/{exit} f {
     n = 0; line = $0
     while (match(line, /"[^"]*"/)) {
@@ -116,7 +116,7 @@ gd_apply_export() {
     }
     if (n >= 3) printf "%s|%s|%d|%s\n", val[1], val[2], n - 3, val[n]
     else printf "MALFORMED|%s\n", $0
-  }' modules/rr3-interact/src/adapters/panel/server.rs > "$gd_apply_rows"
+  }' rock3-modules/rr3-interact/src/adapters/panel/server.rs > "$gd_apply_rows"
   gd_apply_sets_n="$(grep -c . "$gd_apply_sets" || true)"
   gd_apply_n="$(grep -c . "$gd_apply_rows" || true)"
   gd_apply_declared=0; gd_apply_bad=0
@@ -206,7 +206,7 @@ gd_cov_verdict() {
 # 基线双行判据（fail-closed）：行 1 = 红账上限，行 2 = 分母下限（I-19 判据字面）。
 gd_baseline() {
   local gd_base gd_b1 gd_b2
-  gd_base="tools/ci/baseline/gate-d-baseline.txt"
+  gd_base="rock3-tools/ci/baseline/gate-d-baseline.txt"
   if [ ! -r "$gd_base" ]; then
     printf 'FAIL  ⑩ 基线文件不可读: %s（裁定配套(c) fail-closed——低水位基线缺位即红，不放行）\n' "$gd_base"
     gate_d_fail=1

@@ -9,7 +9,7 @@
 #   ③ bootloader 首字节必须是 e9（不是 ESP 引导镜像即红）。
 # 名称与 sha 清单是发布合同的一部分：改名/加件走发布评审，不在这里悄悄改。
 #
-# 用法：bash tools/deploy/fw-set.sh --from <classic-elf> <s3-elf> \
+# 用法：bash rock3-tools/deploy/fw-set.sh --from <classic-elf> <s3-elf> \
 #         <classic-bootloader> <s3-bootloader> [--out <目录>]
 #   缺省输出到仓根（CI 的 GITHUB_WORKSPACE）；--out 供本地干跑（不污染工作区）。
 # 退出码：0 = 七件齐且判据全过；1 = 缺件/判据红；2 = 用法错。
@@ -55,7 +55,7 @@ rr3_fw_magic() {
 
 # ② 分区表 spool 条目：发布面必拦（板侧没有 spool = 存储承载缺失）。
 rr3_fw_parts() {
-  cp "$root/tools/firmware/esp32-periph-base/partitions.csv" "$out/rr3-partitions.csv"
+  cp "$root/rock3-tools/firmware/esp32-periph-base/partitions.csv" "$out/rr3-partitions.csv"
   if ! grep -Eq '^[[:space:]]*spool' "$out/rr3-partitions.csv"; then
     echo "::error title=fw-partitions::rr3-partitions.csv 缺 spool 条目"
     exit 1
@@ -69,7 +69,7 @@ rr3_fw_copy "${args[3]}" rr3-bootloader-esp32s3-dev.bin
 rr3_fw_parts
 rr3_fw_magic "$out/rr3-bootloader-esp32-dev.bin"
 rr3_fw_magic "$out/rr3-bootloader-esp32s3-dev.bin"
-cp "$root/tools/deploy/README.md" "$out/FLASHING.md"
+cp "$root/rock3-tools/deploy/README.md" "$out/FLASHING.md"
 test -s "$out/FLASHING.md"
 ls -l "$out"/rr3-periph-base-*.elf "$out"/rr3-bootloader-*.bin \
       "$out"/rr3-partitions.csv "$out"/FLASHING.md

@@ -22,7 +22,7 @@ HOST=/tmp/rr3-build/release
 WORK=/tmp/rr3-arm64-deb
 DEB=""
 # 模块清单取仓内真值（不存在即失败），不抄六件名字。
-. tools/ci/lib/runtime-members.sh
+. rock3-tools/ci/lib/runtime-members.sh
 MODULES=$(rr3_modules .)
 
 die() { echo "FAIL  $*" >&2; exit 1; }
@@ -45,8 +45,8 @@ build_all() {
   export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
   export CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc
   export AR_aarch64_unknown_linux_gnu=aarch64-linux-gnu-ar
-  bash tools/ci/platform/cross-artifacts.sh "$TARGET" "$ELF" any with-brain
-  cargo build -q --locked --release --manifest-path tools/cli/rr3-pack/Cargo.toml
+  bash rock3-tools/ci/platform/cross-artifacts.sh "$TARGET" "$ELF" any with-brain
+  cargo build -q --locked --release --manifest-path rock3-tools/cli/rr3-pack/Cargo.toml
 }
 
 # 注入载荷（两轨同源约定：rr3-modules/<name>/{bin,manifest.toml}）。
@@ -58,7 +58,7 @@ make_payload() {
   for m in $MODULES; do
     mkdir -p "$WORK/payload/rr3-modules/rr3-$m"
     cp "$REL/rr3-$m" "$WORK/payload/rr3-modules/rr3-$m/bin"
-    cp "modules/rr3-$m/module.toml" "$WORK/payload/rr3-modules/rr3-$m/manifest.toml"
+    cp "rock3-modules/rr3-$m/module.toml" "$WORK/payload/rr3-modules/rr3-$m/manifest.toml"
   done
 }
 
@@ -92,15 +92,15 @@ assert_tree() {
     usr/lib/systemd/system/rrd.service; do
     grep -q " ./$b\$" <<<"$list" || die "deb 缺 $b"
   done
-  for b in profiles/variants/distro.toml contracts/messaging/topics.toml contracts/capability/slots.toml \
-    contracts/capability/roles.toml contracts/capability/devices.toml hardware/soc/rk3566.toml \
-    hardware/machines/distro.toml; do
+  for b in rock3-profiles/variants/distro.toml rock3-contracts/messaging/topics.toml rock3-contracts/capability/slots.toml \
+    rock3-contracts/capability/roles.toml rock3-contracts/capability/devices.toml rock3-hardware/soc/rk3566.toml \
+    rock3-hardware/machines/distro.toml; do
     grep -q " ./usr/lib/rockrobot3/$b\$" <<<"$list" || die "deb 缺 $b"
   done
   for m in $MODULES; do
     for f in rr3-$m module.toml config.toml; do
       grep -q " ./usr/lib/rockrobot3/modules/rr3-$m/$f\$" <<<"$list" \
-        || die "deb 缺 modules/rr3-$m/$f"
+        || die "deb 缺 rock3-modules/rr3-$m/$f"
     done
   done
 }
@@ -158,7 +158,7 @@ negative_cases() {
   d=$(make_bad arch bad_arch)
   expect_fail "control 架构改错" "Architecture=amd64" "$d" assert_control
   d=$(make_bad member bad_member)
-  expect_fail "模块成员缺件" "modules/rr3-brain/rr3-brain" "$d" assert_tree
+  expect_fail "模块成员缺件" "rock3-modules/rr3-brain/rr3-brain" "$d" assert_tree
   d=$(make_bad elf bad_elf)
   expect_fail "ELF 架构不符" "usr/bin/rrd 非 aarch64 ELF" "$d" assert_content
   echo "::notice title=arm64-deb-neg::负例 3/3 被抓：control 架构 / 模块缺件 / ELF 架构（门看得见）"

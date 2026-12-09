@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 # tools 叶子仓独立门禁（ADR-0032 P4）。
-# tools/ci/check.sh 是**伞仓**判据（读 base/、modules/、docs/ 等固定挂载点），
+# rock3-tools/ci/check.sh 是**伞仓**判据（读 rock3-base/、rock3-modules/、rock3-docs/ 等固定挂载点），
 # 不能兼任叶门禁；本文件只判 tools 仓自己能判的面：
 #   脚本语法（bash -n）、Python 语法、TOML/JSON 可解析、必需件在位、追踪面无本机绝对路径。
-# 不编译 Cargo 工程：tools 各 crate 以 ../../../base/... 路径依赖 base 叶，
+# 不编译 Cargo 工程：tools 各 crate 以 ../../../rock3-base/... 路径依赖 base 叶，
 # 只能在伞仓挂载下编译，编译面由伞仓 ④ 与 base 叶门禁覆盖。
 set -uo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." && pwd)" || {

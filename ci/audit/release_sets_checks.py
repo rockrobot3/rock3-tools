@@ -15,8 +15,8 @@ COUNT_RE = re.compile(r'\[\s*"\$n"\s*-eq\s+(\d+)\s*\]')
 
 
 def truth_modules(root):
-    """仓内真值：modules/rr3-*/module.toml 的模块名（排序）。"""
-    mods = sorted(p.parent.name[len("rr3-"):] for p in root.glob("modules/rr3-*/module.toml"))
+    """仓内真值：rock3-modules/rr3-*/module.toml 的模块名（排序）。"""
+    mods = sorted(p.parent.name[len("rr3-"):] for p in root.glob("rock3-modules/rr3-*/module.toml"))
     return mods
 
 
@@ -48,16 +48,16 @@ def check_pairing(root, truth):
     新建模块 crate 却漏写 module.toml → 真值派生的每个载体都看不见它，流水线全绿，
     装上板才发现少一个模块；反向（只有 module.toml）则是清单指向不存在的 crate。
 
-    单元 = 带 src/main.rs 的 crate（ADR-0034 裁定 4 的模块入口）。modules/ 下的
+    单元 = 带 src/main.rs 的 crate（ADR-0034 裁定 4 的模块入口）。rock3-modules/ 下的
     共享库叶（rr3-sdk，只有 src/lib.rs）不是可部署件，不进打包面，无需 module.toml。
     """
-    crates = sorted(p.parent.name[len("rr3-"):] for p in root.glob("modules/rr3-*/Cargo.toml"))
-    units = sorted(p.parents[1].name[len("rr3-"):] for p in root.glob("modules/rr3-*/src/main.rs"))
+    crates = sorted(p.parent.name[len("rr3-"):] for p in root.glob("rock3-modules/rr3-*/Cargo.toml"))
+    units = sorted(p.parents[1].name[len("rr3-"):] for p in root.glob("rock3-modules/rr3-*/src/main.rs"))
     bad = []
     for m in sorted(set(units) - set(truth)):
-        bad.append(f"modules/rr3-{m} 有 Cargo.toml 但缺 module.toml（打包面不可见，载体静默缺件）")
+        bad.append(f"rock3-modules/rr3-{m} 有 Cargo.toml 但缺 module.toml（打包面不可见，载体静默缺件）")
     for m in sorted(set(truth) - set(crates)):
-        bad.append(f"modules/rr3-{m} 有 module.toml 但缺 Cargo.toml（清单指向不存在的模块）")
+        bad.append(f"rock3-modules/rr3-{m} 有 module.toml 但缺 Cargo.toml（清单指向不存在的模块）")
     return bad
 
 
@@ -68,8 +68,8 @@ def check_policy(policy, truth):
         return []
     return ["发布策略 PUBLISH_MODULES 与仓内真值不一致：" + "；".join(bad)
             + f"（真值 {len(truth)} 件 / 策略 {len(policy)} 件）；新增模块须同批改三处："
-            "workflow_release.PUBLISH_MODULES、tools/deploy/stage-image.sh、"
-            "tools/deploy/image-smoke.sh"]
+            "workflow_release.PUBLISH_MODULES、rock3-tools/deploy/stage-image.sh、"
+            "rock3-tools/deploy/image-smoke.sh"]
 
 
 def check_publish_yml(text, policy):
@@ -121,7 +121,7 @@ def check_derived(text, rel, truth):
     """板侧包按真值派生：必须 source 单点、必须 brain 例外、不得出现字面量清单。"""
     bad = []
     if "runtime-members.sh" not in text:
-        bad.append(f"{rel} 未 source tools/ci/lib/runtime-members.sh（模块清单回落字面量）")
+        bad.append(f"{rel} 未 source rock3-tools/ci/lib/runtime-members.sh（模块清单回落字面量）")
     if not re.search(r'\$\{?m\}?"?\s*=\s*brain', text):
         bad.append(f"{rel} 缺 brain 例外（musl/交叉腿不含 brain，派生集将失真）")
     for line, got in loop_sets(text):
@@ -134,7 +134,7 @@ def check_derived(text, rel, truth):
 
 def profile_modules(root):
     """distro 装配单 [enabled_slots] 的模块名集（键 `rr3-<name>`，排序后返回）。"""
-    text = _read(root, "profiles", "variants", "distro.toml")
+    text = _read(root, "rock3-profiles", "variants", "distro.toml")
     if text is None:
         return None
     mods = set()
@@ -161,13 +161,13 @@ def check_buildroot_image(text, profile, policy):
     由构造保证（同一文件既喂装配又喂断言）；任一环被拆掉退回手抄即红。
     """
     if profile is None:
-        return ["profiles/variants/distro.toml 不存在（镜像装配失去对拍对象）"]
+        return ["rock3-profiles/variants/distro.toml 不存在（镜像装配失去对拍对象）"]
     want = set(profile)
     bad = diff(policy, want)
     if bad:
-        bad = ["profiles/variants/distro.toml [enabled_slots] 与发布策略不一致：" + "；".join(bad)]
+        bad = ["rock3-profiles/variants/distro.toml [enabled_slots] 与发布策略不一致：" + "；".join(bad)]
     if not want:
-        bad.append("profiles/variants/distro.toml 无 [enabled_slots] 条目（镜像装配失去判据）")
+        bad.append("rock3-profiles/variants/distro.toml 无 [enabled_slots] 条目（镜像装配失去判据）")
         return bad
     if "--print-slots" not in text:
         bad.append("buildroot.yml 未调 rr3-pack --print-slots（镜像模块集退回手抄）")
@@ -194,16 +194,16 @@ def check(root):
     """全部对拍项；返回问题清单（空 = 一致）。"""
     truth = truth_modules(root)
     if not truth:
-        return ["仓内没有任何 modules/rr3-*/module.toml（真值缺席，无法对拍）"]
+        return ["仓内没有任何 rock3-modules/rr3-*/module.toml（真值缺席，无法对拍）"]
     policy = list(PUBLISH_MODULES)
     bad = check_policy(policy, truth)
     bad.extend(check_pairing(root, truth))
     specs = (
         (".github/workflows/publish.yml", lambda t: check_publish_yml(t, policy)),
-        ("tools/deploy/stage-image.sh", lambda t: check_stage_image(t, policy)),
-        ("tools/deploy/image-smoke.sh", lambda t: check_image_smoke(t, policy)),
-        ("tools/deploy/pack-bundle.sh", lambda t: check_derived(t, "pack-bundle.sh", truth)),
-        ("tools/deploy/pack-arm64.sh", lambda t: check_derived(t, "pack-arm64.sh", truth)),
+        ("rock3-tools/deploy/stage-image.sh", lambda t: check_stage_image(t, policy)),
+        ("rock3-tools/deploy/image-smoke.sh", lambda t: check_image_smoke(t, policy)),
+        ("rock3-tools/deploy/pack-bundle.sh", lambda t: check_derived(t, "pack-bundle.sh", truth)),
+        ("rock3-tools/deploy/pack-arm64.sh", lambda t: check_derived(t, "pack-arm64.sh", truth)),
     )
     for rel, fn in specs:
         text = _read(root, *rel.split("/"))

@@ -38,22 +38,22 @@ pub(super) fn rr3_brain_bins(a: &Rr3SimArgs) -> Result<Rr3BrainBins, String> {
 /// 五件产物存在性校验（缺件逐件点名各自构建命令）。
 pub(super) fn rr3_brain_bins_check(bins: &Rr3BrainBins) -> Result<(), String> {
     rr3_require_bins_ext(&[
-        (&bins.rrd, "cargo build -p rrd（在 base/runtime/ 下）"),
+        (&bins.rrd, "cargo build -p rrd（在 rock3-base/runtime/ 下）"),
         (
             &bins.rrctl,
-            "cargo build --manifest-path tools/cli/rr3-ctl/Cargo.toml",
+            "cargo build --manifest-path rock3-tools/cli/rr3-ctl/Cargo.toml",
         ),
         (
             &bins.sense,
-            "cargo build -p rr3-sense（在 modules/rr3-sense/ 下）",
+            "cargo build -p rr3-sense（在 rock3-modules/rr3-sense/ 下）",
         ),
         (
             &bins.interact,
-            "cargo build -p rr3-interact（在 modules/rr3-interact/ 下）",
+            "cargo build -p rr3-interact（在 rock3-modules/rr3-interact/ 下）",
         ),
         (
             &bins.brain,
-            "cargo build -p rr3-brain（在 modules/rr3-brain/ 下）",
+            "cargo build -p rr3-brain（在 rock3-modules/rr3-brain/ 下）",
         ),
     ])
 }

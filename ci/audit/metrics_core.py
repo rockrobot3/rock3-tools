@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # 质量度量核（B11，规约门第 ⑫ 步）：重复率 / 圈复杂度 / 生产 panic 落点 / 函数名长度。
-# 入口 = tools/ci/audit/metrics.py（CLI + 自检）；本文件只放测量口径与报告编排（扫描原语见 metrics_scan.py）。
+# 入口 = rock3-tools/ci/audit/metrics.py（CLI + 自检）；本文件只放测量口径与报告编排（扫描原语见 metrics_scan.py）。
 #
 # 判据与口径（真值单点在本文件，check.sh 只调它，不重复实现）：
 # - 重复率：**硬门槛 3%**。相邻 W=10 条"有效行"滑窗取哈希，出现 ≥2 次的窗口
@@ -12,12 +12,12 @@
 #   **2026-12-06 批695 起扫面含 `.py`/`.sh`**（同一张窗口表、同一个门槛）：脚本面
 #   的注释与引号内容按同族纪律折掉（`metrics_scan.script_lines`），但不做语法解析；
 #   CC / panic / 函数体量 / 长名四项仍是 Rust 口径，脚本面尚未有同族判据。
-# - 圈复杂度：均值与单函数最大值按 `tools/ci/baseline/metrics-baseline.json` **钉基线、
+# - 圈复杂度：均值与单函数最大值按 `rock3-tools/ci/baseline/metrics-baseline.json` **钉基线、
 #   只降不升**（与仓内红账基线门同款纪律）。目标均值 2.5，当前 2.49 已达标；
 #   基线只能随重构下调，上调须在评审里说明理由。
 # - 生产函数体量：单函数 >80 行计红（测试面不计——表驱动用例允许更长）；>60 与 >50
 #   两档按基线只降不升，目标逐批拆到 0（即 <50 行）。阈值是本文件常量，**存量计数
-#   与基线值只在 tools/ci/baseline/metrics-baseline.json**，本文不复述数值——复述
+#   与基线值只在 rock3-tools/ci/baseline/metrics-baseline.json**，本文不复述数值——复述
 #   即漂移（曾写"存量 4"而实际已清零）。
 # - 生产 panic 落点：生产面 `.unwrap()` / `.expect(` 计数（测试面按上面的同一口径
 #   截除；独立成文件的 `test_support.rs` / `test_fixtures.rs` 由 `#[cfg(test)]`
@@ -33,7 +33,7 @@
 #   拆分。Python 侧暂不排除 test 支撑件（`*_selftest.py`/`*fixtures*`）——脚本面
 #   没有 `tests/` 目录约定，先看全量，待拆分时把基线一并下调。
 # - 长睡字面量（长阻塞主循环的静态半边）：只扫**模块与 rrd 守护**的生产路径
-#   （`modules/rr3-*` 与 `base/runtime/services/rrd/src`，排除 bin），计
+#   （`rock3-modules/rr3-*` 与 `rock3-base/runtime/services/rrd/src`，排除 bin），计
 #   `sleep(Duration::from_millis|from_secs(数字))` 且 ≥1000ms 的落点，基线 0。
 #   局限如实写：动态等待（`sleep(tick)`）、阻塞 IO、锁内长临界区不在本项扫面，
 #   它们归评审与运行时观测；本项只钉"有人把秒级 sleep 写进主循环"这一种。
@@ -230,14 +230,14 @@ def _sleep_scope(rel):
 
     扫面边界即工程裁定（2026-11-24 明示）：下列秒级等待属板侧启动/看门狗
     窗口或仿真常驻，不进主循环语义，故不扫：
-    - tools/firmware/esp32-periph-base/src/boot.rs（1s 上电稳、30s 配网窗口）
-    - tools/firmware/esp32-periph-base/src/httpd/serve/start.rs（1s 监听重试退避）
-    - tools/firmware/espidf-sentinel/src/main.rs（30s 哨兵巡检周期）
-    - base/runtime/services/rrd/src/bin/sim_peer.rs（仿真常驻心跳）
+    - rock3-tools/firmware/esp32-periph-base/src/boot.rs（1s 上电稳、30s 配网窗口）
+    - rock3-tools/firmware/esp32-periph-base/src/httpd/serve/start.rs（1s 监听重试退避）
+    - rock3-tools/firmware/espidf-sentinel/src/main.rs（30s 哨兵巡检周期）
+    - rock3-base/runtime/services/rrd/src/bin/sim_peer.rs（仿真常驻心跳）
     """
-    if rel.startswith("modules/rr3-"):
+    if rel.startswith("rock3-modules/rr3-"):
         return True
-    return rel.startswith("base/runtime/services/rrd/src/") and "/bin/" not in rel
+    return rel.startswith("rock3-base/runtime/services/rrd/src/") and "/bin/" not in rel
 
 
 def _long_sleeps(rel, src):
@@ -254,6 +254,6 @@ def _long_sleeps(rel, src):
 
 
 def load_baseline(root):
-    path = os.path.join(root, "tools", "ci", "baseline", "metrics-baseline.json")
+    path = os.path.join(root, "rock3-tools", "ci", "baseline", "metrics-baseline.json")
     with open(path, encoding="utf-8") as f:
         return json.load(f)

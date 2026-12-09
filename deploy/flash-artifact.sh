@@ -17,10 +17,10 @@ trap 'echo "FAIL  意外退出：${BASH_COMMAND}（行 ${LINENO}；ELF ${elf:-�
 usage() {
   cat <<'EOF'
 用法:
-  bash tools/deploy/flash-artifact.sh <elf> [--chip esp32|esp32s3]
+  bash rock3-tools/deploy/flash-artifact.sh <elf> [--chip esp32|esp32s3]
                                        [--bootloader <bin>] [--port <dev>] [--monitor]
 例:
-  bash tools/deploy/flash-artifact.sh ./rr3-periph-base-esp32-safe-dev.elf \
+  bash rock3-tools/deploy/flash-artifact.sh ./rr3-periph-base-esp32-safe-dev.elf \
     --bootloader ./rr3-bootloader-esp32-dev.bin --monitor
 EOF
   exit "${1:-2}"
@@ -49,7 +49,7 @@ root="$(git rev-parse --show-toplevel 2>/dev/null)" || {
   echo "ERROR: 不在 git 仓库内（需从仓库任意子目录运行）" >&2
   exit 1
 }
-csv="$root/tools/firmware/esp32-periph-base/partitions.csv"
+csv="$root/rock3-tools/firmware/esp32-periph-base/partitions.csv"
 die() { echo "ERROR: $*" >&2; exit 1; }
 
 echo "== ① 输入校验（制品 + 工具链，不构建）=="

@@ -21,39 +21,39 @@ st_prepare() {
 	trap cleanup_selftest EXIT
 	UNIT_DIR="$st_dir/inst-units"
 	ETC_DIR="$st_dir/inst-etc"
-	mkdir -p "$st_dir/repo/modules/rr3-a" "$st_dir/inst/modules/rr3-a" \
-		"$st_dir/repo/profiles" "$st_dir/inst/profiles" \
-		"$st_dir/repo/contracts/platform" "$st_dir/inst/contracts/platform" \
-		"$st_dir/repo/hardware/machines/axis" "$st_dir/inst/hardware/machines/axis" \
-		"$st_dir/repo/base/os/distro/units" "$UNIT_DIR" \
-		"$st_dir/repo/base/os/distro/boards/p/etc/systemd/system/rrd.service.d" \
+	mkdir -p "$st_dir/repo/rock3-modules/rr3-a" "$st_dir/inst/modules/rr3-a" \
+		"$st_dir/repo/rock3-profiles" "$st_dir/inst/profiles" \
+		"$st_dir/repo/rock3-contracts/platform" "$st_dir/inst/contracts/platform" \
+		"$st_dir/repo/rock3-hardware/machines/axis" "$st_dir/inst/hardware/machines/axis" \
+		"$st_dir/repo/rock3-base/os/distro/units" "$UNIT_DIR" \
+		"$st_dir/repo/rock3-base/os/distro/boards/p/etc/systemd/system/rrd.service.d" \
 		"$st_dir/inst-etc/systemd/system/rrd.service.d"
-	printf 'rms_start = 650\n' >"$st_dir/repo/modules/rr3-a/config.toml"
-	cp "$st_dir/repo/modules/rr3-a/config.toml" "$st_dir/inst/modules/rr3-a/config.toml"
+	printf 'rms_start = 650\n' >"$st_dir/repo/rock3-modules/rr3-a/config.toml"
+	cp "$st_dir/repo/rock3-modules/rr3-a/config.toml" "$st_dir/inst/modules/rr3-a/config.toml"
 	printf '[platform]\nchip = "ck"\n[hardware]\nalsa_device = "plughw:CARD=Device"\n' \
-		>"$st_dir/repo/profiles/p.toml"
-	cp "$st_dir/repo/profiles/p.toml" "$st_dir/inst/profiles/p.toml"
+		>"$st_dir/repo/rock3-profiles/p.toml"
+	cp "$st_dir/repo/rock3-profiles/p.toml" "$st_dir/inst/profiles/p.toml"
 	# 契约四册 + 档位平台册：装机侧与仓内逐字节一致才算过。
 	for b in messaging/topics capability/slots capability/roles capability/devices; do
-		mkdir -p "$st_dir/repo/contracts/$(dirname "$b")" "$st_dir/inst/contracts/$(dirname "$b")"
-		printf '# %s\n' "$b" >"$st_dir/repo/contracts/$b.toml"
-		cp "$st_dir/repo/contracts/$b.toml" "$st_dir/inst/contracts/$b.toml"
+		mkdir -p "$st_dir/repo/rock3-contracts/$(dirname "$b")" "$st_dir/inst/contracts/$(dirname "$b")"
+		printf '# %s\n' "$b" >"$st_dir/repo/rock3-contracts/$b.toml"
+		cp "$st_dir/repo/rock3-contracts/$b.toml" "$st_dir/inst/contracts/$b.toml"
 	done
-	mkdir -p "$st_dir/repo/hardware/soc" "$st_dir/inst/hardware/soc"
-	printf '# ck\n' >"$st_dir/repo/hardware/soc/ck.toml"
-	cp "$st_dir/repo/hardware/soc/ck.toml" "$st_dir/inst/hardware/soc/ck.toml"
+	mkdir -p "$st_dir/repo/rock3-hardware/soc" "$st_dir/inst/hardware/soc"
+	printf '# ck\n' >"$st_dir/repo/rock3-hardware/soc/ck.toml"
+	cp "$st_dir/repo/rock3-hardware/soc/ck.toml" "$st_dir/inst/hardware/soc/ck.toml"
 	# 装载真值集 hardware 面（机型册 + 共享 axis）：与装机侧逐字节一致才算过。
-	printf '[[wire]]\nconnector = "J0"\n' >"$st_dir/repo/hardware/machines/p.toml"
-	cp "$st_dir/repo/hardware/machines/p.toml" "$st_dir/inst/hardware/machines/p.toml"
-	printf 'schema = 1\n' >"$st_dir/repo/hardware/machines/axis/p-pan.toml"
-	cp "$st_dir/repo/hardware/machines/axis/p-pan.toml" \
+	printf '[[wire]]\nconnector = "J0"\n' >"$st_dir/repo/rock3-hardware/machines/p.toml"
+	cp "$st_dir/repo/rock3-hardware/machines/p.toml" "$st_dir/inst/hardware/machines/p.toml"
+	printf 'schema = 1\n' >"$st_dir/repo/rock3-hardware/machines/axis/p-pan.toml"
+	cp "$st_dir/repo/rock3-hardware/machines/axis/p-pan.toml" \
 		"$st_dir/inst/hardware/machines/axis/p-pan.toml"
 	# unit 口径：装机侧 ExecStart 已被 rr3-pack 改写（换 --profile），其余行必须一致。
 	printf '[Service]\nExecStartPre=-/usr/bin/amixer -c Device sset PCM 100%%\nExecStart=/usr/bin/rrd --profile /x\n' \
-		>"$st_dir/repo/base/os/distro/units/rrd.service"
+		>"$st_dir/repo/rock3-base/os/distro/units/rrd.service"
 	printf '[Service]\nExecStartPre=-/usr/bin/amixer -c Device sset PCM 100%%\nExecStart=/usr/bin/rrd --profile /y\n' \
 		>"$UNIT_DIR/rrd.service"
-	BOARD_REL="base/os/distro/boards/p/etc/systemd/system/rrd.service.d/d.conf"
+	BOARD_REL="rock3-base/os/distro/boards/p/etc/systemd/system/rrd.service.d/d.conf"
 	printf '[Service]\nEnvironment=RR3_HAL_ALSA_DEVICE=rr3\n' >"$st_dir/repo/$BOARD_REL"
 	cp "$st_dir/repo/$BOARD_REL" "$ETC_DIR/systemd/system/rrd.service.d/d.conf"
 	# 远端面自检的 ssh 桩（批170）：桩把 `ssh <host> "<cmd>"` 的 cmd 在本机跑；
@@ -106,16 +106,16 @@ st_cases_local() {
 		>"$st_dir/inst/profiles/p.toml"
 	st_case 装配单漂移红 1
 	# 还原取仓侧原件而非再抄一份字面量：profile 字段长了以后手抄必然漏（批166 实测）。
-	cp "$st_dir/repo/profiles/p.toml" "$st_dir/inst/profiles/p.toml"
+	cp "$st_dir/repo/rock3-profiles/p.toml" "$st_dir/inst/profiles/p.toml"
 	printf '# drift\n' >"$st_dir/inst/contracts/messaging/topics.toml"
 	st_case 契约册漂移红 1
-	cp "$st_dir/repo/contracts/messaging/topics.toml" "$st_dir/inst/contracts/messaging/topics.toml"
+	cp "$st_dir/repo/rock3-contracts/messaging/topics.toml" "$st_dir/inst/contracts/messaging/topics.toml"
 	printf '[[wire]]\nconnector = "JX"\n' >"$st_dir/inst/hardware/machines/p.toml"
 	st_case wiring漂移红 1
-	cp "$st_dir/repo/hardware/machines/p.toml" "$st_dir/inst/hardware/machines/p.toml"
+	cp "$st_dir/repo/rock3-hardware/machines/p.toml" "$st_dir/inst/hardware/machines/p.toml"
 	printf 'schema = 2\n' >"$st_dir/inst/hardware/machines/axis/p-pan.toml"
 	st_case 轴档漂移红 1
-	cp "$st_dir/repo/hardware/machines/axis/p-pan.toml" \
+	cp "$st_dir/repo/rock3-hardware/machines/axis/p-pan.toml" \
 		"$st_dir/inst/hardware/machines/axis/p-pan.toml"
 	printf '[Service]\nExecStartPre=-/usr/bin/amixer -c Device sset PCM 100%%\nExecStart=/usr/bin/rrd --profile /x\n' \
 		>"$UNIT_DIR/rrd.service"
@@ -134,8 +134,8 @@ st_cases_local() {
 # 档位面自洽（批166）：自洽过；档位名/芯片/平台册三处缺失都必须报 2 而不是静默少列。
 # 负例装配单只建在仓侧且在全档用例之后建——否则 legacy 全档扫描会把它们算成缺件。
 st_cases_profile() {
-	printf '# 无 [platform]\n' >"$st_dir/repo/profiles/q.toml"
-	printf '[platform]\nchip = "zz"\n' >"$st_dir/repo/profiles/r.toml"
+	printf '# 无 [platform]\n' >"$st_dir/repo/rock3-profiles/q.toml"
+	printf '[platform]\nchip = "zz"\n' >"$st_dir/repo/rock3-profiles/r.toml"
 	st_case profile模式三类齐全 0 p
 	st_case 档位不存在报2 2 nope
 	st_case 档位无chip报2 2 q
@@ -154,7 +154,7 @@ st_cases_remote() {
 	st_case_remote 远端unit口径仍过 0
 	rm "$st_dir/inst/hardware/machines/axis/p-pan.toml"
 	st_case_remote 远端缺件红 1
-	cp "$st_dir/repo/hardware/machines/axis/p-pan.toml" \
+	cp "$st_dir/repo/rock3-hardware/machines/axis/p-pan.toml" \
 		"$st_dir/inst/hardware/machines/axis/p-pan.toml"
 	st_remote_single_trip
 	st_remote_unreachable

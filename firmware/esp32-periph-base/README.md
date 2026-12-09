@@ -13,7 +13,7 @@ espidf std 固件：SSD1306 OLED（I2C）+ 云台双轴舵机（LEDC PWM）+ UAR
 ## 构建（专用门）
 
 ```bash
-bash tools/ci/platform/esp32-periph-base-check.sh
+bash rock3-tools/ci/platform/esp32-periph-base-check.sh
 ```
 
 SKIP 纪律同 espidf-sentinel-check.sh（esp 工具链/ldproxy/ESP-IDF v5.2.2/esp-clang 缺位 = SKIP 明说）。
@@ -214,7 +214,7 @@ curl http://<实际板IP>/api/board/health
 
 ## 烧录与验收 runbook
 
-1. **烧录**（板载口 1410）：`cd tools/firmware/esp32-periph-base && cargo +esp run`——monitor 见
+1. **烧录**（板载口 1410）：`cd rock3-tools/firmware/esp32-periph-base && cargo +esp run`——monitor 见
    `[periph] surface=...` SURFACE 行 + RAM 采样两行 + `I2C 扫描应答: [... 3C ...] 在列 ✓`。
    （**离线构建**：IDF_PATH 已钉在 .cargo/config.toml [env]——esp-idf-sys build.rs 的
    managed 仓库 `git remote show origin` 联网探查在 github 不通时会炸构建，设 IDF_PATH
@@ -284,14 +284,14 @@ python3 scripts/mac_monitor.py /dev/cu.usbserial-0001   # CP2102 设备号以实
 首行指令会被噪声前缀污染回 `ERR unknown cmd`）。脚本为演示件，不进十步门禁
 扫面（crate 目录整体在 ④/⑥ 排除清单内）。
 
-## 音频上行收流（tools/probes/rr3-audio-rec，批D③ 判据①）
+## 音频上行收流（rock3-tools/probes/rr3-audio-rec，批D③ 判据①）
 
 板面 `AUDIO ON` 起 `rr3-sense/audio/pcm` Event 分片流（2048 帧/片 = 128ms，s16le
 双通道 b64），宿主 rr3-audio-rec 收流解码落 wav（**wav 头按实测采样率写**——板面
 I2S 实际率 ~16.6kHz 与标称 16k 有差，按实测写回放音高才对）：
 
 ```bash
-cd tools/probes/rr3-audio-rec && cargo run --release -- /dev/cu.usbserial-0001 --secs 20
+cd rock3-tools/probes/rr3-audio-rec && cargo run --release -- /dev/cu.usbserial-0001 --secs 20
 # 缺省 out=rr3-audio-<unix秒>.wav baud=1500000；拍手/说话后听感核对（判据①：
 # 宿主录得双通道 wav 可回放），进度行可见 chunk/seq/gaps（gaps>0 = 板面背压丢片，
 # 与板面 `INFO` 的 drop 互为对账）

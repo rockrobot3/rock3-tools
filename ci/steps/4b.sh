@@ -5,9 +5,9 @@
 rr3_step_4b() {
   while IFS= read -r -d '' manifest; do
     run sh -c "cargo clippy --locked -q --all-targets --manifest-path '$manifest' -- -D warnings"
-  done < <(find modules tools base/ota -name Cargo.toml -not -path "*/target/*" \
-                      -not -path "base/runtime/*" -not -path "tools/firmware/esp32-uart-echo/*" \
-                      -not -path "tools/firmware/espidf-std-hello/*" -not -path "tools/firmware/espidf-sentinel/*" \
-                      -not -path "tools/firmware/esp32-periph-base/*" \
+  done < <(find rock3-modules rock3-tools rock3-base/ota -name Cargo.toml -not -path "*/target/*" \
+                      -not -path "rock3-base/runtime/*" -not -path "rock3-tools/firmware/esp32-uart-echo/*" \
+                      -not -path "rock3-tools/firmware/espidf-std-hello/*" -not -path "rock3-tools/firmware/espidf-sentinel/*" \
+                      -not -path "rock3-tools/firmware/esp32-periph-base/*" \
                       -print0 | sort -z)
 }

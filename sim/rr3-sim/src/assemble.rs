@@ -2,11 +2,11 @@
 //! `--profile` 装配演练（D9）：装配单驱动 boot + 全模块真进程全链路巡检。
 //!
 //! 与 `--manifest`（手工清单）和 `--brain`（对话闭环）互补：本模式证广度——仓内装配单
-//! （缺省 profiles/reference/default.toml，16 格满配六模块）驱动 rrd 装配链正门（`--profile` +
+//! （缺省 rock3-profiles/reference/default.toml，16 格满配六模块）驱动 rrd 装配链正门（`--profile` +
 //! `--contracts`，参数与 rrd.service 的 ExecStart 同形），boot spawn 全部 face 模块，判据
 //! 是「六模块全 running + `denied_publish = 0`」+ rr3-ctl 四命令巡检。
 //! 演练 modules-root 布局 = 装机布局（`<root>/profiles/<机>.toml` 上两级是 modules-root、
-//! `modules/<name>/{module.toml,config.toml,<entry>}`）：manifest 用仓源原文、只改 entry
+//! `rock3-modules/<name>/{module.toml,config.toml,<entry>}`）：manifest 用仓源原文、只改 entry
 //! 一个值（与 rr3-pack `rr3_manifest_rewrite` 同语义同四道门）——provides 真值必须是仓源
 //! 那一册；config 同目录就位用仓源；brain 云端由 rrd 进程 env `RR3_BRAIN_CLOUD=mock` 压成
 //! mock 档。

@@ -8,8 +8,8 @@
 清两线再收流，收尾用可打印率自检并对低可打印率给出排查指向。
 
 用法：
-  python3 tools/deploy/console-log.py                 # 自动探测口，115200，直到 Ctrl-C
-  python3 tools/deploy/console-log.py -s 15 -o /tmp/board.log
+  python3 rock3-tools/deploy/console-log.py                 # 自动探测口，115200，直到 Ctrl-C
+  python3 rock3-tools/deploy/console-log.py -s 15 -o /tmp/board.log
 """
 
 import argparse

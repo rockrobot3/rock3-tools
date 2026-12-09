@@ -282,7 +282,7 @@ deep_distro() { # <ref> <manifest.json> <tar 层标题>
 		bad "distro 深检：拉回缺 ${3}"
 		return 1
 	fi
-	if bash "$root/tools/ci/platform/bundle-contract.sh" "$tar" \
+	if bash "$root/rock3-tools/ci/platform/bundle-contract.sh" "$tar" \
 		aarch64-unknown-linux-musl 'ARM aarch64' any >/dev/null 2>&1; then
 		ok "distro 深检：发布包过 A10 契约（${3}）"
 		return 0

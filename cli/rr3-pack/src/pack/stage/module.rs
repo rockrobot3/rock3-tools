@@ -123,7 +123,11 @@ fn rr3_name_agree(facts: &rrd::manifest::Rr3ManifestFacts, name: &str) -> Result
 
 /// 仓内 config.toml 随包：模块开机即读 manifest 同目录 config.toml，缺件必重启环。
 fn rr3_stage_cfg(cfg: &Rr3PackConfig, staged: &Path, name: &str) -> Result<(), String> {
-    let config_src = cfg.repo.join("modules").join(name).join("config.toml");
+    let config_src = cfg
+        .repo
+        .join("rock3-modules")
+        .join(name)
+        .join("config.toml");
     if !config_src.is_file() {
         return Err(format!(
             "仓内文件缺席: {}（模块开机即读 manifest 同目录 config.toml，缺件必重启环——随包必带）",
@@ -151,7 +155,7 @@ fn rr3_stage_bin(mod_src: &Path, entry_path: &Path, name: &str) -> Result<(), St
 /// 可选随装件（G4/C1：组合件编排与原子件声明树；形态档 config-esp32 同款纪律，
 /// 在位即纯副本——缺省不是错误，模块形态允许无原子件/无编排）。
 fn rr3_stage_opt(cfg: &Rr3PackConfig, staged: &Path, name: &str) -> Result<(), String> {
-    let repo_mod = cfg.repo.join("modules").join(name);
+    let repo_mod = cfg.repo.join("rock3-modules").join(name);
     rr3_stage_opt_files(&repo_mod, staged, name)?;
     rr3_stage_opt_tree(
         &repo_mod.join("atoms"),

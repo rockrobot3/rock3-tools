@@ -162,14 +162,14 @@ pub fn rr3_chain_sense_cfg() -> String {
 
 /// act 演练 config（与 e2e_act 夹具同形状，漂移当场由 main.rs 的形状解析红）。
 /// 行程键不在 config（批N3 件五门 g 收敛：行程真值 = 执行轴档案经
-/// RR3_ACT_AXIS_STATE 注入），本文本与仓内 modules/rr3-act/config.toml 同形。
+/// RR3_ACT_AXIS_STATE 注入），本文本与仓内 rock3-modules/rr3-act/config.toml 同形。
 pub fn rr3_chain_act_cfg() -> String {
     "[rr3-act]\nlog_level = \"info\"\n\n[rr3-act.servo]\nmove_timeout_ms = 800\nstate_min_interval_ms = 50\n\n[rr3-act.led]\nblink_period_ms = 500\neffects = [\"on\", \"off\", \"blink\"]\n\n[rr3-act.intent]\nopen_topics = [\"rr3-act/relay/set\", \"rr3-act/servo/command\"]\n\n[rr3-act.reflex]\nloop_hz = 1000\nsaturate_notice_ms = 500\n"
         .to_string()
 }
 
 /// interact 演练 config（I-11 起 interact 必读 config：不可点名集注入；与仓内
-/// `modules/rr3-interact/config.toml` 同形状，缺键/在册外值由 main.rs 解析红）
+/// `rock3-modules/rr3-interact/config.toml` 同形状，缺键/在册外值由 main.rs 解析红）
 pub fn rr3_chain_itact_cfg() -> String {
     "[rr3-interact]\nlog_level = \"info\"\n\n[rr3-interact.face]\nnon_pointable = [\"talk\"]\n"
         .to_string()
@@ -204,26 +204,26 @@ pub(crate) fn rr3_chain_bins(a: &Rr3SimArgs) -> Result<Rr3ChainBins, String> {
 /// 六件产物存在性校验（缺件逐件点名各自构建命令）。
 fn rr3_chain_bins_check(bins: &Rr3ChainBins) -> Result<(), String> {
     rr3_require_bins_ext(&[
-        (&bins.rrd, "cargo build -p rrd（在 base/runtime/ 下）"),
+        (&bins.rrd, "cargo build -p rrd（在 rock3-base/runtime/ 下）"),
         (
             &bins.rrctl,
-            "cargo build --manifest-path tools/cli/rr3-ctl/Cargo.toml",
+            "cargo build --manifest-path rock3-tools/cli/rr3-ctl/Cargo.toml",
         ),
         (
             &bins.sense,
-            "cargo build -p rr3-sense（在 modules/rr3-sense/ 下）",
+            "cargo build -p rr3-sense（在 rock3-modules/rr3-sense/ 下）",
         ),
         (
             &bins.interact,
-            "cargo build -p rr3-interact（在 modules/rr3-interact/ 下）",
+            "cargo build -p rr3-interact（在 rock3-modules/rr3-interact/ 下）",
         ),
         (
             &bins.act,
-            "cargo build -p rr3-act（在 modules/rr3-act/ 下）",
+            "cargo build -p rr3-act（在 rock3-modules/rr3-act/ 下）",
         ),
         (
             &bins.brain,
-            "cargo build -p rr3-brain（在 modules/rr3-brain/ 下）",
+            "cargo build -p rr3-brain（在 rock3-modules/rr3-brain/ 下）",
         ),
     ])
 }

@@ -9,8 +9,8 @@ manifest（provenance/SBOM，platform=unknown/unknown），它合法存在但不
 
 用法：
   docker buildx imagetools inspect --raw <image:tag> > /tmp/manifest.json
-  python3 tools/ci/platform/manifest-platforms.py /tmp/manifest.json
-  python3 tools/ci/platform/manifest-platforms.py --self-test
+  python3 rock3-tools/ci/platform/manifest-platforms.py /tmp/manifest.json
+  python3 rock3-tools/ci/platform/manifest-platforms.py --self-test
 退出码：0 = 恰三架构；1 = 架构集不符/不是 index；2 = 用法错。
 """
 

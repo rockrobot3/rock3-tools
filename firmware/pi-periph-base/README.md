@@ -41,7 +41,7 @@
 ## 构建与试跑
 
 ```bash
-cargo run --release --manifest-path tools/firmware/pi-periph-base/Cargo.toml
+cargo run --release --manifest-path rock3-tools/firmware/pi-periph-base/Cargo.toml
 ```
 
 独立 workspace（`Cargo.toml` 自带空 `[workspace]`）：宿主即可编，Linux 设备面与纯逻辑

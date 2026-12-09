@@ -11,7 +11,7 @@
 hyg_doc_scan() {
   local py out rc
   command -v python3 >/dev/null 2>&1 || return 0
-  py="$root/tools/ci/audit/path_scan.py"
+  py="$root/rock3-tools/ci/audit/path_scan.py"
   out="$(python3 "$py" 2>&1)"
   rc=$?
   case "$rc" in
@@ -31,17 +31,17 @@ hyg_paths() {
   # source 时为空——曾因此把排除面变成"排除全部"而本地恒绿（2026-11-25 实证），
   # 故空值回落到固定路径，宁可点名也不静默放行。
   self="${BASH_SOURCE[0]:-tools/ci/steps/13.sh}"
-  [ -n "$self" ] || self=tools/ci/steps/13.sh
+  [ -n "$self" ] || self=rock3-tools/ci/steps/13.sh
   case "$self" in "$root"/*) self="${self#"$root"/}" ;; esac
   hy_path="$(git grep -IE -n \
     -e '/Users/[A-Za-z0-9._-]+/' \
     -e 'trae_projects' \
     -e 'C:\\\\Users\\\\' \
     -- . ':(exclude)'"$self" \
-        ':(exclude)docs/docs-rock/process/conventions.md' \
-        ':(exclude)docs/docs-rock/process/conventions-receipts.md' \
-        ':(exclude)tools/ci/audit/commit_msg_audit.py' \
-        ':(exclude)tools/ci/audit/path_scan.py' \
+        ':(exclude)rock3-docs/docs-rock/process/conventions.md' \
+        ':(exclude)rock3-docs/docs-rock/process/conventions-receipts.md' \
+        ':(exclude)rock3-tools/ci/audit/commit_msg_audit.py' \
+        ':(exclude)rock3-tools/ci/audit/path_scan.py' \
     2>&1)"
   hy_rc=$?
   case "$hy_rc" in
@@ -135,7 +135,7 @@ hyg_commits() {
     printf 'SKIP  ⑬ python3 缺位——提交面卫生不执行（CI runner 自带 python3）\n'
     return
   fi
-  hy_out="$(python3 "$root/tools/ci/audit/commit_msg_audit.py" 2>&1)"
+  hy_out="$(python3 "$root/rock3-tools/ci/audit/commit_msg_audit.py" 2>&1)"
   hy_rc=$?
   case "$hy_rc" in
     0) printf 'PASS  ⑬ %s\n' "$hy_out" ;;
@@ -155,7 +155,7 @@ hyg_includes() {
     printf 'SKIP  ⑬ python3 缺位——include 路径门不执行\n'
     return
   fi
-  hy_out="$(python3 "$root/tools/ci/audit/include_paths.py" 2>&1)"
+  hy_out="$(python3 "$root/rock3-tools/ci/audit/include_paths.py" 2>&1)"
   hy_rc=$?
   if [ "$hy_rc" -eq 0 ]; then
     printf 'PASS  ⑬ %s\n' "$hy_out"

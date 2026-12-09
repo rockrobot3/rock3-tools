@@ -3,7 +3,7 @@
 """⑬ 提交面卫生：提交信息与提交身份不得含本机标识。
 
 追踪文件扫描（git grep）看不到提交对象，故本脚本补该盲区。判据：
-命中集合必须与 tools/ci/baseline/commit-msg-allow.txt 逐条相等——
+命中集合必须与 rock3-tools/ci/baseline/commit-msg-allow.txt 逐条相等——
 新增命中即红（豁免表不许追加），表内哈希不再命中亦红（历史重写须重锚）。
 
 退出码：0 干净 / 1 红 / 2 环境错误 / 3 非 git 仓库（调用方按 SKIP 处理）。
@@ -18,7 +18,7 @@ from pathlib import Path
 
 PAT = re.compile(r"/Users/|trae_projects|C:\\Users")
 LOCAL_DOM = re.compile(r"@(?:localhost|[^@\s]*\.local)$")
-ALLOW_REL = "tools/ci/baseline/commit-msg-allow.txt"
+ALLOW_REL = "rock3-tools/ci/baseline/commit-msg-allow.txt"
 FMT = "%H%x1f%an%x1f%ae%x1f%cn%x1f%ce%x1f%B"
 
 

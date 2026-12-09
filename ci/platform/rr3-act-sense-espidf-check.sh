@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# modules/rr3-act + modules/rr3-sense 的 espidf 档编译面门（0.0.5 增补轮六 批N8
+# rock3-modules/rr3-act + rock3-modules/rr3-sense 的 espidf 档编译面门（0.0.5 增补轮六 批N8
 # 件三，MC-7 半边：rr3-act/rr3-sense 非 linux 目标构建）。两 crate 是**双档工程**：
 # 宿主 linux 档照常进门禁 ④/⑥ 与 lint 扫面（不写死 [build] target、espidf 专属
 # 依赖挂 target 表），本门只补 espidf 档——xtensa-esp32-espidf 目标编译需 esp
 # fork 工具链（cargo +esp）+ build-std + esp-idf-sys（ESP-IDF v5.2.2 本地克隆 +
 # ldproxy + 乐鑫 LLVM fork esp-clang），宿主工具链 check 必红，本脚本显式
-# --target 单独覆盖（与 tools/ 专用门"整目录排除"的形状不同：那类工程 config
+# --target 单独覆盖（与 rock3-tools/ 专用门"整目录排除"的形状不同：那类工程 config
 # 写死 target，本门不写死、按双档工程显式传）。SKIP 纪律同 espidf-sentinel-check.sh：
-# 工具链缺位 = 本地 SKIP / CI 即红（tools/ci/lib/skip.sh）；工具链在位但编译失败 = FAIL；编译退出 0
+# 工具链缺位 = 本地 SKIP / CI 即红（rock3-tools/ci/lib/skip.sh）；工具链在位但编译失败 = FAIL；编译退出 0
 # 但产物不在树 = FAIL。板侧固件 crate 收编与 [hardware] 进位归真板批（批N9），
 # 本件范围红线 = 只建编译面。
 #
@@ -24,9 +24,9 @@ export PATH="$HOME/.cargo/bin:$PATH"
 export CARGO_TERM_COLOR=never
 # 产物定位共享单点：target-dir 由仓根 .cargo/config.toml 移出源码区，不得写死
 # crate 内 target/（否则编译成功也会被判"ELF 不在树"）。
-. "$root/tools/ci/lib/cargo-artifact.sh"
-. "$root/tools/ci/lib/cargo-net.sh"
-. "$root/tools/ci/lib/skip.sh"
+. "$root/rock3-tools/ci/lib/cargo-artifact.sh"
+. "$root/rock3-tools/ci/lib/cargo-net.sh"
+. "$root/rock3-tools/ci/lib/skip.sh"
 fail=0
 
 # 芯片档解析放在工具链五查之前：参数笔误要立刻报错，不能先花时间查工具链。
@@ -41,7 +41,7 @@ esac
 
 # ---- 工具链前置（缺一 = 整门 SKIP，同 espidf-sentinel-check.sh 口径）----
 # 前置走公共实现（2026-11-27 批128 收敛）；目标按芯片档选——参数笔误已在上面拦下。
-. "$root/tools/ci/lib/esp-env.sh"
+. "$root/rock3-tools/ci/lib/esp-env.sh"
 pre_t="xtensa-esp32-espidf"
 [ "${chip}" = esp32s3 ] && pre_t="xtensa-esp32s3-espidf"
 rr3_esp_preflight "${pre_t}" "rr3-act/rr3-sense espidf 门"
@@ -50,7 +50,7 @@ rr3_esp_preflight "${pre_t}" "rr3-act/rr3-sense espidf 门"
 # venv 兼容走公共实现 rr3_esp_env（本工程自己的 .embuild 目录；pip≥24 规范化
 # dist-info 名与 py3.9 importlib.metadata 的严格匹配见 esp-env.sh 头注）。
 for mod in rr3-act rr3-sense; do
-  cd "$root/modules/$mod" || { echo "ERROR: 无法进入 modules/$mod" >&2; exit 1; }
+  cd "$root/rock3-modules/$mod" || { echo "ERROR: 无法进入 rock3-modules/$mod" >&2; exit 1; }
   rr3_esp_env
   # classic 面（esp32 档）：S3 腿跳过，避免同一条腿为另一芯片付构建时间。
   if [ "${chip}" != esp32s3 ]; then

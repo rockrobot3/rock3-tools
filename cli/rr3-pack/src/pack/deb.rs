@@ -26,7 +26,7 @@ pub(super) fn rr3_control_text(arch: &str) -> String {
 /// postinst：systemd 在位才 enable——容器冒烟里 dpkg -i 时没有 systemd，不得因此失败。
 /// enable 不带 --now：启动时机归 systemd 策略，装机脚本不擅自拉起守护。
 ///
-/// 板级资产（`base/os/distro/boards/<profile>/etc/**` 随包）在这里落 /etc：
+/// 板级资产（`rock3-base/os/distro/boards/<profile>/etc/**` 随包）在这里落 /etc：
 /// `etc/systemd/**` 归包管、每次覆盖；其余件只铺缺失，绝不覆盖现场配置
 /// （/etc/asound.conf 这类全局配置可能与用户既有音轨共存）。
 pub(super) fn rr3_postinst_text(profile: &str) -> String {

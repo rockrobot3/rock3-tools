@@ -9,9 +9,9 @@
 dev/build/target 专属）的键名，下面三条判据因此不再有形式旁路。
 
 判据（与 steps/9w.sh 同文）：
-  ① 板侧 `tools/firmware/esp32-periph-base/Cargo.toml` 不得依赖实现 crate
+  ① 板侧 `rock3-tools/firmware/esp32-periph-base/Cargo.toml` 不得依赖实现 crate
      `rr-hal` / `rr-bus` / `rrd`（architecture §14）；
-  ② 单元 `modules/*/Cargo.toml` 必须直依 `rr-hal-api`（契约符号不走实现 crate re-export）；
+  ② 单元 `rock3-modules/*/Cargo.toml` 必须直依 `rr-hal-api`（契约符号不走实现 crate re-export）；
   ③ 单元必须直依 `rr-bus-api` 且不得列 `rr-bus`（基-35 窄化②）。
 
 退出码：0 = 全部通过；1 = 违例；2 = 取数/解析失败或枚举打空（fail-closed）。
@@ -22,8 +22,8 @@ import tomllib
 from pathlib import Path
 
 BANNED_BOARD = {"rr-hal", "rr-bus", "rrd"}
-UNIT_MANIFESTS = "modules/*/Cargo.toml"
-BOARD_MANIFEST = "tools/firmware/esp32-periph-base/Cargo.toml"
+UNIT_MANIFESTS = "rock3-modules/*/Cargo.toml"
+BOARD_MANIFEST = "rock3-tools/firmware/esp32-periph-base/Cargo.toml"
 DEP_TABLES = {"dependencies", "dev-dependencies", "build-dependencies"}
 
 
@@ -55,7 +55,7 @@ def check_board(root):
 
 
 def check_units(root):
-    # 单元 = 带 src/main.rs 的可部署 crate；modules/ 下的共享库叶（rr3-sdk）只有
+    # 单元 = 带 src/main.rs 的可部署 crate；rock3-modules/ 下的共享库叶（rr3-sdk）只有
     # src/lib.rs，不是单元，其依赖面由本叶 ci/check.sh 判。
     files = sorted(p for p in root.glob(UNIT_MANIFESTS)
                    if (p.parent / "src" / "main.rs").is_file())

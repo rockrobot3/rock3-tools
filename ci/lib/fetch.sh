@@ -6,8 +6,8 @@
 # 末次仍失败才点名退出——判据不变，只是把"网络噪音"与"真依赖错误"分开。
 #
 # 用法：
-#   bash tools/ci/lib/fetch.sh                          # 当前目录 workspace
-#   bash tools/ci/lib/fetch.sh --manifest-path <清单>    # 独立工程
+#   bash rock3-tools/ci/lib/fetch.sh                          # 当前目录 workspace
+#   bash rock3-tools/ci/lib/fetch.sh --manifest-path <清单>    # 独立工程
 set -uo pipefail
 
 args=(fetch --locked)

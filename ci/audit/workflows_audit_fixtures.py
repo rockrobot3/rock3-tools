@@ -20,7 +20,7 @@ def _write_good(wf):
         "      - uses: dtolnay/rust-toolchain@stable\n"
         '        with:\n          toolchain: "1.100.0"\n'
         "      - uses: Swatinem/rust-cache@v2\n"
-        "        with:\n          workspaces: base/runtime\n",
+        "        with:\n          workspaces: rock3-base/runtime\n",
         encoding="utf-8",
     )
 
@@ -56,17 +56,17 @@ def _write_flows(wf):
         "  distro-smoke:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
         "    steps:\n      - run: echo no-op\n"
         "  install-smoke:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
-        "    steps:\n      - run: bash tools/ci/platform/install-smoke.sh\n"
+        "    steps:\n      - run: bash rock3-tools/ci/platform/install-smoke.sh\n"
         "  ota-sign:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
-        "    steps:\n      - run: bash tools/ci/platform/ota-sign-smoke.sh\n"
+        "    steps:\n      - run: bash rock3-tools/ci/platform/ota-sign-smoke.sh\n"
         "  rk3566-onboard:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
-        "    steps:\n      - run: bash tools/ci/platform/rk3566-onboard-check.sh\n"
+        "    steps:\n      - run: bash rock3-tools/ci/platform/rk3566-onboard-check.sh\n"
         "  buildroot-assembly:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
-        "    steps:\n      - run: bash tools/ci/platform/buildroot-assembly-smoke.sh\n"
+        "    steps:\n      - run: bash rock3-tools/ci/platform/buildroot-assembly-smoke.sh\n"
         "  sim-assemble:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
-        "    steps:\n      - run: bash tools/ci/platform/sim-assemble.sh\n"
+        "    steps:\n      - run: bash rock3-tools/ci/platform/sim-assemble.sh\n"
         "  sim-chain:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
-        "    steps:\n      - run: bash tools/ci/platform/sim-chain.sh\n",
+        "    steps:\n      - run: bash rock3-tools/ci/platform/sim-chain.sh\n",
         encoding="utf-8",
     )
     (wf / "publish.yml").write_text(
@@ -81,18 +81,18 @@ def _write_flows(wf):
         "      - run: |\n"
         "          cargo build -q --locked --release -p rrd\n"
         "          for m in act brain connect interact power; do\n"
-        '            cargo build -q --locked --release --manifest-path "modules/rr3-$m/Cargo.toml"\n'
+        '            cargo build -q --locked --release --manifest-path "rock3-modules/rr3-$m/Cargo.toml"\n'
         "          done\n"
-        "          cargo build -q --locked --release --manifest-path tools/cli/rr3-ctl/Cargo.toml\n"
-        "          cargo build -q --locked --release --manifest-path base/ota/rr3-ota-ctl/Cargo.toml\n"
-        "          cargo build -q --locked --release --manifest-path tools/cli/rr3-pack/Cargo.toml\n"
+        "          cargo build -q --locked --release --manifest-path rock3-tools/cli/rr3-ctl/Cargo.toml\n"
+        "          cargo build -q --locked --release --manifest-path rock3-base/ota/rr3-ota-ctl/Cargo.toml\n"
+        "          cargo build -q --locked --release --manifest-path rock3-tools/cli/rr3-pack/Cargo.toml\n"
         "  firmware:\n    if: startsWith(github.ref, 'refs/tags/v')\n"
         "    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
         "    steps:\n      - run: echo classic\n"
         # distro 腿故意只留出包一步（缺契约断言/双载体托管/sha256）：新判据要有靶子。
         "  distro-bundle:\n    if: startsWith(github.ref, 'refs/tags/v')\n"
         "    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
-        "    steps:\n      - run: bash tools/deploy/pack-bundle.sh\n"
+        "    steps:\n      - run: bash rock3-tools/deploy/pack-bundle.sh\n"
         # 总账腿同样只留空壳（不接 release-verify.sh、不声明三类）：判据要有靶子。
         "  release-verify:\n    if: startsWith(github.ref, 'refs/tags/v')\n"
         "    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
@@ -162,7 +162,7 @@ def _write_platforms(wf, root):
     # 缺任一侧的负例在 self_test 里另加。
     br_paths = (
         "    paths:\n"
-        '      - "base/os/buildroot/**"\n'
+        '      - "rock3-base/os/buildroot/**"\n'
         '      - ".github/workflows/buildroot.yml"\n'
     )
     (wf / "buildroot.yml").write_text(
@@ -175,12 +175,12 @@ def _write_platforms(wf, root):
         "    steps:\n      - run: oras push ghcr.io/o/rockrobot3-ota:v${VER}\n",
         encoding="utf-8",
     )
-    platform = root / "tools" / "ci" / "platform"
+    platform = root / "rock3-tools" / "ci" / "platform"
     platform.mkdir(parents=True)
     (platform / "buildroot-scope.sh").write_text(
         "#!/usr/bin/env bash\nrr3_scope_hit() {\n"
         "  printf '%s\\n' \"$1\" | grep -qE "
-        "'^(base/os/buildroot/|\\.github/workflows/buildroot\\.yml$)'\n}\n",
+        "'^(rock3-base/os/buildroot/|\\.github/workflows/buildroot\\.yml$)'\n}\n",
         encoding="utf-8",
     )
 
@@ -191,7 +191,7 @@ def _tag_anon_sched_bads(root, wf):
     (wf / "buildroot.yml").write_text(
         "name: br\non:\n  push:\n    tags: [\"v*\"]\n"
         "    paths:\n"
-        '      - "base/os/buildroot/**"\n'
+        '      - "rock3-base/os/buildroot/**"\n'
         '      - ".github/workflows/buildroot.yml"\n'
         "permissions:\n  contents: read\n"
         "concurrency:\n  group: br\njobs:\n"
@@ -208,7 +208,7 @@ def _tag_anon_sched_bads(root, wf):
         "permissions:\n  contents: read\nconcurrency:\n  group: a\n"
         "  cancel-in-progress: true\njobs:\n"
         "  anon:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
-        "    steps:\n      - run: bash tools/ci/lib/release-verify.sh --tag v0.0.8 --classes image\n",
+        "    steps:\n      - run: bash rock3-tools/ci/lib/release-verify.sh --tag v0.0.8 --classes image\n",
         encoding="utf-8",
     )
     bad3 = audit(root)
@@ -218,7 +218,7 @@ def _tag_anon_sched_bads(root, wf):
         "permissions:\n  contents: read\nconcurrency:\n  group: a\n"
         "  cancel-in-progress: true\njobs:\n"
         "  anon:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
-        "    steps:\n      - run: bash tools/ci/lib/release-verify.sh --tag auto "
+        "    steps:\n      - run: bash rock3-tools/ci/lib/release-verify.sh --tag auto "
         "--with-signature --classes image,firmware\n",
         encoding="utf-8",
     )
@@ -237,17 +237,17 @@ def _gate_cov_bads(root, wf):
         "  release:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
         "    steps:\n      - run: cargo test --locked --release --workspace\n"
         "  supply:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
-        "    steps:\n      - run: bash tools/ci/platform/supply-audit.sh --strict\n"
+        "    steps:\n      - run: bash rock3-tools/ci/platform/supply-audit.sh --strict\n"
         "  alsa:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
         "    steps:\n      - run: cargo check -p rr-hal --features alsa\n"
         "  ota-bundle:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
-        "    steps:\n      - run: bash tools/deploy/ota-bundle.sh\n"
+        "    steps:\n      - run: bash rock3-tools/deploy/ota-bundle.sh\n"
         "  scripts:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
         "    steps:\n      - run: |\n"
-        "          python3 tools/ci/audit/workflows_audit.py\n"
-        "          python3 tools/ci/audit/metrics.py\n"
-        "          python3 tools/ci/audit/release_sets.py\n"
-        "          python3 tools/ci/audit/gate_steps_audit.py\n",
+        "          python3 rock3-tools/ci/audit/workflows_audit.py\n"
+        "          python3 rock3-tools/ci/audit/metrics.py\n"
+        "          python3 rock3-tools/ci/audit/release_sets.py\n"
+        "          python3 rock3-tools/ci/audit/gate_steps_audit.py\n",
         encoding="utf-8",
     )
     bad5 = audit(root)
@@ -258,7 +258,7 @@ def _gate_cov_bads(root, wf):
         "  workspace:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
         "    steps:\n      - run: echo no-op\n"
         "  independent:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
-        "    steps:\n      - run: cargo llvm-cov --locked --manifest-path tools/x/Cargo.toml\n",
+        "    steps:\n      - run: cargo llvm-cov --locked --manifest-path rock3-tools/x/Cargo.toml\n",
         encoding="utf-8",
     )
     bad6 = audit(root)
@@ -269,7 +269,7 @@ def _image_platform_bads(root, wf):
     """bad7..bad9：镜像面清单/引用面与平台腿判据入口（顺序覆盖，不可重排）。"""
     # 镜像面清单失配负例（批480）：scope 正则只剩 workflow 文件一项，paths 仍两项
     # ——必须点名"paths 有而 scope 未覆盖"（该路径改动将不触发镜像面判定）。
-    (root / "tools" / "ci" / "platform" / "buildroot-scope.sh").write_text(
+    (root / "rock3-tools" / "ci" / "platform" / "buildroot-scope.sh").write_text(
         "#!/usr/bin/env bash\nrr3_scope_hit() {\n"
         "  printf '%s\\n' \"$1\" | grep -qE "
         "'^(\\.github/workflows/buildroot\\.yml$)'\n}\n",
@@ -277,22 +277,22 @@ def _image_platform_bads(root, wf):
     )
     bad7 = audit(root)
     # 镜像面引用面负例（批481）：paths/scope 已同集，但 job 引用了
-    # tools/deploy/ota-bundle.sh 而 paths 未列——脚本改了不触发镜像。
+    # rock3-tools/deploy/ota-bundle.sh 而 paths 未列——脚本改了不触发镜像。
     (wf / "buildroot.yml").write_text(
         "name: br\non:\n  push:\n    tags: [\"v*\"]\n"
         "    paths:\n"
-        '      - "base/os/buildroot/**"\n'
+        '      - "rock3-base/os/buildroot/**"\n'
         "permissions:\n  contents: read\n"
         "concurrency:\n  group: br\njobs:\n"
         "  release:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
         "    if: startsWith(github.ref, 'refs/tags/v')\n"
         "    permissions:\n      contents: read\n      packages: write\n"
-        "    steps:\n      - run: bash tools/deploy/ota-bundle.sh\n",
+        "    steps:\n      - run: bash rock3-tools/deploy/ota-bundle.sh\n",
         encoding="utf-8",
     )
-    (root / "tools" / "ci" / "platform" / "buildroot-scope.sh").write_text(
+    (root / "rock3-tools" / "ci" / "platform" / "buildroot-scope.sh").write_text(
         "#!/usr/bin/env bash\nrr3_scope_hit() {\n"
-        "  printf '%s\\n' \"$1\" | grep -qE '^(base/os/buildroot/)'\n}\n",
+        "  printf '%s\\n' \"$1\" | grep -qE '^(rock3-base/os/buildroot/)'\n}\n",
         encoding="utf-8",
     )
     bad8 = audit(root)
@@ -304,13 +304,13 @@ def _image_platform_bads(root, wf):
         "concurrency:\n  group: p\njobs:\n"
         "  host-macos:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
         "    steps:\n      - run: cargo test --locked --workspace\n"
-        "      - run: cargo test --locked -q --manifest-path tools/sim/rr3-sim/Cargo.toml\n"
+        "      - run: cargo test --locked -q --manifest-path rock3-tools/sim/rr3-sim/Cargo.toml\n"
         "  host-windows:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
         "    steps:\n      - run: cargo check --locked --workspace\n"
         "  autonomy-face:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
         "    steps:\n      - run: echo no-op\n"
         "  ipct003:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
-        "    steps:\n      - run: bash tools/ci/platform/ipct003.sh --strict\n",
+        "    steps:\n      - run: bash rock3-tools/ci/platform/ipct003.sh --strict\n",
         encoding="utf-8",
     )
     bad9 = audit(root)

@@ -10,9 +10,9 @@
 dep_init() {
   dep_fail=0
   dep_hits="$(mktemp)" || { echo "ERROR: mktemp 失败。" >&2; exit 1; }
-  # 单元 = 带 src/main.rs 的可部署 crate；modules/ 下的共享库叶（rr3-sdk）不是
+  # 单元 = 带 src/main.rs 的可部署 crate；rock3-modules/ 下的共享库叶（rr3-sdk）不是
   # 单元，其依赖面由该叶自己的 ci/check.sh 判（依赖面 = 能力面）。
-  unit_manifests="$(find modules -maxdepth 2 -name Cargo.toml -not -path '*/target/*' \
+  unit_manifests="$(find rock3-modules -maxdepth 2 -name Cargo.toml -not -path '*/target/*' \
     -exec sh -c '[ -f "$(dirname "$1")/src/main.rs" ] && printf "%s\n" "$1"' _ {} \; | sort)"
   if [ -z "$unit_manifests" ]; then
     printf 'FAIL  ⑨-w 单元 Cargo.toml 枚举打空（门禁失效，不放行）\n'
@@ -33,7 +33,7 @@ dep_hal_direct() {
   done
 }
 
-# 判据 2：use 面白名单（modules/** 全部 .rs；行注释先剥；白名单外逐行点名）。
+# 判据 2：use 面白名单（rock3-modules/** 全部 .rs；行注释先剥；白名单外逐行点名）。
 dep_use_allow() {
   local f
   unit_rs=0
@@ -43,7 +43,7 @@ dep_use_allow() {
       | grep -nE 'rr_hal::' \
       | grep -vE 'rr_hal::(backend::|sim|provision_store|Rr3PcmStream)' \
       | sed "s|^|$f:|" >> "$dep_hits"
-  done < <(find modules -name '*.rs' -not -path '*/target/*' -print0 | sort -z)
+  done < <(find rock3-modules -name '*.rs' -not -path '*/target/*' -print0 | sort -z)
   if [ "$unit_rs" -eq 0 ]; then
     printf 'FAIL  ⑨-w 单元 .rs 枚举打空（门禁失效，不放行）\n'
     dep_fail=1
@@ -60,7 +60,7 @@ dep_use_allow() {
 # 判据 3：板侧禁实现 crate（rr-hal/rr-bus/rrd；用 `名 =` 形状匹配依赖键，不误伤 rr-hal-api）。
 dep_board_crate() {
   local board_dep
-  board_dep="$(grep -E '^[[:space:]]*(rr-hal|rr-bus|rrd)[[:space:]]*=' tools/firmware/esp32-periph-base/Cargo.toml 2>/dev/null || true)"
+  board_dep="$(grep -E '^[[:space:]]*(rr-hal|rr-bus|rrd)[[:space:]]*=' rock3-tools/firmware/esp32-periph-base/Cargo.toml 2>/dev/null || true)"
   if [ -n "$board_dep" ]; then
     printf '%s\n' "$board_dep"
     printf 'FAIL  ⑨-w 板侧 Cargo 出现实现 crate 依赖（rr-hal/rr-bus/rrd，architecture §14 全量口径）\n'
@@ -94,7 +94,7 @@ dep_bus_use() {
     sed 's://.*$::' "$f" \
       | grep -nE 'rr_bus::' \
       | sed "s|^|$f:|" >> "$bus_hits"
-  done < <(find modules -name '*.rs' -not -path '*/target/*' -print0 | sort -z)
+  done < <(find rock3-modules -name '*.rs' -not -path '*/target/*' -print0 | sort -z)
   if [ -s "$bus_hits" ]; then
     cat "$bus_hits"
     printf 'FAIL  ⑨-w 单元 use 面命中 rr_bus::——承载客户端走 rr_bus_api，语义常量直引 rr_core（基-35 窄化②，见上行号）\n'
@@ -117,7 +117,7 @@ dep_wl_base() {
     printf 'FAIL  ⑨-w 白名单条目数提取打空（判据 2) 白名单行不在或形状漂移）——门禁失效，不放行\n'
     dep_fail=1
   else
-    gate_w_base="tools/ci/baseline/gate-w-baseline.txt"
+    gate_w_base="rock3-tools/ci/baseline/gate-w-baseline.txt"
     if [ ! -r "$gate_w_base" ]; then
       printf 'FAIL  ⑨-w 基线文件不可读: %s（裁定配套 fail-closed——白名单条目基线缺位即红，不放行）\n' "$gate_w_base"
       dep_fail=1
@@ -134,7 +134,7 @@ dep_wl_base() {
               "$wl_count" "$wl_baseline" "$gate_w_base"
             dep_fail=1
           elif [ "$wl_count" -lt "$wl_baseline" ]; then
-            printf 'PASS  ⑨-w 白名单条目 %s ≤ 基线 %s（**条目收紧 %s 类：须同批下调 tools/ci/baseline/gate-w-baseline.txt**）\n' \
+            printf 'PASS  ⑨-w 白名单条目 %s ≤ 基线 %s（**条目收紧 %s 类：须同批下调 rock3-tools/ci/baseline/gate-w-baseline.txt**）\n' \
               "$wl_count" "$wl_baseline" "$((wl_baseline - wl_count))"
           else
             printf 'PASS  ⑨-w 白名单条目 %s = 基线 %s（四类冻结设计态：backend 装配/sim/provision_store/Rr3PcmStream，只降不升在账）\n' \
@@ -156,8 +156,8 @@ dep_toml_forms() {
     printf 'SKIP  ⑨-w python3 缺位——依赖键 TOML 形态核不执行（内联键判据仍生效）\n'
     return
   fi
-  dep_py="${root:-}/tools/ci/audit/cargo_deps.py"
-  [ -n "${root:-}" ] || dep_py="tools/ci/audit/cargo_deps.py"
+  dep_py="${root:-}/rock3-tools/ci/audit/cargo_deps.py"
+  [ -n "${root:-}" ] || dep_py="rock3-tools/ci/audit/cargo_deps.py"
   dep_out="$(python3 "$dep_py" 2>&1)"
   dep_rc=$?
   case "$dep_rc" in

@@ -2,7 +2,7 @@
 //! face 原子件 · 机制核（MC-7 缺② 收编原子模块形态）。
 //!
 //! 格位对齐申报：本件服务 `ui.face` 格位（esp32-mini 装配单格主 = rr3-face 宿主件，
-//! 板侧经桥执行——宿主申报面在 modules/rr3-face/atoms/face，板侧执行面不冒领格主、
+//! 板侧经桥执行——宿主申报面在 rock3-modules/rr3-face/atoms/face，板侧执行面不冒领格主、
 //! 不立 atom.toml：`provides` 恰一格与板无关断言是格主面法则）。
 //!
 //! 机制与策略分离（文件级）：本文件只收拢 ui.face 板侧执行面的面目几何——眼形位图
@@ -10,7 +10,7 @@
 //! 4 情绪态 + 5 情绪/彩蛋态）；零 I2C、零时序、零引脚（SSD1306 页写传输面留
 //! [`crate::oled`] 薄壳，眨眼/扫视间隔与窗口等时间窗策略留 [`crate::state`] 状态机）。
 //!
-//! 表情白名单键与 `RR3_FACE_EXPRS` 同源档案（contracts/capability/face-expressions.toml，帧面/
+//! 表情白名单键与 `RR3_FACE_EXPRS` 同源档案（rock3-contracts/capability/face-expressions.toml，帧面/
 //! 指令面守门）；`expr_eye_base` 查表兜底 fail-safe（未知表情正目全开），白名单扩员
 //! 不哑不红。
 

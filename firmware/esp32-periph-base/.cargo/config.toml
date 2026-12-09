@@ -1,5 +1,5 @@
-# 与 tools/firmware/espidf-sentinel/.cargo/config.toml 同款（批W1 钉死登记，版本对表见
-# tools/firmware/espidf-std-hello/README.md）：xtensa-esp32-espidf std 目标 + build-std +
+# 与 rock3-tools/firmware/espidf-sentinel/.cargo/config.toml 同款（批W1 钉死登记，版本对表见
+# rock3-tools/firmware/espidf-std-hello/README.md）：xtensa-esp32-espidf std 目标 + build-std +
 # ldproxy + espidf_time64 + MCU=esp32。
 #
 # W1/T2 双芯片档：同一 crate 同时支持 classic 与 S3 N16R8。默认 `[build]` 仍是
@@ -55,6 +55,6 @@ ESP_IDF_SDKCONFIG_DEFAULTS = { value = "sdkconfig.defaults", relative = true }
 # 源码区不落任何构建产物（target-dir 仍在 /tmp）。
 ESP_IDF_GLOB_CSV_BASE = { value = "", relative = true }
 ESP_IDF_GLOB_CSV_PART = "partitions.csv"
-# IDF_PATH 由环境变量提供：tools/ci 的 esp32*/esp32s3* 门用 $HOME 下版本钉克隆
+# IDF_PATH 由环境变量提供：rock3-tools/ci 的 esp32*/esp32s3* 门用 $HOME 下版本钉克隆
 # 自行 export；本地直接 `cargo +esp build` 前也自行 export。仓库不写本机绝对路径，
 # 换机/CI 不靠改源码（Custom 路径仍跳过 esp-idf-sys 的 managed 网络探测）。

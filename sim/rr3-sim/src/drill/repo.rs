@@ -6,12 +6,12 @@ use std::time::{Duration, Instant};
 
 use super::*;
 
-/// 从 `start` 向上找仓根：判定标记是 `contracts/messaging/topics.toml` 存在——
+/// 从 `start` 向上找仓根：判定标记是 `rock3-contracts/messaging/topics.toml` 存在——
 /// 它是单一事实源（SC 层），比认 `Cargo.toml`（会撞上子 crate）或 `.git`（裸拷贝仓没有）可靠。
 pub fn rr3_find_repo_root(start: &Path) -> Option<PathBuf> {
     let mut dir = Some(start);
     while let Some(d) = dir {
-        if d.join("contracts/messaging/topics.toml").is_file() {
+        if d.join("rock3-contracts/messaging/topics.toml").is_file() {
             return Some(d.to_path_buf());
         }
         dir = d.parent();
@@ -31,7 +31,7 @@ pub fn rr3_bin_dir(repo: &Path) -> PathBuf {
             return d;
         }
     }
-    repo.join("base/runtime/target/debug")
+    repo.join("rock3-base/runtime/target/debug")
 }
 
 /// 当前可执行文件所在产物目录（`deps/` 子层退一级）；无同层标记回 None。
@@ -64,7 +64,7 @@ pub fn rr3_repo_locate(a: &Rr3SimArgs) -> Result<PathBuf, String> {
             .ok()
             .and_then(|cwd| rr3_find_repo_root(&cwd))
             .ok_or(
-                "找不到仓根（缺 contracts/messaging/topics.toml）：请在仓内运行，或 --repo <路径>"
+                "找不到仓根（缺 rock3-contracts/messaging/topics.toml）：请在仓内运行，或 --repo <路径>"
                     .to_string(),
             ),
     }
@@ -73,14 +73,14 @@ pub fn rr3_repo_locate(a: &Rr3SimArgs) -> Result<PathBuf, String> {
 /// 二进制就位检查：缺了就点名 `cargo build` 命令，不让人对着 ENOENT 猜
 pub fn rr3_require_bins(rrd: &Path, peer: &Path, rrctl: &Path) -> Result<(), String> {
     for (p, build) in [
-        (rrd, "cargo build -p rrd（在 base/runtime/ 下）"),
+        (rrd, "cargo build -p rrd（在 rock3-base/runtime/ 下）"),
         (
             peer,
-            "cargo build -p rrd（在 base/runtime/ 下，sim_peer 同包产出）",
+            "cargo build -p rrd（在 rock3-base/runtime/ 下，sim_peer 同包产出）",
         ),
         (
             rrctl,
-            "cargo build --manifest-path tools/cli/rr3-ctl/Cargo.toml",
+            "cargo build --manifest-path rock3-tools/cli/rr3-ctl/Cargo.toml",
         ),
     ] {
         if !p.is_file() {
@@ -110,7 +110,7 @@ fn rr3_missing<'a>(rows: &[(String, u64, String)], want: &[(&'a str, &str)]) -> 
 }
 
 /// 演练用 manifest 文本。与 rrd/tests/support 的 `rr3_manifest` 同形但**不共用**：
-/// 那是 base/runtime 的测试夹具，tools/ 不能反向依赖测试代码。
+/// 那是 rock3-base/runtime 的测试夹具，rock3-tools/ 不能反向依赖测试代码。
 /// `entry` 由调用方传**绝对路径**（sim_peer 二进制），注册门禁（`rr3_manifest_abs`）要求它。
 pub fn rr3_manifest_text(
     name: &str,

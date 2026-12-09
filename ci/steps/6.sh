@@ -7,10 +7,10 @@ rr3_step_6() {
   while IFS= read -r -d '' manifest; do
     found_mod=1
     run_tests sh -c "cargo test --locked -q --manifest-path '$manifest'"
-  done < <(find modules tools base -name Cargo.toml -not -path "*/target/*" \
-                      -not -path "base/runtime/*" -not -path "tools/firmware/esp32-uart-echo/*" \
-                      -not -path "tools/firmware/espidf-std-hello/*" -not -path "tools/firmware/espidf-sentinel/*" \
-                      -not -path "tools/firmware/esp32-periph-base/*" \
+  done < <(find rock3-modules rock3-tools rock3-base -name Cargo.toml -not -path "*/target/*" \
+                      -not -path "rock3-base/runtime/*" -not -path "rock3-tools/firmware/esp32-uart-echo/*" \
+                      -not -path "rock3-tools/firmware/espidf-std-hello/*" -not -path "rock3-tools/firmware/espidf-sentinel/*" \
+                      -not -path "rock3-tools/firmware/esp32-periph-base/*" \
                       -print0 | sort -z)
   if [ "$found_mod" -eq 0 ]; then
     printf 'FAIL  ⑥ 未发现任何独立 Rust 工程（find 打空属门禁失效，不放行）\n'

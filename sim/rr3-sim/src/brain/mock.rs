@@ -9,7 +9,7 @@ const RR3_BRAIN_MAX_UTTERANCE_MS: u64 = 1500;
 
 /// brain 演练专属 config。mock 档（缺省）：死地址 + mock 模型，闭环不碰网络、
 /// burst 源 1.5s 短判停。real 档（`--brain-cloud real`）：真端点 + 生产模型名
-/// （真值源 modules/rr3-brain/config.toml，此处按值镜像）+ 人声 8s 判停（生产值，
+/// （真值源 rock3-modules/rr3-brain/config.toml，此处按值镜像）+ 人声 8s 判停（生产值，
 /// 真人说话远慢于 burst 周期）。0.0.6 模型连接抽象批：real 档补 `[[rr3-brain.model]]`
 /// 连接行——`--brain-base-url` 旗标按主机根传入，行 base_url 补成完整 API 根
 /// （ADR-0023：LLM 只拼 /chat/completions），LLM 腿走 openai 格式，密钥引用

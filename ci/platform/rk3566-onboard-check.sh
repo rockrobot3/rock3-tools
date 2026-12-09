@@ -28,53 +28,53 @@ check_file() {
 
 echo "== RK3566 数据面 =="
 for f in \
-  profiles/reference/default.toml profiles/variants/distro.toml \
-  hardware/machines/default.toml hardware/machines/distro.toml \
-  hardware/soc/rk3566.toml contracts/capability/slots.toml contracts/capability/roles.toml \
-  contracts/capability/devices.toml contracts/messaging/topics.toml \
-  base/os/buildroot/board/radxa-zero3/genimage.cfg \
-  base/os/buildroot/board/radxa-zero3/extlinux.conf \
-  base/os/distro/units/rrd.service; do
+  rock3-profiles/reference/default.toml rock3-profiles/variants/distro.toml \
+  rock3-hardware/machines/default.toml rock3-hardware/machines/distro.toml \
+  rock3-hardware/soc/rk3566.toml rock3-contracts/capability/slots.toml rock3-contracts/capability/roles.toml \
+  rock3-contracts/capability/devices.toml rock3-contracts/messaging/topics.toml \
+  rock3-base/os/buildroot/board/radxa-zero3/genimage.cfg \
+  rock3-base/os/buildroot/board/radxa-zero3/extlinux.conf \
+  rock3-base/os/distro/units/rrd.service; do
   check_file "$f"
 done
 
-for p in profiles/reference/default.toml profiles/variants/distro.toml; do
+for p in rock3-profiles/reference/default.toml rock3-profiles/variants/distro.toml; do
   grep -Eq '^chip = "rk3566"' "$p" && ok "$p chip=rk3566" || bad "$p chip 不是 rk3566"
   grep -Eq '^tier = "host"' "$p" && ok "$p tier=host" || bad "$p tier 不是 host"
   grep -Eq '^hal_backend = "linux"' "$p" && ok "$p hal_backend=linux" || bad "$p hal_backend 不是 linux"
 done
 
 echo "== 装配单引用面 =="
-mods="$(awk -F'"' '/^"[a-z0-9._-]+" *= *"/ {print $4}' profiles/reference/default.toml | sort -u)"
+mods="$(awk -F'"' '/^"[a-z0-9._-]+" *= *"/ {print $4}' rock3-profiles/reference/default.toml | sort -u)"
 [ -n "$mods" ] || bad "default.toml bindings 为空"
 for m in $mods; do
-  [ -f "modules/$m/module.toml" ] && ok "bindings → modules/$m" || bad "bindings 引用未在册模块 $m"
+  [ -f "rock3-modules/$m/module.toml" ] && ok "bindings → rock3-modules/$m" || bad "bindings 引用未在册模块 $m"
 done
 for m in $mods; do
-  [ -f "modules/$m/config.toml" ] || warned "modules/$m/config.toml 缺席（模块可能用内置缺省）"
+  [ -f "rock3-modules/$m/config.toml" ] || warned "rock3-modules/$m/config.toml 缺席（模块可能用内置缺省）"
 done
 
 echo "== 接线与轴档案 =="
-grep -q '^\[\[wire\]\]' hardware/machines/default.toml \
-  && ok "hardware/machines/default.toml 有 [[wire]]" \
-  || bad "hardware/machines/default.toml 无 [[wire]]"
-grep -q '^\[\[wire\]\]' hardware/machines/distro.toml \
-  && ok "hardware/machines/distro.toml 有 [[wire]]" \
-  || bad "hardware/machines/distro.toml 无 [[wire]]"
+grep -q '^\[\[wire\]\]' rock3-hardware/machines/default.toml \
+  && ok "rock3-hardware/machines/default.toml 有 [[wire]]" \
+  || bad "rock3-hardware/machines/default.toml 无 [[wire]]"
+grep -q '^\[\[wire\]\]' rock3-hardware/machines/distro.toml \
+  && ok "rock3-hardware/machines/distro.toml 有 [[wire]]" \
+  || bad "rock3-hardware/machines/distro.toml 无 [[wire]]"
 for d in default distro; do
-  if compgen -G "hardware/machines/axis/$d-*.toml" >/dev/null; then
-    ok "hardware/machines/axis/$d-*.toml 在位"
+  if compgen -G "rock3-hardware/machines/axis/$d-*.toml" >/dev/null; then
+    ok "rock3-hardware/machines/axis/$d-*.toml 在位"
   else
     if [ "$strict" -eq 1 ]; then
-      bad "hardware/machines/axis/$d-*.toml 缺席（发布前必须标定）"
+      bad "rock3-hardware/machines/axis/$d-*.toml 缺席（发布前必须标定）"
     else
-      warned "hardware/machines/axis/$d-*.toml 缺席（真板标定前允许，归 A-PLAT/A-VOL）"
+      warned "rock3-hardware/machines/axis/$d-*.toml 缺席（真板标定前允许，归 A-PLAT/A-VOL）"
     fi
   fi
 done
 
 echo "== 平台表来源注记 =="
-grep -q '待器件\|演练实例\|来源' hardware/soc/rk3566.toml \
+grep -q '待器件\|演练实例\|来源' rock3-hardware/soc/rk3566.toml \
   && ok "rk3566.toml 保留来源/待器件注记（不冒充已核对）" \
   || warned "rk3566.toml 无来源/待器件注记（真板对账前应有）"
 

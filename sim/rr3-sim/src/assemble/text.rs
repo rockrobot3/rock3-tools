@@ -25,7 +25,7 @@ pub type Rr3AssembleEntry = (String, PathBuf);
 /// 演练夹具：把仓源真值装进 workdir 的装机布局（modules-root），返回
 /// (夹具装配单路径, 模块产物清单)。
 /// 装配单经 [`rr3_asm_sim_text`] sim 变换后落位（仓源原文零改）；接线档
-/// 同批原文拷贝零改（`hardware/machines/<machine>.toml`，校验⑦ 要求装机档必在，缺件
+/// 同批原文拷贝零改（`rock3-hardware/machines/<machine>.toml`，校验⑦ 要求装机档必在，缺件
 /// fail-fast）；manifest 仅 entry 绝对化；config 同目录就位。
 pub fn rr3_assemble_layout(
     repo: &Path,
@@ -85,7 +85,7 @@ fn rr3_asm_parse(sim_text: &str, profile_src: &Path) -> Result<Rr3Profile, Strin
     })
 }
 
-/// 接线档同批装机（文件名主干定 `hardware/machines/<machine>.toml`）。
+/// 接线档同批装机（文件名主干定 `rock3-hardware/machines/<machine>.toml`）。
 fn rr3_asm_wiring(repo: &Path, workdir: &Path, profile_src: &Path) -> Result<(), String> {
     let stem = rr3_layout_stem(profile_src)?;
     rr3_layout_wiring(repo, workdir, stem)
@@ -118,7 +118,7 @@ fn rr3_profile_key_of(line: &str) -> Option<&str> {
 /// 硬件面可兑现——沙箱副本改写为 sim 面：`hal_backend` → `"sim"`，可选真后端
 /// 专面覆盖（`audio_backend`/`servo_backend`/`display_backend`）整行摘除。
 /// 与 [`rr3_asm_up_rrd`] 的 rrd env、`--chain` 的子进程注入同一语义；机制与
-/// 策略分离：仓源装配单零改，变换只落 `profiles/<名>.toml` 沙箱副本。改写后
+/// 策略分离：仓源装配单零改，变换只落 `rock3-profiles/<名>.toml` 沙箱副本。改写后
 /// 由调用方重解析复核（hal_backend 必填缺行即红，其余字段保真——与 manifest
 /// entry 绝对化同一条"改写后复核"纪律）。
 pub(crate) fn rr3_asm_sim_text(text: &str) -> Result<String, String> {
@@ -207,7 +207,7 @@ fn rr3_layout_name(profile_src: &Path) -> Result<&std::ffi::OsStr, String> {
         .ok_or_else(|| format!("装配单路径 {} 无文件名", profile_src.display()))
 }
 
-/// 装配单文件名主干（接线档文件名，`hardware/machines/<stem>.toml`）。
+/// 装配单文件名主干（接线档文件名，`rock3-hardware/machines/<stem>.toml`）。
 fn rr3_layout_stem(profile_src: &Path) -> Result<&str, String> {
     profile_src
         .file_stem()
@@ -215,11 +215,11 @@ fn rr3_layout_stem(profile_src: &Path) -> Result<&str, String> {
         .ok_or_else(|| format!("装配单路径 {} 无文件名", profile_src.display()))
 }
 
-/// 接线档同批装机（原文零改）：装载期校验⑦要求 hardware/machines/<machine>.toml
+/// 接线档同批装机（原文零改）：装载期校验⑦要求 rock3-hardware/machines/<machine>.toml
 /// 必在，仓源缺件在这里红，不让演练跑一半才红。
 fn rr3_layout_wiring(repo: &Path, workdir: &Path, stem: &str) -> Result<(), String> {
     let wiring_src = repo
-        .join("hardware")
+        .join("rock3-hardware")
         .join("machines")
         .join(format!("{stem}.toml"));
     let wiring_dst_dir = workdir.join("hardware").join("machines");
@@ -239,7 +239,7 @@ fn rr3_layout_module(
     workdir: &Path,
     module: &str,
 ) -> Result<Rr3AssembleEntry, String> {
-    let src_dir = repo.join("modules").join(module);
+    let src_dir = repo.join("rock3-modules").join(module);
     let dst_dir = workdir.join("modules").join(module);
     std::fs::create_dir_all(&dst_dir).map_err(|e| format!("建 {dst_dir:?} 失败: {e}"))?;
     let entry = rr3_layout_manifest(repo, &src_dir, &dst_dir, module)?;
@@ -299,7 +299,7 @@ fn rr3_layout_src_facts(
 }
 
 /// 旁件面：config 同目录就位（模块开机即读，缺件必重启环）+ atoms/ 申报面
-/// 整树同批装机（校验⑨ 从 `modules/<m>/atoms/*/assemble.toml` 读 demands，
+/// 整树同批装机（校验⑨ 从 `rock3-modules/<m>/atoms/*/assemble.toml` 读 demands，
 /// 漏拷会让 rrd 判"件未申报 demands 而角色 kind=power"红、拒绝 bind——演练
 /// 布局与装机布局在此处必须逐件等价）。
 fn rr3_layout_sidecars(src_dir: &Path, dst_dir: &Path) -> Result<(), String> {

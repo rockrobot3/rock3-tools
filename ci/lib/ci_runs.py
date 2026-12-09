@@ -3,7 +3,7 @@
 """CI 漂红判据核（runs 面，批594 自 ci_verdict.py 按职责下沉）。
 
 输入：Actions runs 列表 JSON + 本地头 sha；输出：逐 workflow 结论行与退出码。
-口径（与 tools/ci/README.md 同文）：
+口径（与 rock3-tools/ci/README.md 同文）：
   0 = 各 workflow 最新一条均 success（cancelled 不落在本地头时不算红）
   1 = 任一 workflow 最新一条 failure / timed_out / action_required / stale
   2 = 任一最新一条仍在跑、本地头没有任何 run、或本地头最新一条被取消（未定不冒充绿）

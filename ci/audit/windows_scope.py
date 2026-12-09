@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Windows 独立工程覆盖账审计（批738）。
 
-口径：`modules|tools|base/ota` 下的每个独立 `Cargo.toml` 必须**二选一**——
+口径：`modules|tools|rock3-base/ota` 下的每个独立 `Cargo.toml` 必须**二选一**——
 要么出现在 `hosts.yml` 的 `$roots`（Windows 真实编译），要么在
-`tools/ci/baseline/windows-indep-exclude.txt` 里带理由排除。两向差集、重叠、
+`rock3-tools/ci/baseline/windows-indep-exclude.txt` 里带理由排除。两向差集、重叠、
 账上多余与空理由都点名；新增工程不登记即红，避免"Windows 面静默零覆盖"。
 
 纯文本/文件系统扫描，不做 YAML 解析（与本目录其它审计同口径）。
@@ -13,8 +13,8 @@
 import pathlib
 import re
 
-EXCLUDE = pathlib.Path("tools/ci/baseline/windows-indep-exclude.txt")
-BASES = ("modules", "tools", "base/ota")
+EXCLUDE = pathlib.Path("rock3-tools/ci/baseline/windows-indep-exclude.txt")
+BASES = ("rock3-modules", "rock3-tools", "rock3-base/ota")
 
 
 def parse_roots(text):
@@ -92,14 +92,14 @@ def classify(projects, roots, excludes):
 
 
 def projects(root):
-    """独立工程清单（modules/base/ota 的直接子目录；tools 按类别多一层）。"""
+    """独立工程清单（rock3-modules/base/ota 的直接子目录；tools 按类别多一层）。"""
     out = []
     for base in BASES:
         d = root / base
         if not d.is_dir():
             continue
         out.extend(str(p.parent.relative_to(root)) for p in sorted(d.glob("*/Cargo.toml")))
-        if base == "tools":
+        if base == "rock3-tools":
             out.extend(str(p.parent.relative_to(root)) for p in sorted(d.glob("*/*/Cargo.toml")))
     return sorted(out)
 
@@ -120,16 +120,16 @@ def problems(root):
 
 def selftest_cases():
     """纯判据用例（不碰真实仓）：返回 [(名称, 是否通过)]。"""
-    ps = ["tools/a", "tools/b", "modules/m"]
-    ok = classify(ps, ["tools/a", "tools/b"], [("modules/m", "无承载")])
-    miss = classify(ps, ["tools/a"], [("modules/m", "无承载")])
-    clash = classify(ps, ["tools/a", "tools/b"], [("tools/a", "x"), ("modules/m", "无承载")])
-    ghost = classify(ps, ["tools/a", "tools/b"], [("modules/m", "无承载"), ("tools/ghost", "x")])
+    ps = ["rock3-tools/a", "rock3-tools/b", "rock3-modules/m"]
+    ok = classify(ps, ["rock3-tools/a", "rock3-tools/b"], [("rock3-modules/m", "无承载")])
+    miss = classify(ps, ["rock3-tools/a"], [("rock3-modules/m", "无承载")])
+    clash = classify(ps, ["rock3-tools/a", "rock3-tools/b"], [("rock3-tools/a", "x"), ("rock3-modules/m", "无承载")])
+    ghost = classify(ps, ["rock3-tools/a", "rock3-tools/b"], [("rock3-modules/m", "无承载"), ("rock3-tools/ghost", "x")])
     rows, bad = parse_excludes("bad-line\n")
     return [
         ("windows 覆盖账：全决策不报", not ok),
-        ("windows 覆盖账：漏决策点名", len(miss) == 1 and "tools/b" in miss[0]),
+        ("windows 覆盖账：漏决策点名", len(miss) == 1 and "rock3-tools/b" in miss[0]),
         ("windows 覆盖账：重叠点名", len(clash) == 1 and "口径冲突" in clash[0]),
-        ("windows 覆盖账：账上多余点名", len(ghost) == 1 and "tools/ghost" in ghost[0]),
+        ("windows 覆盖账：账上多余点名", len(ghost) == 1 and "rock3-tools/ghost" in ghost[0]),
         ("windows 覆盖账：坏行点名", bool(bad) and not rows),
     ]

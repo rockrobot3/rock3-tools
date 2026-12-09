@@ -46,7 +46,7 @@ crates=(rr-ipc rr-registry rr-core rr-audio-mech rr-cloud-proto
 pkgs=()
 for c in "${crates[@]}"; do pkgs+=(-p "$c"); done
 if ! cargo test -q --locked --no-run --target "$target" \
-  --manifest-path base/runtime/Cargo.toml "${pkgs[@]}" \
+  --manifest-path rock3-base/runtime/Cargo.toml "${pkgs[@]}" \
   --message-format=json >"$json" 2>"$build_log"; then
   errs="$(grep -E '^error' "$build_log" | head -3 | tr '\n' ' ')"
   echo "::error title=isa-tests::${target} 测试二进制构建失败: ${errs:0:800}"

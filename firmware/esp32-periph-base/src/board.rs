@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! 板侧事实表与引脚/时序常量（S3 形态的唯一数据面）。
 //!
-//! 行程表与主题表由 `tools/cli/rr3-codegen` 生成后 `include!` 进本文件条目流
+//! 行程表与主题表由 `rock3-tools/cli/rr3-codegen` 生成后 `include!` 进本文件条目流
 //! （`axis_gen.rs`/`topics_gen.rs`，生成物禁手改）；本文件另持 I2C/OLED/UART/
 //! 舵机/PWM 的面板常量与 `rr3_bindings_check` 绑定对账。改硬件参数只改
 //! 契约真值点并重跑生成器，不在板侧抄第二份。
@@ -115,8 +115,8 @@ pub(crate) use rr_periph_proto::consts::{
     RR3_MAGIC_FIRST, RR3_PERIPH_TASK, RR3_TASK_HOST as RR3_HOST_TASK,
 };
 
-// 板侧常量表生成物（主题串三枚 + 板侧表情白名单可渲染子集）——真值点（contracts/
-// topics.toml + contracts/capability/face-expressions.toml）与生成器（tools/cli/rr3-codegen）
+// 板侧常量表生成物（主题串三枚 + 板侧表情白名单可渲染子集）——真值点（rock3-contracts/
+// topics.toml + rock3-contracts/capability/face-expressions.toml）与生成器（rock3-tools/cli/rr3-codegen）
 // 见 topics_gen.rs 头注。本文件不再手写副本：全案 0.0.5 增补轮六 §4.5 裁定
 // "真值点 → 生成副本"，重跑生成器 diff 为空 = 门 f 拟 ⑨-d（check.sh 接线）。
 //（include! 前的 doc 注释挂不到宏产物上，用普通注释。）
@@ -214,7 +214,7 @@ pub(crate) const DUTY_MAX: u32 = 2048;
 //
 // 行程三元组（lo, hi, center）与其消费（Axis::range/center_deg、axis_check、
 // axis_scan_points、wander_step）已迁 servo 机制件（行程唯一真值点 =
-// hardware/machines/axis/esp32-mini-*.toml，生成物 axis_gen.rs 随迁）。
+// rock3-hardware/machines/axis/esp32-mini-*.toml，生成物 axis_gen.rs 随迁）。
 //
 // 真板实锤（批C v0.3.2 与现场排障）：云台机械行程远小于 SG90 全程 0–180°——
 // 旧版 WANDER 全行程扫摆 / SCAN 五点（0/45/90/135/180）会把舵机推到机械死点
@@ -285,7 +285,7 @@ pub(crate) fn rr3_bindings_check(b: &Rr3BoardBindings) -> usize {
     for (k, got, want) in table {
         if got != Some(want) {
             eprintln!(
-                "[periph] 绑定对账 ✗ {k}: 注入 {got:?} ≠ 装配 GPIO{want}（查 profiles/variants/esp32-mini.toml [hardware] 与下发链）"
+                "[periph] 绑定对账 ✗ {k}: 注入 {got:?} ≠ 装配 GPIO{want}（查 rock3-profiles/variants/esp32-mini.toml [hardware] 与下发链）"
             );
             bad += 1;
         }

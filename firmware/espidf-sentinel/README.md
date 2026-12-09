@@ -13,11 +13,11 @@ pending 表。
 | `src/main.rs` | 哨兵本体（xtensa-esp32-espidf 目标；组帧/发帧/线程/堆采样） |
 | `build.rs` / `.cargo/config.toml` / `sdkconfig.defaults` | 批W1 同款构建链（版本对表见下） |
 
-宿主对手件 harness 落 `tools/harness/rr3-sentinel-harness/`（独立宿主 crate，`rr3-sentinel-harness`，
+宿主对手件 harness 落 `rock3-tools/harness/rr3-sentinel-harness/`（独立宿主 crate，`rr3-sentinel-harness`，
 macOS/Linux 直跑扮总线侧；**不落本目录内**——cargo 配置发现沿 CWD 向上拾取，落子目录会
 继承本目录 `.cargo/config.toml` 钉死的 xtensa target，宿主构建必炸，批D1 实爆留痕）。
 
-## 版本钉死登记（对表 tools/firmware/espidf-std-hello/README.md，升级需重验整链）
+## 版本钉死登记（对表 rock3-tools/firmware/espidf-std-hello/README.md，升级需重验整链）
 
 esp-idf-sys =0.35.0 ↔ ESP-IDF v5.2.2（`~/.espressif/frameworks/esp-idf-v5.2.2`）↔
 esp-idf-hal =0.44.1（与 sys 0.35 同代，UART2 半分体走 `UartDriver::new` 整装 +
@@ -45,7 +45,7 @@ cargo +esp run      # 烧录 + monitor（runner=espflash，退出键 Ctrl+]）
 2. **harness 对跑**（另开终端，宿主直跑）：
 
    ```sh
-   cd tools/harness/rr3-sentinel-harness && cargo run --release -- /dev/tty.usbserial-XXXX [拍数，缺省 8]
+   cd rock3-tools/harness/rr3-sentinel-harness && cargo run --release -- /dev/tty.usbserial-XXXX [拍数，缺省 8]
    ```
 
    判据逐条 PASS：① 注册（Request/rr3.register + manifest 在场）→ 回
@@ -86,7 +86,7 @@ harness 退场后板侧心跳 5s 超时 → mark_down → `esp_restart` → 重�
 
 ## 门禁
 
-本工程被 `tools/ci/check.sh` ④/⑥ 显式排除（xtensa 工具链宿主必红），由
-`tools/ci/platform/espidf-sentinel-check.sh` 单独覆盖（甲面 xtensa 构建 = 双证之①），SKIP
+本工程被 `rock3-tools/ci/check.sh` ④/⑥ 显式排除（xtensa 工具链宿主必红），由
+`rock3-tools/ci/platform/espidf-sentinel-check.sh` 单独覆盖（甲面 xtensa 构建 = 双证之①），SKIP
 纪律同 espidf-std-check.sh。伴生对手件 harness 是普通宿主 crate
-（tools/harness/rr3-sentinel-harness），由主门禁 ④/⑥ 与 CI lint 全覆盖，不入专用门。
+（rock3-tools/harness/rr3-sentinel-harness），由主门禁 ④/⑥ 与 CI lint 全覆盖，不入专用门。

@@ -44,7 +44,7 @@ const DIALOG_INT_BUDGET_BYTES: usize = 56 * 1024;
 const DIALOG_INT_WAIT_MS: u64 = 1_500;
 /// 云端失败时的降级播报（契约 §4：不得静默弃轮；TTS 也失败则只留串口点名）。
 const RR3_DEGRADE_TEXT: &str = "网络不太通畅，请稍后再试。";
-/// S3 唤醒配置：与 classic `modules/rr3-brain/config.toml` 的 `[rr3-brain.wake]`
+/// S3 唤醒配置：与 classic `rock3-modules/rr3-brain/config.toml` 的 `[rr3-brain.wake]`
 /// 同值（enable=true、短语表、ack、30s 跟进窗）。云端 ASR 对"洛克"不稳定，
 /// 机制核保留"你好"兜底；未命中且窗外 → 静默（不 LLM、不 TTS）。
 static S3_WAKE_CFG: LazyLock<Rr3WakeCfg> = LazyLock::new(|| Rr3WakeCfg {

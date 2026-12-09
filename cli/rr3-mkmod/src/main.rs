@@ -3,7 +3,7 @@
 //!
 //! 用法与参数裁决在 `usage`/`parse`；生成机制在库侧 `rr3_mkmod_generate`
 //! （本文件只做参数→调用→退出码）。生成器模板是模块契约的起手形状，改模板
-//! 须同步 `tools/ci` 的模块形状门。
+//! 须同步 `rock3-tools/ci` 的模块形状门。
 
 use std::path::PathBuf;
 
@@ -15,7 +15,7 @@ fn usage() -> ! {
     );
     eprintln!("示例:");
     eprintln!("  rr3-mkmod rr3-arm");
-    eprintln!("  rr3-mkmod --atom battery power.battery modules/rr3-power/atoms");
+    eprintln!("  rr3-mkmod --atom battery power.battery rock3-modules/rr3-power/atoms");
     std::process::exit(2);
 }
 
@@ -46,7 +46,7 @@ fn run_module(name: &str, out: Option<&str>, argc: usize) {
     let out_root = rr3_out_root(out.unwrap_or("modules"), "输出");
     let files = rr3_gen(rr3_mkmod::rr3_mkmod_generate(name, &out_root));
     print_files("模块骨架", &files);
-    println!("\n下一步：在 contracts/messaging/topics.toml 登记主题（见模块 README）");
+    println!("\n下一步：在 rock3-contracts/messaging/topics.toml 登记主题（见模块 README）");
 }
 
 /// 输出根目录：建目录失败即点名退 1（`kind` 区分"输出/原子"两口径文案）。

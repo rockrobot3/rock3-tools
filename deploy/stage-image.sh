@@ -25,10 +25,10 @@ cd "$root"
 
 out="${1:-}"
 arch="${2:-}"
-# 版本读法与发布面同源（tools/ci/lib/release-tag.sh 的 rr3_version_value）：
+# 版本读法与发布面同源（rock3-tools/ci/lib/release-tag.sh 的 rr3_version_value）：
 # 缺省读仓根 VERSION，格式不是 X.Y.Z 即点名退出——不在每个脚本各写一套正则。
 # shellcheck source=../ci/lib/release-tag.sh
-. tools/ci/lib/release-tag.sh
+. rock3-tools/ci/lib/release-tag.sh
 ver="${3:-$(rr3_version_value)}"
 if [ -z "$out" ] || [ -z "$arch" ]; then
   echo "用法: $0 <stage-out> <arch> [version]" >&2
@@ -58,7 +58,7 @@ cp "$rel/rrd" "$rel/rr3-ctl" "$rel/rr3-ota-ctl" "$pay/"
 for m in act brain connect interact sense power; do
   mkdir -p "$pay/rr3-modules/rr3-$m"
   cp "$rel/rr3-$m" "$pay/rr3-modules/rr3-$m/bin"
-  cp "modules/rr3-$m/module.toml" "$pay/rr3-modules/rr3-$m/manifest.toml"
+  cp "rock3-modules/rr3-$m/module.toml" "$pay/rr3-modules/rr3-$m/manifest.toml"
 done
 
 pkgdir="$(mktemp -d)"

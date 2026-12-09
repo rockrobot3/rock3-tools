@@ -22,7 +22,7 @@ def main():
     for b in bad:
         print("FAIL  " + b)
     if bad:
-        print(f"FAIL  流水线结构缺口 {len(bad)} 处（修法见 tools/ci/README.md）")
+        print(f"FAIL  流水线结构缺口 {len(bad)} 处（修法见 rock3-tools/ci/README.md）")
         return 1
     print(
         "PASS  流水线结构审计通过（并发组 / job 超时 / action 版本矩阵 / 权限与失败显形 / "

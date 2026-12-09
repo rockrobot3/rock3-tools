@@ -17,7 +17,7 @@ rr3_retry_fresh() { # <标记路径>
   [ "$age" -lt "$RETRY_TTL" ]
 }
 
-# 改动面是否全为文档（批536）：三条 paths-ignore 都钉在 docs/** 与 **.md（工作流
+# 改动面是否全为文档（批536）：三条 paths-ignore 都钉在 rock3-docs/** 与 **.md（工作流
 # 审计把这三份的该键钉成同一口径）。只认这两个模式——若某条 workflow 另加了忽略
 # 模式，本函数会判"该跑"（保守：宁可多要一条 run，不把覆盖读成绿）。从 stdin 读
 # 文件列表；0 = 全是文档。
@@ -26,7 +26,7 @@ rr3_only_docs() {
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     case "$f" in
-      docs/*|*.md) ;;
+      rock3-docs/*|*.md) ;;
       *) return 1 ;;
     esac
   done
@@ -38,8 +38,8 @@ rr3_only_docs() {
 # 触达或不可判（fail-closed：宁可要求一条 run，不把覆盖读成绿）；1 = 确定不触达。
 rr3_touch_wf() { # <workflow.yml> <from> <to>
   local wf=$1 from=$2 to=$3 files pf rc
-  # core.quotepath=false：默认 git 会给非 ASCII 路径加引号并转义（"docs/…\346…"），
-  # 下游按 docs/* 判文档会失配——中文文档被当成代码（批565 真跑抓到）。
+  # core.quotepath=false：默认 git 会给非 ASCII 路径加引号并转义（"rock3-docs/…\346…"），
+  # 下游按 rock3-docs/* 判文档会失配——中文文档被当成代码（批565 真跑抓到）。
   files=$(git -C "$repo_root" -c core.quotepath=false diff --name-only "$from" "$to" 2>/dev/null) || return 0
   [ -n "$files" ] || return 1
   pf=$(mktemp "${TMPDIR:-/tmp}/rr3-wfpaths.XXXXXX") || return 0
@@ -87,7 +87,7 @@ sys.exit(0 if any(fnmatch.fnmatchcase(f, p) for f in files for p in pats) else 1
 
 # 逐 workflow 的本地头覆盖缺口（批536）：最新 run 不在本地头时，只有"自该头到本地头
 # 的改动全被 paths-ignore 覆盖"才算缺席合法。gate 无过滤、永远该跑；三条带过滤的以
-# docs/** 与 **.md 为界（见 rr3_only_docs）；buildroot 是 paths 白名单（批548），以
+# rock3-docs/** 与 **.md 为界（见 rr3_only_docs）；buildroot 是 paths 白名单（批548），以
 # 改动是否触达其触发面为界（见 rr3_touch_wf）。缺口名写入 rr3_gaps（空格分隔）。
 # 返回 0 = 无缺口。为什么逐条而不是数"本地头共有几条 run"：索引按 workflow 分别
 # 滞后，实测同一次推送里 hosts 已落本地头、gate/integration/platforms 仍停在旧头；

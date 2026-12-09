@@ -1,4 +1,4 @@
-# 运行镜像（ghcr.io 发布面）：构建上下文 = tools/deploy/stage-image.sh 产出的
+# 运行镜像（ghcr.io 发布面）：构建上下文 = rock3-tools/deploy/stage-image.sh 产出的
 # rr3-pack stage 树（与 deb 装机布局同一份真值）。
 #
 # 基础镜像选 debian slim（产物按目标平台原生编译，glibc 自洽），不用 scratch

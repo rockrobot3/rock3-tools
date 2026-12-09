@@ -8,8 +8,8 @@
 # 所以旧档静默生效、症状表现为"怎么喊都没反应"。
 #
 # 比对面（部署面四类，见 rr3_deploy_manifest）：模块 config（含 esp32/pi4b 形态档）、
-# 装配单 profiles/*.toml、systemd unit（口径忽略 ExecStart= 行）、板级资产
-# （base/os/distro/boards/<profile>/etc/** → 装机 /etc/**，2026-11-22 收编后新增）。
+# 装配单 rock3-profiles/*.toml、systemd unit（口径忽略 ExecStart= 行）、板级资产
+# （rock3-base/os/distro/boards/<profile>/etc/** → 装机 /etc/**，2026-11-22 收编后新增）。
 # 2026-11-16 扩面前只比 7 件 config，而当天两起现场事故恰好落在另两类上：装配单
 # alsa_device 指向未接入声卡、unit 的 ExecStartPre 未铺。
 #
@@ -30,7 +30,7 @@
 #
 # 装机根缺省 /usr/lib/rockrobot3（两轨同根：deb 与 buildroot 安装位一致的纪律），
 # unit 目录缺省 /lib/systemd/system，etc 目录缺省 /etc。
-# --profile 只比该机型装配单与其板级资产（deb 按机型只装一份 profiles/<name>.toml）；
+# --profile 只比该机型装配单与其板级资产（deb 按机型只装一份 rock3-profiles/<name>.toml）；
 # 不传则扫全部装配单（legacy/多档镜像自测）。
 set -euo pipefail
 
@@ -52,8 +52,8 @@ fi
 }
 
 # 部署面清单（机制单点·数据）：每行 `仓内相对路径|装机相对路径|口径`。
-# 2026-11-16 扩面：此前只扫 modules/*/config*.toml 七件，而当天两个真实事故都落在
-# 漏面上——① profiles/ 的 alsa_device 指向未接入声卡（interact 连崩 5 次降级）；
+# 2026-11-16 扩面：此前只扫 rock3-modules/*/config*.toml 七件，而当天两个真实事故都落在
+# 漏面上——① rock3-profiles/ 的 alsa_device 指向未接入声卡（interact 连崩 5 次降级）；
 # ② systemd unit 的 ExecStartPre 从未铺到板上（#24 音量下限空转）。部署面漂移的
 # 判据面必须覆盖"决定运行行为的三类文件"，否则门绿而现场坏。
 # 口径 full = 逐字节；unit = 忽略 `ExecStart=` 行（rr3-pack 出包按 --profile 名改写
@@ -68,15 +68,15 @@ rr3_deploy_manifest() {
 	rr3_manifest_hardware "$repo" "$profile"
 }
 
-# 档位 → 仓内装配单相对路径（ADR-0034：profiles/<kind>/<name>.toml；兼容平铺
-# profiles/<name>.toml——self-test/legacy 夹具）。找不到输出空。
+# 档位 → 仓内装配单相对路径（ADR-0034：rock3-profiles/<kind>/<name>.toml；兼容平铺
+# rock3-profiles/<name>.toml——self-test/legacy 夹具）。找不到输出空。
 rr3_profile_rel() {
 	local repo="$1" name="$2" p
-	if [ -f "$repo/profiles/$name.toml" ]; then
-		printf 'profiles/%s.toml\n' "$name"
+	if [ -f "$repo/rock3-profiles/$name.toml" ]; then
+		printf 'rock3-profiles/%s.toml\n' "$name"
 		return 0
 	fi
-	p="$(find "$repo/profiles" -mindepth 2 -maxdepth 2 -type f -name "$name.toml" -print -quit 2>/dev/null)"
+	p="$(find "$repo/rock3-profiles" -mindepth 2 -maxdepth 2 -type f -name "$name.toml" -print -quit 2>/dev/null)"
 	[ -n "$p" ] && printf '%s\n' "${p#"$repo"/}"
 	return 0
 }
@@ -95,7 +95,7 @@ rr3_profile_guard() {
 	local repo="$1" profile="$2" rel chip
 	rel="$(rr3_profile_rel "$repo" "$profile")"
 	[ -n "$rel" ] || {
-		printf '档位不存在：profiles/*/%s.toml（--profile 拼写？）\n' "$profile" >&2
+		printf '档位不存在：rock3-profiles/*/%s.toml（--profile 拼写？）\n' "$profile" >&2
 		return 1
 	}
 	chip="$(rr3_chip_of "$repo/$rel")"
@@ -103,8 +103,8 @@ rr3_profile_guard() {
 		printf '档位 %s 无 [platform].chip——平台册无从对上\n' "$rel" >&2
 		return 1
 	}
-	[ -f "$repo/hardware/soc/$chip.toml" ] || {
-		printf '平台册缺件：hardware/soc/%s.toml（档位 %s 的 chip）\n' "$chip" "$profile" >&2
+	[ -f "$repo/rock3-hardware/soc/$chip.toml" ] || {
+		printf '平台册缺件：rock3-hardware/soc/%s.toml（档位 %s 的 chip）\n' "$chip" "$profile" >&2
 		return 1
 	}
 	return 0
@@ -117,27 +117,27 @@ rr3_profile_guard() {
 rr3_manifest_contracts() {
 	local repo="$1" profile="$2" b f chip="" rel
 	for b in messaging/topics capability/slots capability/roles capability/devices; do
-		[ -f "$repo/contracts/$b.toml" ] \
-			&& printf 'contracts/%s.toml|contracts/%s.toml|full\n' "$b" "$b"
+		[ -f "$repo/rock3-contracts/$b.toml" ] \
+			&& printf 'rock3-contracts/%s.toml|contracts/%s.toml|full\n' "$b" "$b"
 	done
 	[ -n "$profile" ] || return 0
 	rel="$(rr3_profile_rel "$repo" "$profile")"
 	[ -n "$rel" ] || return 0
 	chip="$(rr3_chip_of "$repo/$rel")"
 	[ -n "$chip" ] || return 0
-	f="$repo/hardware/soc/$chip.toml"
-	[ -f "$f" ] && printf 'hardware/soc/%s.toml|hardware/soc/%s.toml|full\n' "$chip" "$chip"
+	f="$repo/rock3-hardware/soc/$chip.toml"
+	[ -f "$f" ] && printf 'rock3-hardware/soc/%s.toml|hardware/soc/%s.toml|full\n' "$chip" "$chip"
 	return 0
 }
 
 # 模块 config：每模块三份候选（默认 / esp32 档 / pi4b 档），存在即比。
 rr3_manifest_modules() {
 	local repo="$1" d f name
-	for d in "$repo"/modules/*/; do
+	for d in "$repo"/rock3-modules/*/; do
 		[ -f "$d/config.toml" ] || continue
 		name="$(basename "$d")"
 		for f in config.toml config-esp32.toml config-pi4b.toml; do
-			[ -f "$d$f" ] && printf 'modules/%s/%s|modules/%s/%s|full\n' "$name" "$f" "$name" "$f"
+			[ -f "$d$f" ] && printf 'rock3-modules/%s/%s|modules/%s/%s|full\n' "$name" "$f" "$name" "$f"
 		done
 	done
 }
@@ -147,13 +147,13 @@ rr3_manifest_modules() {
 # boards/ 时 find 打空，合法跳过。
 rr3_manifest_boards() {
 	local repo="$1" profile="$2" board_root f rel
-	board_root="$repo/base/os/distro/boards"
+	board_root="$repo/rock3-base/os/distro/boards"
 	[ -n "$profile" ] && board_root="$board_root/$profile"
 	[ -d "$board_root" ] || return 0
 	find "$board_root" -type f -path '*/etc/*' 2>/dev/null |
 		while IFS= read -r f; do
-			rel="${f#"$repo"/base/os/distro/boards/}"
-			printf 'base/os/distro/boards/%s|%s|full\n' "$rel" "${rel#*/}"
+			rel="${f#"$repo"/rock3-base/os/distro/boards/}"
+			printf 'rock3-base/os/distro/boards/%s|%s|full\n' "$rel" "${rel#*/}"
 		done
 }
 
@@ -161,20 +161,20 @@ rr3_manifest_profiles() {
 	local repo="$1" profile="$2" rel p
 	if [ -n "$profile" ]; then
 		rel="$(rr3_profile_rel "$repo" "$profile")"
-		[ -n "$rel" ] && printf '%s|%s|full\n' "$rel" "$rel"
+		[ -n "$rel" ] && printf '%s|%s|full\n' "$rel" "${rel#rock3-}"
 		return 0
 	fi
-	find "$repo/profiles" -type f -name '*.toml' ! -name 'index.toml' 2>/dev/null | sort |
+	find "$repo/rock3-profiles" -type f -name '*.toml' ! -name 'index.toml' 2>/dev/null | sort |
 		while IFS= read -r p; do
 			rel="${p#"$repo"/}"
-			printf '%s|%s|full\n' "$rel" "$rel"
+			printf '%s|%s|full\n' "$rel" "${rel#rock3-}"
 		done
 }
 
 rr3_manifest_units() {
 	local repo="$1" u
-	for u in "$repo"/base/os/distro/units/*.service; do
-		[ -f "$u" ] && printf 'base/os/distro/units/%s|units/%s|unit\n' "$(basename "$u")" "$(basename "$u")"
+	for u in "$repo"/rock3-base/os/distro/units/*.service; do
+		[ -f "$u" ] && printf 'rock3-base/os/distro/units/%s|units/%s|unit\n' "$(basename "$u")" "$(basename "$u")"
 	done
 }
 
@@ -184,11 +184,11 @@ rr3_manifest_units() {
 rr3_manifest_hardware() {
 	local repo="$1" profile="$2" hw name
 	if [ -n "$profile" ]; then
-		hw="$repo/hardware/machines/$profile.toml"
+		hw="$repo/rock3-hardware/machines/$profile.toml"
 		rr3_manifest_hw_one "$profile" "$hw"
 		return 0
 	fi
-	for hw in "$repo"/hardware/machines/*.toml; do
+	for hw in "$repo"/rock3-hardware/machines/*.toml; do
 		[ -f "$hw" ] || continue
 		name="$(basename "$hw" .toml)"
 		rr3_manifest_hw_one "$name" "$hw"
@@ -198,10 +198,10 @@ rr3_manifest_hardware() {
 # 单档 hardware 两条目：机型册 <machine>.toml 与本机前缀轴档 axis/<machine>-*.toml。
 rr3_manifest_hw_one() {
 	local name="$1" hw="$2" f axis_dir
-	printf 'hardware/machines/%s.toml|hardware/machines/%s.toml|full\n' "$name" "$name"
+	printf 'rock3-hardware/machines/%s.toml|hardware/machines/%s.toml|full\n' "$name" "$name"
 	axis_dir="$(dirname "$hw")/axis"
 	for f in "$axis_dir"/"$name"-*.toml; do
-		[ -f "$f" ] && printf 'hardware/machines/axis/%s|hardware/machines/axis/%s|full\n' \
+		[ -f "$f" ] && printf 'rock3-hardware/machines/axis/%s|hardware/machines/axis/%s|full\n' \
 			"$(basename "$f")" "$(basename "$f")"
 	done
 }

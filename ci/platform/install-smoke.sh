@@ -8,13 +8,13 @@
 # 真板才发现。GitHub hosted runner 是带 systemd 的 VM，本检查因此装真 deb、由
 # unit 拉起 rrd，再以真 unit 跑 bundle 换树与坏包回滚。
 #
-# 部署真值零改：仓内 profiles/variants/distro.toml 是 hal_backend=linux（真板语义），CI 机
+# 部署真值零改：仓内 rock3-profiles/variants/distro.toml 是 hal_backend=linux（真板语义），CI 机
 # 没有硬件面。装配单是部署数据，本脚本只在 /etc 铺一份 sim 部署副本、以 unit
-# drop-in 把 --profile 指过去（与 distro-smoke ⑥、tools/sim/rr3-sim::assemble 同一纪律）；
+# drop-in 把 --profile 指过去（与 distro-smoke ⑥、rock3-tools/sim/rr3-sim::assemble 同一纪律）；
 # 仓源与 bundle 逐字节不动，换树后才能用 verify-board-config 以**真包**判装机面
 # 一致。探测档与云端同由 drop-in 显式注入：RR3_PROBE=sim、RR3_BRAIN_CLOUD=mock。
 #
-# 用法：bash tools/ci/platform/install-smoke.sh
+# 用法：bash rock3-tools/ci/platform/install-smoke.sh
 # 前置：Linux + 运行中的 systemd + 免密 sudo + dpkg-deb + Rust 工具链。
 # 退出：0 = 正例与回滚例都成立；1 = 任一步失败（ERR trap 打印 journal 与树实况）。
 set -euo pipefail
@@ -26,8 +26,8 @@ REL=/tmp/rr3-build/$TRIPLE/release
 WORK=/tmp/rr3-install-smoke
 ROOT=/usr/lib/rockrobot3
 SOCK=/var/run/rock3-ipc.sock
-# 模块清单取仓内真值（tools/ci/lib/runtime-members.sh）；空清单即失败，不跑空。
-. tools/ci/lib/runtime-members.sh
+# 模块清单取仓内真值（rock3-tools/ci/lib/runtime-members.sh）；空清单即失败，不跑空。
+. rock3-tools/ci/lib/runtime-members.sh
 MODULES=$(rr3_modules .)
 UNITS=$(rr3_module_bins . | tr '\n' ' ')
 
@@ -113,17 +113,17 @@ preflight() {
 build_all() {
   local m
   cargo build -q --locked --release --target "$TRIPLE" \
-    --manifest-path base/runtime/Cargo.toml -p rrd
+    --manifest-path rock3-base/runtime/Cargo.toml -p rrd
   for m in $MODULES; do
     cargo build -q --locked --release --target "$TRIPLE" \
-      --manifest-path "modules/rr3-$m/Cargo.toml"
+      --manifest-path "rock3-modules/rr3-$m/Cargo.toml"
   done
   cargo build -q --locked --release --target "$TRIPLE" \
-    --manifest-path tools/cli/rr3-ctl/Cargo.toml
+    --manifest-path rock3-tools/cli/rr3-ctl/Cargo.toml
   cargo build -q --locked --release --target "$TRIPLE" \
-    --manifest-path base/ota/rr3-ota-ctl/Cargo.toml
+    --manifest-path rock3-base/ota/rr3-ota-ctl/Cargo.toml
   cargo build -q --locked --release --target "$TRIPLE" \
-    --manifest-path tools/cli/rr3-pack/Cargo.toml
+    --manifest-path rock3-tools/cli/rr3-pack/Cargo.toml
 }
 
 # 注入载荷（两轨同源约定：rr3-modules/<name>/{bin,manifest.toml}）。
@@ -135,7 +135,7 @@ make_payload() {
   for m in $MODULES; do
     mkdir -p "$WORK/payload/rr3-modules/rr3-$m"
     cp "$REL/rr3-$m" "$WORK/payload/rr3-modules/rr3-$m/bin"
-    cp "modules/rr3-$m/module.toml" "$WORK/payload/rr3-modules/rr3-$m/manifest.toml"
+    cp "rock3-modules/rr3-$m/module.toml" "$WORK/payload/rr3-modules/rr3-$m/manifest.toml"
   done
 }
 
@@ -153,18 +153,18 @@ install_deb() {
 }
 
 # 部署环境注入（仓源与 bundle 都不改）：在 /etc 铺一份与装机同形的 sim 部署副本
-# （profiles/<档>.toml + hardware/machines/<档>.toml——rrd 按装配单两级父目录推导
+# （rock3-profiles/<档>.toml + rock3-hardware/machines/<档>.toml——rrd 按装配单两级父目录推导
 # hardware-root，副本必须同形）；unit 用 drop-in 重写 ExecStart 的 --profile 指向
 # 这份副本，其余命令行逐字取自已装 unit（unit 改形时自动跟随）。探测档同由
 # drop-in 注入。
 sim_deploy() {
-  local src="$ROOT/profiles/variants/distro.toml" etc=/etc/rockrobot3
+  local src="$ROOT/rock3-profiles/variants/distro.toml" etc=/etc/rockrobot3
   local drop=/etc/systemd/system/rrd.service.d line override
   grep -q '^hal_backend = "linux"' "$src" \
     || die "装机装配单缺 hal_backend=linux（deb 面漂移）"
   as_root mkdir -p "$etc/profiles" "$etc/hardware/machines" "$drop"
   as_root install -m644 "$src" "$etc/profiles/distro.toml"
-  as_root install -m644 "$ROOT/hardware/machines/distro.toml" \
+  as_root install -m644 "$ROOT/rock3-hardware/machines/distro.toml" \
     "$etc/hardware/machines/distro.toml"
   # modules-root 与 contracts 直接链到装机树：rrd 由装配单两级父目录推导
   # modules-root（profile_root），副本根必须能看见模块面；链而不是拷，换树后
@@ -175,11 +175,11 @@ sim_deploy() {
   as_root sed -i 's/^hal_backend = "linux"/hal_backend = "sim"/' \
     "$etc/profiles/distro.toml"
   grep -q '^hal_backend = "sim"' "$etc/profiles/distro.toml" \
-    || die "部署副本 profiles/distro.toml 的 sim 变换未生效"
+    || die "部署副本 rock3-profiles/distro.toml 的 sim 变换未生效"
   line=$(systemctl cat rrd | sed -n 's/^ExecStart=//p' | tail -1)
   override=$(sed "s|--profile [^ ]*|--profile $etc/profiles/distro.toml|" <<<"$line")
   grep -q -- "--profile $etc/profiles/distro.toml" <<<"$override" \
-    || die "unit ExecStart 无 --profile 装机位（对表 base/os/distro/units/rrd.service）"
+    || die "unit ExecStart 无 --profile 装机位（对表 rock3-base/os/distro/units/rrd.service）"
   printf '[Service]\nEnvironment=RR3_PROBE=sim\nEnvironment=RR3_BRAIN_CLOUD=mock\nExecStart=\nExecStart=%s\n' \
     "$override" | as_root tee "$drop/50-ci-sim.conf" >/dev/null
   as_root systemctl daemon-reload
@@ -256,8 +256,8 @@ start_unit() {
 # 版本化 bundle：真出包（仓内 profile 原样 linux，不做任何改写）+ A10 契约复核。
 # 部署面差异全在 /etc 与 unit drop-in，换树载荷必须是发布面那一份。
 make_bundle() {
-  bash tools/deploy/pack-bundle.sh "$TRIPLE" "$WORK/bundle.tar.gz"
-  bash tools/ci/platform/bundle-contract.sh "$WORK/bundle.tar.gz" "$TRIPLE" "$ARCH"
+  bash rock3-tools/deploy/pack-bundle.sh "$TRIPLE" "$WORK/bundle.tar.gz"
+  bash rock3-tools/ci/platform/bundle-contract.sh "$WORK/bundle.tar.gz" "$TRIPLE" "$ARCH"
   echo "     $WORK/bundle.tar.gz（真包：仓内 profile/契约/模块逐字节原样）"
 }
 
@@ -267,7 +267,7 @@ install_bundle() {
   local out commit t0 phases
   commit=$(git rev-parse --short=12 HEAD)
   t0=$(now_ms)
-  if ! out=$(as_root bash tools/deploy/install-bundle.sh "$WORK/bundle.tar.gz" 2>&1); then
+  if ! out=$(as_root bash rock3-tools/deploy/install-bundle.sh "$WORK/bundle.tar.gz" 2>&1); then
     printf '%s\n' "$out" >&2
     die "install-bundle 正例失败（失败现场见上）"
   fi
@@ -285,12 +285,12 @@ install_bundle() {
 
 # 装机面漂移门的单次调用（正例与负例共用同一条命令，避免两处各写一套参数）。
 drift_probe() {
-  bash tools/deploy/verify-board-config.sh --repo "$PWD" --local "$ROOT" \
+  bash rock3-tools/deploy/verify-board-config.sh --repo "$PWD" --local "$ROOT" \
     --unit-dir /usr/lib/systemd/system --profile distro
 }
 
 # 装机面漂移门正例：真包换树后，仓与装机应逐字节相等。判据体复用
-# tools/deploy/verify-board-config.sh（此前只有 20 条自检与真板远端，没有一次
+# rock3-tools/deploy/verify-board-config.sh（此前只有 20 条自检与真板远端，没有一次
 # "刚装完的机器"本地正例）；这里只决定跑法与断言，不复制比对逻辑。
 verify_install() {
   local out
@@ -306,7 +306,7 @@ verify_install() {
 # 必须重回一致。正例只证明"没漂时不误报"，负例才证明"漂了看得见"——两者合起来
 # 才是这台门在真装机面上的完整回执。
 drift_negative() {
-  local target="$ROOT/modules/rr3-sense/config.toml" backup="$WORK/config.toml.bak"
+  local target="$ROOT/rock3-modules/rr3-sense/config.toml" backup="$WORK/config.toml.bak"
   local out rc=0
   cp "$target" "$backup"
   printf '\n# ci drift probe\n' | as_root tee -a "$target" >/dev/null
@@ -314,7 +314,7 @@ drift_negative() {
   as_root install -m644 "$backup" "$target"
   [ "$rc" -eq 1 ] \
     || die "改一件 config 后漂移门未判红（rc=${rc}）：$(tail -2 <<<"$out" | tr '\n' ' ')"
-  grep -q '^DRIFT modules/rr3-sense/config.toml' <<<"$out" \
+  grep -q '^DRIFT rock3-modules/rr3-sense/config.toml' <<<"$out" \
     || die "漂移门未点名被改的 config（DRIFT 行缺席）"
   drift_probe >/dev/null || die "还原 config 后漂移门仍判红"
   echo "::notice title=install-smoke-drift-neg::改一件 config 后漂移门判 DRIFT 并点名，还原后重回一致"
@@ -331,7 +331,7 @@ rollback_case() {
   printf 'not-an-elf\n' >"$tmp/$top/bin/rrd"
   tar -C "$tmp" -czf "$bad" "$top"
   t0=$(now_ms)
-  out=$(as_root bash tools/deploy/install-bundle.sh "$bad" 2>&1) || rc=$?
+  out=$(as_root bash rock3-tools/deploy/install-bundle.sh "$bad" 2>&1) || rc=$?
   if [ "$rc" -eq 0 ]; then
     printf '%s\n' "$out" >&2
     die "坏 rrd 的包竟然安装成功（回滚路径未触发）"
@@ -370,7 +370,7 @@ expect_pre_reject() {
   rm -f "$tmp/$top/$rm_rel"
   tar -C "$tmp" -czf "$bad" "$top"
   before=$(sed -n 's/^commit=//p' "$ROOT/BUNDLE_VERSION")
-  out=$(as_root bash tools/deploy/install-bundle.sh "$bad" 2>&1) || rc=$?
+  out=$(as_root bash rock3-tools/deploy/install-bundle.sh "$bad" 2>&1) || rc=$?
   if [ "$rc" -eq 0 ]; then
     printf '%s\n' "$out" >&2
     die "缺 ${rm_rel} 的包竟然被接受（预检未生效，${label}）"
@@ -384,9 +384,9 @@ expect_pre_reject() {
 }
 
 malformed_case() {
-  expect_pre_reject "mod-bin" "modules/rr3-sense/rr3-sense" \
-    "包内缺 modules/rr3-sense/rr3-sense"
-  expect_pre_reject "contract" "contracts/capability/slots.toml" "包内缺 contracts/capability/slots.toml"
+  expect_pre_reject "mod-bin" "rock3-modules/rr3-sense/rr3-sense" \
+    "包内缺 rock3-modules/rr3-sense/rr3-sense"
+  expect_pre_reject "contract" "rock3-contracts/capability/slots.toml" "包内缺 rock3-contracts/capability/slots.toml"
 }
 
 main() {

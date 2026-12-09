@@ -4,14 +4,14 @@
 # 通配依赖。判据唯一真源是 `.cargo/deny.toml`；本脚本只做两件事——枚举工程根、
 # 逐项调用 cargo-deny 并汇总，不发散任何策略。
 #
-# 工程根 = `base/runtime`（工作区）+ `modules/`、`tools/`、`base/ota/` 下各自
+# 工程根 = `rock3-base/runtime`（工作区）+ `rock3-modules/`、`rock3-tools/`、`rock3-base/ota/` 下各自
 # 带 Cargo.lock 的独立工程。工作区成员不重复执法（同一棵锁树只审一次）。
 #
 # 工具链：cargo-deny 由 CI 的 install-action 预编译安装（不占 runner 编译时间）；
 # 本机未装时默认 SKIP 并明说——本机只写代码，不承担验证；CI 用 `--strict`
 # 把"工具缺位"判红，禁止用 SKIP 冒充通过。
 #
-# 用法：bash tools/ci/platform/supply-audit.sh [--strict]
+# 用法：bash rock3-tools/ci/platform/supply-audit.sh [--strict]
 set -uo pipefail
 
 strict=0
@@ -62,8 +62,8 @@ while IFS= read -r m; do
     fail=1
   fi
   rm -f "$log"
-done < <(find base modules tools -name Cargo.toml \
-           -not -path "*/target/*" -not -path "base/runtime/*/Cargo.toml" | sort)
+done < <(find rock3-base rock3-modules rock3-tools -name Cargo.toml \
+           -not -path "*/target/*" -not -path "rock3-base/runtime/*/Cargo.toml" | sort)
 
 if [ "$fail" -ne 0 ]; then
   echo "供应链审计存在失败项（策略见 .cargo/deny.toml：许可证入册改 allow，公告无例外）"

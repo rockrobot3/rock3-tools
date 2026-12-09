@@ -7,11 +7,11 @@
 # 不拿"没查到"当"很健康"。
 #
 # 用法:
-#   python3 tools/ci/audit/ci_steady.py                 # 本地 HEAD
-#   python3 tools/ci/audit/ci_steady.py --head 835ab2f
-#   python3 tools/ci/audit/ci_steady.py --repo owner/name
-#   python3 tools/ci/audit/ci_steady.py --head <sha> --assert   # 叠加实时性判据
-#   python3 tools/ci/audit/ci_steady.py --summary <file|->      # 判本地摘要（job 内硬门）
+#   python3 rock3-tools/ci/audit/ci_steady.py                 # 本地 HEAD
+#   python3 rock3-tools/ci/audit/ci_steady.py --head 835ab2f
+#   python3 rock3-tools/ci/audit/ci_steady.py --repo owner/name
+#   python3 rock3-tools/ci/audit/ci_steady.py --head <sha> --assert   # 叠加实时性判据
+#   python3 rock3-tools/ci/audit/ci_steady.py --summary <file|->      # 判本地摘要（job 内硬门）
 #
 # 退出码: 0 = 打印到摘要（--assert/--summary 时且判据全过）; 1 = 有 check-run 但无摘要注解;
 #         2 = API 不可读/无 check-run/摘要文件不可读; 3 = --assert/--summary 判据越界

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # 版本化部署包的原子安装 / 失败回滚（A10.2）。
 #
-# 用法：sudo bash tools/deploy/install-bundle.sh <bundle.tar.gz> [安装根]
+# 用法：sudo bash rock3-tools/deploy/install-bundle.sh <bundle.tar.gz> [安装根]
 #   安装根缺省 /usr/lib/rockrobot3，二进制位缺省 /usr/bin（RR3_INSTALL_BIN 覆盖）。
 #
 # 为什么不是"解包覆盖"：2026-11-08 真板实录是 HEAD rrd + 旧 profile/旧模块的
@@ -65,12 +65,12 @@ grep -qx "$top/bin/rrd" <<<"$list" || die "部署包缺 bin/rrd"
 # 包内模块结构预检（批309）：缺 bin/manifest 的包在停 rrd **之前**拒掉——坏包不该
 # 换来整机停机与一次回滚，也不该"换上去才发现少件"。
 bmods=$(printf '%s\n' "$list" | sed -n "s#^$top/modules/\(rr3-[A-Za-z0-9_-]*\)/.*#\1#p" | sort -u)
-[ -n "$bmods" ] || die "包内没有任何模块（modules/* 为空，拒绝换树）"
+[ -n "$bmods" ] || die "包内没有任何模块（rock3-modules/* 为空，拒绝换树）"
 for m in $bmods; do
   grep -qx "$top/modules/$m/module.toml" <<<"$list" \
-    || die "包内缺 modules/$m/module.toml（模块结构不完整，未停 rrd）"
+    || die "包内缺 rock3-modules/$m/module.toml（模块结构不完整，未停 rrd）"
   grep -qx "$top/modules/$m/$m" <<<"$list" \
-    || die "包内缺 modules/$m/$m（模块二进制缺失，未停 rrd）"
+    || die "包内缺 rock3-modules/$m/$m（模块二进制缺失，未停 rrd）"
 done
 
 [ "$ROOT" != "/" ] || die "安装根不得为 /"
@@ -97,7 +97,7 @@ else
   mkdir -p "$stage"
 fi
 tar -xzf "$BUNDLE" -C "$stage" --strip-components=1
-for f in bin/rrd bin/rr3-ctl bin/rr3-ota-ctl contracts/messaging/topics.toml; do
+for f in bin/rrd bin/rr3-ctl bin/rr3-ota-ctl rock3-contracts/messaging/topics.toml; do
   [ -f "$stage/$f" ] || die "解包后缺 ${f}（包内容与 A10 契约不符）"
 done
 
@@ -109,11 +109,11 @@ if [ -n "$profile" ] && [ -f "$profile" ]; then
 fi
 
 # 必需件预检（批311）：与解包后断言同源，但前移到停 rrd 之前——缺件不该换来停机。
-for f in bin/rrd bin/rr3-ctl bin/rr3-ota-ctl contracts/messaging/topics.toml contracts/capability/slots.toml; do
+for f in bin/rrd bin/rr3-ctl bin/rr3-ota-ctl rock3-contracts/messaging/topics.toml rock3-contracts/capability/slots.toml; do
   grep -qx "$top/$f" <<<"$list" || die "包内缺 ${f}（A10 必需件，未停 rrd）"
 done
 if [ -n "$profile" ]; then
-  # unit 的 --profile 是装机路径（$ROOT/profiles/<kind>/<name>.toml，ADR-0034），
+  # unit 的 --profile 是装机路径（$ROOT/rock3-profiles/<kind>/<name>.toml，ADR-0034），
   # 包内相对路径 = 去掉安装根前缀。
   prel=${profile#"$ROOT"/}
   grep -qx "$top/$prel" <<<"$list" \
@@ -165,7 +165,7 @@ done
 systemctl is-active --quiet rrd && die "rrd 40s 内未停稳，放弃安装（机树未改动）"
 STOP_MS=$(( $(now_ms) - T_STOP ))
 # mktemp 建的是 0700：换位后整棵装机树会继承该权限，非 root 工具连
-# profiles/contracts 都读不到。换位前显式归一为 0755（安装根是共享只读面）。
+# rock3-profiles/contracts 都读不到。换位前显式归一为 0755（安装根是共享只读面）。
 chmod 0755 "$stage"
 T_SWAP=$(now_ms)
 if [ -d "$ROOT" ]; then

@@ -143,16 +143,19 @@ pub(crate) struct Rr3AsmCtx<'a> {
 /// 产物存在性 fail-fast（点名 cargo build 指引，先例句式）。
 fn rr3_asm_bins(rrd: &Path, rrctl: &Path, entries: &[Rr3AssembleEntry]) -> Result<(), String> {
     let mut bins: Vec<(&Path, String)> = vec![
-        (rrd, "cargo build -p rrd（在 base/runtime/ 下）".into()),
+        (
+            rrd,
+            "cargo build -p rrd（在 rock3-base/runtime/ 下）".into(),
+        ),
         (
             rrctl,
-            "cargo build --manifest-path tools/cli/rr3-ctl/Cargo.toml".into(),
+            "cargo build --manifest-path rock3-tools/cli/rr3-ctl/Cargo.toml".into(),
         ),
     ];
     for (module, entry_abs) in entries {
         bins.push((
             entry_abs.as_path(),
-            format!("cargo build -p {module}（在 modules/{module}/ 下）"),
+            format!("cargo build -p {module}（在 rock3-modules/{module}/ 下）"),
         ));
     }
     let bin_refs: Vec<(&Path, &str)> = bins.iter().map(|(p, h)| (*p, h.as_str())).collect();
@@ -181,7 +184,7 @@ fn rr3_asm_rrd_cmd(ctx: &Rr3AsmCtx) -> Command {
     cmd.arg("--socket")
         .arg(ctx.socket)
         .arg("--contracts")
-        .arg(ctx.repo.join("contracts"))
+        .arg(ctx.repo.join("rock3-contracts"))
         .arg("--profile")
         .arg(ctx.profile_dst)
         // mock 注入走 rrd env，boot spawn 的子模块全部继承：

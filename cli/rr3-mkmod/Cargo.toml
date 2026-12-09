@@ -7,7 +7,7 @@ license = "Apache-2.0"
 publish = false
 description = "rr3-mkmod：新模块脚手架（生成即过契约校验）"
 
-# 独立工程：tools/ 不在 base/runtime 的 workspace 内，显式声明避免被将来
+# 独立工程：rock3-tools/ 不在 rock3-base/runtime 的 workspace 内，显式声明避免被将来
 # 可能出现的仓库根 workspace 吞并
 [workspace]
 
@@ -20,4 +20,4 @@ name = "rr3-mkmod"
 path = "src/main.rs"
 
 [dependencies]
-rr-registry = { path = "../../../base/runtime/services/rr-registry" }
+rr-registry = { path = "../../../rock3-base/runtime/services/rr-registry" }

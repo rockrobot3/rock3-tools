@@ -9,12 +9,12 @@
 # ci_selftest.sh 的 self_test：本文件只提供夹具与用例函数，不决定调用顺序
 # （st_buildroot_cases 依赖 st_gap_cases 造好的仓与头）。
 
-# 改动面判据（批536）：docs/** 与 *.md 全忽略 = 该 workflow 缺席合法；任一非文档
+# 改动面判据（批536）：rock3-docs/** 与 *.md 全忽略 = 该 workflow 缺席合法；任一非文档
 # 文件 = 它该跑。方向保守：多出来的忽略模式会让本判据要求"该跑"（不假绿）。
 st_cover_cases() { # <夹具目录>
   local d=$1
-  printf 'docs/a.md\nREADME.md\n' >"$d/files-docs.txt"
-  printf 'docs/a.md\nbase/runtime/services/rrd/src/cli.rs\n' >"$d/files-code.txt"
+  printf 'rock3-docs/a.md\nREADME.md\n' >"$d/files-docs.txt"
+  printf 'rock3-docs/a.md\nbase/runtime/services/rrd/src/cli.rs\n' >"$d/files-code.txt"
   if rr3_only_docs <"$d/files-docs.txt"; then
     printf 'PASS  self-test/纯文档改动缺席合法\n'
   else
@@ -38,7 +38,7 @@ st_gap_repo() { # <目录>
   git -C "$repo" config user.email gate@test
   git -C "$repo" config user.name gate
   # 显式钉默认口径（批565）：非 ASCII 路径会被 quotepath 转义成引号串，
-  # 覆盖判据必须能按 docs/* 识别中文文档——自检仓固定这个默认值才能钉住修复。
+  # 覆盖判据必须能按 rock3-docs/* 识别中文文档——自检仓固定这个默认值才能钉住修复。
   git -C "$repo" config core.quotepath true
   printf 'doc\n' >"$repo/a.md"
   git -C "$repo" add . && git -C "$repo" commit -qm one
@@ -102,7 +102,7 @@ st_buildroot_cases() { # 复用 st_gap_repo 的仓，再追加 c4（工作流）
 on:
   push:
     paths:
-      - "base/os/buildroot/**"
+      - "rock3-base/os/buildroot/**"
       - ".github/workflows/buildroot.yml"
 YML
   git -C "$repo" add . && git -C "$repo" commit -qm four

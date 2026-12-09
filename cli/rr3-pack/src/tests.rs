@@ -139,7 +139,7 @@ fn stage_stale_files() {
 #[test]
 fn stage_board_postinst() {
     let (payload, repo) = fixture();
-    let etc = repo.join("base/os/distro/boards/distro/etc");
+    let etc = repo.join("rock3-base/os/distro/boards/distro/etc");
     fs::create_dir_all(etc.join("systemd/system/rrd.service.d")).unwrap();
     fs::write(etc.join("asound.conf"), "pcm.x {}\n").unwrap();
     fs::write(
@@ -166,7 +166,7 @@ fn stage_board_postinst() {
 fn stage_whole_tree_g4() {
     let (payload, repo) = fixture();
     // rr3-act 给齐声明树：组合件编排 + 两原子件（含子文件，证递归纯副本）
-    let repo_act = repo.join("modules/rr3-act");
+    let repo_act = repo.join("rock3-modules/rr3-act");
     fs::write(
         repo_act.join("composite.toml"),
         "[assemble]\natoms = [\"led\", \"servo\"]\n",
@@ -239,19 +239,19 @@ fn miss_pieces_named() {
     assert!(e.contains("无模块"), "{e}");
     // repo 缺装配单
     let (payload, repo) = fixture();
-    fs::remove_file(repo.join("profiles/variants/distro.toml")).unwrap();
+    fs::remove_file(repo.join("rock3-profiles/variants/distro.toml")).unwrap();
     let (cfg, _) = cfg_of(&payload, &repo);
     let e = rr3_stage(&cfg).unwrap_err();
-    assert!(e.contains("profiles/variants/distro.toml"), "{e}");
+    assert!(e.contains("rock3-profiles/variants/distro.toml"), "{e}");
     // repo 缺机型接线档（boot 真值集第五册，Z-4：deb 缺它 rrd 装载即拒 boot）
     let (payload, repo) = fixture();
-    fs::remove_file(repo.join("hardware/machines/distro.toml")).unwrap();
+    fs::remove_file(repo.join("rock3-hardware/machines/distro.toml")).unwrap();
     let (cfg, _) = cfg_of(&payload, &repo);
     let e = rr3_stage(&cfg).unwrap_err();
-    assert!(e.contains("hardware/machines/distro.toml"), "{e}");
+    assert!(e.contains("rock3-hardware/machines/distro.toml"), "{e}");
     // 缺 config（模块开机即读，缺件必重启环）
     let (payload, repo) = fixture();
-    fs::remove_file(repo.join("modules/rr3-act/config.toml")).unwrap();
+    fs::remove_file(repo.join("rock3-modules/rr3-act/config.toml")).unwrap();
     let (cfg, _) = cfg_of(&payload, &repo);
     let e = rr3_stage(&cfg).unwrap_err();
     assert!(e.contains("config.toml"), "{e}");
@@ -316,7 +316,7 @@ fn parse_knows_stage() {
     assert!(cfg.stage_only);
     assert_eq!(cfg.arch, "arm64");
     assert_eq!(
-        cfg.profile, "profiles/variants/distro.toml",
+        cfg.profile, "rock3-profiles/variants/distro.toml",
         "缺省机型 = distro 装配单路径（既有调用方零改动）"
     );
     let cfg = rr3_pack_parse(&v(&[
@@ -327,10 +327,10 @@ fn parse_knows_stage() {
         "--out",
         "o.deb",
         "--profile",
-        "profiles/products/esp32s3-mini.toml",
+        "rock3-profiles/products/esp32s3-mini.toml",
     ]))
     .unwrap();
-    assert_eq!(cfg.profile, "profiles/products/esp32s3-mini.toml");
+    assert_eq!(cfg.profile, "rock3-profiles/products/esp32s3-mini.toml");
     assert!(
         rr3_pack_parse(&v(&[
             "--payload",
@@ -403,7 +403,7 @@ fn print_slots_from_profile() {
         "--repo".to_string(),
         repo.display().to_string(),
         "--profile".to_string(),
-        "profiles/variants/distro.toml".to_string(),
+        "rock3-profiles/variants/distro.toml".to_string(),
     ];
     let out = rr3_print_slots(&args).expect("装配单可读");
     assert_eq!(
@@ -423,12 +423,12 @@ fn print_slots_from_profile() {
 #[test]
 fn print_slots_miss_profile() {
     let (_payload, repo) = fixture();
-    fs::remove_file(repo.join("profiles/variants/distro.toml")).unwrap();
+    fs::remove_file(repo.join("rock3-profiles/variants/distro.toml")).unwrap();
     let args = vec![
         "--print-slots".to_string(),
         "--repo".to_string(),
         repo.display().to_string(),
     ];
     let e = rr3_print_slots(&args).unwrap_err();
-    assert!(e.contains("profiles/variants/distro.toml"), "{e}");
+    assert!(e.contains("rock3-profiles/variants/distro.toml"), "{e}");
 }

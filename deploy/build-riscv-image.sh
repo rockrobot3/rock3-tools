@@ -32,7 +32,7 @@ fi
 tag="${1:-rr3-riscv-image:local}"
 # 版本读法与发布面同源（见 stage-image.sh 同段注）
 # shellcheck source=../ci/lib/release-tag.sh
-. tools/ci/lib/release-tag.sh
+. rock3-tools/ci/lib/release-tag.sh
 ver="${RR3_VER:-$(rr3_version_value)}"
 target="riscv64gc-unknown-linux-gnu"
 # 目标平台显式选择：发布腿在 amd64 runner 上拉回 riscv64-only 索引，docker pull/run
@@ -53,16 +53,16 @@ for b in "$CARGO_TARGET_RISCV64GC_UNKNOWN_LINUX_GNU_LINKER" \
 done
 
 # 1) 产物：复用交叉门（同一构建集合与 ELF 断言；brain 的 ring 需要 CC/AR）。
-bash tools/ci/platform/cross-artifacts.sh "$target" RISC-V any with-brain
+bash rock3-tools/ci/platform/cross-artifacts.sh "$target" RISC-V any with-brain
 
 # 2) 打包器必须是宿主原生（stage-image 会执行它，riscv 二进制在 x86 跑不了）。
-cargo build -q --locked --release --manifest-path tools/cli/rr3-pack/Cargo.toml
+cargo build -q --locked --release --manifest-path rock3-tools/cli/rr3-pack/Cargo.toml
 pack="$CARGO_TARGET_DIR/release/rr3-pack"
 [ -x "$pack" ] || { echo "FAIL  宿主 rr3-pack 不在树: $pack" >&2; exit 1; }
 
 # 3) stage 树：CARGO_TARGET_DIR 指到 triple 目录，stage-image 的 rel 即交叉产物面。
 RR3_PACK_BIN="$pack" CARGO_TARGET_DIR="$CARGO_TARGET_DIR/$target" \
-  bash tools/deploy/stage-image.sh /tmp/rr3-image-riscv riscv64 "$ver"
+  bash rock3-tools/deploy/stage-image.sh /tmp/rr3-image-riscv riscv64 "$ver"
 
 # 4) 镜像：Containerfile 的 apt-get 层在 QEMU 下执行（binfmt 由 setup-qemu 注册）。
 labels=(
@@ -74,15 +74,15 @@ labels=(
 if [ "$push" -eq 1 ]; then
   docker buildx build --platform "$pl" "${labels[@]}" \
     --provenance=mode=max --sbom=true \
-    -f tools/deploy/Containerfile -t "$tag" --push /tmp/rr3-image-riscv
+    -f rock3-tools/deploy/Containerfile -t "$tag" --push /tmp/rr3-image-riscv
   # 冒烟打在发布物上：拉回同一 digest，判据与推送内容一致。
   docker pull --platform "$pl" "$tag" >/dev/null
 else
   docker build --platform "$pl" "${labels[@]}" \
-    -f tools/deploy/Containerfile -t "$tag" /tmp/rr3-image-riscv
+    -f rock3-tools/deploy/Containerfile -t "$tag" /tmp/rr3-image-riscv
 fi
 
 # 5) 两段冒烟与发布面同一脚本（判据不抄第二份）；平台显式传，避免宿主平台误选。
-DOCKER_DEFAULT_PLATFORM="$pl" bash tools/deploy/image-smoke.sh file "$tag"
-DOCKER_DEFAULT_PLATFORM="$pl" bash tools/deploy/image-smoke.sh run "$tag"
+DOCKER_DEFAULT_PLATFORM="$pl" bash rock3-tools/deploy/image-smoke.sh file "$tag"
+DOCKER_DEFAULT_PLATFORM="$pl" bash rock3-tools/deploy/image-smoke.sh run "$tag"
 echo "PASS  riscv64 运行镜像构建门（${tag}，version=${ver}，三件产物+brain 来自交叉构建）"

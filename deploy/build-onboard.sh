@@ -6,7 +6,7 @@
 # 插件），交叉路径不存在——真麦采集 / 真播放的音频件（rr3-sense / rr3-interact 带
 # `alsa` feature）只能在**板上原生构建**。本脚本把"源码上板 → 板上取依赖 → 板上构建 →
 # 产物归位 staging"四步收敛成一条链，供 pack-arm64.sh 出的 staging 树合流后板上
-# `dpkg-deb --build`（装机步骤见 base/os/distro/boards/raspberry-pi-64.md）。
+# `dpkg-deb --build`（装机步骤见 rock3-base/os/distro/boards/raspberry-pi-64.md）。
 #
 # 分工：宿主 musl 静态件（rrd / rr3-ctl / 五模块宿主构建件）仍走 pack-arm64.sh；
 # 本脚本**只覆盖**音频两件（sense / interact）的 bin——先跑 pack-arm64.sh 备好 payload，
@@ -55,7 +55,7 @@ if ! rrun 'pkg-config --exists alsa && pkg-config --modversion alsa'; then
   exit 1
 fi
 
-echo "== ② 源码同步（rsync 排除 target/、.git/ 与四个 ESP32 宿主工具目录——板上构建闭包只含 base/+modules/，0.0.6 批F5 收口批收窄）=="
+echo "== ② 源码同步（rsync 排除 target/、.git/ 与四个 ESP32 宿主工具目录——板上构建闭包只含 rock3-base/+rock3-modules/，0.0.6 批F5 收口批收窄）=="
 # **2026-10-31 事故与修法（本脚本最贵的一课）**：`rsync -a` 保留 mtime，而 target/
 # 被 --exclude 排除、板上旧产物**永不清理**；当仓库文件的 mtime 比板上旧产物旧
 # （git 检出/同步时间早于某次板上构建）时，cargo 的 mtime 指纹判定"源码未变"
@@ -67,14 +67,14 @@ echo "== ② 源码同步（rsync 排除 target/、.git/ 与四个 ESP32 宿主�
 # 与之配套的判据：本脚本永不信任 target/ 的存在，只信任 mtime 与源码的新旧关系。
 rsync -a --checksum --delete \
   --exclude 'target/' --exclude '.git/' \
-  --exclude 'tools/firmware/esp32-periph-base/' --exclude 'tools/firmware/espidf-sentinel/' \
-  --exclude 'tools/firmware/espidf-std-hello/' --exclude 'tools/firmware/esp32-uart-echo/' \
+  --exclude 'rock3-tools/firmware/esp32-periph-base/' --exclude 'rock3-tools/firmware/espidf-sentinel/' \
+  --exclude 'rock3-tools/firmware/espidf-std-hello/' --exclude 'rock3-tools/firmware/esp32-uart-echo/' \
   ./ "$HOST:$RMT_SRC/"
 echo "-- 刷新源码 mtime（防 cargo 复用陈旧产物）"
 rrun "find $RMT_SRC/base $RMT_SRC/modules -name '*.rs' -o -name 'Cargo.toml' -o -name 'Cargo.lock' | xargs -r touch"
 
 echo "== ③ 依赖通道（板上有外网则直连 crates.io；无外网则预置 vendor）=="
-# 仓库根无 Cargo.toml（分立 workspace 布局：base/runtime、modules/*、tools/* 各自独立，
+# 仓库根无 Cargo.toml（分立 workspace 布局：rock3-base/runtime、rock3-modules/*、rock3-tools/* 各自独立，
 # 首跑真板踩实）——对本脚本 ④ 实际构建的三个 manifest 各自 fetch
 for m in brain sense interact; do
   if ! rrun "cd $RMT_SRC/modules/rr3-$m && cargo fetch --locked"; then
@@ -90,10 +90,10 @@ echo "== ④ 板上原生构建（sense/interact 带 alsa feature；brain 带 TL
 # 取回的是 10-31 的 interact，缺 periph_uart 键，真机拒启）。这里显式指定
 # 板侧 target 根，让产物路径可预期且不落源码区。
 RMT_TARGET="$RMT_SRC/target"
-rrun "cd $RMT_SRC && CARGO_TARGET_DIR=$RMT_TARGET cargo build --locked --release --manifest-path modules/rr3-brain/Cargo.toml"
+rrun "cd $RMT_SRC && CARGO_TARGET_DIR=$RMT_TARGET cargo build --locked --release --manifest-path rock3-modules/rr3-brain/Cargo.toml"
 for m in sense interact; do
   echo "-- rr3-$m"
-  rrun "cd $RMT_SRC && CARGO_TARGET_DIR=$RMT_TARGET cargo build --locked --release --features alsa --manifest-path modules/rr3-$m/Cargo.toml"
+  rrun "cd $RMT_SRC && CARGO_TARGET_DIR=$RMT_TARGET cargo build --locked --release --features alsa --manifest-path rock3-modules/rr3-$m/Cargo.toml"
 done
 
 echo "== ⑤ 产物归位 staging（payload/rr3-modules/<name>/bin）=="
@@ -133,9 +133,9 @@ set +e
 # 给了结 profile 就只比该档（避免全档模式在单档板上刷出成片 MISS 噪音）；
 # 未给仍跑全档——多档镜像自测口径。
 if [ -n "${PROFILE}" ]; then
-  bash tools/deploy/verify-board-config.sh --repo . --remote "$HOST" --profile "${PROFILE}"
+  bash rock3-tools/deploy/verify-board-config.sh --repo . --remote "$HOST" --profile "${PROFILE}"
 else
-  bash tools/deploy/verify-board-config.sh --repo . --remote "$HOST"
+  bash rock3-tools/deploy/verify-board-config.sh --repo . --remote "$HOST"
 fi
 set -e
 

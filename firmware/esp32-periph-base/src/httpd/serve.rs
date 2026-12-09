@@ -225,7 +225,7 @@ pub(crate) unsafe fn handle_play(req: *mut httpd_req_t, _bus: &Arc<Mutex<Bus>>) 
 #[cfg(feature = "tts")]
 const RR3_CLOUD_BODY_MAX: usize = 1024;
 
-/// POST /api/board/cloud——云 TTS 配置写口（base/model/voice + 可选 key → NVS）。
+/// POST /api/board/cloud——云 TTS 配置写口（rock3-base/model/voice + 可选 key → NVS）。
 /// key 只进 NVS，应答与日志均不回显值。
 ///
 /// # Safety: req 为 esp_http_server 传入的非空有效指针，仅本次回调内使用。

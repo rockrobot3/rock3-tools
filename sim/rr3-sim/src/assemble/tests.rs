@@ -98,7 +98,7 @@ fn sim_hal_overrides() {
 /// 夹具模块：rr3-pa（rust）manifest + config + atoms 申报面。
 fn stage_module(repo: &Path) {
     let (m, lang, entry) = ("rr3-pa", "rust", "rr3-pa");
-    let dir = repo.join("modules").join(m);
+    let dir = repo.join("rock3-modules").join(m);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
         dir.join("module.toml"),
@@ -118,9 +118,9 @@ fn stage_module(repo: &Path) {
 
 /// 夹具装配单：schema_version=5 形状，host 档合法不适用显式写，只走形状解析。
 fn stage_profile(repo: &Path) {
-    std::fs::create_dir_all(repo.join("profiles/reference")).unwrap();
+    std::fs::create_dir_all(repo.join("rock3-profiles/reference")).unwrap();
     std::fs::write(
-        repo.join("profiles/reference/default.toml"),
+        repo.join("rock3-profiles/reference/default.toml"),
         // schema_version=5 形状（批N5 [runtime] 进场，F-30 环容量落数据）：host 档
         // 合法不适用显式写；本夹具不声明 [pins]，"a.b" 是夹具自造格位，本函数
         // 只走形状解析（rr3_profile_parse），不查册。
@@ -142,9 +142,9 @@ fn stage_profile(repo: &Path) {
 
 /// 夹具接线档：vcc/gnd-only 单线组，对夹具不声明 [pins] 免疫。
 fn stage_wiring(repo: &Path) {
-    std::fs::create_dir_all(repo.join("hardware/machines")).unwrap();
+    std::fs::create_dir_all(repo.join("rock3-hardware/machines")).unwrap();
     std::fs::write(
-        repo.join("hardware/machines/default.toml"),
+        repo.join("rock3-hardware/machines/default.toml"),
         "[[wire]]\nconnector = \"J-T\"\nhdr_pin = [1, 2]\nsignal = [\"vcc\", \"gnd\"]\n\
              net = \"rail5v\"\nfeeds = []\nmate = \"none\"\nkeyed = false\nrated_a = 1.0\n\
              gnd_common = \"star-1\"\n",
@@ -152,7 +152,7 @@ fn stage_wiring(repo: &Path) {
     .unwrap();
 }
 
-/// 临时“仓”：profiles/reference/default.toml + modules/rr3-pa（rust）+ 接线档。
+/// 临时“仓”：rock3-profiles/reference/default.toml + rock3-modules/rr3-pa（rust）+ 接线档。
 fn stage_fixture_repo() -> std::path::PathBuf {
     let repo = std::env::temp_dir().join(format!("rr3-assemble-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&repo);
@@ -172,12 +172,12 @@ fn layout_asserts(
     // 装配单原文零改
     assert_eq!(
         std::fs::read_to_string(profile_dst).unwrap(),
-        std::fs::read_to_string(repo.join("profiles/reference/default.toml")).unwrap()
+        std::fs::read_to_string(repo.join("rock3-profiles/reference/default.toml")).unwrap()
     );
     // 接线档同批原文零改
     assert_eq!(
         std::fs::read_to_string(work.join("hardware/machines/default.toml")).unwrap(),
-        std::fs::read_to_string(repo.join("hardware/machines/default.toml")).unwrap()
+        std::fs::read_to_string(repo.join("rock3-hardware/machines/default.toml")).unwrap()
     );
     // 模块就位：entry 指与 rr3-sim 同 target-dir 的产物
     assert_eq!(entries.len(), 1);
@@ -203,9 +203,12 @@ fn layout_asserts(
 fn layout_shape_repo() {
     let repo = stage_fixture_repo();
     let work = std::env::temp_dir().join(format!("rr3-assemble-w-{}", std::process::id()));
-    let (profile_dst, entries) =
-        rr3_assemble_layout(&repo, &work, &repo.join("profiles/reference/default.toml"))
-            .expect("布局装配");
+    let (profile_dst, entries) = rr3_assemble_layout(
+        &repo,
+        &work,
+        &repo.join("rock3-profiles/reference/default.toml"),
+    )
+    .expect("布局装配");
     layout_asserts(&repo, &work, &profile_dst, &entries);
     std::fs::remove_dir_all(&repo).ok();
     std::fs::remove_dir_all(&work).ok();
@@ -218,15 +221,15 @@ fn layout_shape_repo() {
 fn repo_def_slots_ready() {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let profile_text =
-        std::fs::read_to_string(repo.join("profiles/reference/default.toml")).unwrap();
+        std::fs::read_to_string(repo.join("rock3-profiles/reference/default.toml")).unwrap();
     let profile = rr3_profile_parse(&profile_text).expect("default 装配单可解析");
     assert_eq!(profile.enabled_slots.len(), 6, "default 机六模块满配");
     assert!(
-        repo.join("hardware/machines/default.toml").is_file(),
-        "default 机缺仓源接线档（校验⑦ 要求 hardware/machines/<machine>.toml 必在）"
+        repo.join("rock3-hardware/machines/default.toml").is_file(),
+        "default 机缺仓源接线档（校验⑦ 要求 rock3-hardware/machines/<machine>.toml 必在）"
     );
     for module in profile.enabled_slots.keys() {
-        let dir = repo.join("modules").join(module);
+        let dir = repo.join("rock3-modules").join(module);
         let text = std::fs::read_to_string(dir.join("module.toml"))
             .unwrap_or_else(|e| panic!("读 {module} manifest: {e}"));
         let facts =

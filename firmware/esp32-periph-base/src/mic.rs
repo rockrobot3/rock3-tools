@@ -60,7 +60,7 @@ const MIC_DUMP_READS: u32 = 200;
 /// 采样变换算术（逐通道减**本分片** DC → 24bit 截 16bit → 增益钳位 → s16le 双
 /// 通道交错）在 capture 机制件 [`chunk_to_pcm`]（批N23 件三收编，策略量按参）；
 /// 本函数只做组帧面——PCM → b64 → JSON 体（seq/format/rate/channels/ms/
-/// pcm_b64，形状对齐 modules/rr3-sense `rr3_pcm_event_body`；topic 键并入体
+/// pcm_b64，形状对齐 rock3-modules/rr3-sense `rr3_pcm_event_body`；topic 键并入体
 /// ——rr3_publish 的 `body["topic"]` 同形）→ Event payload → 帧头（SEND /
 /// trace_id=0 direct / src=板上 task 2 / dst=宿主 1）→ 整帧字节。
 /// 帧构造失败回 None（调用方跳过不 panic 不冒领）。

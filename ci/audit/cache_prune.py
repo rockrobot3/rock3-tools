@@ -19,7 +19,7 @@ import sys
 import urllib.error
 import urllib.request
 
-LIST = "tools/ci/baseline/cache-prune.txt"
+LIST = "rock3-tools/ci/baseline/cache-prune.txt"
 API = "https://api.github.com/repos/{repo}/actions/caches"
 
 

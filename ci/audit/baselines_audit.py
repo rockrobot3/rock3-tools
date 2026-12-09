@@ -33,14 +33,14 @@ from pathlib import Path
 
 # 已登记基线文件：新增基线必须同批加入本表；未登记文件由审计判红。
 BASELINES = (
-    "tools/ci/baseline/gate-a-baseline.txt",
-    "tools/ci/baseline/gate-d-baseline.txt",
-    "tools/ci/baseline/gate-lines-baseline.txt",
-    "tools/ci/baseline/gate-size-baseline.txt",
-    "tools/ci/baseline/gate-w-baseline.txt",
-    "tools/ci/baseline/gate-win-baseline.txt",
-    "tools/ci/baseline/metrics-baseline.json",
-    "tools/ci/baseline/unsafe-baseline.txt",
+    "rock3-tools/ci/baseline/gate-a-baseline.txt",
+    "rock3-tools/ci/baseline/gate-d-baseline.txt",
+    "rock3-tools/ci/baseline/gate-lines-baseline.txt",
+    "rock3-tools/ci/baseline/gate-size-baseline.txt",
+    "rock3-tools/ci/baseline/gate-w-baseline.txt",
+    "rock3-tools/ci/baseline/gate-win-baseline.txt",
+    "rock3-tools/ci/baseline/metrics-baseline.json",
+    "rock3-tools/ci/baseline/unsafe-baseline.txt",
 )
 KEY_LINE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(\d+)$")
 BARE_INT = re.compile(r"^\d+$")
@@ -142,7 +142,7 @@ def _unlisted(root, files):
     """基线目录里未登记的文件——fail-closed：新增基线必须同批进审计表。"""
     known = set(files)
     fails = []
-    for p in sorted((root / "tools" / "ci" / "baseline").glob("*-baseline.*")):
+    for p in sorted((root / "rock3-tools" / "ci" / "baseline").glob("*-baseline.*")):
         rel = p.relative_to(root).as_posix()
         if rel not in known:
             fails.append(f"未登记基线文件 {rel}（新增基线须加入审计表）")
@@ -223,14 +223,14 @@ def self_test():
 
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
-        txt = root / "tools/ci/baseline/gate-x-baseline.txt"
-        js = root / "tools/ci/baseline/metrics-baseline.json"
+        txt = root / "rock3-tools/ci/baseline/gate-x-baseline.txt"
+        js = root / "rock3-tools/ci/baseline/metrics-baseline.json"
         _write(txt, "# 基线\n5\n")
         _write(js, '{"unwrap_max": 10}\n')
         subprocess.run(["git", "init", "-q"], cwd=td, check=True)
         subprocess.run(["git", "add", "-A"], cwd=td, check=True)
         _commit(td, "base")
-        files = ("tools/ci/baseline/gate-x-baseline.txt", "tools/ci/baseline/metrics-baseline.json")
+        files = ("rock3-tools/ci/baseline/gate-x-baseline.txt", "rock3-tools/ci/baseline/metrics-baseline.json")
 
         def run_case(name, text_txt, text_json, expect_fail):
             _write(txt, text_txt)
@@ -246,20 +246,20 @@ def self_test():
             run_case("新增 JSON 键只告警", "5\n", '{"unwrap_max": 10, "new_max": 1}\n', False),
             run_case("删键只告警", "5\n", "{}\n", False),
         ]
-        _write(root / "tools/ci/baseline/extra-baseline.txt", "1\n")
+        _write(root / "rock3-tools/ci/baseline/extra-baseline.txt", "1\n")
         fails, _, _ = audit(td, "HEAD", files, strict_unlisted=True)
         cases.append(("未登记基线文件即红", any("未登记" in f for f in fails), fails))
 
         # 缺席与"基准无该文件"都是告警面（批749 从 audit 拆出后补钉）：前者靠门禁
         # 本体 fail-closed，后者是新基线首次提交的正常窗口——两条都不许误判红。
         _, warns, _ = audit(
-            td, "HEAD", files + ("tools/ci/baseline/missing-baseline.txt",),
+            td, "HEAD", files + ("rock3-tools/ci/baseline/missing-baseline.txt",),
             strict_unlisted=False,
         )
         cases.append(("缺基线文件只告警", any("不存在" in w for w in warns), warns))
-        _write(root / "tools/ci/baseline/new-baseline.txt", "1\n")
+        _write(root / "rock3-tools/ci/baseline/new-baseline.txt", "1\n")
         fails, warns, _ = audit(
-            td, "HEAD", files + ("tools/ci/baseline/new-baseline.txt",),
+            td, "HEAD", files + ("rock3-tools/ci/baseline/new-baseline.txt",),
             strict_unlisted=False,
         )
         cases.append(

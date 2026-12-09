@@ -7,7 +7,7 @@ license = "Apache-2.0"
 publish = false
 description = "总线侧运维 CLI：查在册模块、看健康状态、取日志、触发 OTA（ota 随 M6）"
 
-# 独立工程：tools/ 不在 base/runtime workspace 内（与 rr3-mkmod 同构）
+# 独立工程：rock3-tools/ 不在 rock3-base/runtime workspace 内（与 rr3-mkmod 同构）
 [workspace]
 
 [[bin]]
@@ -15,9 +15,9 @@ name = "rr3-ctl"
 path = "src/main.rs"
 
 [dependencies]
-rr-bus = { path = "../../../base/runtime/kernel/rr-bus" }
-rr-bus-api = { path = "../../../base/runtime/protocols/rr-bus-api" }
-rr-ipc = { path = "../../../base/runtime/protocols/rr-ipc" }
+rr-bus = { path = "../../../rock3-base/runtime/kernel/rr-bus" }
+rr-bus-api = { path = "../../../rock3-base/runtime/protocols/rr-bus-api" }
+rr-ipc = { path = "../../../rock3-base/runtime/protocols/rr-ipc" }
 serde_json = "1"
 
 # 生产稳定性：release 档也开算术溢出检查——静默回绕是最难定位的缺陷；

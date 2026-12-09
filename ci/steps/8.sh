@@ -207,7 +207,7 @@ c10_selftest() {
 # 命中 L0=std::（含声明与全限定内联）或 L1=+serde_json 即红。
 closure_gate() {
   local atom_rs=0 f closure_hits
-  for f in modules/*/atoms/*/*.rs; do [ -f "$f" ] && atom_rs=$((atom_rs + 1)); done
+  for f in rock3-modules/*/atoms/*/*.rs; do [ -f "$f" ] && atom_rs=$((atom_rs + 1)); done
   if [ "$atom_rs" -eq 0 ]; then
     printf 'FAIL  ⑧-b atom 源文件枚举打空（门禁失效，不放行）\n'
     gate_fail=1
@@ -222,7 +222,7 @@ closure_gate() {
       }
       line ~ /^[[:space:]]*#\[cfg\(test\)\]/ { strip = 1; depth = 0; next }
       line ~ /std::|extern crate std|use serde_json|serde_json::/ { print FILENAME ":" FNR ":" $0 }
-    ' modules/*/atoms/*/*.rs >> "$closure_hits"
+    ' rock3-modules/*/atoms/*/*.rs >> "$closure_hits"
     if [ -s "$closure_hits" ]; then
       cat "$closure_hits"
       printf 'FAIL  ⑧-b 依赖闭包命中（L0=std::（含声明与全限定内联）；L1=+serde_json；非 test 面，见上行号）\n'
@@ -236,14 +236,14 @@ closure_gate() {
 
 # ⑧-c 注入面校验门（显式过滤器封改名/删除 fail-open；run_tests 内部已置全局 fail）。
 injection_gate() {
-  run_tests sh -c 'cd base/runtime && cargo test --locked -p rr-registry --test contract injection'
+  run_tests sh -c 'cd rock3-base/runtime && cargo test --locked -p rr-registry --test contract injection'
 }
 
 # ⑧ 步骤编排：自证 → 正仓对拍 → 依赖闭包 → 汇总 gate_fail → 注入面校验。
 rr3_step_8() {
   gate_fail=0
   c10_selftest
-  parity_gate contracts/capability/slots.toml modules || gate_fail=1
+  parity_gate rock3-contracts/capability/slots.toml rock3-modules || gate_fail=1
   closure_gate
   if [ "$gate_fail" -ne 0 ]; then
     fail=1

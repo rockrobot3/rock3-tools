@@ -60,7 +60,7 @@ def _cases(bad):
         ("门禁 job 缩水被抓", ("缺 job conventions",)),
         ("固件缺 S3 被抓", ("未构建 S3 目标",)),
         ("发布包腿未托管被抓", ("未推 rockrobot3-distro",)),
-        ("发布总账腿缺失被抓", ("未复用 tools/ci/lib/release-verify.sh",)),
+        ("发布总账腿缺失被抓", ("未复用 rock3-tools/ci/lib/release-verify.sh",)),
         ("匿名回读 workflow 缺失被抓", ("缺 workflow release-anon.yml",)),
         ("制品面缺齐套巡检被抓", ("未接 release-verify.sh",)),
         ("制品面缺名被抓", ("未推 rockrobot3-buildroot",)),
@@ -84,24 +84,24 @@ def _extra_cases(bads):
         ("anon", "匿名回读类别被削被抓", ("类别必须 image,firmware",)),
         ("anon", "匿名回读固定 tag 被抓", ("必须 --tag auto",)),
         ("sched", "匿名回读缺周程被抓", ("缺 schedule",)),
-        ("gate", "门禁主线入口被削被抓", ("缺判据入口 tools/ci/check.sh",)),
+        ("gate", "门禁主线入口被削被抓", ("缺判据入口 rock3-tools/ci/check.sh",)),
         ("cov", "覆盖率入口被削被抓",
          ("缺覆盖率入口 cargo llvm-cov --locked --workspace",)),
         ("image", "镜像面 paths 多于 scope 被抓", ("镜像面清单失配", "未覆盖")),
         ("refs", "镜像面 job 引用脚本未列 paths 被抓",
-         ("job 引用 tools/deploy/ota-bundle.sh",)),
+         ("job 引用 rock3-tools/deploy/ota-bundle.sh",)),
         # 镜像面准入 job 未钉反例（批490）：buildroot 夹具只有 release，scope 缺席——
         # scope 是"漏 marker 必红"的唯一执法点，删掉它必须被结构审计点名。
         ("image", "buildroot 缺 scope 被抓", ("缺 job scope",)),
         # 自检步骤被删反例（批491）：bad5 的 scripts 只跑四个主审计，缺 ci-status 等
         # 逐件自检——扩表后必须被点名（删一条 --self-test 步骤 = 判据件无人守）。
-        ("gate", "自检步骤被删被抓", ("缺判据入口 tools/ci/ci-status.sh",)),
+        ("gate", "自检步骤被删被抓", ("缺判据入口 rock3-tools/ci/ci-status.sh",)),
         # 镜像面 job 判据入口被换反例（批492）：bad8 的 buildroot 夹具只有 release 且
         # 内跑 ota-bundle，缺 release-tag / oras / release-verify 三个入口。
         ("refs", "镜像面 job 判据入口被削被抓", ("job release 缺判据入口",)),
         # 平台腿判据入口（批493）：只点名被换掉的那条，其余三腿入口正确不误报。
         ("plat", "平台腿判据入口被削被抓",
-         ("job autonomy-face 缺验证步骤 tools/ci/platform/autonomy-face.sh",)),
+         ("job autonomy-face 缺验证步骤 rock3-tools/ci/platform/autonomy-face.sh",)),
     ]
     cases = [
         (name, any(all(s in b for s in must) for b in bads[key]))
@@ -142,8 +142,8 @@ def _live_line_cases():
               any(f"缺验证步骤 {pin}" in b for b in errs))]
     trig = (
         "on:\n  push:\n"
-        "    # paths-ignore: [\"docs/**\", \"**.md\"]\n"
-        "  pull_request:\n    # paths-ignore: [\"docs/**\", \"**.md\"]\n"
+        "    # paths-ignore: [\"rock3-docs/**\", \"**.md\"]\n"
+        "  pull_request:\n    # paths-ignore: [\"rock3-docs/**\", \"**.md\"]\n"
     )
     perr = paths_ignore_problems(trig, pathlib.Path("hosts.yml"))
     cases.append(("注释掉的 paths-ignore 不算跳过面",
@@ -151,8 +151,8 @@ def _live_line_cases():
     blk = [
         "    runs-on: ubuntu-latest",
         "    steps:",
-        "      # - run: bash tools/deploy/pack-bundle.sh",
-        "      - run: bash tools/ci/platform/bundle-contract.sh",
+        "      # - run: bash rock3-tools/deploy/pack-bundle.sh",
+        "      - run: bash rock3-tools/ci/platform/bundle-contract.sh",
         "      - run: oras push ghcr.io/o/rockrobot3-distro:v${VER}",
         "      - run: echo rockrobot3-distro distro-sha256.txt",
         "    permissions:",

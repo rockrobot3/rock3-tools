@@ -9,38 +9,38 @@
 # 不互抄装配）；③rr3-pack --stage-only（staging deb 布局树，rr3-pack 本机跑）。
 #
 # 真装不在这里：staging 树 scp 到板 → 板上 dpkg-deb --build + dpkg -i（Raspberry Pi OS
-# 自带 dpkg-deb）→ 巡检——步骤见 base/os/distro/boards/raspberry-pi-64.md。
+# 自带 dpkg-deb）→ 巡检——步骤见 rock3-base/os/distro/boards/raspberry-pi-64.md。
 # 与 CI distro-smoke 的分工：那边容器内 x86 本机构建真装 deb（结构验证），
 # 本脚本宿主交叉出 arm64 staging（真板部署用）——两者共用 rr3-pack 与注入约定。
 # 机型选择：RR3_PROFILE=<name>（缺省 distro）；Pi 单板全链用 RR3_PROFILE=pi4b-solo。
 set -euo pipefail
 
 # 意外退出必须可归因（批307）：`set -e` 下的裸命令失败只剩退出码；载体脚本统一
-# 装 ERR trap 点名命令与行号（约定见 tools/deploy/README.md）。
+# 装 ERR trap 点名命令与行号（约定见 rock3-tools/deploy/README.md）。
 trap 'echo "FAIL  意外退出：${BASH_COMMAND}（行 ${LINENO}）" >&2' ERR
 
 cd "$(dirname "$0")/../.." # 仓根
 
-# 模块清单取仓内真值（modules/rr3-*/module.toml）；空清单即失败。
-. tools/ci/lib/runtime-members.sh
+# 模块清单取仓内真值（rock3-modules/rr3-*/module.toml）；空清单即失败。
+. rock3-tools/ci/lib/runtime-members.sh
 mods=$(rr3_modules .) || {
-  echo "FAIL  仓内没有任何 modules/rr3-*/module.toml（模块清单真值缺席）" >&2
+  echo "FAIL  仓内没有任何 rock3-modules/rr3-*/module.toml（模块清单真值缺席）" >&2
   exit 2
 }
 
 TARGET=aarch64-unknown-linux-musl
 PROFILE="${RR3_PROFILE:-distro}"
-# 档位名 → 仓根相对装配单路径（ADR-0034：profiles/<kind>/<name>.toml；兼容平铺）。
+# 档位名 → 仓根相对装配单路径（ADR-0034：rock3-profiles/<kind>/<name>.toml；兼容平铺）。
 # rr3-pack --profile 要这条相对路径，staging 也按它落位。
 PROFILE_REL=""
-for cand in "profiles/$PROFILE.toml" profiles/*/"$PROFILE.toml"; do
+for cand in "rock3-profiles/$PROFILE.toml" rock3-profiles/*/"$PROFILE.toml"; do
   if [ -f "$cand" ]; then
     PROFILE_REL="$cand"
     break
   fi
 done
 if [ -z "$PROFILE_REL" ]; then
-  echo "缺装配单 profiles/*/${PROFILE}.toml（RR3_PROFILE=${PROFILE}）" >&2
+  echo "缺装配单 rock3-profiles/*/${PROFILE}.toml（RR3_PROFILE=${PROFILE}）" >&2
   exit 2
 fi
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-/tmp/rr3-arm64-target}"
@@ -54,22 +54,22 @@ RR3_PACK="$CARGO_TARGET_DIR/release/rr3-pack" # 打包器本身按宿主架构�
 
 echo "== ① 交叉编译（$TARGET 静态，rust-lld）=="
 export RUSTFLAGS="-C linker=rust-lld"
-cargo build -q --locked --release --manifest-path base/runtime/Cargo.toml --target "$TARGET" -p rrd
-cargo build -q --locked --release --manifest-path tools/cli/rr3-ctl/Cargo.toml --target "$TARGET"
-cargo build -q --locked --release --manifest-path base/ota/rr3-ota-ctl/Cargo.toml --target "$TARGET"
+cargo build -q --locked --release --manifest-path rock3-base/runtime/Cargo.toml --target "$TARGET" -p rrd
+cargo build -q --locked --release --manifest-path rock3-tools/cli/rr3-ctl/Cargo.toml --target "$TARGET"
+cargo build -q --locked --release --manifest-path rock3-base/ota/rr3-ota-ctl/Cargo.toml --target "$TARGET"
 # 模块全集走 musl 静态；**brain 不在此列**——其云端客户端用 ureq+rustls(ring)，
 # ring 需要 C 工具链（aarch64-linux-musl-gcc），与 alsa 同属"宿主交叉结构性不覆盖"类，
 # 归板上原生构建（build-onboard.sh，同 alsa 先例）。2026-10-31 教训：本脚本曾在
 # brain 还是 python 树时写死 cp pkg（dc9d6f4 迁移后腐化 17 天无人发现——部署链
-# 无门禁，改 module 形态必须同批扫 tools/deploy/）。清单本身取仓内真值，新模块默认随包。
+# 无门禁，改 module 形态必须同批扫 rock3-tools/deploy/）。清单本身取仓内真值，新模块默认随包。
 for m in $mods; do
   if [ "$m" = brain ]; then
     continue
   fi
-  cargo build -q --locked --release --manifest-path "modules/rr3-$m/Cargo.toml" --target "$TARGET"
+  cargo build -q --locked --release --manifest-path "rock3-modules/rr3-$m/Cargo.toml" --target "$TARGET"
 done
 unset RUSTFLAGS
-cargo build -q --locked --release --manifest-path tools/cli/rr3-pack/Cargo.toml # 打包器按宿主跑
+cargo build -q --locked --release --manifest-path rock3-tools/cli/rr3-pack/Cargo.toml # 打包器按宿主跑
 
 echo "== ② 组装注入产物（两轨同源约定）=="
 rm -rf "$PAY"
@@ -81,12 +81,12 @@ for m in $mods; do
     # 原生构建 brain+sense+interact 三件回填 payload）。缺 RR3_ONBOARD_HOST 时在
     # ③ 点名退出，不允许静默出"缺 brain 的 deb"（boot 队列 cognition 四格会 degraded）。
     mkdir -p "$PAY/rr3-modules/rr3-brain"
-    cp modules/rr3-brain/module.toml "$PAY/rr3-modules/rr3-brain/manifest.toml"
+    cp rock3-modules/rr3-brain/module.toml "$PAY/rr3-modules/rr3-brain/manifest.toml"
     continue
   fi
   mkdir -p "$PAY/rr3-modules/rr3-$m"
   cp "$REL/rr3-$m" "$PAY/rr3-modules/rr3-$m/bin"
-  cp "modules/rr3-$m/module.toml" "$PAY/rr3-modules/rr3-$m/manifest.toml"
+  cp "rock3-modules/rr3-$m/module.toml" "$PAY/rr3-modules/rr3-$m/manifest.toml"
 done
 
 echo "== ③ 板上原生构建（brain TLS/ring + sense/interact alsa——宿主交叉不覆盖的三件）=="

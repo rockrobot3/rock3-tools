@@ -6,7 +6,7 @@
 # 依赖源与锁文件都不动。此前七个平台脚本各抄一份同样的三行，策略一变就要改七处。
 #
 # 用法（在 root 确定后、任何 cargo 调用前 source；显式传值优先，不覆盖调用方环境）：
-#   . "$root/tools/ci/lib/cargo-net.sh"
+#   . "$root/rock3-tools/ci/lib/cargo-net.sh"
 export CARGO_NET_RETRY="${CARGO_NET_RETRY:-10}"
 export CARGO_HTTP_TIMEOUT="${CARGO_HTTP_TIMEOUT:-120}"
 export CARGO_HTTP_LOW_SPEED_LIMIT="${CARGO_HTTP_LOW_SPEED_LIMIT:-1}"

@@ -14,9 +14,9 @@
   编译（非 unix 目标上字段不可达），不是死码，不进账。
 - `todo` 类按**独立词**匹配 `TODO` / `FIXME` / `XXX`：`mktemp … XXXXXX`、
   `@XXX_SIZE@`、`usbserial-XXXX` 里的 XXX 与相邻字词粘连，是占位符不是待办标记。
-- 扫面排除文档面（`docs/**`、`*.md`）与本工具/账本自身：它们按名字引用这些标记
+- 扫面排除文档面（`rock3-docs/**`、`*.md`）与本工具/账本自身：它们按名字引用这些标记
   （计划册里就写着本门的名字），扫面会把"提到"判成"欠账"。
-- 账在 `tools/ci/baseline/allow-ledger.txt`，行形
+- 账在 `rock3-tools/ci/baseline/allow-ledger.txt`，行形
   `<文件> <kind> <条数> | <理由> | <解除条件>`，kind ∈ `dead_code` /
   `unused_imports` / `todo`；理由与解除条件都不许空。
 - 判据是**逐文件逐 kind 条数相等**（只看总数会掩盖"这文件少一处、那文件多一处"
@@ -32,7 +32,7 @@ import sys
 
 from workspace_files import iter_files
 
-LEDGER = "tools/ci/baseline/allow-ledger.txt"
+LEDGER = "rock3-tools/ci/baseline/allow-ledger.txt"
 # 两类豁免：`#` 之后可有行内注释；带 cfg_attr 的行不算。内层属性
 # `#![allow(...)]`（整文件豁免，如测试支撑件）同属豁免，一并计数。
 PATTERNS = {
@@ -43,14 +43,14 @@ CFG = re.compile(r"cfg_attr\([^)]*allow\(")
 # 待办标记（批706）：独立词才算。词边界同时排除全部常见占位符写法。
 TODO_MARK = re.compile(r"\b(?:TODO|FIXME|XXX)\b")
 # 元数据面：本工具与账本按名字引用标记；文档面按同一理由整类排除。
-TODO_SKIP = ("docs/", "tools/ci/audit/allow_ledger.py", LEDGER)
+TODO_SKIP = ("rock3-docs/", "rock3-tools/ci/audit/allow_ledger.py", LEDGER)
 ROW = re.compile(
     r"^(\S+)\s+(dead_code|unused_imports|todo)\s+(\d+)\s*\|\s*(.+?)\s*\|\s*(.+?)\s*$"
 )
 
 
 def _files(root, spec=None):
-    # P4：跨挂载点枚举——base/tools 拆为独立叶后，伞仓索引不再列出它们的源码。
+    # P4：跨挂载点枚举——rock3-base/tools 拆为独立叶后，伞仓索引不再列出它们的源码。
     return iter_files(root, (spec,) if spec else ())
 
 
@@ -172,7 +172,7 @@ def _self_test():
     def case(name, rs, led, want):
         nonlocal ok
         with tempfile.TemporaryDirectory() as td:
-            os.makedirs(os.path.join(td, "tools/ci/baseline"), exist_ok=True)
+            os.makedirs(os.path.join(td, "rock3-tools/ci/baseline"), exist_ok=True)
             for rel, text in rs.items():
                 p = os.path.join(td, rel)
                 os.makedirs(os.path.dirname(p), exist_ok=True)
@@ -202,11 +202,11 @@ def _self_test():
          {"src/a.rs": "// FIXME: 接线\nfn x() {}\n"},
          "src/a.rs todo 1 | 待接线 | 后端就绪后移除\n", True)
     case("占位符不算待办",
-         {**src, "tools/a.sh": "d=$(mktemp -d /tmp/x.XXXXXX)\n"
+         {**src, "rock3-tools/a.sh": "d=$(mktemp -d /tmp/x.XXXXXX)\n"
                               "sed 's/@XXX_SIZE@/1/' \"$d\"\n"},
          led_ok, True)
     case("文档面不算待办",
-         {**src, "docs/x.md": "TODO 待办标记\n", "README.md": "TODO\n"},
+         {**src, "rock3-docs/x.md": "TODO 待办标记\n", "README.md": "TODO\n"},
          led_ok, True)
     return 0 if ok == 0 else 1
 

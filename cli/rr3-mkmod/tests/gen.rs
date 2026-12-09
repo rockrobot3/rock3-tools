@@ -17,10 +17,11 @@ fn tmp(tag: &str) -> PathBuf {
 
 /// 把真实契约目录软接进临时根，让生成物能做交叉校验（Windows 无软链接 → 复制）
 fn with_contract(root: &Path) {
-    let contracts = root.join("contracts/messaging");
+    let contracts = root.join("rock3-contracts/messaging");
     std::fs::create_dir_all(&contracts).unwrap();
     std::fs::copy(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../contracts/messaging/topics.toml"),
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../rock3-contracts/messaging/topics.toml"),
         contracts.join("topics.toml"),
     )
     .unwrap();

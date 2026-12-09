@@ -21,8 +21,8 @@ fn log_find_part_tail() {
 /// 钉住"演练用的名字/主题必须真实在契约里"——契约改名时这里红，不是演练跑到一半红
 #[test]
 fn brain_sim_contract() {
-    let contract =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../contracts/messaging/topics.toml");
+    let contract = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../rock3-contracts/messaging/topics.toml");
     let text = std::fs::read_to_string(&contract)
         .unwrap_or_else(|e| panic!("读 {}: {e}", contract.display()));
     for needle in [
@@ -78,7 +78,7 @@ fn config_shapes() {
 
 #[test]
 fn real_cfg_endpoint() {
-    // 真值镜像 modules/rr3-brain/config.toml：cloud.base_url 是主机根（ASR/TTS
+    // 真值镜像 rock3-modules/rr3-brain/config.toml：cloud.base_url 是主机根（ASR/TTS
     // 自拼 /v1/audio/*）；模型行 base_url 是完整 API 根（LLM 只拼 /chat/completions）
     let cfg = rr3_brain_cfg_text(true, "https://api.siliconflow.cn");
     assert!(
@@ -95,7 +95,7 @@ fn real_cfg_endpoint() {
         glm.contains("base_url = \"https://open.bigmodel.cn/api/paas/v4\""),
         "{glm}"
     );
-    // 生产模型名与 modules/rr3-brain/config.toml 同值（此处按值镜像，改名两侧同红）
+    // 生产模型名与 rock3-modules/rr3-brain/config.toml 同值（此处按值镜像，改名两侧同红）
     assert!(cfg.contains("asr_model = \"iic/SenseVoiceSmall\""), "{cfg}");
     assert!(
         cfg.contains("llm_model = \"deepseek-ai/DeepSeek-V3\""),

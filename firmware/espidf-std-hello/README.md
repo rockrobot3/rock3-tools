@@ -10,7 +10,7 @@
 | esp-idf-sys | =0.35.0 | crates.io（2024-06 发布，与 IDF v5.2.2 同代；0.36+ 弃 5.1/5.2.x） |
 | embuild | =0.32.0 | crates.io（根 crate build-dep，对齐 esp-idf-sys 0.35.0 自身依赖线） |
 | Rust 工具链 | esp-1.90.0.0（rustup alias `esp`） | `~/.rustup/toolchains/esp`，需 `rust-src` 组件（build-std 依赖） |
-| xtensa esp-gcc | esp-13.2.0_20230928 | 由 embuild/idf_tools.py 自动装 `tools/firmware/espidf-std-hello/.embuild/espressif/tools/xtensa-esp-elf/` |
+| xtensa esp-gcc | esp-13.2.0_20230928 | 由 embuild/idf_tools.py 自动装 `rock3-tools/firmware/espidf-std-hello/.embuild/espressif/tools/xtensa-esp-elf/` |
 | ldproxy | 0.3.5 | `cargo install ldproxy` |
 | esp-clang | esp-19.1.2_20250312（LLVM 19.1.2，乐鑫 LLVM fork） | `~/.espressif/tools/esp-clang/esp-19.1.2_20250312-x86_64-apple-darwin/esp-clang/` |
 | cmake / ninja | 3.24.0 / 1.11.1 | embuild 自动装 `.embuild/espressif/tools/` |
@@ -21,7 +21,7 @@
 ```sh
 export PATH="$HOME/.cargo/bin:$PATH"
 export IDF_PATH="$HOME/.espressif/frameworks/esp-idf-v5.2.2"
-cargo +esp build   # 镜像注入见 tools/ci/platform/espidf-std-check.sh
+cargo +esp build   # 镜像注入见 rock3-tools/ci/platform/espidf-std-check.sh
 ```
 
 产物：`target/xtensa-esp32-espidf/debug/espidf-std-hello`（ELF）。
@@ -52,5 +52,5 @@ cargo +esp build   # 镜像注入见 tools/ci/platform/espidf-std-check.sh
 
 ## 门禁
 
-本工程被 `tools/ci/check.sh` ④ 显式排除（xtensa 工具链宿主必红），由
-`tools/ci/platform/espidf-std-check.sh` 单独覆盖，SKIP 纪律同 esp32-uart-echo 门。
+本工程被 `rock3-tools/ci/check.sh` ④ 显式排除（xtensa 工具链宿主必红），由
+`rock3-tools/ci/platform/espidf-std-check.sh` 单独覆盖，SKIP 纪律同 esp32-uart-echo 门。

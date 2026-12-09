@@ -16,6 +16,6 @@ export CARGO_TERM_COLOR=never
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-/tmp/rr3-autonomy-face}"
 cd "$root"
 
-cargo test -q --locked --manifest-path base/runtime/Cargo.toml -p rr-autonomy --all-targets
+cargo test -q --locked --manifest-path rock3-base/runtime/Cargo.toml -p rr-autonomy --all-targets
 
 echo "PASS  自治健康面集成腿：rr-autonomy 单测 + health_face（30 s 模拟）"

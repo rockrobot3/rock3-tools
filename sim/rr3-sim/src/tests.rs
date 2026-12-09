@@ -122,9 +122,9 @@ fn hold_ms_bounded() {
 fn repo_root_marker() {
     let base = std::env::temp_dir().join(format!("rr3-sim-root-{}", std::process::id()));
     let deep = base.join("a/b/c");
-    std::fs::create_dir_all(deep.join("contracts/messaging")).unwrap();
+    std::fs::create_dir_all(deep.join("rock3-contracts/messaging")).unwrap();
     std::fs::write(
-        deep.join("contracts/messaging/topics.toml"),
+        deep.join("rock3-contracts/messaging/topics.toml"),
         "schema_version = 1\n",
     )
     .unwrap();
@@ -244,10 +244,10 @@ fn wait_until_appear() {
 #[test]
 fn sim_real_contract() {
     // 钉住"演练用的名字/主题必须真实在契约里"——契约改名时这里红，不是演练跑到一半红。
-    // 路径从 CARGO_MANIFEST_DIR 上去（tools/sim/rr3-sim → 仓根）
+    // 路径从 CARGO_MANIFEST_DIR 上去（rock3-tools/sim/rr3-sim → 仓根）
     let manifest_dir = env!("CARGO_MANIFEST_DIR");
     let contract =
-        std::path::Path::new(manifest_dir).join("../../../contracts/messaging/topics.toml");
+        std::path::Path::new(manifest_dir).join("../../../rock3-contracts/messaging/topics.toml");
     let text = std::fs::read_to_string(&contract)
         .unwrap_or_else(|e| panic!("读 {}: {e}", contract.display()));
     for needle in [RR3_SIM_MODULE_A, RR3_SIM_MODULE_B, RR3_SIM_B_TOPIC] {

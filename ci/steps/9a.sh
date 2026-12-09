@@ -19,9 +19,9 @@ ga_tmp_files() {
 # 代码侧键集：装配单 traits/desc 常量与 profile 的 pin 键声明面。
 ga_export_code() {
   awk '/pub const RR3_ASSEMBLE_HANDLE_TRAITS/{f=1} f{print} f && /\];/{exit}' \
-    base/runtime/services/rr-registry/src/assemble.rs | grep -oE '"[^"]+"' | tr -d '"' > "$ga_traits"
+    rock3-base/runtime/services/rr-registry/src/assemble.rs | grep -oE '"[^"]+"' | tr -d '"' > "$ga_traits"
   awk '/pub const RR3_ASSEMBLE_DESC_KEYS/{f=1} f{print} f && /\];/{exit}' \
-    base/runtime/services/rr-registry/src/assemble.rs | grep -oE '"[^"]+"' | tr -d '"' > "$ga_desc"
+    rock3-base/runtime/services/rr-registry/src/assemble.rs | grep -oE '"[^"]+"' | tr -d '"' > "$ga_desc"
   awk '/const RR3_PIN_KEYS/{f=1} f{print} f && /\];/{exit}' \
     $prof_src | grep -oE '"[^"]+"' | tr -d '"' > "$ga_pins"
   decl_pin_n="$(grep -h -m1 -oE 'RR3_PIN_KEYS: \[&str; [0-9]+\]' $prof_src | grep -oE '[0-9]+\]' | tr -d ']')"
@@ -36,7 +36,7 @@ ga_export_contracts() {
     in_s && $1 == "name"   { v = $3; gsub(/[",]/, "", v); nm = v }
     in_s && $1 == "layer"  { v = $3; gsub(/[",]/, "", v); ly = v }
     in_s && $1 == "status" { v = $3; gsub(/[",]/, "", v); print nm "\t" v "\t" ly; in_s = 0 }
-  ' contracts/capability/slots.toml > "$ga_slots"
+  ' rock3-contracts/capability/slots.toml > "$ga_slots"
   awk '
     function flush() { if (nm != "") printf "%s\t%s\t%s\t%s\t%s\n", nm, sl, ifc, rq, dv }
     /^\[\[role\]\]/    { flush(); nm = ""; sl = ""; ifc = ""; rq = ""; dv = ""; next }
@@ -48,7 +48,7 @@ ga_export_contracts() {
     $1 == "derives"    { line = $0; dv = ""
                          while (match(line, /"[^"]+"/)) { dv = dv substr(line, RSTART+1, RLENGTH-2) " "; line = substr(line, RSTART+RLENGTH) } }
     END { flush() }
-  ' contracts/capability/roles.toml > "$ga_roles"
+  ' rock3-contracts/capability/roles.toml > "$ga_roles"
   awk '
     function flush() { if (nm != "") printf "%s\t%s\t%s\n", nm, st, pu }
     /^\[\[role\]\]/       { flush(); nm = ""; st = ""; pu = ""; next }
@@ -56,7 +56,7 @@ ga_export_contracts() {
     $1 == "status"        { v = $3; gsub(/[",]/, "", v); st = v }
     $1 == "planned_until" { v = $3; gsub(/[",]/, "", v); pu = v }
     END { flush() }
-  ' contracts/capability/roles.toml > "$ga_status"
+  ' rock3-contracts/capability/roles.toml > "$ga_status"
 }
 
 # 扫面前件：任一键集导出打空即门禁失效，不放行（fail-closed）；
@@ -183,7 +183,7 @@ ga_dead_iface() {
   local r_nm r_sl r_if r_rq r_dv r_st r_pu s_nm s_st s_pu ga_dead_if
   ga_dead_if="$(awk -F'\t' '{print $3}' "$ga_roles" | sort -u | while IFS= read -r t; do
     [ -n "$t" ] || continue
-    if [ -z "$(grep -rn --include='*.rs' "impl ${t} for" base modules tools 2>/dev/null | grep -v '/tests/' || true)" ]; then
+    if [ -z "$(grep -rn --include='*.rs' "impl ${t} for" rock3-base rock3-modules rock3-tools 2>/dev/null | grep -v '/tests/' || true)" ]; then
       printf '%s\n' "$t"
     fi
   done)"
@@ -217,7 +217,7 @@ ga_ledger() {
     printf 'FAIL  ⑨-a iface 实现者缺位 %s 笔（D 段应恒 0——iface 在册 ≠ 有实现者，硬红不进基线，裁-17）\n' "$ga_d"
     gate_a_fail=1
   fi
-  ga_base="tools/ci/baseline/gate-a-baseline.txt"
+  ga_base="rock3-tools/ci/baseline/gate-a-baseline.txt"
   if [ ! -r "$ga_base" ]; then
     printf 'FAIL  ⑨-a 基线文件不可读: %s（裁定配套(c) fail-closed——低水位基线缺位即红，不放行）\n' "$ga_base"
     gate_a_fail=1
@@ -233,7 +233,7 @@ ga_ledger() {
           printf 'FAIL  ⑨-a 红账回涨: %s > 基线 %s（"红条数单调不增"被破——回涨必有一笔未登记的新红，先归因再动基线）\n' "$ga_total" "$ga_baseline"
           gate_a_fail=1
         elif [ "$ga_total" -lt "$ga_baseline" ]; then
-          printf 'PASS  ⑨-a 红账 %s ≤ 基线 %s（**红账下降 %s 笔：须同批下调 tools/ci/baseline/gate-a-baseline.txt；转红终点 = 基-39 全覆盖 count=0，届时本门转红、基线文件退役**）\n' \
+          printf 'PASS  ⑨-a 红账 %s ≤ 基线 %s（**红账下降 %s 笔：须同批下调 rock3-tools/ci/baseline/gate-a-baseline.txt；转红终点 = 基-39 全覆盖 count=0，届时本门转红、基线文件退役**）\n' \
             "$ga_total" "$ga_baseline" "$((ga_baseline - ga_total))"
         else
           printf 'PASS  ⑨-a 红账 %s = 基线 %s（执法态：转绿收口后本门对任何新红即 FAIL）\n' "$ga_total" "$ga_baseline"

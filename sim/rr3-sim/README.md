@@ -1,13 +1,13 @@
-# tools/sim/rr3-sim —— `rr3-sim` x86 全链路联调入口
+# rock3-tools/sim/rr3-sim —— `rr3-sim` x86 全链路联调入口
 
-规划（[`architecture.md`](../../../docs/docs-rock/architecture/architecture.md) §3 与 §5 的 `sim` 后端）：
+规划（[`architecture.md`](../../../rock3-docs/docs-rock/architecture/architecture.md) §3 与 §5 的 `sim` 后端）：
 mock HAL 设备源 + 假模块，让整条链路在没有 RK3566 板子的机器上跑起来。
 F4 起本入口是**脚本化全链路演练**：全部真进程、真套接字、真契约，一条命令走完——
 
-    cargo build -p rrd（base/runtime/ 下，产出 rrd + sim_peer）
-    cargo build --manifest-path tools/cli/rr3-ctl/Cargo.toml
-    cargo build --manifest-path tools/sim/rr3-sim/Cargo.toml
-    cargo run --manifest-path tools/sim/rr3-sim/Cargo.toml   # 仓内任意目录可跑；--keep 保留现场
+    cargo build -p rrd（rock3-base/runtime/ 下，产出 rrd + sim_peer）
+    cargo build --manifest-path rock3-tools/cli/rr3-ctl/Cargo.toml
+    cargo build --manifest-path rock3-tools/sim/rr3-sim/Cargo.toml
+    cargo run --manifest-path rock3-tools/sim/rr3-sim/Cargo.toml   # 仓内任意目录可跑；--keep 保留现场
 
 演练脚本五步：
 
@@ -39,7 +39,7 @@ F4 起本入口是**脚本化全链路演练**：全部真进程、真套接字�
   观察者取证；`--hold-ms <毫秒>`（仅 `--chain`，1000–600000）在取证后保持稳态，每 500ms
   采 `rr3-ctl health`，聚合各模块 `since_beat_ms` 峰值与末拍相位——判据＝四产品模块
   末拍 running 且峰值不触各自看门狗（实时性基线口径；观察者不计）。CI 入口
-  `tools/ci/platform/sim-chain.sh` 缺省 hold 60s（`RR3_SIM_HOLD_MS` 可覆写，0 关闭）。
+  `rock3-tools/ci/platform/sim-chain.sh` 缺省 hold 60s（`RR3_SIM_HOLD_MS` 可覆写，0 关闭）。
 - **`--profile <装配单>`**（D9 装配演练，`assemble.rs`）：装配单驱动 rrd 装配链正门
   （`--profile` + `--contracts`，与 rrd.service 的 ExecStart 同形）boot 全部 face 模块。
   演练 modules-root 是**装机布局**：仓源 manifest 原文只把 entry 改写为产物绝对路径
@@ -47,7 +47,7 @@ F4 起本入口是**脚本化全链路演练**：全部真进程、真套接字�
   同目录就位（全部模块用仓源 config；brain 云端由 env `RR3_BRAIN_CLOUD=mock` 压成
   mock 档）。判据：全部 face 模块真进程 running + `denied_publish = 0` + 四命令巡检
   （批N32 件四起六模块全 Rust，产物 = `target/debug` 同名二进制）。CI 入口
-  `bash tools/ci/platform/sim-assemble.sh`（构建 + 运行同一脚本）。
+  `bash rock3-tools/ci/platform/sim-assemble.sh`（构建 + 运行同一脚本）。
 
 sim 设备源（`devices.rs`，`rr-hal` 的 sim 后端消费方）保留：报告里带一段静音流的时长
 换算（`Rr3PcmStream::rr3_pcm_duration_ms()`——sim 不算第二遍），钉住"sim 与 linux
@@ -56,5 +56,5 @@ sim 设备源（`devices.rs`，`rr-hal` 的 sim 后端消费方）保留：报�
 独立工程：自带空 `[workspace]`，路径依赖 `rr-hal` + `rr-ipc`。
 单测（参数解析 / 仓根搜索 / manifest 文本 / status 表解析 / 注入式轮询）全部平台无关，
 与编排（Unix-only）分居 `drill.rs` / `main.rs`；测试
-`cargo test --manifest-path tools/sim/rr3-sim/Cargo.toml`，编译由 check.sh 第 ④ 步覆盖。
-本文件不记进度，欠账见 [`docs/status.md`](../../../docs/docs-rock/status.md)。
+`cargo test --manifest-path rock3-tools/sim/rr3-sim/Cargo.toml`，编译由 check.sh 第 ④ 步覆盖。
+本文件不记进度，欠账见 [`rock3-docs/status.md`](../../../rock3-docs/docs-rock/status.md)。

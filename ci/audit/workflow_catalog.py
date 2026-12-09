@@ -4,7 +4,7 @@
 这些表是"哪条腿、哪个 job、哪条步骤必须存在"的契约数据：改表 = 结构性评审，
 规则核（workflow_rules.py）只消费、不自带第二份。消费方：workflow_rules（结构
 判据）、workflows_audit_selftest（自检钉数）、workflows_audit_fixtures（上限夹具）。
-真源叙述见 docs/process/ci-workflows.md。
+真源叙述见 rock3-docs/process/ci-workflows.md。
 """
 
 # action 引用矩阵（升级 = 显式提交改本表；值 = 允许的完整引用）
@@ -24,7 +24,7 @@ ACTION_MATRIX = {
     "sigstore/cosign-installer": {"v3"},
 }
 
-# 工具链基线与作业上限（结构真源 = docs/process/ci-workflows.md；升级走显式提交）
+# 工具链基线与作业上限（结构真源 = rock3-docs/process/ci-workflows.md；升级走显式提交）
 TOOLCHAIN = "1.100.0"
 MAX_JOBS = 10
 # ESP 工具链消费者的镜像钉版（批574）：esp-toolchain 装 espup + ESP-IDF v5.2.2，
@@ -64,34 +64,34 @@ INTEGRATION_STEPS = {
 # 门禁主线各 job 的判据入口（批291）：conventions 若不再跑 check.sh、scripts 若不再
 # 跑三个审计，job 名与超时全在而门禁整体静默——这是比单腿失效更彻底的空转形态。
 GATE_STEPS = {
-    "conventions": ["tools/ci/check.sh"],
+    "conventions": ["rock3-tools/ci/check.sh"],
     "release": ["cargo test --locked --release --workspace"],
-    "supply": ["tools/ci/platform/supply-audit.sh --strict"],
+    "supply": ["rock3-tools/ci/platform/supply-audit.sh --strict"],
     "alsa": ["-p rr-hal --features alsa"],
-    "ota-bundle": ["tools/deploy/ota-bundle.sh"],
+    "ota-bundle": ["rock3-tools/deploy/ota-bundle.sh"],
     "scripts": [
         # 逐件自检入口（批491 补全）：原先只钉四个主审计，其余自检被删后 job 依旧
         # 绿——删一条 `--self-test` 步骤 = 该判据件从此无人守，与本清单目的相反。
         # 新增判据自检须同批登记（README 台账同纪律）。
-        "tools/ci/audit/workflows_audit.py",
-        "tools/ci/audit/metrics.py",
-        "tools/ci/audit/release_sets.py",
-        "tools/ci/audit/gate_steps_audit.py",
-        "tools/ci/audit/unsafe_audit.py",
-        "tools/ci/audit/baselines_audit.py",
-        "tools/ci/audit/commit_msg_audit.py",
-        "tools/ci/audit/path_scan.py",
-        "tools/ci/audit/lockio_audit.py",
-        "tools/ci/audit/cargo_deps.py",
-        "tools/ci/lib/skip.sh",
-        "tools/ci/lib/release-tag.sh",
-        "tools/ci/lib/release-verify.sh",
-        "tools/ci/lib/log-digest.sh",
-        "tools/ci/ci-status.sh",
-        "tools/ci/platform/docs_gate_selftest.sh",
-        "tools/ci/platform/bundle-contract.sh",
-        "tools/ci/platform/manifest-platforms.py",
-        "base/os/buildroot/board/radxa-zero3/rrd-supervise.sh",
+        "rock3-tools/ci/audit/workflows_audit.py",
+        "rock3-tools/ci/audit/metrics.py",
+        "rock3-tools/ci/audit/release_sets.py",
+        "rock3-tools/ci/audit/gate_steps_audit.py",
+        "rock3-tools/ci/audit/unsafe_audit.py",
+        "rock3-tools/ci/audit/baselines_audit.py",
+        "rock3-tools/ci/audit/commit_msg_audit.py",
+        "rock3-tools/ci/audit/path_scan.py",
+        "rock3-tools/ci/audit/lockio_audit.py",
+        "rock3-tools/ci/audit/cargo_deps.py",
+        "rock3-tools/ci/lib/skip.sh",
+        "rock3-tools/ci/lib/release-tag.sh",
+        "rock3-tools/ci/lib/release-verify.sh",
+        "rock3-tools/ci/lib/log-digest.sh",
+        "rock3-tools/ci/ci-status.sh",
+        "rock3-tools/ci/platform/docs_gate_selftest.sh",
+        "rock3-tools/ci/platform/bundle-contract.sh",
+        "rock3-tools/ci/platform/manifest-platforms.py",
+        "rock3-base/os/buildroot/board/radxa-zero3/rrd-supervise.sh",
     ],
 }
 # 覆盖率观测面（批293）：两个 job 的产物靠 upload-artifact 落地，而该 action 默认
@@ -113,7 +113,7 @@ JOB_STEPS = {
         # 其余五条判据步骤（批539）：golden 逐字节对拍 / aarch64 包契约 / 装机器
         # 负例 / 目标 ISA 执行冒烟 / 七件产物上传。这些步骤此前只活在 workflow 文本
         # 里，删掉任一条 run 仍绿而对应证据消失；逐条入锚，删一即点名。
-        "contracts/wire/golden/event-header-128.hex",
+        "rock3-contracts/wire/golden/event-header-128.hex",
         "bundle-contract.sh",
         "install-bundle.sh",
         "用法: rrd",
@@ -140,18 +140,18 @@ JOB_STEPS = {
     "host-macos": ["cargo test --locked --workspace", "cargo test --locked -q --manifest-path"],
     # Windows L1：workspace 编译/测试 + 独立工程"中性子集"。四条路径逐条入锚
     # （批736）：数组是手维护的，此前删一行/清空数组都不用红——审计只钉住
-    # workspace 那一步，Windows 独立面会静默缩水。排除面（modules/ota/esp/UDS
+    # workspace 那一步，Windows 独立面会静默缩水。排除面（rock3-modules/ota/esp/UDS
     # 工具）是已知覆盖缺口，改子集须同批评审。
     "host-windows": [
         "cargo check --locked --workspace",
-        "tools/cli/rr3-mkmod",
-        "tools/libs/periph-mech",
-        "tools/cli/rr3-codegen",
-        "tools/cli/rr3-pack",
-        "tools/cli/rr3-ctl",
+        "rock3-tools/cli/rr3-mkmod",
+        "rock3-tools/libs/periph-mech",
+        "rock3-tools/cli/rr3-codegen",
+        "rock3-tools/cli/rr3-pack",
+        "rock3-tools/cli/rr3-ctl",
     ],
-    "autonomy-face": ["tools/ci/platform/autonomy-face.sh"],
-    "ipct003": ["tools/ci/platform/ipct003.sh --strict"],
+    "autonomy-face": ["rock3-tools/ci/platform/autonomy-face.sh"],
+    "ipct003": ["rock3-tools/ci/platform/ipct003.sh --strict"],
 }
 
 

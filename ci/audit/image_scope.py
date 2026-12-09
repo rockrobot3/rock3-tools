@@ -18,17 +18,17 @@ import re
 from pathlib import Path
 
 YML = Path(".github/workflows/buildroot.yml")
-SCRIPT = Path("tools/ci/platform/buildroot-scope.sh")
+SCRIPT = Path("rock3-tools/ci/platform/buildroot-scope.sh")
 PATHS_RE = re.compile(r'^\s+- "?([^"\n]+?)"?\s*$')
 SCOPE_RE = re.compile(r"grep -qE '([^']+)'")
-# job 正文对脚本的真实引用（批481 第三源）：`bash x.sh` 与裸 `tools/…/x.sh` 都算。
-REF_RE = re.compile(r"(?:bash\s+)?((?:tools|base)/[A-Za-z0-9_./-]+\.sh)")
+# job 正文对脚本的真实引用（批481 第三源）：`bash x.sh` 与裸 `rock3-tools/…/x.sh` 都算。
+REF_RE = re.compile(r"(?:bash\s+)?((?:rock3-tools|rock3-base)/[A-Za-z0-9_./-]+\.sh)")
 # 引用但有意不在触发面的脚本：必须带理由，否则路径漂移会静默放过。
 REF_EXEMPT = {
-    "tools/ci/lib/log-digest.sh": "只做失败归因、不改镜像字节也不参与判据（批458 收窄）",
-    "tools/ci/platform/buildroot-scope.sh":
+    "rock3-tools/ci/lib/log-digest.sh": "只做失败归因、不改镜像字节也不参与判据（批458 收窄）",
+    "rock3-tools/ci/platform/buildroot-scope.sh":
         "准入判据只决定是否跑镜像、不改镜像字节；自检由 gate scripts 每次跑（批557）",
-    "tools/ci/lib/release-verify.sh":
+    "rock3-tools/ci/lib/release-verify.sh":
         "只在 tag 门后的 release 腿跑（needs: image + refs/tags/v*），改它不可能改镜像"
         "字节；其判据由 gate scripts 的 --self-test 每拍执法（批704 收窄）",
 }

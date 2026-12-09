@@ -20,13 +20,13 @@ set -euo pipefail
 SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 
 # 镜像输入面路径（与 .github/workflows/buildroot.yml 的 push.paths 同源；两处同改）。
-# 前缀 base/os/buildroot/ 覆盖 defconfig/board/patches；其余是本轨消费的**产物与
+# 前缀 rock3-base/os/buildroot/ 覆盖 defconfig/board/patches；其余是本轨消费的**产物与
 # 发布**脚本——脚本改了不跑镜像 = "判据改了没人执行"，正是本判定要关的面。
 # 本脚本自身**不在**集内（批557）：准入判据只决定"是否跑镜像"、不改镜像字节，其
 # 自检由 gate 的 scripts 腿每次跑；`log-digest.sh` 只做失败归因，同样不在镜像面
 # （批455/458）。
 rr3_scope_hit() {
-  printf '%s\n' "$1" | grep -qE '^(base/os/buildroot/|tools/ci/platform/buildroot-image-check\.sh$|tools/ci/platform/cross-artifacts\.sh$|tools/ci/lib/release-tag\.sh$|tools/deploy/ota-bundle\.sh$|\.github/workflows/buildroot\.yml$)'
+  printf '%s\n' "$1" | grep -qE '^(rock3-base/os/buildroot/|rock3-tools/ci/platform/buildroot-image-check\.sh$|rock3-tools/ci/platform/cross-artifacts\.sh$|rock3-tools/ci/lib/release-tag\.sh$|rock3-tools/deploy/ota-bundle\.sh$|\.github/workflows/buildroot\.yml$)'
 }
 
 # 提交信息含全量标记。
@@ -62,7 +62,7 @@ rr3_scope_decide() {
     push:refs/tags/v*) echo "NOTE  发布标签：镜像 job 由 tag 条件触发，不要求提交标记" ;;
     push:*)
       if ! rr3_scope_marker "$msg_file"; then
-        echo "::error title=br-full-required::本次推送触及镜像面（base/os/buildroot/ 或镜像判据脚本）但提交信息缺 [buildroot-full]：补标记后重推同一改动，或 workflow_dispatch 手动触发全量镜像"
+        echo "::error title=br-full-required::本次推送触及镜像面（rock3-base/os/buildroot/ 或镜像判据脚本）但提交信息缺 [buildroot-full]：补标记后重推同一改动，或 workflow_dispatch 手动触发全量镜像"
         return 1
       fi
       ;;

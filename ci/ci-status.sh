@@ -11,7 +11,7 @@
 # 报"全 OK"——对最长、最重的那条流水线失明，正是本工具最该防的假绿。门禁流水线
 # （GATE_WORKFLOWS）缺窗口时按 workflow 补取，与推送次数无关。
 #
-# 判据（退出码；机制单点在 lib/ci_verdict.py 与 lib/ci_sched.py，与 tools/ci/README.md 同文）：
+# 判据（退出码；机制单点在 lib/ci_verdict.py 与 lib/ci_sched.py，与 rock3-tools/ci/README.md 同文）：
 #   0 = 各 workflow 最新一条均 success（cancelled 不落在本地头不算红：由下一拍
 #       覆盖），且各周程 workflow 的锚龄在宽限内、最新 run 结论 success，发布面
 #       publish 最近一条结论 success（批571）
@@ -37,7 +37,7 @@
 # 只读面：匿名可读 runs 列表（公开仓库）；job 日志需鉴权（403 已实证），本脚本不碰。
 # env GITHUB_TOKEN 可选，仅用于提高 API 限额（未设置即匿名）。
 #
-# 用法: bash tools/ci/ci-status.sh [--branch dev/hubs-01] [--repo owner/name]
+# 用法: bash rock3-tools/ci/ci-status.sh [--branch dev/hubs-01] [--repo owner/name]
 #       [--head <sha>] [--no-chips] [--self-test]
 #
 # --head 是失败取证模式（批661）：审计**任一已推送的历史头**（须在本地对象库），
@@ -87,7 +87,7 @@ WORKFLOWS="buildroot.yml cache-prune.yml coverage.yml gate.yml hosts.yml integra
 # 不补取就会把"宿主面未跑"读成绿。
 GATE_WORKFLOWS="gate integration platforms buildroot hosts"
 # 逐头覆盖面的判据集（批536）：这四条在每次非文档推送上都该留下 run——gate 无
-# paths-ignore；其余三条的 paths-ignore 只跳过 docs/** 与 **.md。buildroot 走
+# paths-ignore；其余三条的 paths-ignore 只跳过 rock3-docs/** 与 **.md。buildroot 走
 # paths 白名单（只在其触发路径变更时跑），不在"每拍腿"里，不能按同一规则要求。
 PER_PUSH_WORKFLOWS="gate hosts integration platforms"
 # 恢复面清单（批519）：从工作流文件派生，不维护第二份名单——批518 把 hosts 单列成

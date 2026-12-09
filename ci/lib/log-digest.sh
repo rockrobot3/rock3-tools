@@ -199,7 +199,7 @@ st_neg_head() {
 	local out i
 	{
 		echo "error: unknown flag --strict"
-		for i in $(seq 1 14); do echo "FAIL  modules/m$i"; done
+		for i in $(seq 1 14); do echo "FAIL  rock3-modules/m$i"; done
 	} >"$ST_TMP/head.log"
 	out=$(bash "$0" --title t --log "$ST_TMP/head.log" --sig '^error(\[|:)|^FAIL' \
 		--head --plain --tail 0)

@@ -122,7 +122,7 @@ def paths_ignore_problems(text, rel):
             bad.append(f"{rel} 缺 {trig} 触发")
             continue
         block = trigger_block(lines, idx)
-        missing = [k for k in ("paths-ignore", "docs/**", "**.md")
+        missing = [k for k in ("paths-ignore", "rock3-docs/**", "**.md")
                    if not live_needle(block, k)]
         if missing:
             bad.append(f"{rel} {trig} 触发缺 {', '.join(missing)}（纯文档应跳过）")

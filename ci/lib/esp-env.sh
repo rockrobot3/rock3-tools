@@ -6,7 +6,7 @@
 # S3 门漏掉了 classic 已有的 clippy 腿，构建面绿而告警面零覆盖）。
 #
 # 用法（调用方已 `cd` 到固件工程目录并 source skip.sh / cargo-artifact.sh）：
-#   . "$root/tools/ci/lib/esp-env.sh"
+#   . "$root/rock3-tools/ci/lib/esp-env.sh"
 #   rr3_esp_preflight <target> <门名> [mcu]
 #   rr3_esp_clippy <门名> <日志> [cargo clippy 选项…]
 #   rr3_esp_step <短名> <命令…>   # 逐档计时（观测，不进判据）

@@ -7,5 +7,5 @@ root="$(git rev-parse --show-toplevel 2>/dev/null)" || {
   exit 1
 }
 # shellcheck disable=SC1090
-. "$root/tools/ci/steps/5.sh"
+. "$root/rock3-tools/ci/steps/5.sh"
 check_docs_selftest

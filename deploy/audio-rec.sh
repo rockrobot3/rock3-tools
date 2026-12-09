@@ -13,7 +13,7 @@
 #   - 本脚本只做维护窗编排：停谁、等什么、何时还原、把哪几行读数带回。
 #
 # 用法：
-#   sudo tools/deploy/audio-rec.sh [--bin <path>] [--dev <tty>] [--baud <n>]
+#   sudo rock3-tools/deploy/audio-rec.sh [--bin <path>] [--dev <tty>] [--baud <n>]
 #                                  [--secs <n>] [--out <wav>] [--log <path>]
 #                                  [--no-restore] [--dry-run]
 #

@@ -4,8 +4,8 @@
 # 一个单元，杜绝"只换 rrd 不换 profile/模块"的版本偏斜（2026-11-08 真板实录：
 # HEAD rrd + 旧 profile/旧模块 → 装载拒启 + 描述符键不认 → 模块崩溃循环）。
 #
-# 用法：bash tools/deploy/pack-bundle.sh [target-triple] [out.tar.gz]
-# 前置：先跑 bash tools/ci/platform/arm64-cross-check.sh（产物在 /tmp/rr3-build）。
+# 用法：bash rock3-tools/deploy/pack-bundle.sh [target-triple] [out.tar.gz]
+# 前置：先跑 bash rock3-tools/ci/platform/arm64-cross-check.sh（产物在 /tmp/rr3-build）。
 # 产物：<out>.tar.gz，内含 rockrobot3-<commit>/{bin,modules,profiles,contracts,
 #       hardware,BUNDLE_VERSION}；BUNDLE_VERSION 记录 commit/target/构建时间。
 #
@@ -24,29 +24,29 @@ STAGE=$(mktemp -d "${TMPDIR:-/tmp}/rr3-bundle.XXXXXX")
 trap 'rm -rf "$STAGE"' EXIT
 
 # 产物定位共享单点（与烧录/镜像门同源）：target-dir 在源码区外，不得写死
-. "$ROOT/tools/ci/lib/cargo-artifact.sh"
-# 模块清单取仓内真值（modules/rr3-*/module.toml），不再在脚本里抄名字。
-. "$ROOT/tools/ci/lib/runtime-members.sh"
+. "$ROOT/rock3-tools/ci/lib/cargo-artifact.sh"
+# 模块清单取仓内真值（rock3-modules/rr3-*/module.toml），不再在脚本里抄名字。
+. "$ROOT/rock3-tools/ci/lib/runtime-members.sh"
 
 die() { echo "FAIL  $*" >&2; exit 1; }
 # 意外退出必须可归因（批295）：`set -e` 下的裸命令失败不经过 die，只剩退出码与
 # 空树干——出包链是发布面载荷来源，卡住时必须能看到失败命令与产物路径。
 trap 'echo "FAIL  意外退出：${BASH_COMMAND}（行 ${LINENO}；产物 ${OUT}）" >&2' ERR
 
-mods=$(rr3_modules "$ROOT") || die "仓内没有任何 modules/rr3-*/module.toml（模块清单真值缺席）"
+mods=$(rr3_modules "$ROOT") || die "仓内没有任何 rock3-modules/rr3-*/module.toml（模块清单真值缺席）"
 
 B="$STAGE/rockrobot3-$COMMIT"
 mkdir -p "$B/bin" "$B/profiles" "$B/contracts" "$B/hardware" "$B/modules"
 
 for name in rrd rr3-ctl; do
-  src=$( cd "$ROOT/base/runtime" && rr3_cargo_artifact "$TARGET" release "$name" ) \
+  src=$( cd "$ROOT/rock3-base/runtime" && rr3_cargo_artifact "$TARGET" release "$name" ) \
     || die "$name 产物定位失败"
-  [ -f "$src" ] || die "$name 未构建: ${src}（先跑 bash tools/ci/platform/arm64-cross-check.sh）"
+  [ -f "$src" ] || die "$name 未构建: ${src}（先跑 bash rock3-tools/ci/platform/arm64-cross-check.sh）"
   install -m755 "$src" "$B/bin/$name"
 done
-src=$( cd "$ROOT/base/ota/rr3-ota-ctl" && rr3_cargo_artifact "$TARGET" release rr3-ota-ctl ) \
+src=$( cd "$ROOT/rock3-base/ota/rr3-ota-ctl" && rr3_cargo_artifact "$TARGET" release rr3-ota-ctl ) \
   || die "rr3-ota-ctl 产物定位失败"
-[ -f "$src" ] || die "rr3-ota-ctl 未构建: ${src}（先跑 bash tools/ci/platform/arm64-cross-check.sh）"
+[ -f "$src" ] || die "rr3-ota-ctl 未构建: ${src}（先跑 bash rock3-tools/ci/platform/arm64-cross-check.sh）"
 install -m755 "$src" "$B/bin/rr3-ota-ctl"
 
 NATIVE_DIR=${RR3_BUNDLE_NATIVE_DIR:-}
@@ -70,22 +70,22 @@ for m in $mods; do
     done
   fi
   if [ -z "$src" ]; then
-    src=$( cd "$ROOT/modules/$name" && rr3_cargo_artifact "$TARGET" release "$name" ) \
+    src=$( cd "$ROOT/rock3-modules/$name" && rr3_cargo_artifact "$TARGET" release "$name" ) \
       || die "$name 产物定位失败"
-    [ -f "$src" ] || die "$name 未构建: ${src}（先跑 bash tools/ci/platform/arm64-cross-check.sh）"
+    [ -f "$src" ] || die "$name 未构建: ${src}（先跑 bash rock3-tools/ci/platform/arm64-cross-check.sh）"
   fi
   mkdir -p "$B/modules/$name"
   install -m755 "$src" "$B/modules/$name/$name"
-  cp "$ROOT/modules/$name/module.toml" "$B/modules/$name/"
-  for cfg in "$ROOT/modules/$name"/config*.toml; do
+  cp "$ROOT/rock3-modules/$name/module.toml" "$B/modules/$name/"
+  for cfg in "$ROOT/rock3-modules/$name"/config*.toml; do
     [ -f "$cfg" ] && cp "$cfg" "$B/modules/$name/"
   done
   components="$components,$name"
 done
 
-cp -R "$ROOT/profiles/." "$B/profiles/"
-cp -R "$ROOT/contracts/." "$B/contracts/"
-cp -R "$ROOT/hardware/." "$B/hardware/"
+cp -R "$ROOT/rock3-profiles/." "$B/profiles/"
+cp -R "$ROOT/rock3-contracts/." "$B/contracts/"
+cp -R "$ROOT/rock3-hardware/." "$B/hardware/"
 
 cat > "$B/BUNDLE_VERSION" <<EOF
 commit=$COMMIT

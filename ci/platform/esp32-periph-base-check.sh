@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 # ESP32 外设底座构建门（0.0.5 增补轮五 批B）。check.sh ④/⑥ 显式排除
-# tools/firmware/esp32-periph-base：xtensa-esp32-espidf 目标编译需 esp fork 工具链
+# rock3-tools/firmware/esp32-periph-base：xtensa-esp32-espidf 目标编译需 esp fork 工具链
 # （cargo +esp）+ build-std + esp-idf-sys（ESP-IDF v5.2.2 本地克隆 + ldproxy +
 # 乐鑫 LLVM fork esp-clang），宿主工具链 check 必红，本脚本单独覆盖。SKIP 纪律
-# 同 espidf-sentinel-check.sh：工具链缺位 = 本地 SKIP / CI 即红（tools/ci/lib/skip.sh）；工具链在位但
+# 同 espidf-sentinel-check.sh：工具链缺位 = 本地 SKIP / CI 即红（rock3-tools/ci/lib/skip.sh）；工具链在位但
 # 编译失败 = FAIL；编译退出 0 但产物不在树 = FAIL。
 # 批B 判据之①（构建面）在本门执法：SSD1306 I2C 驱动 + LEDC 双轴舵机 + UART2
 # 行指令面在 xtensa-esp32-espidf 可编译。判据之②（板上真跑：I2C 扫描 0x3C
@@ -17,17 +17,17 @@ root="$(git rev-parse --show-toplevel 2>/dev/null)" || {
 export PATH="$HOME/.cargo/bin:$PATH"
 export CARGO_TERM_COLOR=never
 # 管理令牌门（httpd.rs 编译期断言）：本门只验构建面、不产生产镜像，显式允许
-# 公开缺省令牌；生产镜像必须带 RR3_BOARD_ADMIN_TOKEN（见 tools/deploy/flash-esp32.sh）。
+# 公开缺省令牌；生产镜像必须带 RR3_BOARD_ADMIN_TOKEN（见 rock3-tools/deploy/flash-esp32.sh）。
 export RR3_ALLOW_DEV_ADMIN_TOKEN=1
 fail=0
 
 # ---- 甲面：xtensa 外设底座（工具链缺位 = 本地整门 SKIP / CI 即红，同 espidf-sentinel-check.sh 口径）----
-cd "$root/tools/firmware/esp32-periph-base" || { echo "ERROR: 无法进入 tools/firmware/esp32-periph-base" >&2; exit 1; }
+cd "$root/rock3-tools/firmware/esp32-periph-base" || { echo "ERROR: 无法进入 rock3-tools/firmware/esp32-periph-base" >&2; exit 1; }
 # 产物定位共享单点：target-dir 由仓根 .cargo/config.toml 移出源码区，不得写死
 # crate 内 target/（否则编译成功也会被判"ELF 不在树"）。
-. "$root/tools/ci/lib/cargo-artifact.sh"
-. "$root/tools/ci/lib/cargo-net.sh"
-. "$root/tools/ci/lib/skip.sh"
+. "$root/rock3-tools/ci/lib/cargo-artifact.sh"
+. "$root/rock3-tools/ci/lib/cargo-net.sh"
+. "$root/rock3-tools/ci/lib/skip.sh"
 
 # W7-b1a 分区表核验时间锚：先于本门任何构建创建。缓存恢复的旧 partition-table.bin
 # （早于锚点）不参与判定，避免"拿上一轮的绿表冒充本轮"。
@@ -36,12 +36,12 @@ part_marker=/tmp/rr3-part-marker-esp32
 
 # 前置（工具链/目标/IDF/esp-clang/镜像/venv）走公共实现：两条 esp 门共用一份，
 # 2026-11-27 批123 起不再各写复制体（复制造成的漏面见 esp-env.sh 头注）。
-. "$root/tools/ci/lib/esp-env.sh"
+. "$root/rock3-tools/ci/lib/esp-env.sh"
 rr3_esp_preflight xtensa-esp32-espidf "esp32-periph-base 门"
 
 # ⑧pre clippy 门（2026-11-21 治理；2026-11-27 批123 起走公共实现）：以固件最全
 # 特性档 autonomy,tts + all-targets 跑 -D warnings；其余档由既有五档 build/test
-# 编译面覆盖。门体在 tools/ci/lib/esp-env.sh 的 rr3_esp_clippy。
+# 编译面覆盖。门体在 rock3-tools/ci/lib/esp-env.sh 的 rr3_esp_clippy。
 if ! rr3_esp_step clippy rr3_esp_clippy esp32-periph-base /tmp/rr3-esp32-periph-clippy.log \
      --features autonomy,tts; then
   fail=1
@@ -99,7 +99,7 @@ rr3_esp_step autonomy+tts rr3_esp_build "classic autonomy+tts 档构建（W4-2 �
 #     partition-table.bin 里。CONFIG_PARTITION_TABLE_CUSTOM 未生效时编译照绿，
 #     但板上没有 spool——配置漂移必须点名，不能靠烧录后才发现。
 if rr3_partition_has xtensa-esp32-espidf spool "$part_marker" \
-     "$root/tools/firmware/esp32-periph-base/partitions.csv"; then
+     "$root/rock3-tools/firmware/esp32-periph-base/partitions.csv"; then
   echo "PASS  classic 分区表含 spool 条目（W7-b1a 存储承载）"
 else
   echo "FAIL  classic 分区表未含 spool（查 sdkconfig.defaults CUSTOM/FILENAME 与 partitions.csv）" >&2
@@ -136,10 +136,10 @@ rel_boot="$RR3_ESP_REL_BOOT"
 if [ -f "$rel_elf" ]; then
   merged=/tmp/rr3-build/esp32-classic-safe-merged.bin
   img_args=(--elf "$rel_elf" --chip esp32 --flash-size 4mb --out "$merged"
-            --partitions "$root/tools/firmware/esp32-periph-base/partitions.csv")
+            --partitions "$root/rock3-tools/firmware/esp32-periph-base/partitions.csv")
   [ -n "${rel_boot:-}" ] && img_args+=(--bootloader "$rel_boot")
   rr3_esp_image classic "$merged" /tmp/rr3-esp32-merge.log \
-    "$root/tools/deploy/image-esp32.sh" ${img_args[@]+"${img_args[@]}"} || fail=1
+    "$root/rock3-tools/deploy/image-esp32.sh" ${img_args[@]+"${img_args[@]}"} || fail=1
 fi
 
 rr3_esp_time_note classic

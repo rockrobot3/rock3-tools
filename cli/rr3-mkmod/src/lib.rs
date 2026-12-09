@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! # rr3-mkmod
 //!
-//! 生成 `modules/rr3-<名>/` 骨架：manifest + config + 空 Rust 程序 + README。
+//! 生成 `rock3-modules/rr3-<名>/` 骨架：manifest + config + 空 Rust 程序 + README。
 //! 生成物当场用 `rr-registry` 的契约校验，不合规即中止（architecture.md §7）。
 //!
 //! 0.0.5 批B② 扩产（ADR-0019）：原子件五件套生成（`rr3_mkmod_gen_atom`）——
@@ -116,7 +116,7 @@ edition = "2021"
 license = "UNLICENSED"
 publish = false
 
-# 独立工程：modules/ 不在 base/runtime workspace 内
+# 独立工程：rock3-modules/ 不在 rock3-base/runtime workspace 内
 [workspace]
 
 [[bin]]
@@ -125,15 +125,15 @@ path = "src/main.rs"
 
 [dependencies]
 # M2 接入总线时启用（path 依赖，勿用 crates.io 同名包）：
-# rr-ipc = {{ path = "../../base/runtime/protocols/rr-ipc" }}
-# rr-bus = {{ path = "../../base/runtime/kernel/rr-bus" }}
+# rr-ipc = {{ path = "../../rock3-base/runtime/protocols/rr-ipc" }}
+# rr-bus = {{ path = "../../rock3-base/runtime/kernel/rr-bus" }}
 "#
     )
 }
 
 fn main_rs(id: &str) -> String {
     format!(
-        r#"//! {id} 骨架。业务实现见 modules/{id}/README.md 的首个里程碑。
+        r#"//! {id} 骨架。业务实现见 rock3-modules/{id}/README.md 的首个里程碑。
 
 mod adapters;
 mod app;
@@ -156,16 +156,16 @@ fn readme(id: &str) -> String {
     format!(
         r#"# {id}
 
-由 `tools/cli/rr3-mkmod`（`rr3-mkmod`）生成的模块骨架。
+由 `rock3-tools/cli/rr3-mkmod`（`rr3-mkmod`）生成的模块骨架。
 
 ## 落位
 
-生成器落盘**十个文件**（四类结构角色 + crate 清单 + 六段骨架，见 docs/architecture/naming.md §4）：
+生成器落盘**十个文件**（四类结构角色 + crate 清单 + 六段骨架，见 rock3-docs/architecture/naming.md §4）：
 
 | 文件 | 作用 |
 |---|---|
-| `module.toml` | manifest，字段契约见 `base/runtime/services/rr-registry/src/module.schema.toml` |
-| `config.toml` | 运行期配置（密钥不入库，见 docs/architecture/conventions.md） |
+| `module.toml` | manifest，字段契约见 `rock3-base/runtime/services/rr-registry/src/module.schema.toml` |
+| `config.toml` | 运行期配置（密钥不入库，见 rock3-docs/architecture/conventions.md） |
 | `Cargo.toml` | 独立 crate，M2 起 path 依赖 `rr-ipc`/`rr-bus` |
 | `src/main.rs` | 入口骨架（声明六段） |
 | `src/app/mod.rs` | 应用段：启动装配与会话编排 |
@@ -177,7 +177,7 @@ fn readme(id: &str) -> String {
 
 ## 下一步
 
-1. 在 `contracts/messaging/topics.toml` 登记本模块的主题与 owner（改契约要走 review）
+1. 在 `rock3-contracts/messaging/topics.toml` 登记本模块的主题与 owner（改契约要走 review）
 2. 打开 `Cargo.toml` 里的 `rr-ipc`/`rr-bus` 依赖注释，接入 UDS（M2）
 3. 反射环（若有）留在本进程内，永不进总线（ADR-0007 裁定 1）
 "#
@@ -293,15 +293,15 @@ mod tests {
     use super::*;
 
     /// 临时根：落在系统临时目录（源码区严禁任何构建/集成产物）；把仓内
-    /// `contracts/capability/slots.toml` 复制到 `<tmp>/contracts/`，让回灌门沿祖先目录
+    /// `rock3-contracts/capability/slots.toml` 复制到 `<tmp>/contracts/`，让回灌门沿祖先目录
     /// 定位契约的既有语义在临时树上同样成立。tag + pid 隔离并行用例。
     fn scratch_root(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("rr3-mkmod-{}-{tag}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("contracts/capability")).unwrap();
+        std::fs::create_dir_all(dir.join("rock3-contracts/capability")).unwrap();
         let slots = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../contracts/capability/slots.toml");
-        std::fs::copy(&slots, dir.join("contracts/capability/slots.toml")).unwrap();
+            .join("../../../rock3-contracts/capability/slots.toml");
+        std::fs::copy(&slots, dir.join("rock3-contracts/capability/slots.toml")).unwrap();
         dir
     }
 

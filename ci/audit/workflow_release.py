@@ -14,9 +14,9 @@ from workflow_graph import needs_of
 # 只在装机后才暴露——build 腿的清单按名钉住，增删须同批评审。
 PUBLISH_MODULES = ("act", "brain", "connect", "interact", "sense", "power")
 PUBLISH_TOOLS = (
-    "tools/cli/rr3-ctl/Cargo.toml",
-    "base/ota/rr3-ota-ctl/Cargo.toml",
-    "tools/cli/rr3-pack/Cargo.toml",
+    "rock3-tools/cli/rr3-ctl/Cargo.toml",
+    "rock3-base/ota/rr3-ota-ctl/Cargo.toml",
+    "rock3-tools/cli/rr3-pack/Cargo.toml",
 )
 
 
@@ -144,7 +144,7 @@ def verify_problems(block, rel):
     joined = "\n".join(block)
     bad = []
     if not live_needle(block, "release-verify.sh"):
-        bad.append(f"{rel} release-verify 未复用 tools/ci/lib/release-verify.sh（判据分叉）")
+        bad.append(f"{rel} release-verify 未复用 rock3-tools/ci/lib/release-verify.sh（判据分叉）")
     for cls in ("image", "firmware", "distro"):
         if not live_needle(block, cls):
             bad.append(f"{rel} release-verify 类别缺 {cls}（本流水线产出未进总账）")
@@ -224,11 +224,11 @@ GHCR_ARTIFACTS = {
 # `bash ` 前缀与参数锚到命令形状；注释行由 `live_needle` 统一排除（批541）。
 BUILDROOT_STEPS = {
     "scope": ("buildroot-scope.sh --self-test", "buildroot-scope.sh --base"),
-    "image": ("bash tools/ci/platform/buildroot-image-check.sh",),
+    "image": ("bash rock3-tools/ci/platform/buildroot-image-check.sh",),
     "release": (
-        "bash tools/ci/lib/release-tag.sh",
+        "bash rock3-tools/ci/lib/release-tag.sh",
         "oras push",
-        "bash tools/ci/lib/release-verify.sh --tag",
+        "bash rock3-tools/ci/lib/release-verify.sh --tag",
     ),
 }
 
@@ -252,7 +252,7 @@ def anon_problems(text, rel):
     bad = []
     lines = text.splitlines()
     if not live_needle(lines, "release-verify.sh"):
-        bad.append(f"{rel} 未复用 tools/ci/lib/release-verify.sh（判据分叉）")
+        bad.append(f"{rel} 未复用 rock3-tools/ci/lib/release-verify.sh（判据分叉）")
     if not live_needle(lines, "--with-signature"):
         bad.append(f"{rel} 缺 --with-signature（签名面无人验证）")
     if not live_needle(lines, "--classes image,firmware"):

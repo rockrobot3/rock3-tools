@@ -3,13 +3,13 @@
 """unsafe 注释审计：生产面每个 `unsafe` 关键字都要有 SAFETY 前言。
 
 判据（只做静态扫描，不编译）：
-- 扫描 base/ modules/ tools/ 下的 .rs，跳过测试路径（/tests/、tests.rs、
+- 扫描 rock3-base/ rock3-modules/ rock3-tools/ 下的 .rs，跳过测试路径（/tests/、tests.rs、
   test_support.rs）——测试夹具的 unsafe 不承载产品安全前置；
 - `unsafe` 按关键字匹配（`unsafe_shapes` 这类标识符不算）；
 - 同一行或紧邻上方（到空行为止，最多 12 行）出现 `SAFETY` 即视为已注释；
   跨多行的 SAFETY 说明按"到空行"整段收，不要求贴在同一行。
 
-基线纪律（与 gate-a/gate-d/行数/体积门同款）：`tools/ci/baseline/unsafe-baseline.txt`
+基线纪律（与 gate-a/gate-d/行数/体积门同款）：`rock3-tools/ci/baseline/unsafe-baseline.txt`
 是允许的未注释条数上限，只降不升。新增未注释 unsafe 即红；降到基线以下通过，
 提示同批下调基线（基线不回写不算失败，但数字不会自己变小）。
 
@@ -31,7 +31,7 @@ KEYWORD = re.compile(r"(?<![A-Za-z0-9_])unsafe(?![A-Za-z0-9_])")
 EXTERN_C = re.compile(r'extern\s+"C"')
 # `extern "C" fn` 是实现/类型别名（契约住注册点与调用点），不算声明面
 EXTERN_FN = re.compile(r'extern\s+"C"\s+fn\b')
-ROOTS = ("base", "modules", "tools")
+ROOTS = ("rock3-base", "rock3-modules", "rock3-tools")
 SKIP = ("/tests/", "/tests.rs", "/test_support.rs", "/target/")
 
 
@@ -132,12 +132,12 @@ def self_test():
 
     with tempfile.TemporaryDirectory() as td:
         root = pathlib.Path(td)
-        (root / "base" / "tests").mkdir(parents=True)
-        (root / "base" / "prod.rs").write_text("fn a() { unsafe { } }\n", encoding="utf-8")
-        (root / "base" / "tests" / "t.rs").write_text(
+        (root / "rock3-base" / "tests").mkdir(parents=True)
+        (root / "rock3-base" / "prod.rs").write_text("fn a() { unsafe { } }\n", encoding="utf-8")
+        (root / "rock3-base" / "tests" / "t.rs").write_text(
             "fn b() { unsafe { } }\n", encoding="utf-8"
         )
-        (root / "base" / "ffi.rs").write_text(
+        (root / "rock3-base" / "ffi.rs").write_text(
             'extern "C" {\n    fn f();\n}\n', encoding="utf-8"
         )
         cwd = os.getcwd()
@@ -168,7 +168,7 @@ def baseline_of(path):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--baseline", default="tools/ci/baseline/unsafe-baseline.txt")
+    ap.add_argument("--baseline", default="rock3-tools/ci/baseline/unsafe-baseline.txt")
     ap.add_argument("--verbose", action="store_true")
     ap.add_argument("--report", action="store_true", help="只读扩面报告（不计基线）")
     ap.add_argument("--self-test", action="store_true", help="夹具自检")

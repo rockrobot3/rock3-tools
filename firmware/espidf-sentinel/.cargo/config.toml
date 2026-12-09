@@ -1,5 +1,5 @@
-# 与 tools/firmware/espidf-std-hello/.cargo/config.toml 同款（批W1 钉死登记，版本对表见
-# tools/firmware/espidf-std-hello/README.md）：xtensa-esp32-espidf std 目标 + build-std +
+# 与 rock3-tools/firmware/espidf-std-hello/.cargo/config.toml 同款（批W1 钉死登记，版本对表见
+# rock3-tools/firmware/espidf-std-hello/README.md）：xtensa-esp32-espidf std 目标 + build-std +
 # ldproxy + espidf_time64 + MCU=esp32。
 #
 # runner = espflash（0.0.7 方案 §9.3 ① 的 runner=espflash 口径）：`cargo +esp run`

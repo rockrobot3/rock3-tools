@@ -86,14 +86,14 @@ fn rr3_stage_skeleton(
     rr3_stage_board(cfg, root, machine)
 }
 
-/// 板级资产（发行版快路档）：`base/os/distro/boards/<machine>/` 存在即整树随装，
+/// 板级资产（发行版快路档）：`rock3-base/os/distro/boards/<machine>/` 存在即整树随装，
 /// 缺席合法跳过（distro 等无板级文件的档零扰动）。`<machine>` 取装配单顶层
-/// `machine` 键（与 postinst 同源；`profile_name` 形参是 `profiles/...` 相对路径，
+/// `machine` 键（与 postinst 同源；`profile_name` 形参是 `rock3-profiles/...` 相对路径，
 /// 只供单元路径改写）。布局约定 `etc/**` 是装机 `/etc/**` 的源：postinst 按
 /// "etc/systemd 归包管、其余只铺缺失件"落盘——板上不再手改 /etc/asound.conf
 /// 与 drop-in，仓内是唯一真值。
 fn rr3_stage_board(cfg: &Rr3PackConfig, root: &Path, machine: &str) -> Result<(), String> {
-    let src = cfg.repo.join("base/os/distro/boards").join(machine);
+    let src = cfg.repo.join("rock3-base/os/distro/boards").join(machine);
     if !src.is_dir() {
         return Ok(());
     }
@@ -206,29 +206,42 @@ fn rr3_stage_debian(cfg: &Rr3PackConfig, stage: &Path, machine: &str) -> Result<
     Ok(())
 }
 
+/// 仓内顶层目录名与远程仓名一致（`rock3-*`），装机布局仍用裸名（`profiles/`、
+/// `contracts/`、`hardware/`、`modules/`）。真值清单按仓内口径记名，落装机位时
+/// 去掉 `rock3-` 前缀。
+fn rr3_install_rel(rel: &str) -> String {
+    match rel.split_once('/') {
+        Some((first, rest)) => match first.strip_prefix("rock3-") {
+            Some(bare) => format!("{bare}/{rest}"),
+            None => rel.to_string(),
+        },
+        None => rel.to_string(),
+    }
+}
+
 /// systemd 单元：--profile 装机位随 --profile 改写（内容改写②，见模块头注）。
 /// 模板锚定缺省机型 distro.toml，非 distro 机型照抄则 systemd 拉起的 rrd 找不到
-/// 装配单；锚点缺席先报错（对表 base/os/distro/units/rrd.service），不静默照抄。
+/// 装配单；锚点缺席先报错（对表 rock3-base/os/distro/units/rrd.service），不静默照抄。
 fn rr3_stage_unit(stage: &Path, profile_name: &str) -> Result<(), String> {
     const SERVICE_PROFILE_ANCHOR: &str = "/usr/lib/rockrobot3/profiles/variants/distro.toml";
     if !RR3_SERVICE_UNIT.contains(SERVICE_PROFILE_ANCHOR) {
         return Err(format!(
-            "rrd.service 模板缺 --profile 装机位锚点 {SERVICE_PROFILE_ANCHOR}——对表 base/os/distro/units/rrd.service 后再出包"
+            "rrd.service 模板缺 --profile 装机位锚点 {SERVICE_PROFILE_ANCHOR}——对表 rock3-base/os/distro/units/rrd.service 后再出包"
         ));
     }
     fs::write(
         stage.join("usr/lib/systemd/system/rrd.service"),
         RR3_SERVICE_UNIT.replace(
             SERVICE_PROFILE_ANCHOR,
-            &format!("{RR3_INSTALL_ROOT}/{profile_name}"),
+            &format!("{RR3_INSTALL_ROOT}/{}", rr3_install_rel(profile_name)),
         ),
     )
     .map_err(|e| format!("写 rrd.service 失败: {e}"))
 }
 
-/// 数据真值随包：按清单逐条落位（files 直落、dirs 在则整目录随装）。装机布局
-/// 与仓根同名同布（清单相对路径两侧通用）；轴档案目录缺席合法跳过——与装载链
-/// rr3_axis_files_load 的"无 axis 目录 = 无档案"同语义（基-25 清单 dirs 成员）。
+/// 数据真值随包：按清单逐条落位（files 直落、dirs 在则整目录随装）。清单按仓内
+/// 口径记名，装机位去掉 `rock3-` 前缀（装机布局仍是裸目录名）；轴档案目录缺席合法
+/// 跳过——与装载链 rr3_axis_files_load 的"无 axis 目录 = 无档案"同语义（基-25 清单 dirs 成员）。
 fn rr3_stage_truth(
     cfg: &Rr3PackConfig,
     root: &Path,
@@ -252,9 +265,9 @@ fn rr3_stage_truth_dirs(
     Ok(())
 }
 
-/// 单册落位：父目录就绪后按清单相对路径同名复制。
+/// 单册落位：父目录就绪后按仓内相对路径读取、按装机相对路径落位。
 fn rr3_stage_one_file(cfg: &Rr3PackConfig, root: &Path, rel: &str) -> Result<(), String> {
-    let dst = root.join(rel);
+    let dst = root.join(rr3_install_rel(rel));
     rr3_stage_parent(&dst, rel)?;
     fs::copy(cfg.repo.join(rel), &dst).map_err(|e| format!("复制 {rel} 失败: {e}"))?;
     Ok(())
@@ -272,7 +285,7 @@ fn rr3_stage_parent(dst: &Path, rel: &str) -> Result<(), String> {
 fn rr3_stage_one_dir(cfg: &Rr3PackConfig, root: &Path, rel: &str) -> Result<(), String> {
     let src = cfg.repo.join(rel);
     if src.is_dir() {
-        rr3_copy_dir(&src, &root.join(rel))?;
+        rr3_copy_dir(&src, &root.join(rr3_install_rel(rel)))?;
     }
     Ok(())
 }

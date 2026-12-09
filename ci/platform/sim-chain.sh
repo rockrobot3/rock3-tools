@@ -11,13 +11,13 @@ REPO_ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 cd "$REPO_ROOT"
 
 echo "== 构建 rrd + rr3-ctl + rr3-sim =="
-( cd base/runtime && cargo build --locked -q -p rrd )
-cargo build --locked -q --manifest-path tools/cli/rr3-ctl/Cargo.toml
-cargo build --locked -q --manifest-path tools/sim/rr3-sim/Cargo.toml
+( cd rock3-base/runtime && cargo build --locked -q -p rrd )
+cargo build --locked -q --manifest-path rock3-tools/cli/rr3-ctl/Cargo.toml
+cargo build --locked -q --manifest-path rock3-tools/sim/rr3-sim/Cargo.toml
 
 echo "== 构建全链四模块 =="
 for m in rr3-act rr3-sense rr3-interact rr3-brain; do
-        cargo build --locked -q --manifest-path "modules/$m/Cargo.toml"
+        cargo build --locked -q --manifest-path "rock3-modules/$m/Cargo.toml"
 done
 
 echo "== rr3-sim --chain（采集→意图→判向→转向→表情，六真进程 mock 闭环）=="
@@ -40,7 +40,7 @@ log="${TMPDIR:-/tmp}/rr3-sim-chain.log"
 rc=0
 for attempt in 1 2; do
         rc=0
-        cargo run --locked -q --manifest-path tools/sim/rr3-sim/Cargo.toml -- "${args[@]}" 2>&1 | tee "$log" || rc=$?
+        cargo run --locked -q --manifest-path rock3-tools/sim/rr3-sim/Cargo.toml -- "${args[@]}" 2>&1 | tee "$log" || rc=$?
         [ "$rc" -eq 0 ] && break
         if [ "$attempt" -eq 1 ] && grep -Eq 'log_sink_slow=[1-9]' "$log"; then
                 echo "::warning title=sim-chain::首次稳态失败为落盘慢写抖动（log_sink_slow>0），重跑一拍"
@@ -68,7 +68,7 @@ else
         echo "::warning title=sim-chain 启动基线::成功拍未见「启动基线：」行（观测缺供，不判红）"
 fi
 # 实时性硬门（2026-11-29 批361；批365 修正 log 判据）：稳态摘要已在，按定稿阈值
-# 本地判——判据单点住 tools/ci/audit/ci_steady.py（--summary 读 stdin，不依赖注解
+# 本地判——判据单点住 rock3-tools/ci/audit/ci_steady.py（--summary 读 stdin，不依赖注解
 # 上传时序）。越界即红：since/peak ≤300ms（心跳 200ms 的 1.5×）、冷启动 ≤500ms、
 # fd/wr/slow=0；log_max_us 只观测不判（共享 runner 落盘峰值长尾，slow 计数已按
 # 50ms 慢写线执法）。
@@ -85,7 +85,7 @@ else
         # 失败注解必须带越界明细：job 日志匿名 403，注解是唯一公开取数面——只写
         # 通用阈值等于把"到底哪项超了、超到多少"留在不可读的日志里。多行会被
         # 拆条并只留前 10 条，故明细压成单行（换行 → 分号）。
-        if ! verdict=$(printf '%s\n' "$summary" | python3 "$REPO_ROOT/tools/ci/audit/ci_steady.py" --summary - 2>&1); then
+        if ! verdict=$(printf '%s\n' "$summary" | python3 "$REPO_ROOT/rock3-tools/ci/audit/ci_steady.py" --summary - 2>&1); then
                 echo "::error title=sim-chain 实时性::${verdict//$'\n'/；}"
                 exit 1
         fi
