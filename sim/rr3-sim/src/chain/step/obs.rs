@@ -4,12 +4,13 @@
 //! 归本文件，起进程与日志巡检在 `step`。
 
 use std::os::unix::net::UnixStream;
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use rr_bus::RR3_TASK_RRD;
 use rr_ipc::{
-    opcode, rr3_body_encode, rr3_body_split, rr3_frame_read, rr3_frame_write, Rr3Frame, Rr3Header,
-    Rr3PayloadType,
+    opcode, rr3_body_encode, rr3_body_split, rr3_frame_read, rr3_frame_write, Rr3Frame,
+    Rr3FrameError, Rr3Header, Rr3PayloadType,
 };
 use serde_json::{json, Value};
 
@@ -118,32 +119,30 @@ fn rr3_obs_id_ok(v: &Value) -> bool {
     v.get("id").and_then(Value::as_u64) == Some(1)
 }
 
-/// 取证收集：读到两路证据齐或超时。读超时/暂无帧按"这拍没帧"继续，
+/// 取证收集：从读泵通道取事件直到两路证据齐或超时。读超时按"这拍没帧"继续，
 /// 到 deadline 收口——缺什么在错误里点名什么。
 pub(crate) fn rr3_obs_collect(
-    stream: &mut UnixStream,
+    link: &mut Rr3ObsLink,
     deadline: Duration,
 ) -> Result<Rr3ChainObs, String> {
-    rr3_obs_arm(stream, Duration::from_millis(250))?;
-    rr3_obs_gather(stream, deadline)
-}
-
-/// 读超时设置（取证 250ms 一拍；注册应答 2s）。
-fn rr3_obs_arm(stream: &mut UnixStream, timeout: Duration) -> Result<(), String> {
-    stream
-        .set_read_timeout(Some(timeout))
-        .map_err(|e| format!("设读超时失败: {e}"))
-}
-
-/// 收集循环：两路证据齐或到 deadline（缺什么在错误里点名什么）。
-fn rr3_obs_gather(stream: &mut UnixStream, deadline: Duration) -> Result<Rr3ChainObs, String> {
     let mut obs = Rr3ChainObs::default();
     let t0 = Instant::now();
     while !obs.rr3_obs_ready() {
         rr3_obs_deadline(t0, deadline, &obs)?;
-        rr3_obs_step(stream, &mut obs);
+        match link.rx.recv_timeout(Duration::from_millis(250)) {
+            Ok(v) => rr3_obs_feed(&mut obs, &v),
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
     }
     Ok(obs)
+}
+
+/// 读超时设置（注册应答 2s 一拍；读泵沿用同一超时轮询连接存活）。
+fn rr3_obs_arm(stream: &mut UnixStream, timeout: Duration) -> Result<(), String> {
+    stream
+        .set_read_timeout(Some(timeout))
+        .map_err(|e| format!("设读超时失败: {e}"))
 }
 
 /// 取证超时门（缺什么在错误里点名什么）。
@@ -157,21 +156,11 @@ fn rr3_obs_deadline(t0: Instant, deadline: Duration, obs: &Rr3ChainObs) -> Resul
     Ok(())
 }
 
-/// 一拍取证：读超时/非事件/非 JSON 一律按"这拍没帧"跳过。
-fn rr3_obs_step(stream: &mut UnixStream, obs: &mut Rr3ChainObs) {
-    // 读侧 Err（读超时 250ms 一拍）不进分支：到 deadline 统一收口
-    let Ok(frame) = rr3_frame_read(&mut *stream) else {
-        return;
-    };
-    let Ok((ty, raw)) = rr3_body_split(&frame.payload) else {
-        return;
-    };
-    if ty != Rr3PayloadType::Event {
-        return;
-    }
-    if let Ok(v) = serde_json::from_slice::<Value>(&raw) {
-        rr3_obs_feed(obs, &v);
-    }
+/// 观察者连接：注册成功即起读泵（持续排空，Event 体经通道交给收集器）。收集端
+/// 250ms 一拍追不上广播时，读泵仍在消费——rrd 不会把观察者当慢订阅者丢帧
+/// （结构迁移后 fanout 上界 128 帧，取证窗口内 pcm 广播就会顶满它）。
+pub(crate) struct Rr3ObsLink {
+    rx: mpsc::Receiver<Value>,
 }
 
 /// 观察者上行帧（src=0 注册前约定，dst=rrd；与 sim_peer 的本地 rr3_send 同形）
@@ -196,7 +185,7 @@ fn rr3_obs_frame(ty: Rr3PayloadType, body: &Value) -> Rr3Frame {
 pub(crate) fn rr3_chain_obs_up(
     fix: &Rr3ChainFix,
     report: &mut String,
-) -> Result<UnixStream, String> {
+) -> Result<Rr3ObsLink, String> {
     let mut obs_stream = UnixStream::connect(&fix.socket)
         .map_err(|e| format!("观察者连 {:?} 失败: {e}", fix.socket))?;
     let obs_manifest_text = std::fs::read_to_string(&fix.obs_manifest)
@@ -205,18 +194,35 @@ pub(crate) fn rr3_chain_obs_up(
     report.push_str(&format!(
         "总线观察者已注册（{RR3_CHAIN_OBS}，订阅 {RR3_SENSE_TOPIC_VAD} / {RR3_ACT_TOPIC_SERVO_STATE}）\n"
     ));
-    Ok(obs_stream)
+    Ok(rr3_obs_pump(obs_stream))
 }
 
-/// 取证后把观察者切成"持续排空"（续轮二十七实证）：夹具取证完就不再读帧，
-/// 广播积压在观察者连接上，rrd 的写线程 5s 写不动即判超时——稳态段就测到了
-/// 夹具自己制造的假故障（`fan_write_timeout=1`，dst=0 广播）。排空线程丢弃
-/// 后续帧直到连接关闭；它不参与任何判据，只保证"被测对象"是产品模块。
-pub(crate) fn rr3_obs_drain(stream: UnixStream) {
-    std::thread::spawn(move || {
-        use std::io::Read;
-        let mut s = stream;
-        let mut buf = [0u8; 8192];
-        while matches!(s.read(&mut buf), Ok(n) if n > 0) {}
+/// 读泵：注册后立即持续读帧，Event 体经无界通道交给收集器；接收端消失（取证
+/// 结束）后继续读并丢弃——它不参与判据，职责只是"观察者自己别把队列读满"。
+fn rr3_obs_pump(mut stream: UnixStream) -> Rr3ObsLink {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || loop {
+        match rr3_frame_read(&mut stream) {
+            Ok(frame) => {
+                let Ok((ty, raw)) = rr3_body_split(&frame.payload) else {
+                    continue;
+                };
+                if ty == Rr3PayloadType::Event {
+                    if let Ok(v) = serde_json::from_slice::<Value>(&raw) {
+                        let _ = tx.send(v);
+                    }
+                }
+            }
+            // 2s 读超时是常态（无帧可读）：小睡再读，别热转；对端关闭即收工。
+            Err(Rr3FrameError::Closed) => return,
+            Err(_) => std::thread::sleep(Duration::from_millis(2)),
+        }
     });
+    Rr3ObsLink { rx }
+}
+
+/// 取证后收掉收集端：读泵继续排空（接收端已消失，Event 直接丢弃），
+/// 观察者连接不会在 rrd 侧积压（续轮二十七实证的假故障面）。
+pub(crate) fn rr3_obs_drain(link: Rr3ObsLink) {
+    drop(link);
 }

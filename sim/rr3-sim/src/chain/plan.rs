@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! 演练步骤编排：起跑段、外部模块上线、总线取证与留痕的分段调度。
 
-use std::os::unix::net::UnixStream;
 use std::process::Child;
 use std::time::{Duration, Instant};
 
@@ -16,7 +15,8 @@ use super::{
     rr3_chain_act, rr3_chain_baseline, rr3_chain_bins, rr3_chain_finish, rr3_chain_fix,
     rr3_chain_judge, rr3_chain_manifests, rr3_chain_obs_up, rr3_chain_status, rr3_chain_tts,
     rr3_chain_turn, rr3_chain_up_ext, rr3_chain_up_rrd, rr3_obs_collect, rr3_obs_drain,
-    Rr3ChainBins, Rr3ChainFix, Rr3SteadyAgg, RR3_CHAIN_READY_DEADLINE, RR3_SIM_MODULE_ACT,
+    Rr3ChainBins, Rr3ChainFix, Rr3ObsLink, Rr3SteadyAgg, RR3_CHAIN_READY_DEADLINE,
+    RR3_SIM_MODULE_ACT,
 };
 
 /// 稳态段采样间隔（hold 期间逐拍读 health；500ms 对 200ms 心跳足够密）。
@@ -50,12 +50,11 @@ fn rr3_chain_run(
     children: &mut Vec<(String, Child)>,
     report: &mut String,
 ) -> Result<(), String> {
-    let mut obs_stream = rr3_chain_boot(ctx, children, report)?;
+    let mut obs_link = rr3_chain_boot(ctx, children, report)?;
     rr3_chain_up_exts(ctx, children, report)?;
-    rr3_chain_evidence(ctx, &mut obs_stream, report)?;
-    // 取证完把观察者切成排空：夹具不读帧会被 rrd 判写超时，稳态段就测到了
-    // 夹具自己的假故障（续轮二十七实证）。
-    rr3_obs_drain(obs_stream);
+    rr3_chain_evidence(ctx, &mut obs_link, report)?;
+    // 取证后收掉收集端：读泵继续排空，观察者连接不会在 rrd 侧积压。
+    rr3_obs_drain(obs_link);
     rr3_chain_steady(ctx, report)?;
     rr3_chain_status(ctx, report)
 }
@@ -86,7 +85,7 @@ fn rr3_chain_boot(
     ctx: &Rr3ChainCtx,
     children: &mut Vec<(String, Child)>,
     report: &mut String,
-) -> Result<UnixStream, String> {
+) -> Result<Rr3ObsLink, String> {
     let fix = ctx.fix;
     rr3_chain_mans(ctx)?;
     rr3_chain_up_rrd(ctx, children)?;
@@ -140,10 +139,10 @@ fn rr3_chain_mods_up(ctx: &Rr3ChainCtx, report: &mut String) -> Result<(), Strin
 /// 观察者取证（判向 + 转向）与三段进程内日志留痕。
 fn rr3_chain_evidence(
     ctx: &Rr3ChainCtx,
-    obs_stream: &mut UnixStream,
+    obs_link: &mut Rr3ObsLink,
     report: &mut String,
 ) -> Result<(), String> {
-    let obs = rr3_obs_collect(obs_stream, RR3_CHAIN_READY_DEADLINE)?;
+    let obs = rr3_obs_collect(obs_link, RR3_CHAIN_READY_DEADLINE)?;
     let verdict = rr3_chain_judge(&obs)?;
     report.push_str(rr3_section("总线取证（判向 → 转向）").as_str());
     report.push_str(&format!("{verdict}\n"));
