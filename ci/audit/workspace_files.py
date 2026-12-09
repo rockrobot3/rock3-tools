@@ -28,16 +28,28 @@ _SKIP_DIRS = {".git", "target", "build", "node_modules", "__pycache__", ".embuil
 
 
 def _git_ls(cwd):
-    """单仓索引 → 相对路径列表（`-z` 避开中文名转义）。"""
+    """单仓索引 → 相对路径列表（`-z` 避开中文名转义）。
+
+    子模块（mode 160000）在父仓索引里只是一个 gitlink，路径上是目录；
+    它不是可读文件，跳过——其内容由 `_repo_dirs` 递归进入子仓索引枚举。
+    """
     out = subprocess.run(
-        ["git", "-c", "core.quotepath=false", "ls-files", "-z"],
+        ["git", "-c", "core.quotepath=false", "ls-files", "-z", "--stage"],
         cwd=cwd,
         capture_output=True,
         check=False,
     )
     if out.returncode != 0:
         raise OSError(f"git ls-files 失败于 {cwd}: {out.stderr.decode('utf-8', 'replace')}")
-    return [p.decode("utf-8", "surrogateescape") for p in out.stdout.split(b"\0") if p]
+    rels = []
+    for rec in out.stdout.split(b"\0"):
+        if not rec:
+            continue
+        meta, _, rel = rec.partition(b"\t")
+        if meta.split(b" ", 1)[0] == b"160000":
+            continue
+        rels.append(rel.decode("utf-8", "surrogateescape"))
+    return rels
 
 
 def _is_repo(path):
