@@ -60,7 +60,7 @@ MCU 无 A/B 分区，升级一律线下重烧。每个芯片平台独立部署�
 的顶层校验与 `rollback()`；改任一侧都要同批改本节。安装成功/回滚行带四段用时（停机 /
 换树 / 二进制 / 启动探针），真板排障先读这一行。包内模块集 = 仓内
 `rock3-modules/rr3-*/module.toml` 全集减 brain（musl 交叉无 C 工具链，归板上原生构建），
-出包与契约断言同源在 [`rock3-tools/ci/lib/runtime-members.sh`](../ci/lib/runtime-members.sh)，
+出包与契约断言同源在 [`ci/lib/runtime-members.sh`](../ci/lib/runtime-members.sh)，
 新增模块自动进包/进断言。
 
 **前置（base 层）**：本包是 A10 更新/重装 payload，**不含也不装 systemd unit**——
@@ -73,14 +73,14 @@ MCU 无 A/B 分区，升级一律线下重烧。每个芯片平台独立部署�
 真 unit 跑 `install-bundle.sh` 正例（六模块 running）、换树后跑
 `verify-board-config.sh --local` 判装机面与仓内逐字节一致（bundle 零改写；再改一件
 config 验 DRIFT 点名并还原），最后以坏 `rrd` 包验回滚。判据体在
-[`rock3-tools/ci/platform/install-smoke.sh`](../ci/platform/install-smoke.sh)；
+[`ci/platform/install-smoke.sh`](../ci/platform/install-smoke.sh)；
 `/etc` 部署副本与 unit drop-in 只承担 CI 的 sim 环境，不进包、不改仓。三段时延（boot /
 换树窗口 / 回滚恢复）以 notice 回传并带**上限判据**（批265：boot/换树各 10000ms、
 回滚 15000ms，超限即红并打印实测/上限；上限按四拍实测留 3-5 倍余量，基线数值见
 [status 敞口 29](../../rock3-docs/docs-rock/status.md)）。
 
 **发布面（2026-11-27 批174）**：打 `v*` 标签时 `publish.yml` 的 `distro-bundle` 腿用同一
-`pack-bundle.sh` 出包、过 `rock3-tools/ci/platform/bundle-contract.sh` 的 A10 断言，随 release
+`pack-bundle.sh` 出包、过 `ci/platform/bundle-contract.sh` 的 A10 断言，随 release
 出 `rockrobot3-distro-<ver>-aarch64.tar.gz` 与 `distro-sha256.txt`，并以 oras 推
 `ghcr.io/<owner>/rockrobot3-distro:<tag>`（不可变标签 + keyless 签名）；日常推送由
 platforms 的 aarch64 腿跑同一条构建/断言，不回退到手工出包。
@@ -106,7 +106,7 @@ bash rock3-tools/deploy/verify-board-config.sh --self-test
 ## 制品 tag 与 `VERSION` 对表
 
 **版本唯一真源是仓根 `VERSION`（现为 `0.0.8`）**，tag 与它同名且只打在 release 提交上；
-判据单点在 `rock3-tools/ci/lib/release-tag.sh`（`publish.yml` 每个发布 job 的第一件就是调它，
+判据单点在 `ci/lib/release-tag.sh`（`publish.yml` 每个发布 job 的第一件就是调它，
 不同源或非 release 提交即红；自检在 gate 的 scripts job）。
 仓内 tag 只保留 **`v0.0.8`** 一个发布点，历史上的高号 tag 一律归档为
 `archive/v0.0.x/<tag>`（只作回溯，不构成发布承诺）。

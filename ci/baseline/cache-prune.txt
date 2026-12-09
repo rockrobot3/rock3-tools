@@ -1,8 +1,0 @@
-# 无生产者缓存键清单（批727，`cache-prune` 工作流执法）
-#
-# 只列入**现行代码已不再生成**的键前缀：这些条目只会占预算，不会被 restore-keys
-# 命中。每行 `<键前缀> | <理由>`；前缀按 startswith 匹配，宁短勿长——短了会误删在
-# 用的键，长了会漏删旧键，加行前先核对当前键生成点（esp：.github/actions/
-# esp-toolchain/action.yml；buildroot：.github/workflows/buildroot.yml）。
-# GitHub 自身按 7 天未访问驱逐；本清单是"提前、且点名"的那一手。
-esp-Linux-esp32-v0.17.1-idf5.2.2 | 批573 起键改为 esp-${ImageOS}-<targets>-v0.17.1-idf5.2.2（ImageOS=ubuntu24），旧 RUNNER_OS=Linux 字面已无生产者；2026-12-06 实测 2.70 GB、4 天未访问；2026-12-07 复核已自然释放（清单 0 命中），保留作旧键回潮的锚

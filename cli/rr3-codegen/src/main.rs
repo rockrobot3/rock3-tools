@@ -3,7 +3,7 @@
 //!
 //! 真值点 → 副本方向固定：契约/档案文件是唯一事实源，本生成器把消费方需要的常量写成
 //! 生成文件；消费方只读生成物，不再手写第二份。判据 = 重跑生成器 `git diff` 为空
-//! （门 ⑨-d，`rock3-tools/ci/check.sh` 同批接线）。
+//! （门 ⑨-d，`ci/check.sh` 同批接线）。
 //!
 //! 生成物三份（各域一格，互不串读写）：`rock3-tools/firmware/esp32-periph-base/src/topics_gen.rs`
 //! （主题串 + 表情白名单 ← rock3-contracts/messaging/topics.toml / face-expressions.toml）、

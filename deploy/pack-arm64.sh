@@ -22,7 +22,7 @@ trap 'echo "FAIL  意外退出：${BASH_COMMAND}（行 ${LINENO}）" >&2' ERR
 cd "$(dirname "$0")/../.." # 仓根
 
 # 模块清单取仓内真值（rock3-modules/rr3-*/module.toml）；空清单即失败。
-. rock3-tools/ci/lib/runtime-members.sh
+. ci/lib/runtime-members.sh
 mods=$(rr3_modules .) || {
   echo "FAIL  仓内没有任何 rock3-modules/rr3-*/module.toml（模块清单真值缺席）" >&2
   exit 2

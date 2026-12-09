@@ -48,7 +48,7 @@ DoA 标定直接取 `.body.doa.deg`：
     cargo run -q --manifest-path rock3-tools/cli/rr3-ctl/Cargo.toml --bin rr3-ctl -- status
     cargo test --manifest-path rock3-tools/cli/rr3-ctl/Cargo.toml
 
-编译由 `rock3-tools/ci/check.sh` 第 ④ 步覆盖（独立 workspace 不在 ①/①b 的作用域内），
+编译由 `ci/check.sh` 第 ④ 步覆盖（独立 workspace 不在 ①/①b 的作用域内），
 测试由第 ⑥ 步（独立工程测试接线）执行：`src/commands/tests.rs` 的 UDS 往返用例
 （fake rrd：status/counters/wiring 实答渲染、ota/reboot 恒拒回显），以及
 `tests/tail_bus.rs` 的 tail 端到端四例（真起 `rr3-ctl` 子进程：注册→主题过滤→

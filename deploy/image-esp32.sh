@@ -10,7 +10,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
-. rock3-tools/ci/lib/cargo-artifact.sh
+. ci/lib/cargo-artifact.sh
 
 BUILD=debug
 ELF=""

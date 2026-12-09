@@ -32,7 +32,7 @@ fi
 tag="${1:-rr3-riscv-image:local}"
 # 版本读法与发布面同源（见 stage-image.sh 同段注）
 # shellcheck source=../ci/lib/release-tag.sh
-. rock3-tools/ci/lib/release-tag.sh
+. ci/lib/release-tag.sh
 ver="${RR3_VER:-$(rr3_version_value)}"
 target="riscv64gc-unknown-linux-gnu"
 # 目标平台显式选择：发布腿在 amd64 runner 上拉回 riscv64-only 索引，docker pull/run
@@ -53,7 +53,7 @@ for b in "$CARGO_TARGET_RISCV64GC_UNKNOWN_LINUX_GNU_LINKER" \
 done
 
 # 1) 产物：复用交叉门（同一构建集合与 ELF 断言；brain 的 ring 需要 CC/AR）。
-bash rock3-tools/ci/platform/cross-artifacts.sh "$target" RISC-V any with-brain
+bash ci/platform/cross-artifacts.sh "$target" RISC-V any with-brain
 
 # 2) 打包器必须是宿主原生（stage-image 会执行它，riscv 二进制在 x86 跑不了）。
 cargo build -q --locked --release --manifest-path rock3-tools/cli/rr3-pack/Cargo.toml
