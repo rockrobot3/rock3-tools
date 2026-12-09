@@ -64,7 +64,7 @@ pub(crate) fn runtime_loop(mut ph: RtPeriph, bus: Arc<Mutex<Bus>>) {
 /// 分派表只做路由，逐臂实现分居下列 `job_*` 函数，便于逐条判读与取证。
 fn exec_job(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>, job: Job) {
     match job {
-        Job::RedrawOled => job_redraw(ph, bus),
+        Job::RedrawOled => rt_redraw_angle(ph, bus),
         Job::Move { pan, tilt } => job_move(ph, bus, pan, tilt),
         Job::Scan => rt_scan(ph, bus),
         Job::RenderCapsules => job_capsules(ph, bus),
@@ -73,8 +73,9 @@ fn exec_job(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>, job: Job) {
     }
 }
 
-/// 角度行刷新（`RedrawOled` 臂）：帧/表情模式由 `angle_row_visible` 守卫跳过。
-fn job_redraw(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) {
+/// 角度行刷新（`RedrawOled` 作业臂与自主节拍的扫摆后刷新共用）：刷前重读共享
+/// 状态，帧/表情模式由 `angle_row_visible` 守卫跳过。
+fn rt_redraw_angle(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) {
     let (text, pan, tilt, visible) = {
         let b = lock_bus(bus);
         (
@@ -368,7 +369,7 @@ fn autonomous_tick(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) {
     tick_anim(ph, render);
     tick_wander(ph, bus, mv);
     if refresh {
-        tick_redraw(ph, bus);
+        rt_redraw_angle(ph, bus);
     }
 }
 
@@ -410,25 +411,5 @@ fn tick_wander(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>, mv: Option<(Axis, u32)>
         b.st.tilt_deg = ph.tilt_deg();
     } else {
         ph.servo_log.reset();
-    }
-}
-
-/// 扫摆后的角度行刷新（刷前重读，含本拍刚走的角度；帧/表情模式由
-/// `angle_row_visible` 守卫跳过）。
-fn tick_redraw(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) {
-    let (text, pan, tilt, visible) = {
-        let b = lock_bus(bus);
-        (
-            b.st.last_text.clone(),
-            b.st.pan_deg,
-            b.st.tilt_deg,
-            b.st.angle_row_visible(),
-        )
-    };
-    if visible {
-        match ph.oled_show(&text, pan, tilt) {
-            Ok(()) => ph.row_log.reset(),
-            Err(e) => rr3_note(&mut ph.row_log, "角度行刷新失败", &e),
-        }
     }
 }
