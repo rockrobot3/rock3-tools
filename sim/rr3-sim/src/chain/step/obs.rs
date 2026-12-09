@@ -129,13 +129,16 @@ pub(crate) fn rr3_obs_collect(
     let t0 = Instant::now();
     while !obs.rr3_obs_ready() {
         rr3_obs_deadline(t0, deadline, &obs)?;
-        match link.rx.recv_timeout(Duration::from_millis(250)) {
-            Ok(v) => rr3_obs_feed(&mut obs, &v),
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => break,
-        }
+        rr3_obs_take(link, &mut obs);
     }
     Ok(obs)
+}
+
+/// 一拍取证：250ms 内来帧就喂袋，超时按"这拍没帧"继续（deadline 统一收口）。
+fn rr3_obs_take(link: &mut Rr3ObsLink, obs: &mut Rr3ChainObs) {
+    if let Ok(v) = link.rx.recv_timeout(Duration::from_millis(250)) {
+        rr3_obs_feed(obs, &v);
+    }
 }
 
 /// 读超时设置（注册应答 2s 一拍；读泵沿用同一超时轮询连接存活）。
@@ -204,13 +207,8 @@ fn rr3_obs_pump(mut stream: UnixStream) -> Rr3ObsLink {
     std::thread::spawn(move || loop {
         match rr3_frame_read(&mut stream) {
             Ok(frame) => {
-                let Ok((ty, raw)) = rr3_body_split(&frame.payload) else {
-                    continue;
-                };
-                if ty == Rr3PayloadType::Event {
-                    if let Ok(v) = serde_json::from_slice::<Value>(&raw) {
-                        let _ = tx.send(v);
-                    }
+                if let Some(v) = rr3_obs_event(&frame) {
+                    let _ = tx.send(v);
                 }
             }
             // 2s 读超时是常态（无帧可读）：小睡再读，别热转；对端关闭即收工。
@@ -219,6 +217,17 @@ fn rr3_obs_pump(mut stream: UnixStream) -> Rr3ObsLink {
         }
     });
     Rr3ObsLink { rx }
+}
+
+/// 帧 → 事件体（非 Event/坏体回 None，读泵只转发可判读的事件）。
+fn rr3_obs_event(frame: &Rr3Frame) -> Option<Value> {
+    let Ok((ty, raw)) = rr3_body_split(&frame.payload) else {
+        return None;
+    };
+    if ty != Rr3PayloadType::Event {
+        return None;
+    }
+    serde_json::from_slice(&raw).ok()
 }
 
 /// 取证后收掉收集端：读泵继续排空（接收端已消失，Event 直接丢弃），
