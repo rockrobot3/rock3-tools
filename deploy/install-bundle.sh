@@ -97,7 +97,7 @@ else
   mkdir -p "$stage"
 fi
 tar -xzf "$BUNDLE" -C "$stage" --strip-components=1
-for f in bin/rrd bin/rr3-ctl bin/rr3-ota-ctl rock3-contracts/messaging/topics.toml; do
+for f in bin/rrd bin/rr3-ctl bin/rr3-ota-ctl contracts/messaging/topics.toml; do
   [ -f "$stage/$f" ] || die "解包后缺 ${f}（包内容与 A10 契约不符）"
 done
 
@@ -109,11 +109,11 @@ if [ -n "$profile" ] && [ -f "$profile" ]; then
 fi
 
 # 必需件预检（批311）：与解包后断言同源，但前移到停 rrd 之前——缺件不该换来停机。
-for f in bin/rrd bin/rr3-ctl bin/rr3-ota-ctl rock3-contracts/messaging/topics.toml rock3-contracts/capability/slots.toml; do
+for f in bin/rrd bin/rr3-ctl bin/rr3-ota-ctl contracts/messaging/topics.toml contracts/capability/slots.toml; do
   grep -qx "$top/$f" <<<"$list" || die "包内缺 ${f}（A10 必需件，未停 rrd）"
 done
 if [ -n "$profile" ]; then
-  # unit 的 --profile 是装机路径（$ROOT/rock3-profiles/<kind>/<name>.toml，ADR-0034），
+  # unit 的 --profile 是装机路径（$ROOT/profiles/<kind>/<name>.toml，ADR-0034），
   # 包内相对路径 = 去掉安装根前缀。
   prel=${profile#"$ROOT"/}
   grep -qx "$top/$prel" <<<"$list" \
