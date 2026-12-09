@@ -114,10 +114,18 @@ for f in bin/rrd bin/rr3-ctl bin/rr3-ota-ctl contracts/messaging/topics.toml con
 done
 if [ -n "$profile" ]; then
   # unit 的 --profile 是装机路径（$ROOT/profiles/<kind>/<name>.toml，ADR-0034），
-  # 包内相对路径 = 去掉安装根前缀。
-  prel=${profile#"$ROOT"/}
-  grep -qx "$top/$prel" <<<"$list" \
-    || die "包内缺 ${prel}（unit 的 --profile 不在包内，未停 rrd）"
+  # 包内相对路径 = 去掉安装根前缀。指到安装根之外的（运维/CI 的 unit drop-in
+  # 把部署副本放 /etc）不属本包契约面：明示跳过，不按包内缺件判红。
+  case "$profile" in
+    "$ROOT"/*)
+      prel=${profile#"$ROOT"/}
+      grep -qx "$top/$prel" <<<"$list" \
+        || die "包内缺 ${prel}（unit 的 --profile 不在包内，未停 rrd）"
+      ;;
+    *)
+      echo "NOTE  unit 的 --profile 在安装根之外（${profile}）——部署面外部副本，包内校验跳过"
+      ;;
+  esac
 fi
 
 # 回滚带归因（批270）：板侧运维通常只读最后一行"已回滚"，不带原因就还得翻整段日志。
