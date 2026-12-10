@@ -240,12 +240,11 @@ def _scan_step(st, buf, i, n):
             j = n
         _account_segment(st, buf[i:j])
         return j
-    plen = int.from_bytes(
-        buf[i + OFF_PAYLOAD_LEN:i + OFF_PAYLOAD_LEN + LEN_PAYLOAD_LEN], "little")
-    if plen == 0 or plen > MAX_PAYLOAD:
+    status, plen = frame_at(buf, i)
+    if status == "bad":
         st["torn"] += 1
         return i + 1
-    if i + HEADER_LEN + plen > n:
+    if status == "short":
         st["torn"] += 1
         return None
     return _feed_frame(st, buf, i, plen)
@@ -295,6 +294,36 @@ def fmt_noise(st):
     return "乱码=%dB 样本: %s" % (st["noise_bytes"], samples)
 
 
+def frame_at(buf, i):
+    """`buf[i:]` 的帧边界判定：返回 `(status, plen)`，`status ∈ {"ok","bad","short"}`。
+
+    - `ok`：magic 在位、载荷长度合法且整帧到齐，`plen` 可直接用；
+    - `bad`：长度非法（0 或超帽）——判伪 magic，调用方从 `i+1` 续找；
+    - `short`：头或载荷不完整——残尾留队，等下一块字节。
+
+    单点理由（批866）：这段三态判定原先在 `_scan_step`、`parse_pcm_stream` 与
+    `longrun.py` 的变体里各写一遍（纯数据探针的 long-run 版还带 CRC 分层账）。
+    三处独立演化时，"哪一态该记 torn、哪一态该留队"迟早各说一套——最坏是
+    长跑探针把残尾当坏帧丢掉，把线面误码报成"探针丢帧"。
+    """
+    n = len(buf)
+    if i + len(MAGIC) > n:
+        # 连 magic 都凑不齐（含 i == n 的"刚好读完"）：残尾留队，不是坏帧——
+        # 判成 bad 会让调用方把已消费前缀当成未消费（缓冲只增不减）。
+        return "short", 0
+    if buf[i:i + len(MAGIC)] != MAGIC:
+        return "bad", 0
+    if i + HEADER_LEN > n:
+        return "short", 0
+    plen = int.from_bytes(
+        buf[i + OFF_PAYLOAD_LEN:i + OFF_PAYLOAD_LEN + LEN_PAYLOAD_LEN], "little")
+    if plen == 0 or plen > MAX_PAYLOAD:
+        return "bad", 0
+    if i + HEADER_LEN + plen > n:
+        return "short", 0
+    return "ok", plen
+
+
 def parse_pcm_stream(buf):
     """就地消费 `buf`（bytearray，跨读取块持久）里的完整音频帧，返回
     `(样本对列表 [(l,r), ...], 本段解析失败数)`；不完整尾帧**保留**在缓冲里。
@@ -312,18 +341,14 @@ def parse_pcm_stream(buf):
     """
     out = []
     errors = 0
-    n = len(buf)
     i = buf.find(MAGIC)
     while i >= 0:
-        if i + HEADER_LEN > n:
-            break  # 头不完整：留到下一轮
-        plen = int.from_bytes(
-            buf[i + OFF_PAYLOAD_LEN:i + OFF_PAYLOAD_LEN + LEN_PAYLOAD_LEN], "little")
-        if plen == 0 or plen > MAX_PAYLOAD:
-            i = buf.find(MAGIC, i + 1)  # 坏长度：跳过这个伪 magic
+        status, plen = frame_at(buf, i)
+        if status == "short":
+            break  # 头/载荷不完整：留到下一轮
+        if status == "bad":
+            i = buf.find(MAGIC, i + 1)  # 坏长度或非 magic：跳过
             continue
-        if i + HEADER_LEN + plen > n:
-            break  # 载荷不完整：留到下一轮
         body = buf[i + HEADER_LEN:i + HEADER_LEN + plen]
         try:
             v = json.loads(bytes(body[2:]))
@@ -356,10 +381,23 @@ def _frame_bytes(pcm):
 
 
 def self_test():
-    """合成流自检（不触板、不触串口）：完整帧 / 残尾保留 / 坏长度跳过 / 轮转守卫。"""
+    """合成流自检（不触板、不触串口）：边界三态 / 完整帧 / 残尾 / 坏长度 / 轮转守卫。"""
     ok = 0
     pcm = b"\x01\x00\x02\x00\x03\x00\x04\x00"  # 4 个 int16 → 两对立体声样本
     one = _frame_bytes(pcm)
+
+    # 边界三态（批866）：同一判据供 scan_frames / parse_pcm_stream / longrun 三处用。
+    bad_len = bytearray(HEADER_LEN)
+    bad_len[:len(MAGIC)] = MAGIC  # plen 全 0
+    st_ok, plen_ok = frame_at(one, 0)
+    st_bad, _ = frame_at(bytes(bad_len), 0)
+    st_short, _ = frame_at(one[:8], 0)
+    st_nomagic, _ = frame_at(b"zzzz", 0)
+    good = (st_ok, plen_ok) == ("ok", len(one) - HEADER_LEN) and \
+        (st_bad, st_short, st_nomagic) == ("bad", "short", "bad")
+    print(("PASS  " if good else "FAIL  ")
+          + f"边界三态 ok/bad/short（实得 {st_ok}/{st_bad}/{st_short}/{st_nomagic}）")
+    ok += 0 if good else 1
 
     buf = bytearray(one + one)
     pairs, errs = parse_pcm_stream(buf)
@@ -385,6 +423,15 @@ def self_test():
     pairs, errs = parse_pcm_stream(buf)
     good = not pairs and not errs and len(buf) == 3
     print(("PASS  " if good else "FAIL  ") + f"无 magic 积压 70KB 清到 3B（实得 {len(buf)}B）")
+    ok += 0 if good else 1
+
+    # 统计面与边界同源（批866）：帧外文本仍按行面记账、不进误码——改成共用
+    # frame_at 后这条必须照旧，否则所有带宽/误码探针的口径一起漂。
+    st = scan_frames(b"OK line\n" + one + b"tail\n")
+    good = st["frames"] == 1 and st["text_bytes"] == len(b"OK line\ntail\n") \
+        and st["noise_bytes"] == 0 and st["lines"] == ["OK line\n", "tail\n"]
+    print(("PASS  " if good else "FAIL  ")
+          + f"scan_frames 帧外文本按行面记账（实得 frames={st['frames']} text={st['text_bytes']} noise={st['noise_bytes']}）")
     ok += 0 if good else 1
     return 0 if ok == 0 else 1
 
