@@ -41,12 +41,15 @@ pub(crate) fn rr3_chain_up_rrd(
 fn rr3_chain_rrd_cmd(ctx: &Rr3ChainCtx, log: Stdio) -> Command {
     let fix = ctx.fix;
     let mut cmd = Command::new(&ctx.bins.rrd);
+    let tick = super::RR3_CHAIN_TICK_MS.to_string();
     cmd.arg("--socket")
         .arg(&fix.socket)
         .arg("--manifest")
         .arg(&fix.m_sense)
         .arg("--boot-role")
         .arg("resident")
+        .arg("--watchdog-tick-ms")
+        .arg(tick)
         .args(["--pre-register-timeout-ms", "3000"])
         .env("RR3_HAL_BACKEND", "sim")
         .env("RR3_HAL_SIM_WAVE", "burst")

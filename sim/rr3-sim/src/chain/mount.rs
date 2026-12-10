@@ -31,6 +31,10 @@ pub(crate) const RR3_CHAIN_READY_DEADLINE: Duration = Duration::from_secs(60);
 /// 模块健康参数：与 --brain 演练同值（比生产紧、比测试宽）
 const RR3_CHAIN_HB_MS: u64 = 200;
 const RR3_CHAIN_WD_MS: u64 = 1000;
+/// rrd watchdog 扫描节拍：**显式传给 rrd**（不再靠它的 200ms 缺省）。稳态摘要的
+/// since/peak 采样下限就是这个值——不印出来，读者分不清"刚好 200ms 达标"与
+/// "采样只知道 200ms"；显式传也避免 rrd 缺省一改、sim 阈值静默跟着漂。
+pub(crate) const RR3_CHAIN_TICK_MS: u64 = 200;
 /// mock ASR 注入文本：词表左档（判向→转向的证据链起点）
 pub(crate) const RR3_CHAIN_ASR_TEXT: &str = "向左看";
 /// 演练结论（`--keep` 保留现场档）：不追加人工干预说明。

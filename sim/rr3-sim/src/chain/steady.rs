@@ -20,7 +20,7 @@ use std::collections::BTreeMap;
 
 use crate::drill::{RR3_SIM_MODULE_A, RR3_SIM_MODULE_B, RR3_SIM_MODULE_BRAIN};
 
-use super::{RR3_CHAIN_OBS, RR3_SIM_MODULE_ACT};
+use super::{RR3_CHAIN_OBS, RR3_CHAIN_TICK_MS, RR3_SIM_MODULE_ACT};
 
 /// 稳态判据覆盖的产品模块（与 `rr3_chain_mods_up` 的等待集合同源）。
 pub(crate) const RR3_STEADY_MODS: [&str; 4] = [
@@ -170,7 +170,8 @@ impl Rr3SteadyAgg {
             wd = wd.min(e.watchdog_ms);
         }
         format!(
-            "since_max={since}ms peak_max={peak}ms wd_min={}ms fd={} wr={} slow={} log_max_us={} br={} boot_max={}",
+            "tick={}ms since_max={since}ms peak_max={peak}ms wd_min={}ms fd={} wr={} slow={} log_max_us={} br={} boot_max={}",
+            RR3_CHAIN_TICK_MS,
             if wd == u64::MAX { 0 } else { wd },
             rr3_steady_opt(self.fan_dropped),
             rr3_steady_opt(self.fan_wr_timeout),
