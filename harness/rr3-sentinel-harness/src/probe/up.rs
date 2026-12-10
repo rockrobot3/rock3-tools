@@ -36,18 +36,33 @@ fn bus_frame(
     )
 }
 
-/// 拆上行帧 → (payload 类型, JSON-RPC id, method, params, 完整体)。
+/// 上行帧拆解结果（批878：五元组收结构体——签名不再触发
+/// `clippy::type_complexity`，字段名让两个调用点自解释）。
+#[derive(Debug)]
+pub(crate) struct Rr3UpMsg {
+    pub(crate) ty: Rr3PayloadType,
+    pub(crate) id: u64,
+    pub(crate) method: Option<String>,
+    pub(crate) params: Value,
+    /// 完整 JSON 体（round-trip 断言用；`params` 是其中的子对象）
+    pub(crate) body: Value,
+}
+
+/// 拆上行帧 → 类型 / RPC id / method / params / 完整体。
 /// 形状不符即点名（rrd 握手门序同款：dst 门 / 前缀门 / jsonrpc 门 / id 门）。
 /// method 为 `None`：Response 帧合法无 method（round-trip 应答即此形状）；
 /// Request 必有——调用方按 ty 各自断言（批D1 板上实测修正：原强制门误杀 Response）。
-#[allow(clippy::type_complexity)]
-pub(crate) fn parse_upstream(
-    frame: Rr3Frame,
-) -> Result<(Rr3PayloadType, u64, Option<String>, Value, Value), String> {
+pub(crate) fn parse_upstream(frame: Rr3Frame) -> Result<Rr3UpMsg, String> {
     rr3_up_dst_ok(&frame)?;
     let (ty, v) = rr3_upstream_value(&frame.payload)?;
     let (id, method, params) = rr3_upstream_rpc(&v)?;
-    Ok((ty, id, method, params, v))
+    Ok(Rr3UpMsg {
+        ty,
+        id,
+        method,
+        params,
+        body: v,
+    })
 }
 
 /// dst 门：上行帧必须寄给 rrd。

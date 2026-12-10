@@ -15,7 +15,7 @@ use rr_ipc::transport::Rr3TransportConn;
 use rr_ipc::{Rr3Frame, Rr3FrameBuf, Rr3PayloadType};
 use serde_json::Value;
 
-use crate::probe::{heartbeat_reply, parse_upstream, register_reply, rr3_recv_frame};
+use crate::probe::{heartbeat_reply, parse_upstream, register_reply, rr3_recv_frame, Rr3UpMsg};
 use crate::report::{histogram_text, rr3_tally};
 use crate::{
     BEAT_AVG_CEIL_SLACK_MS, BEAT_AVG_FLOOR_SLACK_MS, BEAT_FLOOR_SLACK_MS, HARNESS_TASK,
@@ -79,12 +79,11 @@ fn rr3_reg_params(frame: Rr3Frame) -> (u64, Value) {
 }
 
 /// 已拆帧形状门：必须 Request/rr3.register，否则点名退 1。
-fn rr3_reg_shape(up: (Rr3PayloadType, u64, Option<String>, Value, Value)) -> (u64, Value) {
-    let (ty, id, m, params, _) = up;
-    if ty == Rr3PayloadType::Request && m.as_deref() == Some("rr3.register") {
-        return (id, params);
+fn rr3_reg_shape(up: Rr3UpMsg) -> (u64, Value) {
+    if up.ty == Rr3PayloadType::Request && up.method.as_deref() == Some("rr3.register") {
+        return (up.id, up.params);
     }
-    rr3_register_shape(ty, m)
+    rr3_register_shape(up.ty, up.method)
 }
 
 /// 首帧形状错：点名收到什么，退 1。
@@ -197,7 +196,7 @@ fn rr3_beat_judge(
 /// 单拍帧必须是 Request/rr3.heartbeat（形状/畸形违约 exit 1），返回应答 id。
 fn rr3_beat_id(n: usize, frame: Rr3Frame) -> u64 {
     match parse_upstream(frame) {
-        Ok((ty, id, m, _, _)) => rr3_beat_ok(n, ty, id, m),
+        Ok(up) => rr3_beat_ok(n, up.ty, up.id, up.method),
         Err(e) => rr3_beat_bad(n, &e),
     }
 }

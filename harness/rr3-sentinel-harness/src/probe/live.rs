@@ -26,7 +26,7 @@ enum RtFrame {
 /// 单帧 verdict：echo 语义判据＝哨兵把 params 原样回带（result.echo == 发出的 params）。
 fn rt_verdict(frame: Rr3Frame) -> RtFrame {
     match parse_upstream(frame) {
-        Ok((ty, id, m, _, v)) => rt_frame_kind(ty, id, m.as_deref(), &v),
+        Ok(up) => rt_frame_kind(up.ty, up.id, up.method.as_deref(), &up.body),
         Err(e) => {
             eprintln!("FAIL  round-trip 应答畸形: {e}");
             RtFrame::Fail
@@ -185,10 +185,10 @@ enum Rr3ParityStep {
 }
 
 fn rr3_parity_verdict(frame: Rr3Frame) -> Rr3ParityStep {
-    let Some((ty, id, m, _, v)) = rr3_parity_parsed(frame) else {
+    let Some(up) = rr3_parity_parsed(frame) else {
         return Rr3ParityStep::Fail;
     };
-    rr3_parity_step(ty, id, m, &v)
+    rr3_parity_step(up.ty, up.id, up.method, &up.body)
 }
 
 /// 已拆帧归类：命中 / 心跳跳过 / 形状错。
@@ -203,11 +203,9 @@ fn rr3_parity_step(ty: Rr3PayloadType, id: u64, m: Option<String>, v: &Value) ->
 }
 
 /// 拆帧；畸形即点名（本次裁决记 Fail）。
-fn rr3_parity_parsed(
-    frame: Rr3Frame,
-) -> Option<(Rr3PayloadType, u64, Option<String>, Value, Value)> {
+fn rr3_parity_parsed(frame: Rr3Frame) -> Option<super::Rr3UpMsg> {
     match parse_upstream(frame) {
-        Ok(t) => Some(t),
+        Ok(up) => Some(up),
         Err(e) => {
             eprintln!("FAIL  parity 应答畸形: {e}");
             None

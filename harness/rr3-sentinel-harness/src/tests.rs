@@ -63,12 +63,12 @@ fn parse_round_trip_reg() {
             .as_bytes(),
         ),
     );
-    let (ty, id, method, params, _) = parse_upstream(f).unwrap();
-    assert_eq!(ty, Rr3PayloadType::Request);
-    assert_eq!(id, 1);
-    assert_eq!(method.as_deref(), Some("rr3.register"));
-    assert_eq!(params["name"], "rr3-sentinel");
-    assert!(params["manifest"]
+    let up = parse_upstream(f).unwrap();
+    assert_eq!(up.ty, Rr3PayloadType::Request);
+    assert_eq!(up.id, 1);
+    assert_eq!(up.method.as_deref(), Some("rr3.register"));
+    assert_eq!(up.params["name"], "rr3-sentinel");
+    assert!(up.params["manifest"]
         .as_str()
         .unwrap()
         .contains("heartbeat_ms = 200"));
