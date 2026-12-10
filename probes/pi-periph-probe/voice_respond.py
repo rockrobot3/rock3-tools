@@ -18,8 +18,6 @@
 `回应 N 次` 计数；触发明细带时间戳与 RMS/ild/判定侧向，供核对
 "哪一声对应哪次回应"。
 """
-import base64
-import json
 import math
 import os
 import statistics
@@ -27,7 +25,7 @@ import sys
 import time
 
 from probe_common import (
-    HEADER_LEN, MAGIC, LEN_PAYLOAD_LEN, MAX_PAYLOAD, OFF_PAYLOAD_LEN,
+    parse_pcm_stream as _pc_parse_pcm,
     baud_from_argv_or_env, flush_input,
     open_tty, pump, read_avail,
 )
@@ -83,42 +81,16 @@ def line(fd, cmd, wait=1.0):
 
 
 def parse_pcm_stream(buf):
-    """流式解析：从 `buf`（bytearray，**跨读取块持久**）里就地消费完整帧，
-    返回本段新增 PCM 样本对 [(l,r), ...]；不完整的尾帧**保留**在缓冲里等后续
-    字节。首版 bug 教训：帧 11KB 而单次 read 只到 ~4KB，按"每次清缓冲再整帧
-    解析"则每一帧都跨块、永远凑不齐——必须游标推进 + 残尾保留。
+    """帧边界与解码已收口 `probe_common.parse_pcm_stream`（批863 单点：本函数原先
+    与 doa_probe 各持一份逐字相同的拷贝）；这里只落账本探针的失败计数。
+
+    首版 bug 教训（保留）：帧 11KB 而单次 read 只到 ~4KB，按"每次清缓冲再整帧
+    解析"则每一帧都跨块、永远凑不齐——游标推进 + 残尾保留在公共件里。
     `parse_errors`（模块级）计数解析失败——异常必须可见，不许裸吞。"""
     global parse_errors
-    out = []
-    n = len(buf)
-    i = buf.find(MAGIC)
-    while i >= 0:
-        if i + HEADER_LEN > n:
-            break  # 头不完整：留到下一轮
-        plen = int.from_bytes(
-            buf[i + OFF_PAYLOAD_LEN:i + OFF_PAYLOAD_LEN + LEN_PAYLOAD_LEN], "little")
-        if plen == 0 or plen > MAX_PAYLOAD:
-            i = buf.find(MAGIC, i + 1)  # 坏长度：跳过这个伪 magic
-            continue
-        if i + HEADER_LEN + plen > n:
-            break  # 载荷不完整：留到下一轮
-        body = buf[i + HEADER_LEN:i + HEADER_LEN + plen]
-        try:
-            v = json.loads(bytes(body[2:]))
-            s = v["pcm_b64"]
-            # s 是 str（json 解出）——拼接 padding 前必须 encode；str+bytes 的
-            # TypeError 曾被裸 except 吞掉导致全程 0 样本（fail-visible 教训）
-            pcm = base64.b64decode(s.encode() + b"=" * ((4 - len(s) % 4) % 4))
-            ints = list(memoryview(pcm).cast("h"))
-            out.extend(zip(ints[0::2], ints[1::2]))
-        except Exception as e:
-            if parse_errors == 0:
-                print(f"  !! 首个解析失败（后续静默计数）: {e!r}")
-            parse_errors += 1
-        i = i + HEADER_LEN + plen  # 下一帧紧跟（板上背靠背）
-    if i > 0:
-        del buf[:i]  # 消费掉已解析/已跳过的前缀，残尾（半帧）留队
-    return out
+    pairs, errors = _pc_parse_pcm(buf)
+    parse_errors += errors
+    return pairs
 
 
 def window_stats(chunk, off, win=2048):

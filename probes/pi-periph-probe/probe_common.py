@@ -23,6 +23,7 @@
 """
 import base64
 import fcntl
+import json
 import os
 import re
 import select
@@ -292,3 +293,104 @@ def fmt_noise(st):
         return ""
     samples = " | ".join(repr(s) for s in st["noise_samples"])
     return "乱码=%dB 样本: %s" % (st["noise_bytes"], samples)
+
+
+def parse_pcm_stream(buf):
+    """就地消费 `buf`（bytearray，跨读取块持久）里的完整音频帧，返回
+    `(样本对列表 [(l,r), ...], 本段解析失败数)`；不完整尾帧**保留**在缓冲里。
+
+    单点理由（批863）：`doa_probe.py` 与 `voice_respond.py` 各持一份逐字相同的
+    拷贝（当时 voice_respond 还是未提交在改件，注释里写了"独立拷贝"），两处边界
+    判据一旦漂移，"同一段流一支探针能解、另一支解不出"就无从归因。现收口到本
+    函数：帧边界（magic/头长/载荷长/坏长度跳过）与解码（b64 → int16 立体声对）
+    只有这一个实现，两支探针各自只保留自己的计数落账。
+
+    轮转守卫（原 doa_probe 独有，现两支共用）：整块无 magic 且积压超 64 KiB
+    时清到只剩尾部 3 字节——3 字节恰好覆盖跨块的半个 magic；不清会让非帧文本
+    撑爆内存。首版 bug 教训保留在调用方注释：帧 11KB 而单次 read ~4KB，必须
+    游标推进，不能"每次清缓冲再整帧解析"。
+    """
+    out = []
+    errors = 0
+    n = len(buf)
+    i = buf.find(MAGIC)
+    while i >= 0:
+        if i + HEADER_LEN > n:
+            break  # 头不完整：留到下一轮
+        plen = int.from_bytes(
+            buf[i + OFF_PAYLOAD_LEN:i + OFF_PAYLOAD_LEN + LEN_PAYLOAD_LEN], "little")
+        if plen == 0 or plen > MAX_PAYLOAD:
+            i = buf.find(MAGIC, i + 1)  # 坏长度：跳过这个伪 magic
+            continue
+        if i + HEADER_LEN + plen > n:
+            break  # 载荷不完整：留到下一轮
+        body = buf[i + HEADER_LEN:i + HEADER_LEN + plen]
+        try:
+            v = json.loads(bytes(body[2:]))
+            s = v["pcm_b64"]
+            # s 是 str（json 解出）——拼 padding 前必须 encode；str+bytes 的
+            # TypeError 曾被裸 except 吞掉导致全程 0 样本（fail-visible 教训）
+            pcm = base64.b64decode(s.encode() + b"=" * ((4 - len(s) % 4) % 4))
+            ints = memoryview(pcm).cast("h")
+            out.extend(zip(ints[0::2], ints[1::2]))
+        except Exception as e:
+            if errors == 0:
+                print(f"  !! 首个解析失败（后续静默计数）: {e!r}")
+            errors += 1
+        i = i + HEADER_LEN + plen  # 下一帧紧跟（板上背靠背）
+    if i > 0:
+        del buf[:i]  # 消费掉已解析/已跳过的前缀，残尾（半帧）留队
+    elif i < 0 and len(buf) > 65536:
+        del buf[:-3]
+    return out, errors
+
+
+def _frame_bytes(pcm):
+    """自检用：按帧面真值拼一枚合法帧（载荷 = 2 字节前缀 + JSON）。"""
+    body = b"\x00\x00" + json.dumps({"pcm_b64": base64.b64encode(pcm).decode()}).encode()
+    hdr = bytearray(HEADER_LEN)
+    hdr[:len(MAGIC)] = MAGIC
+    hdr[OFF_PAYLOAD_LEN:OFF_PAYLOAD_LEN + LEN_PAYLOAD_LEN] = len(body).to_bytes(
+        LEN_PAYLOAD_LEN, "little")
+    return bytes(hdr) + body
+
+
+def self_test():
+    """合成流自检（不触板、不触串口）：完整帧 / 残尾保留 / 坏长度跳过 / 轮转守卫。"""
+    ok = 0
+    pcm = b"\x01\x00\x02\x00\x03\x00\x04\x00"  # 4 个 int16 → 两对立体声样本
+    one = _frame_bytes(pcm)
+
+    buf = bytearray(one + one)
+    pairs, errs = parse_pcm_stream(buf)
+    good = len(pairs) == 4 and errs == 0 and len(buf) == 0
+    print(("PASS  " if good else "FAIL  ") + f"两枚完整帧→4 对样本、缓冲清零（实得 {len(pairs)} 对/{errs} 错/剩 {len(buf)}B）")
+    ok += 0 if good else 1
+
+    buf = bytearray(one + one[:8])
+    pairs, errs = parse_pcm_stream(buf)
+    good = len(pairs) == 2 and errs == 0 and len(buf) == 8
+    print(("PASS  " if good else "FAIL  ") + f"残尾保留：首帧出 2 对、尾部 8B 留队（实得 {len(pairs)} 对/剩 {len(buf)}B）")
+    ok += 0 if good else 1
+
+    bad = bytearray(bytearray(HEADER_LEN))
+    bad[:len(MAGIC)] = MAGIC  # plen 全 0 = 坏长度
+    buf = bytearray(bytes(bad) + one)
+    pairs, errs = parse_pcm_stream(buf)
+    good = len(pairs) == 2 and errs == 0 and len(buf) == 0
+    print(("PASS  " if good else "FAIL  ") + f"坏长度伪 magic 跳过、后续帧照解（实得 {len(pairs)} 对/{errs} 错）")
+    ok += 0 if good else 1
+
+    buf = bytearray(b"\x00" * 70000)
+    pairs, errs = parse_pcm_stream(buf)
+    good = not pairs and not errs and len(buf) == 3
+    print(("PASS  " if good else "FAIL  ") + f"无 magic 积压 70KB 清到 3B（实得 {len(buf)}B）")
+    ok += 0 if good else 1
+    return 0 if ok == 0 else 1
+
+
+if __name__ == "__main__":
+    if "--self-test" in sys.argv[1:]:
+        sys.exit(self_test())
+    print("用法: python3 probe_common.py --self-test（公共层不单独运行，供各探针 import）")
+    sys.exit(2)

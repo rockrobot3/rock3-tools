@@ -29,8 +29,6 @@ voice_respond 的判向逻辑。
 每轮开始前 OLED 显示 `R1:L` 这类提示——看着机器人屏幕，屏幕亮出哪轮就从
 哪个方位喊两声「你好洛克」。原始 PCM 落 /tmp/doa_r{N}.pcm 供复核。
 """
-import base64
-import json
 import math
 import os
 import statistics
@@ -41,7 +39,7 @@ import time
 import wave
 
 from probe_common import (
-    MAGIC, HEADER_LEN, LEN_PAYLOAD_LEN, MAX_PAYLOAD, OFF_PAYLOAD_LEN,
+    parse_pcm_stream as _pc_parse_pcm,
     baud_from_argv_or_env, open_tty, flush_input, read_avail,
     drain_until_quiet,
 )
@@ -127,41 +125,13 @@ def pump_short(fd, sec):
 
 
 def parse_pcm_stream(buf):
-    """流式解析（与 voice_respond 同一份逻辑的独立拷贝——那边是未提交的在改
-    件，不 import 免拖进它的模块级实验代码）：游标推进 + 残尾保留。附加守卫：
-    缓冲里 64KB 仍无 magic 就清到只剩尾部 3 字节（防非帧文本撑爆内存；3 字节
-    恰好覆盖跨块 torn magic）。"""
+    """帧边界与解码已收口 `probe_common.parse_pcm_stream`（批863 单点：本函数原先
+    与 voice_respond 各持一份逐字相同的拷贝，两处边界判据一漂移就无从归因）；
+    这里只落账本探针的失败计数，样本形状不变。"""
     global parse_errors
-    out = []
-    n = len(buf)
-    i = buf.find(MAGIC)
-    while i >= 0:
-        if i + HEADER_LEN > n:
-            break
-        plen = int.from_bytes(
-            buf[i + OFF_PAYLOAD_LEN:i + OFF_PAYLOAD_LEN + LEN_PAYLOAD_LEN], "little")
-        if plen == 0 or plen > MAX_PAYLOAD:
-            i = buf.find(MAGIC, i + 1)
-            continue
-        if i + HEADER_LEN + plen > n:
-            break
-        body = buf[i + HEADER_LEN:i + HEADER_LEN + plen]
-        try:
-            v = json.loads(bytes(body[2:]))
-            s = v["pcm_b64"]
-            pcm = base64.b64decode(s.encode() + b"=" * ((4 - len(s) % 4) % 4))
-            ints = memoryview(pcm).cast("h")
-            out.extend(zip(ints[0::2], ints[1::2]))
-        except Exception as e:
-            if parse_errors == 0:
-                print(f"  !! 首个解析失败（后续静默计数）: {e!r}")
-            parse_errors += 1
-        i = i + HEADER_LEN + plen
-    if i > 0:
-        del buf[:i]
-    elif i < 0 and len(buf) > 65536:
-        del buf[:-3]
-    return out
+    pairs, errors = _pc_parse_pcm(buf)
+    parse_errors += errors
+    return pairs
 
 
 def collect(fd, secs):
