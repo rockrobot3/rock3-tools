@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use rr_ipc::transport::uart::Rr3UartConn;
 
-use super::conn::{run_link, sleep_sliced, Backoff, BridgeConfig, LinkOutcome};
+use super::conn::{rr3_fail_wait, run_link, sleep_sliced, Backoff, BridgeConfig, LinkOutcome};
 use super::stat::{log, rr3_log_gate, rr3_logf};
 
 /// UART 链路最短存活窗：短于此视为"设备在位但恒挂断"（拔线后节点未消失、
@@ -109,34 +109,10 @@ fn rr3_uart_pair(cfg: &BridgeConfig, shutdown: &AtomicBool) -> Option<(Rr3UartCo
         }
         match open_uart_pair(cfg) {
             Ok(pair) => return Some(pair),
-            Err(e) => rr3_uart_retry(e, &mut backoff, &mut fails, shutdown)?,
+            Err(e) => rr3_fail_wait(&e, "uart open", "重开", &mut backoff, &mut fails, shutdown)?,
         }
     }
 }
-
-/// 开口失败的一拍：留痕（连续前 3 次逐条、其后每 30 次一条摘要）后退避等待；
-/// None = 等待期收到关停。限流只压日志：`fails` 照常累计，退避照走。
-fn rr3_uart_retry(
-    e: std::io::Error,
-    backoff: &mut Backoff,
-    fails: &mut u32,
-    shutdown: &AtomicBool,
-) -> Option<()> {
-    rr3_logf(
-        rr3_log_gate(*fails),
-        format!(
-            "uart open 失败（{e}，连续第 {} 次）；{}s 后重开",
-            fails.saturating_add(1),
-            backoff.peek().as_secs()
-        ),
-    );
-    *fails = fails.saturating_add(1);
-    if !sleep_sliced(backoff.next(), shutdown) {
-        return None;
-    }
-    Some(())
-}
-
 /// 开一对 rx/tx 句柄（同一设备节点 open 两次，读/写分体——模块注记的理由）。
 /// 档位合法性已由 CLI 解析期校验；open_with_baud 内部同表再校一次。写句柄定档
 /// 下行写窗口（见 [`UART_WRITE_WAIT_MS`]）；读句柄不定档——读侧由零读拍驱动

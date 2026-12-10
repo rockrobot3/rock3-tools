@@ -3,7 +3,10 @@
 //!
 //! 只处理上下游 UDS 半边与等待语义；UART 开路与线程编排留在父模块。
 
-use super::super::stat::{log, log_connected, rr3_log_gate, rr3_logf};
+use std::path::Path;
+use std::time::Instant;
+
+use super::super::stat::{log, log_connected, rr3_logf};
 use super::*;
 
 /// 一条已交接的 UDS 连接（kill 半边归主线程）；`gen` 是连接代号，看守据此
@@ -228,30 +231,14 @@ fn connect_with_backoff(socket: &Path, shutdown: &AtomicBool) -> Option<(UnixStr
         }
         match UnixStream::connect(socket) {
             Ok(s) => return Some((s, fails > 0)),
-            Err(e) => rr3_connect_wait(e, &mut backoff, &mut fails, shutdown)?,
+            Err(e) => rr3_fail_wait(
+                &e,
+                "uds connect",
+                "重试",
+                &mut backoff,
+                &mut fails,
+                shutdown,
+            )?,
         }
     }
-}
-
-/// connect 失败的一拍：留痕（连续前 3 次逐条、其后每 30 次一条摘要）后退避
-/// 等待；None = 等待期收到关停。限流只压日志：`fails` 照常累计，退避照走。
-fn rr3_connect_wait(
-    e: std::io::Error,
-    backoff: &mut Backoff,
-    fails: &mut u32,
-    shutdown: &AtomicBool,
-) -> Option<()> {
-    rr3_logf(
-        rr3_log_gate(*fails),
-        format!(
-            "uds connect 失败（{e}，连续第 {} 次）；{}s 后重试",
-            fails.saturating_add(1),
-            backoff.peek().as_secs()
-        ),
-    );
-    *fails = fails.saturating_add(1);
-    if !sleep_sliced(backoff.next(), shutdown) {
-        return None;
-    }
-    Some(())
 }

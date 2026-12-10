@@ -5,15 +5,15 @@
 //! 内部的寿命：起双向线程、接力 UDS 连接、断链收兵。
 
 use std::os::unix::net::UnixStream;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use rr_ipc::transport::uart::{Rr3UartConn, RR3_UART_BAUD_DEFAULT};
 
 use super::route::{downstream_loop, upstream_loop};
-use super::stat::{rr3_link_sum, rr3_logf};
+use super::stat::{rr3_link_sum, rr3_log_gate, rr3_logf};
 
 mod uds;
 use uds::{uds_attach, uds_wait, WaitOutcome};
@@ -338,4 +338,34 @@ pub(super) fn sleep_sliced(total: Duration, shutdown: &AtomicBool) -> bool {
         left = left.saturating_sub(step);
     }
     !shutdown.load(Ordering::SeqCst)
+}
+
+/// 一次连接失败的处理（UDS 重连与 UART 重开共用）：留痕（按 `fails` 限流）→
+/// 计数 → 退避等待（可被关停打断）。None = 等待期收到关停。
+///
+/// 单点理由（批864）：`uds.rs` 的 connect 等待与 `life.rs` 的 uart 重开各写过
+/// 一份逐字相同的"限流 + 计数 + 切片睡眠"（只有失败面与动作词不同）。计数口径
+/// 一漂移，两条重连路径的"连续第 N 次"就会各说一套——排障时最需要对齐的正是
+/// 这个数。`what` = 失败面（`uds connect` / `uart open`），`next` = 等待后的动作词。
+pub(super) fn rr3_fail_wait(
+    e: &std::io::Error,
+    what: &str,
+    next: &str,
+    backoff: &mut Backoff,
+    fails: &mut u32,
+    shutdown: &AtomicBool,
+) -> Option<()> {
+    rr3_logf(
+        rr3_log_gate(*fails),
+        format!(
+            "{what} 失败（{e}，连续第 {} 次）；{}s 后{next}",
+            fails.saturating_add(1),
+            backoff.peek().as_secs()
+        ),
+    );
+    *fails = fails.saturating_add(1);
+    if !sleep_sliced(backoff.next(), shutdown) {
+        return None;
+    }
+    Some(())
 }
