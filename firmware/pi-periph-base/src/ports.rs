@@ -13,19 +13,46 @@
 //! PWM sysfs 文件面与 ADS1115 字节协议在 macOS 上也跑单测（门禁 ④/⑥ 在宿主跑）。
 
 use std::cell::RefCell;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use periph_mech::rail_judge::rr3_rail_mv_from_pin;
 use rr_ipc::Rr3UartConn;
-use rr_periph_proto::ports::{Rr3AdcPort, Rr3ClockPort, Rr3I2cPort, Rr3PwmChannel, Rr3PwmPort};
+use rr_periph_proto::ports::{Rr3AdcPort, Rr3ClockPort, Rr3I2cPort};
 
 use crate::board::{
-    env_str, env_u32, pwm_ticks_to_ns, ADS1115_CONFIG, ADS1115_RAIL_CHANNEL, ADS1115_WAIT_MS,
-    ENV_PWM_ROOT, ENV_UART_BAUD, ENV_UART_DEV, PWM_CHANNELS, PWM_PERIOD_NS, PWM_ROOT,
-    RAIL_DIVIDER_DEN, RAIL_DIVIDER_NUM, UART_BAUD, UART_DEV, UART_WRITE_WAIT_MS,
+    env_str, env_u32, ADS1115_CONFIG, ADS1115_RAIL_CHANNEL, ADS1115_WAIT_MS, ENV_UART_BAUD,
+    ENV_UART_DEV, RAIL_DIVIDER_DEN, RAIL_DIVIDER_NUM, UART_BAUD, UART_DEV, UART_WRITE_WAIT_MS,
 };
+
+mod pwm;
+pub use pwm::PwmPort;
+
+/// pwm 读数上界（64 字节，批829）：sysfs 读数是十进制整数，超界即坏挂载/误指。
+const RR3_PWM_READ_MAX: u64 = 64;
+
+fn read_u64(path: &Path) -> Option<u64> {
+    rr3_read_text(path)?.trim().parse::<u64>().ok()
+}
+
+/// 带帽读 sysfs 短文本（板侧常驻内存不由文件体量决定；超界按不可读处理）。
+fn rr3_read_text(path: &Path) -> Option<String> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|f| f.take(RR3_PWM_READ_MAX + 1).read_to_end(&mut bytes))
+        .ok()?;
+    if bytes.len() as u64 > RR3_PWM_READ_MAX {
+        return None;
+    }
+    String::from_utf8(bytes).ok()
+}
+
+fn write_u64(path: &Path, val: u64) -> Result<(), String> {
+    std::fs::write(path, format!("{val}\n"))
+        .map_err(|e| format!("写 {} = {val} 失败: {e}", path.display()))
+}
 
 // ---------------------------------------------------------------------------
 // UART
@@ -135,106 +162,6 @@ pub fn open_default_i2c() -> SharedI2c {
 
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
 mod linux_i2c;
-
-// ---------------------------------------------------------------------------
-// PWM：sysfs（可注入根，单测用临时树）
-// ---------------------------------------------------------------------------
-
-/// sysfs PWM 端口：`root/pwm{0,1}` 两个通道；首次写即 export + period 配置。
-pub struct PwmPort {
-    root: PathBuf,
-    ensured: [bool; 2],
-}
-
-impl PwmPort {
-    pub fn new(root: impl Into<PathBuf>) -> Self {
-        Self {
-            root: root.into(),
-            ensured: [false; 2],
-        }
-    }
-
-    pub fn default_root() -> Self {
-        Self::new(env_str(ENV_PWM_ROOT, PWM_ROOT))
-    }
-
-    fn ensure(&mut self, idx: usize) -> Result<(), String> {
-        if self.ensured[idx] {
-            return Ok(());
-        }
-        let dir = self.root.join(PWM_CHANNELS[idx]);
-        if !dir.exists() {
-            let export = self.root.join("export");
-            std::fs::write(&export, format!("{idx}\n")).map_err(|e| {
-                format!(
-                    "pwm export 通道 {idx} 写 {} 失败（dtoverlay=pwm-2chan 未开或权限不足）: {e}",
-                    export.display()
-                )
-            })?;
-            wait_dir(&dir)?;
-        }
-        if read_u64(&dir.join("period")).unwrap_or(0) != PWM_PERIOD_NS as u64 {
-            write_u64(&dir.join("duty_cycle"), 0)?;
-            write_u64(&dir.join("period"), PWM_PERIOD_NS as u64)?;
-        }
-        self.ensured[idx] = true;
-        Ok(())
-    }
-}
-
-impl Rr3PwmPort for PwmPort {
-    fn rr3_pwm_duty(&mut self, channel: Rr3PwmChannel, duty: u32) -> Result<(), String> {
-        let idx = match channel {
-            Rr3PwmChannel::Pan => 0,
-            Rr3PwmChannel::Tilt => 1,
-        };
-        self.ensure(idx)?;
-        let dir = self.root.join(PWM_CHANNELS[idx]);
-        let ns = pwm_ticks_to_ns(duty);
-        write_u64(&dir.join("duty_cycle"), ns as u64)?;
-        write_u64(&dir.join("enable"), if ns == 0 { 0 } else { 1 })
-    }
-}
-
-/// 等内核生成 sysfs 通道目录（≤50ms；超时点名内核异常，不无限等）。
-fn wait_dir(dir: &Path) -> Result<(), String> {
-    let t0 = Instant::now();
-    while !dir.exists() {
-        if t0.elapsed() >= Duration::from_millis(50) {
-            return Err(format!(
-                "pwm 导出后通道目录 {} 未在 50ms 内出现（内核 sysfs 异常）",
-                dir.display()
-            ));
-        }
-        std::thread::sleep(Duration::from_millis(1));
-    }
-    Ok(())
-}
-
-/// pwm 读数上界（64 字节，批829）：sysfs 读数是十进制整数，超界即坏挂载/误指。
-const RR3_PWM_READ_MAX: u64 = 64;
-
-fn read_u64(path: &Path) -> Option<u64> {
-    rr3_read_text(path)?.trim().parse::<u64>().ok()
-}
-
-/// 带帽读 sysfs 短文本（板侧常驻内存不由文件体量决定；超界按不可读处理）。
-fn rr3_read_text(path: &Path) -> Option<String> {
-    use std::io::Read;
-    let mut bytes = Vec::new();
-    std::fs::File::open(path)
-        .and_then(|f| f.take(RR3_PWM_READ_MAX + 1).read_to_end(&mut bytes))
-        .ok()?;
-    if bytes.len() as u64 > RR3_PWM_READ_MAX {
-        return None;
-    }
-    String::from_utf8(bytes).ok()
-}
-
-fn write_u64(path: &Path, val: u64) -> Result<(), String> {
-    std::fs::write(path, format!("{val}\n"))
-        .map_err(|e| format!("写 {} = {val} 失败: {e}", path.display()))
-}
 
 // ---------------------------------------------------------------------------
 // ADC：ADS1115

@@ -4,6 +4,7 @@
 use std::fs;
 use std::io::{Read, Write};
 use std::os::unix::io::FromRawFd;
+use std::path::PathBuf;
 
 use rr_ipc::{Rr3Frame, Rr3FrameBuf};
 use rr_periph_proto::{rr3_bridge_call, rr3_bridge_decode, RR3_SERVO_TOPIC};
@@ -11,7 +12,9 @@ use serde_json::json;
 
 use super::test_support::fake;
 use super::*;
+use crate::board::{pwm_ticks_to_ns, PWM_CHANNELS, PWM_PERIOD_NS};
 use crate::board::{ADS1115_ADDR, DUTY_MAX_TICKS, DUTY_MIN_TICKS};
+use rr_periph_proto::ports::{Rr3PwmChannel, Rr3PwmPort};
 
 // ----- UART：pty 帧回环（真实 open(path) 入口；帧层与端口共用同一 conn） -----
 
