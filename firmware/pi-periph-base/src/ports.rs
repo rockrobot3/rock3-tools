@@ -15,7 +15,9 @@
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(not(target_os = "linux"))]
+use std::time::Instant;
 
 use periph_mech::rail_judge::rr3_rail_mv_from_pin;
 use rr_ipc::Rr3UartConn;
