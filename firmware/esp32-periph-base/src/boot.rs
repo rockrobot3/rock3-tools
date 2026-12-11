@@ -12,6 +12,7 @@
 //! 随后 → 采集中段 → 播放面最后。改序须带真板证据，不靠推断。
 
 mod diag;
+mod hw;
 mod oled;
 mod report;
 
@@ -20,26 +21,18 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use esp_idf_hal::gpio::{AnyInputPin, AnyOutputPin, InputPin, OutputPin};
 #[cfg(feature = "esp32s3")]
 use esp_idf_hal::gpio::{Gpio15, Gpio16, Gpio17, Gpio18, Gpio6, Gpio7};
 #[cfg(feature = "esp32")]
 use esp_idf_hal::gpio::{Gpio16, Gpio17, Gpio25, Gpio26, Gpio27, Gpio4};
 use esp_idf_hal::i2c::I2cDriver;
 use esp_idf_hal::i2s::{I2S0, I2S1};
-use esp_idf_hal::ledc::{
-    config::TimerConfig, LedcDriver, LedcTimerDriver, CHANNEL0, CHANNEL1, TIMER0,
-};
-use esp_idf_hal::peripheral::Peripheral;
+use esp_idf_hal::ledc::{LedcDriver, LedcTimerDriver, TIMER0};
 use esp_idf_hal::peripherals::Peripherals;
-use esp_idf_hal::uart::{UartConfig, UartDriver, UART2};
-use esp_idf_hal::units::Hertz;
-use esp_idf_sys::{esp_get_free_heap_size, esp_get_minimum_free_heap_size, EspError};
+use esp_idf_sys::{esp_get_free_heap_size, esp_get_minimum_free_heap_size};
 
 use crate::board::{
-    ADC_RAIL_DIVIDER_DEN, ADC_RAIL_DIVIDER_NUM, BOOT_PAN_DEG, BOOT_TILT_DEG, LEDC_FREQ_HZ,
-    LEDC_RES_BITS, RAIL_GATE_ARMED, RR3_BIND_LEDC_PAN, RR3_BIND_LEDC_TILT, RR3_BIND_UART2_RX,
-    RR3_BIND_UART2_TX, THREAD_STACK, UART2_BAUD_HZ, UART2_RX_RING, UART2_TX_RING,
+    BOOT_PAN_DEG, BOOT_TILT_DEG, RR3_BIND_LEDC_PAN, RR3_BIND_LEDC_TILT, THREAD_STACK,
 };
 use crate::commands::cmd_loop;
 use crate::face::expr_eye_base;
@@ -55,107 +48,6 @@ use crate::state::{lock_bus, push_job, Bus, Job, PeriphState};
 
 use oled::open_oled;
 use report::{boot_banner, ram_point};
-
-/// UART2 TX 驱动档拉满 CAP_3（判据② 音频上行病害的定案修复，2026-10-16）。根因
-/// （真板双探针实锤）：默认档 CAP_2（≈20mA）推不动指令面长跳线 + FT232 接收链路
-/// ——长零串（线上持续低电平）期间电平被耦合/漏电抬高，接收端把 0 读成 1（受害区＝
-/// 帧头部长零串与 payload 头 212B）；CAP_3（≈40mA）下 27 完整帧位级全对。失败
-/// 点名后继续跑，不阻断装配。
-fn uart_tx_drive() {
-    // SAFETY：只按编译期常量引脚号调用 IDF GPIO API，不涉及裸指针/所有权；
-    // 失败由返回值判定，不改变任何 Rust 侧状态。
-    let res = unsafe {
-        esp_idf_sys::gpio_set_drive_capability(
-            RR3_BIND_UART2_TX as esp_idf_sys::gpio_num_t,
-            esp_idf_sys::gpio_drive_cap_t_GPIO_DRIVE_CAP_3,
-        )
-    };
-    if res != 0 {
-        println!(
-            "[periph] UART2 TX(GPIO{RR3_BIND_UART2_TX}) 驱动档 CAP_3 设置失败 err={res}（继续跑，查 esp-idf-sys 对表）"
-        );
-    }
-}
-
-/// UART2 指令面装配：TX 环 = UART2_TX_RING、RX 环 = UART2_RX_RING（策略面）。
-/// TX 环缺省 256B 下整帧写 11.4KB 同步等线速排空 (~59ms@1.5M)，mic 组帧线程被
-/// 写调用饿死 → I2S DMA 环溢出丢数（真板实录 [mic] 采样率崩塌）；RX 环缺省
-/// 256B 在宿主突发多命令时静默丢字节（2026-10-30 实测 60 条连发丢 15 条）。
-fn open_uart2<P, Q>(
-    uart2: impl Peripheral<P = UART2> + 'static,
-    tx: impl Peripheral<P = P> + 'static,
-    rx: impl Peripheral<P = Q> + 'static,
-) -> Result<UartDriver<'static>, String>
-where
-    P: OutputPin + 'static,
-    Q: InputPin + 'static,
-{
-    let config = UartConfig::new()
-        .baudrate(Hertz(UART2_BAUD_HZ))
-        .tx_fifo_size(UART2_TX_RING)
-        .rx_fifo_size(UART2_RX_RING);
-    let uart = UartDriver::new(
-        uart2,
-        tx,
-        rx,
-        None::<AnyInputPin>,
-        None::<AnyOutputPin>,
-        &config,
-    )
-    .map_err(diag::uart2_fail)?;
-    println!("[periph] UART2 ✓ 指令面 {UART2_BAUD_HZ} @ GPIO{RR3_BIND_UART2_TX}(TX)/GPIO{RR3_BIND_UART2_RX}(RX)（对账锚，board.rs）");
-    uart_tx_drive();
-    Ok(uart)
-}
-
-/// 5V 轨监测装配（失败不 panic，回 `None`——采样路径据此回 Err，不冒领读数）。
-fn rail_open(rail: Result<RailMonitor, EspError>) -> Option<RailMonitor> {
-    match rail {
-        Ok(r) => {
-            // 测点引脚号不上打印（批N4 件七(c)）：真值以 rr3.set_bindings 注入为准。
-            // 分压比与接闸态从 board 常量取（2026-11-27 批120 修打印口径漂移：
-            // 常量已是 2:1，旧文案写死 1:1——假读数比缺读数更坏）。
-            println!(
-                "[periph] 5V 轨监测 ✓ ADC1 @ 测点引脚经 rr3.set_bindings 下发（分压 {}:{}，接闸 armed={}；RAIL 命令采一次）",
-                ADC_RAIL_DIVIDER_NUM, ADC_RAIL_DIVIDER_DEN, RAIL_GATE_ARMED
-            );
-            Some(r)
-        }
-        Err(e) => {
-            println!("[periph] 5V 轨监测装配失败（不 panic 继续跑指令面）: {e:?}");
-            None
-        }
-    }
-}
-
-/// 云台两轴装配：timer 与两通道同源（50Hz/14bit 见 board），返回 timer 供调用方
-/// 持有——`LedcTimerDriver` 的 Drop 会复位硬件，timer 必须活到进程终局。
-fn open_servos<P, Q>(
-    timer0: impl Peripheral<P = TIMER0> + 'static,
-    ch0: impl Peripheral<P = CHANNEL0> + 'static,
-    ch1: impl Peripheral<P = CHANNEL1> + 'static,
-    pan: impl Peripheral<P = P> + 'static,
-    tilt: impl Peripheral<P = Q> + 'static,
-) -> Result<
-    (
-        LedcTimerDriver<'static, TIMER0>,
-        LedcDriver<'static>,
-        LedcDriver<'static>,
-    ),
-    String,
->
-where
-    P: OutputPin + 'static,
-    Q: OutputPin + 'static,
-{
-    let config = TimerConfig::new()
-        .frequency(Hertz(LEDC_FREQ_HZ))
-        .resolution(LEDC_RES_BITS);
-    let timer = LedcTimerDriver::new(timer0, &config).map_err(diag::ledc_timer_fail)?;
-    let pan = LedcDriver::new(ch0, &timer, pan).map_err(diag::ledc_pan_fail)?;
-    let tilt = LedcDriver::new(ch1, &timer, tilt).map_err(diag::ledc_tilt_fail)?;
-    Ok((timer, pan, tilt))
-}
 
 /// 运行面装配：初始账角 = 各轴中位锚、判定核两线阈值取策略面（`RtPeriph::new` 单点）。
 /// **舵机暂不激磁**：装配即经端口释放两轴 duty=0（无脉冲=舵机松脱），待运行面把
@@ -317,9 +209,9 @@ fn open_parts(
 > {
     // UART2 指令面引脚：classic 18/19；S3 N16R8 41/42（真板订正，见 pins_s3.rs 头注）。
     #[cfg(feature = "esp32")]
-    let uart = open_uart2(p.uart2, p.pins.gpio18, p.pins.gpio19)?;
+    let uart = hw::open_uart2(p.uart2, p.pins.gpio18, p.pins.gpio19)?;
     #[cfg(feature = "esp32s3")]
-    let uart = open_uart2(p.uart2, p.pins.gpio41, p.pins.gpio42)?;
+    let uart = hw::open_uart2(p.uart2, p.pins.gpio41, p.pins.gpio42)?;
     // I2C0 引脚：classic 21/22，S3 8/9（判据①：扫描 0x3C 应答）。
     #[cfg(feature = "esp32")]
     let i2c = open_oled(p.i2c0, p.pins.gpio21, p.pins.gpio22)?;
@@ -327,12 +219,12 @@ fn open_parts(
     let i2c = open_oled(p.i2c0, p.pins.gpio8, p.pins.gpio9)?;
     // ADC1 5V 轨测点：classic GPIO34=CH6，S3 GPIO1=CH0（分压比/阈值见 board，待标定）。
     #[cfg(feature = "esp32")]
-    let rail = rail_open(RailMonitor::new(p.adc1, p.pins.gpio34));
+    let rail = hw::rail_open(RailMonitor::new(p.adc1, p.pins.gpio34));
     #[cfg(feature = "esp32s3")]
-    let rail = rail_open(RailMonitor::new(p.adc1, p.pins.gpio1));
+    let rail = hw::rail_open(RailMonitor::new(p.adc1, p.pins.gpio1));
     // 云台两轴：classic 32/33，S3 4/5。
     #[cfg(feature = "esp32")]
-    let (timer, pan, tilt) = open_servos(
+    let (timer, pan, tilt) = hw::open_servos(
         p.ledc.timer0,
         p.ledc.channel0,
         p.ledc.channel1,
@@ -340,7 +232,7 @@ fn open_parts(
         p.pins.gpio33,
     )?;
     #[cfg(feature = "esp32s3")]
-    let (timer, pan, tilt) = open_servos(
+    let (timer, pan, tilt) = hw::open_servos(
         p.ledc.timer0,
         p.ledc.channel0,
         p.ledc.channel1,
