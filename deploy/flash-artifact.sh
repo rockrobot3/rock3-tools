@@ -19,9 +19,13 @@ usage() {
 用法:
   bash rock3-tools/deploy/flash-artifact.sh <elf> [--chip esp32|esp32s3]
                                        [--bootloader <bin>] [--port <dev>] [--monitor]
+                                       [--verify]
 例:
   bash rock3-tools/deploy/flash-artifact.sh ./rr3-periph-base-esp32-safe-dev.elf \
     --bootloader ./rr3-bootloader-esp32-dev.bin --monitor
+说明:
+  --verify   烧录后自动抓串口 boot 报告并按判据打分（#28；需 --port），
+             替代人工盯串口——判据见 boot-verify.sh。与 --monitor 互斥。
 EOF
   exit "${1:-2}"
 }
@@ -34,16 +38,26 @@ chip="esp32"
 boot=""
 port=""
 monitor=0
+verify=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --chip) chip="${2:?--chip 缺参数}"; shift 2 ;;
     --bootloader) boot="${2:?--bootloader 缺参数}"; shift 2 ;;
     --port) port="${2:?--port 缺参数}"; shift 2 ;;
     --monitor) monitor=1; shift ;;
+    --verify) verify=1; shift ;;
     -h|--help) usage ;;
     *) echo "ERROR: 未知参数 $1" >&2; usage ;;
   esac
 done
+if [ "$monitor" = 1 ] && [ "$verify" = 1 ]; then
+  echo "ERROR: --monitor 与 --verify 互斥（人工盯串口与自动判分两用）" >&2
+  exit 2
+fi
+if [ "$verify" = 1 ] && [ -z "$port" ]; then
+  echo "ERROR: --verify 需 --port（自动判分走串口抓取）" >&2
+  exit 2
+fi
 
 root="$(git rev-parse --show-toplevel 2>/dev/null)" || {
   echo "ERROR: 不在 git 仓库内（需从仓库任意子目录运行）" >&2
@@ -76,3 +90,8 @@ args=(flash --chip "$chip" --partition-table "$csv")
 [ "$monitor" = 1 ] && args+=(--monitor)
 espflash "${args[@]}" "$elf" || die "espflash 烧录失败（查串口占用/供电/波特率）"
 echo "PASS  烧录完成；看门狗/monitor 输出以 [spool]/[mic]/[mem] 行取证"
+
+if [ "$verify" = 1 ]; then
+  echo "== ③ boot 自证（#28：串口抓取 + 判据打分，替代人工盯串口）=="
+  bash "$root/rock3-tools/deploy/boot-verify.sh" --port "$port" --chip "$chip"
+fi
