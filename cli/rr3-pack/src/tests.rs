@@ -75,6 +75,11 @@ fn stage_board_postinst() {
     let post = fs::read_to_string(stage.join("DEBIAN/postinst")).unwrap();
     assert!(post.contains("/usr/lib/rockrobot3/boards/distro"), "{post}");
     assert!(post.contains("etc/systemd/*) install -D -m 644"), "{post}");
+    // 日志留存接线（批924 #32 发行版轨 B 对称）：journald 持久目录 + drop-in
+    // 两件必须在 postinst——缺任一，rrd 横幅/WatchdogSec 重启记录掉电即失。
+    assert!(post.contains("/var/log/journal"), "{post}");
+    assert!(post.contains("Storage=persistent"), "{post}");
+    assert!(post.contains("SystemMaxUse=200M"), "{post}");
 }
 
 #[test]

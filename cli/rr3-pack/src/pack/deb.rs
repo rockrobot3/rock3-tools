@@ -35,6 +35,15 @@ pub(super) fn rr3_postinst_text(profile: &str) -> String {
          # 运维计数持久化目录（RR3_DATA_DIR，0.0.6 批E' R3：unit 注入同名环境变量，\n\
          # 缺目录时 rrd 回写建 tmp 失败、boots 每次开机重置）\n\
          mkdir -p /var/lib/rockrobot3\nchmod 755 /var/lib/rockrobot3\nchown root:root /var/lib/rockrobot3\n\
+         # 日志留存（批924，#32 发行版轨 B 对称）：journald 缺省 volatile（/var/log/journal\n\
+         # 不存在即内存态），rrd 横幅/早期失败/WatchdogSec 重启记录掉电即失——建持久\n\
+         # 目录 + drop-in（Storage=persistent、SystemMaxUse=200M 防吃满盘），与出厂轨\n\
+         # /data/rr3/logs 对称（两轨同一留存语义，观测面故障不阻断启动——mkdir/落盘\n\
+         # 失败不拒包）。group 存在性随镜像（Debian 13 自带 systemd-journal 组）。\n\
+         if install -d -m 2755 -o root -g systemd-journal /var/log/journal 2>/dev/null || mkdir -p /var/log/journal; then\n\
+         install -D -m 644 /dev/stdin /etc/systemd/journald.conf.d/rockrobot3.conf <<'EOF3'\n\
+         [Journal]\nStorage=persistent\nSystemMaxUse=200M\nEOF3\n\
+         fi\n\
          # ctl socket 属主组（0.0.6 批F5b R12，ADR-0010 权限模型增补）：rrd bind 后\n\
          # chmod 0o660 + chgrp 到本组，运维用户装机现场入组（deb 不动用户）\n\
          addgroup --system rockrobot3 2>/dev/null || true\n\
