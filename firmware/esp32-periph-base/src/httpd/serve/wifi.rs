@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use super::*;
 
 mod config;
-pub(super) use config::{wifi_ap_configure, wifi_default_config};
+use config::{wifi_ap_configure, wifi_default_config};
 
 /// STA netif 句柄（起栈时写一次——等连判据 `esp_netif_get_ip_info` 查 IP 用；
 /// 存 `usize` 绕裸指针非 Send，解引用处均在 unsafe 集中段）。
