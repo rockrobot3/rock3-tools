@@ -241,7 +241,7 @@ fn autonomous_tick(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) {
 fn tick_rail(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) {
     if now_ms() >= ph.next_rail_ms {
         ph.next_rail_ms = now_ms() + RAIL_SAMPLE_PERIOD_MS;
-        match sample_rail(ph, bus) {
+        match scan::sample_rail(ph, bus) {
             Ok(_) => ph.rail_log.reset(),
             Err(e) => rr3_note(&mut ph.rail_log, "轨压周期采样失败", &e),
         }

@@ -17,7 +17,7 @@ use crate::state::{lock_bus, outbox_push, Bus};
 use super::rr3_note;
 
 /// 5V 轨单次采样（`SampleRail` 臂）：成功按有效/悬空两态回包，读失败回 ERR。
-fn job_rail(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) {
+pub(super) fn job_rail(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) {
     match sample_rail(ph, bus) {
         Ok((mv, raw)) => {
             ph.rail_log.reset();
@@ -46,7 +46,7 @@ fn job_rail(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) {
 /// `rail_valid=false` 并回 absent，不喂判定核；ADC 读失败仍只回 Err（不改状态）。
 /// 判定核 [`crate::power::RailJudge`] 在此喂一拍：边沿产**一次性越阈事件**
 /// （打站/计数），电平产**档位**（驱动面拒动/降级）。
-fn sample_rail(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) -> Result<(u16, u16), String> {
+pub(super) fn sample_rail(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) -> Result<(u16, u16), String> {
     let (mv, raw) = ph.rail_sample()?;
     if !rr3_rail_raw_valid(raw) {
         let mut b = lock_bus(bus);
@@ -86,7 +86,7 @@ fn sample_rail(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) -> Result<(u16, u16), S
 /// SCAN 判据②（运行面执行）：两轴各按本轴行程五等分点**串行**扫描——每点先 pan
 /// 到位、驻留，再 tilt 到位、驻留（任一时刻只驱动一轴），逐点 LEDC 寄存器回读
 /// 换算并 outbox 回包。旧版两轴并行 + 写死 0/45/135/180 越程，正是堵转来源。
-fn rt_scan(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) {
+pub(super) fn rt_scan(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) {
     let pan_pts = axis_scan_points(Axis::Pan);
     let tilt_pts = axis_scan_points(Axis::Tilt);
     let mut ok = true;
