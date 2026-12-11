@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! 运行期任务面：作业执行、轨道采样、舵机动作与自主节拍。
 //!
-//! `exec_job` 是帧分派落地的唯一执行入口；`sample_rail` 按 `RAIL_SAMPLE_PERIOD_MS`
-//! 采 ADC 并发布电量；`rt_move`/`rt_scan`/`autonomous_tick` 是舵机与扫描策略。
+//! `exec_job` 是帧分派落地的唯一执行入口；轨道采样与全轨扫描在 `scan` 子册
+//! （`sample_rail`/`rt_scan`）；`rt_move`/`autonomous_tick` 是舵机与自主节拍策略。
 //! 安全/限幅判据在 `board.rs` 与共享机制件，本文件只编排。
 
 use std::sync::{Arc, Mutex};
@@ -10,15 +10,13 @@ use std::thread;
 use std::time::Duration;
 
 use crate::autonomy::rr3_beat_rt;
-use crate::board::{
-    AXIS_SETTLE_MS, DUTY_MAX, DUTY_MIN, RAIL_GATE_ARMED, RAIL_SAMPLE_PERIOD_MS, RUNTIME_TICK_MS,
-    SCAN_POINT_MS,
-};
+use crate::board::{AXIS_SETTLE_MS, DUTY_MAX, DUTY_MIN, RAIL_SAMPLE_PERIOD_MS, RUNTIME_TICK_MS};
 use crate::periph::RtPeriph;
-use crate::power::rr3_rail_raw_valid;
-use crate::servo::{axis_scan_points, duty_to_deg, Axis};
+use crate::servo::{duty_to_deg, Axis};
 use crate::state::{lock_bus, now_ms, outbox_push, Bus, Job};
 use periph_mech::log_gate::Rr3LogCount;
+
+mod scan;
 
 /// 稳态错误的一拍（批685）：限流打点——前 3 次逐条、其后每 30 次一条摘要
 /// （判据在 `periph_mech::log_gate`）。渲染/驱动动作照走，只压日志。
@@ -66,10 +64,10 @@ fn exec_job(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>, job: Job) {
     match job {
         Job::RedrawOled => rt_redraw_angle(ph, bus),
         Job::Move { pan, tilt } => job_move(ph, bus, pan, tilt),
-        Job::Scan => rt_scan(ph, bus),
+        Job::Scan => scan::rt_scan(ph, bus),
         Job::RenderCapsules => job_capsules(ph, bus),
         Job::RenderFrame(frame) => job_frame(ph, &frame),
-        Job::SampleRail => job_rail(ph, bus),
+        Job::SampleRail => scan::job_rail(ph, bus),
     }
 }
 
@@ -189,73 +187,6 @@ fn job_frame(ph: &mut RtPeriph, frame: &[u8; 8]) {
     }
 }
 
-/// 5V 轨单次采样（`SampleRail` 臂）：成功按有效/悬空两态回包，读失败回 ERR。
-fn job_rail(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) {
-    match sample_rail(ph, bus) {
-        Ok((mv, raw)) => {
-            ph.rail_log.reset();
-            let valid = { lock_bus(bus).st.rail_valid };
-            if valid {
-                println!("[periph] RAIL 采样 rail={mv}mV pin_raw={raw}");
-                outbox_push(bus, format!("RAIL rail={mv}mV raw={raw}"));
-            } else {
-                println!("[periph] RAIL 采样: ADC 悬空/饱和 raw={raw}");
-                outbox_push(
-                    bus,
-                    format!("ERR RAIL ADC 悬空/饱和 raw={raw}（检查 2:1 分压）"),
-                );
-            }
-        }
-        Err(e) => {
-            rr3_note(&mut ph.rail_log, "RAIL 采样失败", &e);
-            outbox_push(bus, format!("ERR RAIL 采样失败: {e}"));
-        }
-    }
-}
-
-/// 采样一次 5V 轨 → 判欠压档 → 写共享状态（**机制面**，方案A Q1/Q2）：有效采样
-/// 才更新 `st.rail_valid/rail_mv/rail_raw/rail_tier`（越阈事件另计
-/// `st.rail_low_events` 并打站）；ADC 悬空/饱和（raw 0/4090..=4095）只记
-/// `rail_valid=false` 并回 absent，不喂判定核；ADC 读失败仍只回 Err（不改状态）。
-/// 判定核 [`crate::power::RailJudge`] 在此喂一拍：边沿产**一次性越阈事件**
-/// （打站/计数），电平产**档位**（驱动面拒动/降级）。
-fn sample_rail(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) -> Result<(u16, u16), String> {
-    let (mv, raw) = ph.rail_sample()?;
-    if !rr3_rail_raw_valid(raw) {
-        let mut b = lock_bus(bus);
-        b.st.rail_valid = false;
-        b.st.rail_mv = 0;
-        b.st.rail_raw = raw;
-        return Ok((0, raw));
-    }
-    let (tier, event) = ph.rail_judge.feed(mv);
-    ph.rail_tier = tier;
-    {
-        let mut b = lock_bus(bus);
-        b.st.rail_valid = true;
-        b.st.rail_mv = mv;
-        b.st.rail_raw = raw;
-        b.st.rail_tier = tier;
-        if event {
-            b.st.rail_low_events = b.st.rail_low_events.saturating_add(1);
-        }
-    }
-    if event {
-        // 未接闸时把"只观测、不拒动"写在同一行：未接分压测点/未标定时 ADC 浮空
-        // 会读出伪欠压，运维看到 severe 不该去追一个不存在的电源故障。
-        let gate = if RAIL_GATE_ARMED {
-            ""
-        } else {
-            "（未接闸：占位未标定，仅观测不拒动）"
-        };
-        println!(
-            "[periph] 5V 轨欠压越阈 tier={} rail={mv}mV raw={raw}{gate}",
-            tier.name()
-        );
-    }
-    Ok((mv, raw))
-}
-
 /// 舵机移动（**串行降级核心**）：单轴直动；双轴**先 pan 到位 → 整定
 /// [`AXIS_SETTLE_MS`] → 再 tilt**——任一时刻只驱动一轴，把两轴并行的峰值电流摊开
 /// （适配板载 5V 直供、无 UBEC 场景）。pan 失败则不动 tilt（fail-closed，绝不留
@@ -282,75 +213,6 @@ fn rt_move(ph: &mut RtPeriph, pan: Option<u32>, tilt: Option<u32>) -> bool {
             }
         }
     }
-    true
-}
-
-/// SCAN 判据②（运行面执行）：两轴各按本轴行程五等分点**串行**扫描——每点先 pan
-/// 到位、驻留，再 tilt 到位、驻留（任一时刻只驱动一轴），逐点 LEDC 寄存器回读
-/// 换算并 outbox 回包。旧版两轴并行 + 写死 0/45/135/180 越程，正是堵转来源。
-fn rt_scan(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) {
-    let pan_pts = axis_scan_points(Axis::Pan);
-    let tilt_pts = axis_scan_points(Axis::Tilt);
-    let mut ok = true;
-    for (i, (dp, dt)) in pan_pts.iter().zip(tilt_pts.iter()).enumerate() {
-        if !rt_scan_point(ph, bus, i, *dp, *dt) {
-            ok = false;
-            break;
-        }
-    }
-    outbox_push(
-        bus,
-        if ok {
-            "OK scan done".into()
-        } else {
-            "ERR SCAN 中途失败（见 monitor 日志）".into()
-        },
-    );
-}
-
-/// 单点扫描：pan→驻留→tilt→驻留→回读→记账回包；任一步失败打点并中止整轮。
-fn rt_scan_point(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>, i: usize, dp: u32, dt: u32) -> bool {
-    let p = match ph.servo_set(Axis::Pan, dp) {
-        Ok(p) => p,
-        Err(e) => {
-            rr3_note(&mut ph.servo_log, "SCAN pan 失败", &e);
-            return false;
-        }
-    };
-    thread::sleep(Duration::from_millis(SCAN_POINT_MS));
-    let t = match ph.servo_set(Axis::Tilt, dt) {
-        Ok(t) => t,
-        Err(e) => {
-            rr3_note(&mut ph.servo_log, "SCAN tilt 失败", &e);
-            return false;
-        }
-    };
-    thread::sleep(Duration::from_millis(SCAN_POINT_MS));
-    // 整轮扫描 ≈12 s，高于 motion/ui 的 4 s 超时窗——每个点是一次真实进度，
-    // 在此续命（心跳语义 = 线程仍在推进，不是"结果已产出"）。
-    rr3_beat_rt();
-    // 回读闭环：LEDC 寄存器实际 duty 换算回角度（duty_to_deg），与设定角并打
-    // ——判据②"目视 + 串口回读一致"的硬件侧证据
-    let (pr, tr) = (
-        duty_to_deg(ph.pan.get_duty(), DUTY_MIN, DUTY_MAX),
-        duty_to_deg(ph.tilt.get_duty(), DUTY_MIN, DUTY_MAX),
-    );
-    {
-        let mut b = lock_bus(bus);
-        b.st.wander_on = false;
-        b.st.pan_deg = p;
-        b.st.tilt_deg = t;
-    }
-    println!(
-        "[periph] SCAN point={} pan={}(read {pr}) tilt={}(read {tr})",
-        i + 1,
-        p,
-        t
-    );
-    outbox_push(
-        bus,
-        format!("SCAN point={} pan={p} read={pr} tilt={t} read={tr}", i + 1),
-    );
     true
 }
 
