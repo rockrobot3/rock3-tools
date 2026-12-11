@@ -80,6 +80,27 @@ fn stage_board_postinst() {
     assert!(post.contains("/var/log/journal"), "{post}");
     assert!(post.contains("Storage=persistent"), "{post}");
     assert!(post.contains("SystemMaxUse=200M"), "{post}");
+    // 崩溃快照接线（批925 #32 C 对称）：unit 挂点 + 脚本随包三件——缺任一，
+    // 崩溃现场在发行版轨不可回溯（出厂轨壳 C 已有，两轨对称断裂即红）。
+    let unit = fs::read_to_string(stage.join("usr/lib/systemd/system/rrd.service")).unwrap();
+    assert!(
+        unit.contains("ExecStopPost=/usr/lib/rockrobot3/bin/rr3-crash-snapshot"),
+        "{unit}"
+    );
+    let snap = stage.join("usr/lib/rockrobot3/bin/rr3-crash-snapshot");
+    assert!(snap.is_file(), "快照脚本必须随包: {}", snap.display());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(&snap).unwrap().permissions().mode();
+        assert!(
+            mode & 0o111 != 0,
+            "快照脚本必须可执行（ExecStopPost 直接调）"
+        );
+    }
+    let snap_text = fs::read_to_string(&snap).unwrap();
+    assert!(snap_text.contains("SERVICE_RESULT"), "{snap_text}");
+    assert!(snap_text.contains("crash/latest"), "{snap_text}");
 }
 
 #[test]

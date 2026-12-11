@@ -203,6 +203,13 @@ fn rr3_stage_debian(cfg: &Rr3PackConfig, stage: &Path, machine: &str) -> Result<
     fs::write(&postinst, rr3_postinst_text(machine))
         .map_err(|e| format!("写 postinst 失败: {e}"))?;
     rr3_make_executable(&postinst);
+    // 崩溃快照脚本（批925 #32 C 对称）：ExecStopPost 挂点的本体随包落位。
+    let snap = stage
+        .join("usr/lib/rockrobot3")
+        .join("bin/rr3-crash-snapshot");
+    rr3_stage_parent(&snap, "usr/lib/rockrobot3/bin/rr3-crash-snapshot")?;
+    fs::write(&snap, rr3_snap_text()).map_err(|e| format!("写 rr3-crash-snapshot 失败: {e}"))?;
+    rr3_make_executable(&snap);
     Ok(())
 }
 

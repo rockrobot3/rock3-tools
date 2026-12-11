@@ -70,6 +70,31 @@ pub(super) fn rr3_make_executable(p: &Path) {
 #[cfg(not(unix))]
 pub(super) fn rr3_make_executable(_p: &Path) {}
 
+/// 崩溃快照脚本（批925，#32 发行版轨 C 对称）：systemd `ExecStopPost` 在停止
+/// 路径总跑——`SERVICE_RESULT` 非 success（崩溃 / WatchdogSec 判死 / kill）时
+/// 把 rrd 日志目录收一份到持久快照位（固定名 latest，旧份先删 = 保留最近一份；
+/// 稳态不写闪存）。正常 stop/reboot（success）不快照——与出厂轨守护壳的 C
+/// 方案同语义（批921），机制住脚本、策略住 unit 挂点与快照位路径。
+pub(super) fn rr3_snap_text() -> &'static str {
+    "#!/bin/sh\n\
+     # RockRobot3 崩溃快照（rr3-pack 生成，ExecStopPost 挂点）：非 success 停止\n\
+     # 时收 rrd 日志目录一份（/var/lib/rockrobot3/crash/latest，旧份先删）。\n\
+     # 观测面故障（快照位不可写/复制失败）只点名不抛——不阻断 systemd 收尾。\n\
+     set -u\n\
+     [ \"${SERVICE_RESULT:-success}\" = success ] && exit 0\n\
+     src=/var/run/rock3-ipc.sock.log\n\
+     dir=/var/lib/rockrobot3/crash\n\
+     [ -d \"$src\" ] || exit 0\n\
+     mkdir -p \"$dir\" 2>/dev/null || { echo \"rr3-crash-snapshot: 快照位不可建 ${dir}\" >&2; exit 0; }\n\
+     rm -rf \"${dir:?}/latest\" 2>/dev/null || true\n\
+     if cp -r \"$src\" \"$dir/latest\" 2>/dev/null; then\n\
+         echo \"rr3-crash-snapshot: 崩溃快照已钉（result=${SERVICE_RESULT}，保留最近一份）\"\n\
+     else\n\
+         echo \"rr3-crash-snapshot: 复制失败 ${src} —— 本轮现场不落盘\" >&2\n\
+     fi\n\
+     exit 0\n"
+}
+
 /// dpkg-deb 出包。缺席给可操作的指引（macOS 本机没有 dpkg 是常态，不是故障）。
 pub(super) fn rr3_build_deb(stage: &Path, out: &Path) -> Result<(), String> {
     let outp = rr3_dpkg_build(stage, out)?;
