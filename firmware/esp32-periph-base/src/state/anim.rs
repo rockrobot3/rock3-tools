@@ -4,7 +4,7 @@
 //! 编排 `PeriphState` 的微动作方法。
 
 use super::{esp_random_u32, now_ms, PeriphState};
-use crate::face::{expr_eye_base, EyeStyle, EYE_IDLE};
+use crate::face::EyeStyle;
 use crate::servo::{wander_step, Axis};
 
 impl PeriphState {
