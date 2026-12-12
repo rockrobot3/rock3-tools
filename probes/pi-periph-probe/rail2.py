@@ -13,11 +13,11 @@ import re
 import sys
 import time
 
-from probe_common import baud_from_argv_or_env, flush_input, open_tty, pump
+from probe_common import baud_arg_or_env, flush_input, open_tty, pump
 
 DEV = os.environ.get("RR3_PROBE_TTY", "/dev/ttyAMA0")
 
-fd = open_tty(DEV, baud_from_argv_or_env(1))
+fd = open_tty(DEV, baud_arg_or_env(1))
 flush_input(fd)
 boot = pump(fd, 1.2)
 if b"READY" in boot:

@@ -20,12 +20,12 @@ import re
 import sys
 import time
 
-from probe_common import baud_from_argv_or_env, open_tty, scan_frames
+from probe_common import baud_arg_or_env, open_tty, scan_frames
 
 DEV = os.environ.get("RR3_PROBE_TTY", "/dev/ttyAMA0")
 SECS = float(sys.argv[2]) if len(sys.argv) > 2 else 30.0
 
-fd = open_tty(DEV, baud_from_argv_or_env(1))
+fd = open_tty(DEV, baud_arg_or_env(1))
 os.write(fd, b"AUDIO ON\r\n")
 buf = b""
 t0 = time.monotonic()

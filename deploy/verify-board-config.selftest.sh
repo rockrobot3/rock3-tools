@@ -156,13 +156,13 @@ st_cases_remote() {
 	st_case_remote 远端缺件红 1
 	cp "$st_dir/repo/rock3-hardware/machines/axis/p-pan.toml" \
 		"$st_dir/inst/hardware/machines/axis/p-pan.toml"
-	st_remote_single_trip
-	st_remote_unreachable
+	st_remote_trip
+	st_remote_unreach
 }
 
 # 单趟往返回归钉（批176）：整份清单只许起一次 ssh——逐件 ssh 在 Wi-Fi 板上是 16~19
 # 次握手；这条用例只在计数上判，防"批处理被悄悄改回逐件"。
-st_remote_single_trip() {
+st_remote_trip() {
 	local rc calls
 	rm -f "$st_dir/ssh-calls"
 	set +e
@@ -179,7 +179,7 @@ st_remote_single_trip() {
 }
 
 # 不可达（批176）：ssh 255 必须报"未定"（rc 2），不能把整份清单打成 MISS 冒充漂移。
-st_remote_unreachable() {
+st_remote_unreach() {
 	local rc
 	set +e
 	RR3_SSH_FAIL=1 PATH="$st_dir/bin:$PATH" \

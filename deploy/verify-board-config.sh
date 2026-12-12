@@ -62,10 +62,10 @@ rr3_deploy_manifest() {
 	local repo="$1" profile="${2:-}"
 	rr3_manifest_modules "$repo"
 	rr3_manifest_boards "$repo" "$profile"
-	rr3_manifest_profiles "$repo" "$profile"
-	rr3_manifest_contracts "$repo" "$profile"
+	rr3_man_profiles "$repo" "$profile"
+	rr3_man_contracts "$repo" "$profile"
 	rr3_manifest_units "$repo"
-	rr3_manifest_hardware "$repo" "$profile"
+	rr3_man_hardware "$repo" "$profile"
 }
 
 # 档位 → 仓内装配单相对路径（ADR-0034：rock3-profiles/<kind>/<name>.toml；兼容平铺
@@ -81,7 +81,7 @@ rr3_profile_rel() {
 	return 0
 }
 
-# 档位 → 平台册名（[platform].chip）：派生单点。rr3_manifest_contracts 与
+# 档位 → 平台册名（[platform].chip）：派生单点。rr3_man_contracts 与
 # rr3_profile_guard 都从这里取值，避免两处 sed 各自漂移。
 rr3_chip_of() {
 	sed -n '/^\[platform\]/,/^\[/s/^chip[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' \
@@ -114,7 +114,7 @@ rr3_profile_guard() {
 # 四册名单与 rrd 代码里的 RR3_CONTRACT_BOOKS 同集（真值在代码；本表是部署侧
 # 对账面，名单变化须同批改两处）。平台册按档位 [platform].chip 选一；无 --profile
 # 的 legacy/多档模式不猜芯片，只比四册（平台册按 MISS 计会误报）。
-rr3_manifest_contracts() {
+rr3_man_contracts() {
 	local repo="$1" profile="$2" b f chip="" rel
 	for b in messaging/topics capability/slots capability/roles capability/devices; do
 		[ -f "$repo/rock3-contracts/$b.toml" ] \
@@ -157,7 +157,7 @@ rr3_manifest_boards() {
 		done
 }
 
-rr3_manifest_profiles() {
+rr3_man_profiles() {
 	local repo="$1" profile="$2" rel p
 	if [ -n "$profile" ]; then
 		rel="$(rr3_profile_rel "$repo" "$profile")"
@@ -181,7 +181,7 @@ rr3_manifest_units() {
 # 装载真值集的 hardware 面（机型册 + 共享 axis）：rr3-pack 随包落
 # <装机根>/hardware/machines/…，rrd 装载期直接消费——它漂了 boot 就拒，
 # 与模块 config 同权必须比对（2026-11-27 批149：此前漏扫，门绿而 wiring 可漂）。
-rr3_manifest_hardware() {
+rr3_man_hardware() {
 	local repo="$1" profile="$2" hw name
 	if [ -n "$profile" ]; then
 		hw="$repo/rock3-hardware/machines/$profile.toml"

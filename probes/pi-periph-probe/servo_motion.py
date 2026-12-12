@@ -22,10 +22,10 @@ import re
 import sys
 import time
 
-from probe_common import baud_from_argv_or_env, open_tty, read_avail, drain_until_quiet
+from probe_common import baud_arg_or_env, open_tty, read_avail, drain_until_quiet
 
 DEV = os.environ.get("RR3_PROBE_TTY", "/dev/ttyAMA0")
-BAUD = baud_from_argv_or_env(1)
+BAUD = baud_arg_or_env(1)
 #: 轮询 INFO 的周期与上限（SG90 0.1s/60° + 队列整定，4s 足够 120° 行程）
 POLL_PERIOD = 0.2
 POLL_CAP = 4.0

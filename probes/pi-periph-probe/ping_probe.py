@@ -21,10 +21,10 @@ import statistics
 import sys
 import time
 
-from probe_common import baud_from_argv_or_env, flush_input, open_tty, pump, read_avail
+from probe_common import baud_arg_or_env, flush_input, open_tty, pump, read_avail
 
 DEV = os.environ.get("RR3_PROBE_TTY", "/dev/ttyAMA0")
-BAUD = baud_from_argv_or_env(1)
+BAUD = baud_arg_or_env(1)
 N = int(sys.argv[2]) if len(sys.argv) > 2 else 1000
 TIMEOUT = 2.0
 POLL = 0.005  # RTT 量化粒度（5ms；UART INFO 往返远大于此，量化误差可忽略）

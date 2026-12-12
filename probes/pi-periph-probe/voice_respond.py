@@ -26,12 +26,12 @@ import time
 
 from probe_common import (
     parse_pcm_stream as _pc_parse_pcm,
-    baud_from_argv_or_env, flush_input,
+    baud_arg_or_env, flush_input,
     open_tty, pump, read_avail,
 )
 
 DEV = os.environ.get("RR3_PROBE_TTY", "/dev/ttyAMA0")
-BAUD = baud_from_argv_or_env(1)
+BAUD = baud_arg_or_env(1)
 SECS = int(sys.argv[2]) if len(sys.argv) > 2 else 90
 
 #: 触发与判向统计量（v7.1；统计量经三代实测淘汰）：

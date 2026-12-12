@@ -21,10 +21,10 @@ import os
 import re
 import sys
 
-from probe_common import baud_from_argv_or_env, flush_input, open_tty, pump
+from probe_common import baud_arg_or_env, flush_input, open_tty, pump
 
 DEV = os.environ.get("RR3_PROBE_TTY", "/dev/ttyAMA0")
-BAUD = baud_from_argv_or_env(1)
+BAUD = baud_arg_or_env(1)
 
 #: FACE 白名单（与固件 topics_gen::RR3_FACE_EXPRS 同值；16 个）
 FACE_EXPRS = [

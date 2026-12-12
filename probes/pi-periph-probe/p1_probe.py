@@ -10,10 +10,10 @@ T2 紧随的 HELP 应答干净；T3 INFO 带 job_drop/reply_drop；T4 120×PAN �
 import os
 import re
 
-from probe_common import baud_from_argv_or_env, open_tty, pump
+from probe_common import baud_arg_or_env, open_tty, pump
 
 DEV = os.environ.get("RR3_PROBE_TTY", "/dev/ttyAMA0")
-fd = open_tty(DEV, baud_from_argv_or_env())
+fd = open_tty(DEV, baud_arg_or_env())
 
 
 def text(sec):

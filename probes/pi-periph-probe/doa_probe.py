@@ -40,13 +40,13 @@ import wave
 
 from probe_common import (
     parse_pcm_stream as _pc_parse_pcm,
-    baud_from_argv_or_env, open_tty, flush_input, read_avail,
+    baud_arg_or_env, open_tty, flush_input, read_avail,
     drain_until_quiet,
 )
 from doa_analysis import CM_PER_SAMPLE, db, onset_index, peak_frac, rms, xcorr_profile
 
 DEV = os.environ.get("RR3_PROBE_TTY", "/dev/ttyAMA0")
-BAUD = baud_from_argv_or_env(1)
+BAUD = baud_arg_or_env(1)
 #: 单侧快跑模式：`doa_probe.py B1500000 L 12` = 只测左一轮 12s。聊天里约定
 #: "启动后 12s 内任意时刻喊两声"即可——六轮连跑靠用户盯屏幕对节奏太脆（三轮
 #: 实验只拿到 2-5/6 有效触发）；标定跳过（三轮实测通道偏差 ≤0.04dB，可忽略）。

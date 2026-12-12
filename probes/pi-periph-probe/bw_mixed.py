@@ -22,12 +22,12 @@ import sys
 import time
 
 from probe_common import (
-    baud_from_argv_or_env, drain_until_quiet, flush_input, open_tty, pump,
+    baud_arg_or_env, drain_until_quiet, flush_input, open_tty, pump,
     read_avail, scan_frames, seq_gaps,
 )
 
 DEV = os.environ.get("RR3_PROBE_TTY", "/dev/ttyAMA0")
-BAUD = baud_from_argv_or_env(1)
+BAUD = baud_arg_or_env(1)
 SECS = int(sys.argv[2]) if len(sys.argv) > 2 else 30
 
 PAN = 90

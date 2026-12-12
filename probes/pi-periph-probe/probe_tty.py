@@ -19,7 +19,7 @@ def baud_of(name):
     raise SystemExit("未知波特率档名: " + name)
 
 
-def baud_from_argv_or_env(argv_index=1, env_key="RR3_PROBE_BAUD", default="B1500000"):
+def baud_arg_or_env(argv_index=1, env_key="RR3_PROBE_BAUD", default="B1500000"):
     """命令行第 N 位优先，其次 env，最后缺省档（缺省与板固件 `UART2_BAUD_HZ` 同档）。
 
     `argv_index=None` 表示**只读 env**——留位置参数给别的用途（如 u3_capture 的

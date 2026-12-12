@@ -25,11 +25,11 @@ import zlib
 
 from probe_common import (
     frame_at, MAGIC, HEADER_LEN, LEN_PAYLOAD_CRC32, OFF_PAYLOAD_CRC32,
-    baud_from_argv_or_env, open_tty, read_avail, drain_until_quiet,
+    baud_arg_or_env, open_tty, read_avail, drain_until_quiet,
 )
 
 DEV = os.environ.get("RR3_PROBE_TTY", "/dev/ttyAMA0")
-BAUD = baud_from_argv_or_env(1)
+BAUD = baud_arg_or_env(1)
 SECS = float(sys.argv[2]) if len(sys.argv) > 2 else 600.0
 INFO_PERIOD = 5.0
 MOVE_PERIOD = 10.0

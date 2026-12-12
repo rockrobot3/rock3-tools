@@ -19,12 +19,12 @@ import sys
 import time
 
 from probe_common import (
-    baud_from_argv_or_env, flush_input, fmt_noise, open_tty, pump, read_avail,
+    baud_arg_or_env, flush_input, fmt_noise, open_tty, pump, read_avail,
     scan_frames, seq_gaps,
 )
 
 DEV = os.environ.get("RR3_PROBE_TTY", "/dev/ttyAMA0")
-BAUD = baud_from_argv_or_env(1)
+BAUD = baud_arg_or_env(1)
 SECS = int(sys.argv[2]) if len(sys.argv) > 2 else 60
 
 fd = open_tty(DEV, BAUD)

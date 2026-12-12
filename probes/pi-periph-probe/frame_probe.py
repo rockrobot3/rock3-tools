@@ -33,12 +33,12 @@ from envelope_gen import (
 )
 from probe_common import (
     HEADER_LEN, LEN_PAYLOAD_CRC32, LEN_PAYLOAD_LEN, MAGIC, MAX_PAYLOAD,
-    OFF_PAYLOAD_CRC32, OFF_PAYLOAD_LEN, baud_from_argv_or_env, flush_input,
+    OFF_PAYLOAD_CRC32, OFF_PAYLOAD_LEN, baud_arg_or_env, flush_input,
     open_tty, pump,
 )
 
 DEV = os.environ.get("RR3_PROBE_TTY", "/dev/ttyAMA0")
-BAUD = baud_from_argv_or_env(1)
+BAUD = baud_arg_or_env(1)
 
 OP_SEND = 1
 T_REQ, T_RESP = 1, 2

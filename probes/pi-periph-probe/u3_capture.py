@@ -20,14 +20,14 @@ import os
 import sys
 import time
 
-from probe_common import baud_from_argv_or_env, drain_until_quiet, open_tty, pump, read_avail
+from probe_common import baud_arg_or_env, drain_until_quiet, open_tty, pump, read_avail
 
 DEV = os.environ.get("RR3_PROBE_TTY", "/dev/ttyAMA0")
 OUT = sys.argv[1]
 CMDS = ["HELP", "OLED U3-A", "FACE happy", "FACE sad", "FACE idle",
         "PAN 90", "TILT 90", "PAN 60", "TILT 100", "SCAN"]
 
-fd = open_tty(DEV, baud_from_argv_or_env(argv_index=None))  # argv[1] 是输出路径，档位只认 env
+fd = open_tty(DEV, baud_arg_or_env(argv_index=None))  # argv[1] 是输出路径，档位只认 env
 
 pump(fd, 1.0)  # 吸收启动段 READY/横幅
 os.write(fd, b"AUDIO OFF\n")
