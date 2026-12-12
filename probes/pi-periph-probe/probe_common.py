@@ -275,59 +275,66 @@ def _frame_bytes(pcm):
     return bytes(hdr) + body
 
 
-def self_test():
-    """合成流自检（不触板、不触串口）：边界三态 / 完整帧 / 残尾 / 坏长度 / 轮转守卫。"""
-    ok = 0
-    pcm = b"\x01\x00\x02\x00\x03\x00\x04\x00"  # 4 个 int16 → 两对立体声样本
-    one = _frame_bytes(pcm)
+def _check(ok, name, good):
+    """自检判分（与 ci_cache check 同形）：一行点名单判例，返回累计失败数。"""
+    print(("PASS  " if good else "FAIL  ") + name)
+    return ok + (0 if good else 1)
 
-    # 边界三态（批866）：同一判据供 scan_frames / parse_pcm_stream / longrun 三处用。
+
+def _cases_parse(one):
+    """PCM 解析族四例：完整帧/残尾/坏长度/无 magic 积压。返回 [(名, good)]。"""
+    cases = []
+    buf = bytearray(one + one)
+    pairs, errs = parse_pcm_stream(buf)
+    cases.append((f"两枚完整帧→4 对样本、缓冲清零（实得 {len(pairs)} 对/{errs} 错/剩 {len(buf)}B）",
+                  len(pairs) == 4 and errs == 0 and len(buf) == 0))
+    buf = bytearray(one + one[:8])
+    pairs, errs = parse_pcm_stream(buf)
+    cases.append((f"残尾保留：首帧出 2 对、尾部 8B 留队（实得 {len(pairs)} 对/剩 {len(buf)}B）",
+                  len(pairs) == 2 and errs == 0 and len(buf) == 8))
+    bad = bytearray(bytearray(HEADER_LEN))
+    bad[:len(MAGIC)] = MAGIC  # plen 全 0 = 坏长度
+    buf = bytearray(bytes(bad) + one)
+    pairs, errs = parse_pcm_stream(buf)
+    cases.append((f"坏长度伪 magic 跳过、后续帧照解（实得 {len(pairs)} 对/{errs} 错）",
+                  len(pairs) == 2 and errs == 0 and len(buf) == 0))
+    buf = bytearray(b"\x00" * 70000)
+    pairs, errs = parse_pcm_stream(buf)
+    cases.append(("无 magic 积压 70KB 清到 3B（实得 {}B）".format(len(buf)),
+                  not pairs and not errs and len(buf) == 3))
+    return cases
+
+
+def _cases_lines(one):
+    """行面记账族两例：边界三态 + scan_frames 帧外文本（批866 同源判据）。"""
+    cases = []
     bad_len = bytearray(HEADER_LEN)
     bad_len[:len(MAGIC)] = MAGIC  # plen 全 0
     st_ok, plen_ok = frame_at(one, 0)
     st_bad, _ = frame_at(bytes(bad_len), 0)
     st_short, _ = frame_at(one[:8], 0)
     st_nomagic, _ = frame_at(b"zzzz", 0)
-    good = (st_ok, plen_ok) == ("ok", len(one) - HEADER_LEN) and \
-        (st_bad, st_short, st_nomagic) == ("bad", "short", "bad")
-    print(("PASS  " if good else "FAIL  ")
-          + f"边界三态 ok/bad/short（实得 {st_ok}/{st_bad}/{st_short}/{st_nomagic}）")
-    ok += 0 if good else 1
-
-    buf = bytearray(one + one)
-    pairs, errs = parse_pcm_stream(buf)
-    good = len(pairs) == 4 and errs == 0 and len(buf) == 0
-    print(("PASS  " if good else "FAIL  ") + f"两枚完整帧→4 对样本、缓冲清零（实得 {len(pairs)} 对/{errs} 错/剩 {len(buf)}B）")
-    ok += 0 if good else 1
-
-    buf = bytearray(one + one[:8])
-    pairs, errs = parse_pcm_stream(buf)
-    good = len(pairs) == 2 and errs == 0 and len(buf) == 8
-    print(("PASS  " if good else "FAIL  ") + f"残尾保留：首帧出 2 对、尾部 8B 留队（实得 {len(pairs)} 对/剩 {len(buf)}B）")
-    ok += 0 if good else 1
-
-    bad = bytearray(bytearray(HEADER_LEN))
-    bad[:len(MAGIC)] = MAGIC  # plen 全 0 = 坏长度
-    buf = bytearray(bytes(bad) + one)
-    pairs, errs = parse_pcm_stream(buf)
-    good = len(pairs) == 2 and errs == 0 and len(buf) == 0
-    print(("PASS  " if good else "FAIL  ") + f"坏长度伪 magic 跳过、后续帧照解（实得 {len(pairs)} 对/{errs} 错）")
-    ok += 0 if good else 1
-
-    buf = bytearray(b"\x00" * 70000)
-    pairs, errs = parse_pcm_stream(buf)
-    good = not pairs and not errs and len(buf) == 3
-    print(("PASS  " if good else "FAIL  ") + f"无 magic 积压 70KB 清到 3B（实得 {len(buf)}B）")
-    ok += 0 if good else 1
-
-    # 统计面与边界同源（批866）：帧外文本仍按行面记账、不进误码——改成共用
-    # frame_at 后这条必须照旧，否则所有带宽/误码探针的口径一起漂。
+    cases.append((f"边界三态 ok/bad/short（实得 {st_ok}/{st_bad}/{st_short}/{st_nomagic}）",
+                  (st_ok, plen_ok) == ("ok", len(one) - HEADER_LEN)
+                  and (st_bad, st_short, st_nomagic) == ("bad", "short", "bad")))
+    # 统计面与边界同源：帧外文本仍按行面记账、不进误码——改成共用 frame_at 后
+    # 这条必须照旧，否则所有带宽/误码探针的口径一起漂。
     st = scan_frames(b"OK line\n" + one + b"tail\n")
-    good = st["frames"] == 1 and st["text_bytes"] == len(b"OK line\ntail\n") \
-        and st["noise_bytes"] == 0 and st["lines"] == ["OK line\n", "tail\n"]
-    print(("PASS  " if good else "FAIL  ")
-          + f"scan_frames 帧外文本按行面记账（实得 frames={st['frames']} text={st['text_bytes']} noise={st['noise_bytes']}）")
-    ok += 0 if good else 1
+    cases.append((
+        f"scan_frames 帧外文本按行面记账（实得 frames={st['frames']} "
+        f"text={st['text_bytes']} noise={st['noise_bytes']}）",
+        st["frames"] == 1 and st["text_bytes"] == len(b"OK line\ntail\n")
+        and st["noise_bytes"] == 0 and st["lines"] == ["OK line\n", "tail\n"]))
+    return cases
+
+
+def self_test():
+    """合成流自检（不触板、不触串口）：解析族与记账族分件，判分编排留本函数。"""
+    pcm = b"\x01\x00\x02\x00\x03\x00\x04\x00"  # 4 个 int16 → 两对立体声样本
+    one = _frame_bytes(pcm)
+    ok = 0
+    for name, good in _cases_parse(one) + _cases_lines(one):
+        ok = _check(ok, name, good)
     return 0 if ok == 0 else 1
 
 
