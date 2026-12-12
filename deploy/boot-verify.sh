@@ -176,10 +176,10 @@ self_test() {
 
   # 判据词形与固件源码在场对拍（批932）：头注释的"改词形须同批对表"从纪律升级
   # 为机制执法——固件改横幅/就绪/失败面措辞而本脚本未跟时，源码 grep 缺席即红，
-  # 不必等真板 --port 才发现判据失明。
-  root="$(git rev-parse --show-toplevel 2>/dev/null)" \
-    || { echo "FAIL  自检⑥不在 git 仓库内（词形对表需仓根）" >&2; return 1; }
-  fw="$root/rock3-tools/firmware/esp32-periph-base/src"
+  # 不必等真板 --port 才发现判据失明。路径锚本脚本所在叶（批950）：固件源码与
+  # 本脚本同叶，git toplevel 随调用目录漂移（叶内跑会拼出双路径，把锚定断裂
+  # 误报成"词形漂移"——首拍实证）。
+  fw="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/firmware/esp32-periph-base/src"
   for w in "surface=esp-rs-std" "READY periph-base" "chip=esp32 " "chip=esp32s3 " \
     "启动失败" "显式停机"; do
     grep -rqF "$w" "$fw/boot/report.rs" "$fw/boot.rs" "$fw/commands.rs" \

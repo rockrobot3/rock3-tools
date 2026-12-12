@@ -59,11 +59,10 @@ if [ "$verify" = 1 ] && [ -z "$port" ]; then
   exit 2
 fi
 
-root="$(git rev-parse --show-toplevel 2>/dev/null)" || {
-  echo "ERROR: 不在 git 仓库内（需从仓库任意子目录运行）" >&2
-  exit 1
-}
-csv="$root/rock3-tools/firmware/esp32-periph-base/partitions.csv"
+# 分区表与判分件与本脚本同叶（批950）：路径锚脚本自身而非 git toplevel——
+# toplevel 随调用目录漂移（伞仓根 vs 叶根），脚本相对锚两种上下文同解。
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+csv="$here/../firmware/esp32-periph-base/partitions.csv"
 die() { echo "ERROR: $*" >&2; exit 1; }
 
 echo "== ① 输入校验（制品 + 工具链，不构建）=="
@@ -93,5 +92,5 @@ echo "PASS  烧录完成；看门狗/monitor 输出以 [spool]/[mic]/[mem] 行�
 
 if [ "$verify" = 1 ]; then
   echo "== ③ boot 自证（#28：串口抓取 + 判据打分，替代人工盯串口）=="
-  bash "$root/rock3-tools/deploy/boot-verify.sh" --port "$port" --chip "$chip"
+  bash "$here/boot-verify.sh" --port "$port" --chip "$chip"
 fi

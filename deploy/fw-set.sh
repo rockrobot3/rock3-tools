@@ -20,6 +20,9 @@ root="$(git rev-parse --show-toplevel 2>/dev/null)" || {
   echo "ERROR: git rev-parse --show-toplevel 失败——请在本仓内执行。" >&2
   exit 1
 }
+# 叶内读取锚本脚本所在叶（批950）：分区表/FLASHING.md 与本脚本同叶，git
+# toplevel 随调用目录漂移（伞仓根 vs 叶根）——脚本相对锚两种上下文同解。
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 out="$root"
 args=()
 while [ $# -gt 0 ]; do
@@ -55,7 +58,7 @@ rr3_fw_magic() {
 
 # ② 分区表 spool 条目：发布面必拦（板侧没有 spool = 存储承载缺失）。
 rr3_fw_parts() {
-  cp "$root/rock3-tools/firmware/esp32-periph-base/partitions.csv" "$out/rr3-partitions.csv"
+  cp "$here/../firmware/esp32-periph-base/partitions.csv" "$out/rr3-partitions.csv"
   if ! grep -Eq '^[[:space:]]*spool' "$out/rr3-partitions.csv"; then
     echo "::error title=fw-partitions::rr3-partitions.csv 缺 spool 条目"
     exit 1
@@ -69,7 +72,7 @@ rr3_fw_copy "${args[3]}" rr3-bootloader-esp32s3-dev.bin
 rr3_fw_parts
 rr3_fw_magic "$out/rr3-bootloader-esp32-dev.bin"
 rr3_fw_magic "$out/rr3-bootloader-esp32s3-dev.bin"
-cp "$root/rock3-tools/deploy/README.md" "$out/FLASHING.md"
+cp "$here/README.md" "$out/FLASHING.md"
 test -s "$out/FLASHING.md"
 ls -l "$out"/rr3-periph-base-*.elf "$out"/rr3-bootloader-*.bin \
       "$out"/rr3-partitions.csv "$out"/FLASHING.md
