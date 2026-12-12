@@ -152,6 +152,30 @@ bash rock3-tools/deploy/flash-artifact.sh ./rr3-periph-base-esp32s3-full-dev.elf
   --chip esp32s3 --bootloader ./rr3-bootloader-esp32s3-dev.bin
 ```
 
+## 烧后自证（boot-verify.sh，#28）
+
+烧录不是终点——上电后 boot 面是否真按判据起来，由 `boot-verify.sh` 打分
+（fail-closed：判分不过 rc=1）。两种用法：
+
+```bash
+# 自动（烧录链尾）：--verify 烧完即抓即判（需 --port，与 --monitor 互斥）
+bash rock3-tools/deploy/flash-artifact.sh ./rr3-periph-base-esp32s3-full-dev.elf \
+  --chip esp32s3 --bootloader ./rr3-bootloader-esp32s3-dev.bin \
+  --port /dev/ttyACM0 --verify
+
+# 手动（独立复验/产线抽检）：抓 15s 串口再判（--seconds 可调）
+bash rock3-tools/deploy/boot-verify.sh --port /dev/ttyACM0 --chip esp32s3
+```
+
+判据：boot 横幅（`surface=esp-rs-std`）＋ 芯片点名与 `--chip` 一致 ＋
+运行面输出 ＋ 控制面 READY（`READY periph-base`）。**READY 按拓扑裁定**：
+surface 行 `cmd=uart2@…` = 命令面独占 UART2，console（UART0）抓取拓扑够
+不到——记 SKIP 并点名复核路径（不计判分；裸核心板实测形态），`cmd=uart0`
+同口时计入判分、缺席即红。启动失败行（`[periph] 启动失败：…`）同样
+fail-closed 判红。抓取走 `console-log.py`（raw 8N1 + 清 DTR/RTS），复位由
+espflash 的 DTR hard-reset 补——独立复验不接烧录链也能重打 boot 横幅。
+抓取零字节/判分不过均 rc=1（非零退出 = 板没起来，不是工具坏了）。
+
 ## 整片直烧（basic 功能交付态，推荐产线/无工具链机器）
 
 整片镜像已含 bootloader、分区表与 app，**一条命令即可**（`esptool`）：
