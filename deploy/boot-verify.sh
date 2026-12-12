@@ -101,10 +101,10 @@ grab_port_and_score() {
   return "$rc"
 }
 
-# 自检四例（判据本体，CI 可跑）：fixture 行逐条出自固件源码词形——
+# 自检五例（判据本体，CI 可跑）：fixture 行逐条出自固件源码词形——
 #   surface 行 ← boot/report.rs:34；chip 行 ← report.rs:44（esp32 特征）；
 #   READY 行 ← commands.rs:91；运行面行 ← runtime.rs:37；
-#   启动失败行 ← boot.rs:295。
+#   启动失败行 ← boot.rs:295。例⑤把"词形改须对表"从纪律升级为机制执法。
 fixture_ok() {
   cat <<'EOF'
 [periph] surface=esp-rs-std crate=esp32-periph-base oled=i2c0 servo=ledc rail=adc1 cmd=uart2@230400 line+frame planes=ctrl+runtime serial-servo n20-live
@@ -144,7 +144,21 @@ self_test() {
   echo "PASS  ④ chip 失配判红（esp32 报告 vs --chip esp32s3）"
   total=$((total + 1))
 
-  echo "PASS  boot-verify 自检 ${total}/4 例全过"
+  # 判据词形与固件源码在场对拍（批932）：头注释的"改词形须同批对表"从纪律升级
+  # 为机制执法——固件改横幅/就绪/失败面措辞而本脚本未跟时，源码 grep 缺席即红，
+  # 不必等真板 --port 才发现判据失明。
+  root="$(git rev-parse --show-toplevel 2>/dev/null)" \
+    || { echo "FAIL  自检⑤不在 git 仓库内（词形对表需仓根）" >&2; return 1; }
+  fw="$root/rock3-tools/firmware/esp32-periph-base/src"
+  for w in "surface=esp-rs-std" "READY periph-base" "chip=esp32 " "chip=esp32s3 " \
+    "启动失败" "显式停机"; do
+    grep -rqF "$w" "$fw/boot/report.rs" "$fw/boot.rs" "$fw/commands.rs" \
+      || { echo "FAIL  自检⑤判据词形『${w}』在固件源码缺席（词形漂移，须同批对表）" >&2; return 1; }
+  done
+  echo "PASS  ⑤ 判据词形与固件源码在场对表（六词形全在场）"
+  total=$((total + 1))
+
+  echo "PASS  boot-verify 自检 ${total}/5 例全过"
 }
 
 while [ $# -gt 0 ]; do
