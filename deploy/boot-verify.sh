@@ -14,8 +14,10 @@
 #   READY periph-base …                ← commands.rs 控制面就绪行
 #   [periph] 启动失败：/ 显式停机：     ← boot.rs fail-honest 臂（fail-closed 判红）
 #
-# 自检样本是词形 fixture（逐行注明源码出处），不是真板实录——真板一次
-# `--port` 全绿回执归 #28 敞口，本脚本不冒领。
+# 自检样本是词形 fixture（逐行注明源码出处），不是真板实录。真板首批回执
+# （2026-12-12 DevKitC-1 S3）实证：控制面 READY 独占 UART2（commands.rs），
+# console 抓取拓扑够不到——READY 判据按 surface 行 cmd= 拓扑裁定（独立面
+# SKIP 注记，同口执法）；有线上板后的 READY 执法回执仍归 #28 敞口。
 #
 # 用法:
 #   bash boot-verify.sh --score <报告文件> --chip esp32|esp32s3   # 打分单点
@@ -40,24 +42,35 @@ EOF
   exit "${1:-2}"
 }
 
-# 打分单点（策略面唯一落点）：四条判据逐条点名，任一未过 rc=1。
-# 真板路径与自检共用本函数——自检修的是真板走的同一段判据。
+# 打分单点（策略面唯一落点）：判据逐条点名，任一真红 rc=1。READY 按拓扑裁
+# 定（真板首批回执实证，commands.rs 控制面独占 UART2）：surface 行 cmd=
+# uart2@… 即命令面独立于日志口，console 抓取拓扑上够不到 READY——记 SKIP 并
+# 点名复核路径，不计入判分；cmd 面与日志口同口（cmd=uart0）或 surface 缺席
+# 时维持判红（fail-closed，不因裸板放宽有线上板的执法）。
 score_boot_report() {
-  local file="$1" want="$2" ok=0 total=4
+  local file="$1" want="$2" ok=0 total=3
   [ -f "$file" ] || { echo "ERROR: boot 报告不存在: $file" >&2; return 1; }
   echo "== boot 报告判分（#28）：report=$file chip=$want =="
-  local line
+  local line cmdface
   if line=$(grep -m1 '\[periph\] surface=esp-rs-std' "$file"); then
     echo "✓ boot 横幅在场: $line"
     ok=$((ok + 1))
   else
     echo "✗ boot 横幅缺席（surface=esp-rs-std；固件 boot_banner 未打出）"
   fi
-  if line=$(grep -m1 'READY periph-base' "$file"); then
-    echo "✓ 控制面就绪行在场: $line"
-    ok=$((ok + 1))
+  cmdface=$(grep -m1 '\[periph\] surface=' "$file" \
+    | sed -n 's/.*[ ,;]cmd=\(uart[0-9]*\)@.*/\1/p')
+  if [ -n "$cmdface" ] && [ "$cmdface" != "uart0" ]; then
+    echo "☆ READY periph-base SKIP：命令面 cmd=$cmdface 独立于日志口，console 抓取拓扑够不到（有线上板后以 HELP 探活复核，#28 敞口）"
   else
-    echo "✗ 控制面就绪行缺席（READY periph-base；命令面未起）"
+    # 执法臂：同口拓扑（或 surface 缺席，fail-closed）READY 计入判分。
+    total=$((total + 1))
+    if line=$(grep -m1 'READY periph-base' "$file"); then
+      echo "✓ 控制面就绪行在场: $line"
+      ok=$((ok + 1))
+    else
+      echo "✗ 控制面就绪行缺席（READY periph-base；命令面未起）"
+    fi
   fi
   if line=$(grep -m1 "\[periph\] chip=${want} " "$file"); then
     echo "✓ 芯片点名与 --chip 一致: $line"
@@ -79,20 +92,29 @@ score_boot_report() {
   return 1
 }
 
-# 真板路径：抓 GRAB_SECONDS 秒 UART 原始字节再走打分单点。烧录复位后固件
-# 即打横幅，boot 面输出在这段窗口内齐；抓取失败 fail-closed。
+# 真板路径：先 espflash reset 复位，再经 console-log.py 抓 GRAB_SECONDS 秒
+# UART 原始字节，走打分单点。独立运行（人工排查/产线复验）不在烧录链尾，
+# boot 横幅须复位才能重打——复位由 espflash 的 DTR hard-reset 补上（espflash
+# 与 flash-artifact 同一工具链约定，缺位 fail-closed）。抓取必须走
+# console-log.py：raw 8N1 + 显式清 DTR/RTS（FLASHING.md §验收契约；裸
+# cat/stty 打开 CH340 会把芯片按在复位/下载态），且不依赖 GNU timeout
+# （macOS 无此命令）。复位在采集开流之前，避免双进程抢口互噬同步字节。
+# 抓取失败/零字节 fail-closed。
 grab_port_and_score() {
   [ -e "$port" ] || { echo "ERROR: 串口不存在: $port" >&2; exit 1; }
-  local grab="/tmp/rr3-boot-report.$$"
+  command -v espflash >/dev/null 2>&1 || { echo "ERROR: espflash 未安装（复位依赖；cargo install espflash --locked）" >&2; exit 1; }
+  command -v python3 >/dev/null 2>&1 || { echo "ERROR: python3 未安装（console-log.py 采集依赖）" >&2; exit 1; }
+  local here grab
+  here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  grab="/tmp/rr3-boot-report.$$"
   echo "== 抓取 boot 报告：${port}（${GRAB_SECONDS}s，波特率随固件 console）=="
-  if ! timeout "$GRAB_SECONDS" cat "$port" >"$grab"; then
-    # timeout 到点 SIGTERM/退出码 124 是预期收尾；其余真失败不吞。
-    local rc=$?
-    [ "$rc" -ne 124 ] && [ "$rc" -ne 143 ] && {
-      echo "ERROR: 串口抓取失败 rc=${rc}（查占用/波特率/供电）" >&2
-      rm -f "$grab"
-      exit 1
-    }
+  espflash reset --port "$port" >/dev/null 2>&1 \
+    || echo "WARN: espflash reset 未成功（板可能不在可连态），按原样继续抓取" >&2
+  if ! python3 "$here/console-log.py" -p "$port" -b 115200 -s "$GRAB_SECONDS" \
+      -o "$grab" >/dev/null 2>&1; then
+    echo "ERROR: 串口抓取失败（查占用/波特率/供电）" >&2
+    rm -f "$grab"
+    exit 1
   fi
   [ -s "$grab" ] || { echo "ERROR: 抓取窗口内零字节（板未复位或波特率不符）" >&2; rm -f "$grab"; exit 1; }
   local rc=0
@@ -101,13 +123,15 @@ grab_port_and_score() {
   return "$rc"
 }
 
-# 自检五例（判据本体，CI 可跑）：fixture 行逐条出自固件源码词形——
+# 自检六例（判据本体，CI 可跑）：fixture 行逐条出自固件源码词形——
 #   surface 行 ← boot/report.rs:34；chip 行 ← report.rs:44（esp32 特征）；
 #   READY 行 ← commands.rs:91；运行面行 ← runtime.rs:37；
-#   启动失败行 ← boot.rs:295。例⑤把"词形改须对表"从纪律升级为机制执法。
+#   启动失败行 ← boot.rs:295。例②⑥把 READY 拓扑裁定（cmd=uart2 SKIP /
+# cmd=uart0 执法）双向锁住，例⑤把"词形改须对表"从纪律升级为机制执法。
 fixture_ok() {
-  cat <<'EOF'
-[periph] surface=esp-rs-std crate=esp32-periph-base oled=i2c0 servo=ledc rail=adc1 cmd=uart2@230400 line+frame planes=ctrl+runtime serial-servo n20-live
+  local cmd="${1:-uart2@230400}"
+  cat <<EOF
+[periph] surface=esp-rs-std crate=esp32-periph-base oled=i2c0 servo=ledc rail=adc1 cmd=${cmd} line+frame planes=ctrl+runtime serial-servo n20-live
 [periph] console=uart0@115200 secondary=none（读到本行即日志口正确）
 [periph] chip=esp32 pins=classic
 [periph] 运行面线程起（独占 I2C0 + LEDC；表情/舵机/扫描全在此面）
@@ -118,47 +142,53 @@ EOF
 self_test() {
   local tmp total=0
   tmp=$(mktemp)
-  trap 'rm -f "$tmp" "$tmp.neg1" "$tmp.neg2" "$tmp.neg3"' RETURN
+  trap 'rm -f "$tmp" "$tmp.neg1" "$tmp.neg2" "$tmp.neg3" "$tmp.pos2"' RETURN
 
   fixture_ok >"$tmp"
   score_boot_report "$tmp" esp32 >/dev/null 2>&1 \
-    || { echo "FAIL  自检①正例未过（判据对词形过严）" >&2; return 1; }
-  echo "PASS  ① 正例（横幅+就绪+chip+失败面零命中）判 PASS"
+    || { echo "FAIL  自检①正例未过（uart2 拓扑 SKIP 侧误红）" >&2; return 1; }
+  echo "PASS  ① 正例（横幅+chip+失败面零命中；READY 因 cmd=uart2 拓扑 SKIP）判 PASS"
   total=$((total + 1))
 
-  fixture_ok | grep -v 'READY periph-base' >"$tmp.neg1"
+  fixture_ok uart0@115200 | grep -v 'READY periph-base' >"$tmp.neg1"
   score_boot_report "$tmp.neg1" esp32 >/dev/null 2>&1 \
-    && { echo "FAIL  自检②缺 READY 行竞判 PASS（就绪判据失明）" >&2; return 1; }
-  echo "PASS  ② 缺就绪行判红"
+    && { echo "FAIL  自检②同口拓扑缺 READY 竞判 PASS（就绪判据失明）" >&2; return 1; }
+  echo "PASS  ② 同口拓扑（cmd=uart0）缺就绪行判红（READY 执法臂）"
+  total=$((total + 1))
+
+  fixture_ok uart0@115200 >"$tmp.pos2"
+  score_boot_report "$tmp.pos2" esp32 >/dev/null 2>&1 \
+    || { echo "FAIL  自检③同口拓扑 READY 在场竞判红（执法臂正例误伤）" >&2; return 1; }
+  echo "PASS  ③ 同口拓扑（cmd=uart0）就绪行在场判 PASS 4/4"
   total=$((total + 1))
 
   { fixture_ok; echo '[periph] 启动失败：oled_init'; } >"$tmp.neg2"
   score_boot_report "$tmp.neg2" esp32 >/dev/null 2>&1 \
-    && { echo "FAIL  自检③含启动失败行竞判 PASS（失败面失明）" >&2; return 1; }
-  echo "PASS  ③ 含启动失败行判红（fail-honest 臂进判据）"
+    && { echo "FAIL  自检④含启动失败行竞判 PASS（失败面失明）" >&2; return 1; }
+  echo "PASS  ④ 含启动失败行判红（fail-honest 臂进判据）"
   total=$((total + 1))
 
   fixture_ok >"$tmp.neg3"
   score_boot_report "$tmp.neg3" esp32s3 >/dev/null 2>&1 \
-    && { echo "FAIL  自检④chip 失配竞判 PASS（烧错固件面失明）" >&2; return 1; }
-  echo "PASS  ④ chip 失配判红（esp32 报告 vs --chip esp32s3）"
+    && { echo "FAIL  自检⑤chip 失配竞判 PASS（烧错固件面失明）" >&2; return 1; }
+  echo "PASS  ⑤ chip 失配判红（esp32 报告 vs --chip esp32s3）"
   total=$((total + 1))
 
   # 判据词形与固件源码在场对拍（批932）：头注释的"改词形须同批对表"从纪律升级
   # 为机制执法——固件改横幅/就绪/失败面措辞而本脚本未跟时，源码 grep 缺席即红，
   # 不必等真板 --port 才发现判据失明。
   root="$(git rev-parse --show-toplevel 2>/dev/null)" \
-    || { echo "FAIL  自检⑤不在 git 仓库内（词形对表需仓根）" >&2; return 1; }
+    || { echo "FAIL  自检⑥不在 git 仓库内（词形对表需仓根）" >&2; return 1; }
   fw="$root/rock3-tools/firmware/esp32-periph-base/src"
   for w in "surface=esp-rs-std" "READY periph-base" "chip=esp32 " "chip=esp32s3 " \
     "启动失败" "显式停机"; do
     grep -rqF "$w" "$fw/boot/report.rs" "$fw/boot.rs" "$fw/commands.rs" \
-      || { echo "FAIL  自检⑤判据词形『${w}』在固件源码缺席（词形漂移，须同批对表）" >&2; return 1; }
+      || { echo "FAIL  自检⑥判据词形『${w}』在固件源码缺席（词形漂移，须同批对表）" >&2; return 1; }
   done
-  echo "PASS  ⑤ 判据词形与固件源码在场对表（六词形全在场）"
+  echo "PASS  ⑥ 判据词形与固件源码在场对表（六词形全在场）"
   total=$((total + 1))
 
-  echo "PASS  boot-verify 自检 ${total}/5 例全过"
+  echo "PASS  boot-verify 自检 ${total}/6 例全过"
 }
 
 while [ $# -gt 0 ]; do
