@@ -41,7 +41,9 @@ pub(crate) fn die(errs: &[String]) -> ! {
 /// 读真值文件（缺件/不可读直接收口——生成器没有"缺件继续"的语义）。
 pub(crate) fn rr3_read(root: &Path, rel: &str) -> String {
     let path = root.join(rel);
-    fs::read_to_string(&path).unwrap_or_else(|e| die(&[format!("读 {} 失败: {e}", path.display())]))
+    let shown = emit::rr3_rel(root, &path);
+    fs::read_to_string(&path)
+        .unwrap_or_else(|e| die(&[format!("读 {} 失败: {e}", shown.display())]))
 }
 
 fn main() {
@@ -57,7 +59,7 @@ fn main() {
     }
 
     // 三份生成物同批对账：任一份漂移都退出 1——门 f 拟 ⑨-d 对三表一视同仁。
-    emit::rr3_emit(&root.join(board::OUT), board, check_only);
-    emit::rr3_emit(&root.join(axis::OUT), axes, check_only);
-    emit::rr3_emit(&root.join(probe::OUT), probe, check_only);
+    emit::rr3_emit(&root, &root.join(board::OUT), board, check_only);
+    emit::rr3_emit(&root, &root.join(axis::OUT), axes, check_only);
+    emit::rr3_emit(&root, &root.join(probe::OUT), probe, check_only);
 }
