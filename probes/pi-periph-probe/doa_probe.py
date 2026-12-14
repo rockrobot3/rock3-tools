@@ -90,6 +90,9 @@ MIRROR = os.environ.get("RR3_DOA_MIRROR", "1") != "0"
 BIAS = float(os.environ.get("RR3_DOA_BIAS", "0.0"))
 CENTER_BAND = float(os.environ.get("RR3_DOA_CENTER_BAND", "0.7"))
 BEEP_WAV = "/tmp/doa_beep.wav"
+#: PCM 帧解析失败计数（parse_pcm_stream 累加、验收/汇总打印）：模块级初始化
+#: 必须显式——global 声明不创建绑定，缺这行首次累加即 NameError（批1056 实证）。
+parse_errors = 0
 
 
 def rr3_beep(times=1):

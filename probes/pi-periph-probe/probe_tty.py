@@ -7,6 +7,7 @@ open_tty, pump, ...` 路径不变。"""
 import fcntl
 import os
 import select
+import struct
 import sys
 import termios
 import time
