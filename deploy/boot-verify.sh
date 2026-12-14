@@ -139,40 +139,49 @@ READY periph-base v0.4.0 ctrl/runtime split + serial-servo + baud230400 (type HE
 EOF
 }
 
+bv_case() { # <判过1|判红0> <报告文件> <chip> <通过文案> <未过文案>——score 断言单点（批1068 拆档：五例同构块收一机制，输入构造留在 self_test）
+  local want=$1 f=$2 chip=$3 ok=$4 bad=$5 rc=0
+  score_boot_report "$f" "$chip" >/dev/null 2>&1 || rc=$?
+  if [ "$want" -eq 1 ] && [ "$rc" -ne 0 ]; then
+    echo "FAIL  ${bad}" >&2
+    return 1
+  fi
+  if [ "$want" -eq 0 ] && [ "$rc" -eq 0 ]; then
+    echo "FAIL  ${bad}" >&2
+    return 1
+  fi
+  echo "PASS  ${ok}"
+}
+
 self_test() {
   local tmp total=0
   tmp=$(mktemp)
   trap 'rm -f "$tmp" "$tmp.neg1" "$tmp.neg2" "$tmp.neg3" "$tmp.pos2"' RETURN
 
   fixture_ok >"$tmp"
-  score_boot_report "$tmp" esp32 >/dev/null 2>&1 \
-    || { echo "FAIL  自检①正例未过（uart2 拓扑 SKIP 侧误红）" >&2; return 1; }
-  echo "PASS  ① 正例（横幅+chip+失败面零命中；READY 因 cmd=uart2 拓扑 SKIP）判 PASS"
-  total=$((total + 1))
+  bv_case 1 "$tmp" esp32 \
+    "① 正例（横幅+chip+失败面零命中；READY 因 cmd=uart2 拓扑 SKIP）判 PASS" \
+    "自检①正例未过（uart2 拓扑 SKIP 侧误红）" && total=$((total + 1)) || return 1
 
   fixture_ok uart0@115200 | grep -v 'READY periph-base' >"$tmp.neg1"
-  score_boot_report "$tmp.neg1" esp32 >/dev/null 2>&1 \
-    && { echo "FAIL  自检②同口拓扑缺 READY 竞判 PASS（就绪判据失明）" >&2; return 1; }
-  echo "PASS  ② 同口拓扑（cmd=uart0）缺就绪行判红（READY 执法臂）"
-  total=$((total + 1))
+  bv_case 0 "$tmp.neg1" esp32 \
+    "② 同口拓扑（cmd=uart0）缺就绪行判红（READY 执法臂）" \
+    "自检②同口拓扑缺 READY 竞判 PASS（就绪判据失明）" && total=$((total + 1)) || return 1
 
   fixture_ok uart0@115200 >"$tmp.pos2"
-  score_boot_report "$tmp.pos2" esp32 >/dev/null 2>&1 \
-    || { echo "FAIL  自检③同口拓扑 READY 在场竞判红（执法臂正例误伤）" >&2; return 1; }
-  echo "PASS  ③ 同口拓扑（cmd=uart0）就绪行在场判 PASS 4/4"
-  total=$((total + 1))
+  bv_case 1 "$tmp.pos2" esp32 \
+    "③ 同口拓扑（cmd=uart0）就绪行在场判 PASS 4/4" \
+    "自检③同口拓扑 READY 在场竞判红（执法臂正例误伤）" && total=$((total + 1)) || return 1
 
   { fixture_ok; echo '[periph] 启动失败：oled_init'; } >"$tmp.neg2"
-  score_boot_report "$tmp.neg2" esp32 >/dev/null 2>&1 \
-    && { echo "FAIL  自检④含启动失败行竞判 PASS（失败面失明）" >&2; return 1; }
-  echo "PASS  ④ 含启动失败行判红（fail-honest 臂进判据）"
-  total=$((total + 1))
+  bv_case 0 "$tmp.neg2" esp32 \
+    "④ 含启动失败行判红（fail-honest 臂进判据）" \
+    "自检④含启动失败行竞判 PASS（失败面失明）" && total=$((total + 1)) || return 1
 
   fixture_ok >"$tmp.neg3"
-  score_boot_report "$tmp.neg3" esp32s3 >/dev/null 2>&1 \
-    && { echo "FAIL  自检⑤chip 失配竞判 PASS（烧错固件面失明）" >&2; return 1; }
-  echo "PASS  ⑤ chip 失配判红（esp32 报告 vs --chip esp32s3）"
-  total=$((total + 1))
+  bv_case 0 "$tmp.neg3" esp32s3 \
+    "⑤ chip 失配判红（esp32 报告 vs --chip esp32s3）" \
+    "自检⑤chip 失配竞判 PASS（烧错固件面失明）" && total=$((total + 1)) || return 1
 
   # 判据词形与固件源码在场对拍（批932）：头注释的"改词形须同批对表"从纪律升级
   # 为机制执法——固件改横幅/就绪/失败面措辞而本脚本未跟时，源码 grep 缺席即红，
