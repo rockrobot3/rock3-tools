@@ -256,46 +256,66 @@ def analyze(side, pairs, bias_db):
     return (side, ild_on, ild_full, ild_max, frac, abs(cs[lags.index(kabs)]))
 
 
-def report_acc(fd, rows):
-    """3×N 形式验收：只用 xcorr 分数 lag；映射由 AB 实录钉死（MIRROR）。"""
-    # 先减通道固定偏置 BIAS，再用中位死区 CENTER_BAND 判 C（两侧仍按符号判 L/R）。
-    def judge_xc(frac):
-        r = frac - BIAS
-        if abs(r) <= CENTER_BAND:
-            return "C"
-        if MIRROR:
-            return "L" if r < 0 else "R"
-        return "L" if r > 0 else "R"
+def rr3_judge_xc(frac):
+    """ACCEPT 判向映射（批1054 自 report_acc 内嵌提级单点化）：减偏置后
+    |r|≤死区判 C，两侧按 MIRROR 判 L/R（neg=左由 2026-11-02 AB 实录钉死）。"""
+    r = frac - BIAS
+    if abs(r) <= CENTER_BAND:
+        return "C"
+    if MIRROR:
+        return "L" if r < 0 else "R"
+    return "L" if r > 0 else "R"
 
-    need = (TRIALS * 8 + 9) // 10
-    stat = {s: {"total": 0, "valid": 0, "ok": 0} for s in ("L", "C", "R")}
-    print("=== 3×N 验收（xcorr 镜像映射；偏置 %.3f、中位死区 ±%.2f；每侧 ≥%d/%d 通过）===" % (
-        BIAS, CENTER_BAND, need, TRIALS))
+
+def _acc_trial_lines(rows, stat):
+    """逐 trial 计分并产出打印行（批1054 相位拆分，输出逐字不变）：
+    无效/低置信记原因，有效轮记判读与对错。"""
+    lines = []
     for i, (side, io, ifu, imx, frac, cabs) in enumerate(rows, 1):
         st = stat[side]
         st["total"] += 1
         if frac is None:
-            print(f"T{i:<2}{side:<3}（无触发/作废）")
+            lines.append(f"T{i:<2}{side:<3}（无触发/作废）")
             continue
         if cabs < ACC_MIN_PEAK:
-            print(f"T{i:<2}{side:<3} frac={frac:+6.2f} c={cabs:.3f}（主峰置信不足，记无效）")
+            lines.append(f"T{i:<2}{side:<3} frac={frac:+6.2f} c={cabs:.3f}（主峰置信不足，记无效）")
             continue
         st["valid"] += 1
-        j = judge_xc(frac)
+        j = rr3_judge_xc(frac)
         ok = j == side
         st["ok"] += int(ok)
-        print(f"T{i:<2}{side:<3} frac={frac:+6.2f} adj={frac - BIAS:+6.2f} c={cabs:.3f} 判={j} {'✓' if ok else '✗'}")
+        lines.append(f"T{i:<2}{side:<3} frac={frac:+6.2f} adj={frac - BIAS:+6.2f} c={cabs:.3f} 判={j} {'✓' if ok else '✗'}")
+    return lines
+
+
+def _acc_summary_lines(stat, need):
+    """逐侧汇总行 + 总判行（批1054 相位拆分）：ok≥need 才 PASS。"""
+    lines = []
     all_ok = True
     for s in ACC_SIDES:
         st = stat[s]
         ok = st["ok"] >= need
         all_ok = all_ok and ok
-        print("  %s: %d/%d 正确（有效 %d/%d）%s" % (
+        lines.append("  %s: %d/%d 正确（有效 %d/%d）%s" % (
             {"L": "左", "C": "中", "R": "右"}[s], st["ok"], st["total"],
             st["valid"], st["total"], "PASS" if ok else "FAIL"))
-    print("[%s] %s×%d DoA 验收（镜像映射=%s）" % (
+    lines.append("[%s] %s×%d DoA 验收（镜像映射=%s）" % (
         "PASS" if all_ok else "FAIL", "/".join(ACC_SIDES), TRIALS,
         "是" if MIRROR else "否"))
+    return lines
+
+
+def report_acc(fd, rows):
+    """3×N 形式验收：只用 xcorr 分数 lag；映射由 AB 实录钉死（MIRROR）。"""
+    # 先减通道固定偏置 BIAS，再用中位死区 CENTER_BAND 判 C（两侧仍按符号判 L/R）。
+    need = (TRIALS * 8 + 9) // 10
+    stat = {s: {"total": 0, "valid": 0, "ok": 0} for s in ("L", "C", "R")}
+    print("=== 3×N 验收（xcorr 镜像映射；偏置 %.3f、中位死区 ±%.2f；每侧 ≥%d/%d 通过）===" % (
+        BIAS, CENTER_BAND, need, TRIALS))
+    for ln in _acc_trial_lines(rows, stat):
+        print(ln)
+    for ln in _acc_summary_lines(stat, need):
+        print(ln)
     print(f"解析失败 {parse_errors} 次")
     line(fd, "FACE idle", 0.5)
 

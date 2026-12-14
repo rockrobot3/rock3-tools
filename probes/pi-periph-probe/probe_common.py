@@ -328,12 +328,35 @@ def _cases_lines(one):
     return cases
 
 
+def _cases_baud():
+    """波特率档面（批1054）：argv/env/缺省三态与 None 只读 env——批916 拆件时
+    probe_tty 丢过 import sys（调用即 NameError，板上 A 轨挂起未暴露），本组
+    用例把"串口面可导入且三态可解析"钉进自检，防同类拆件损伤再静默。"""
+    cases = []
+    old_argv = sys.argv
+    try:
+        sys.argv = ["probe_common.py", "B921600", "extra"]
+        cases.append(("baud argv 优先", baud_arg_or_env(1) == baud_of("B921600")))
+        sys.argv = ["probe_common.py"]
+        cases.append(("baud argv 缺位走 env", baud_arg_or_env(1) == baud_of("B1500000")))
+        sys.argv = ["probe_common.py", "B115200"]
+        cases.append(("baud None 只读 env 不吃 argv", baud_arg_or_env(None) == baud_of("B1500000")))
+    finally:
+        sys.argv = old_argv
+    try:
+        baud_of("B_NOSUCH")
+        cases.append(("baud 未知档名拒绝", False))
+    except SystemExit:
+        cases.append(("baud 未知档名拒绝", True))
+    return cases
+
+
 def self_test():
     """合成流自检（不触板、不触串口）：解析族与记账族分件，判分编排留本函数。"""
     pcm = b"\x01\x00\x02\x00\x03\x00\x04\x00"  # 4 个 int16 → 两对立体声样本
     one = _frame_bytes(pcm)
     ok = 0
-    for name, good in _cases_parse(one) + _cases_lines(one):
+    for name, good in _cases_parse(one) + _cases_lines(one) + _cases_baud():
         ok = _check(ok, name, good)
     return 0 if ok == 0 else 1
 
