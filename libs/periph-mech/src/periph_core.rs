@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //! 舵机与降档核心机制（P0-A A2 自板档适配层迁入）——纯状态/纯计算，不碰驱动、
-//! 不睡眠、不读时钟。
+//! 不睡眠、不读时钟。参数裁决族（轴行程 / 点阵帧门）也住本模块：宿主与板档
+//! 双向复用的真值单点，换平台零改动。
 //!
 //! 适配层把策略量按参喂进来（行程端点/中位、duty 锚点、缓速步进、亮度阶梯长度），
 //! 时间等待与端口写由适配层在拿到本模块产出的步进后执行。
 
 use rr_periph_proto::ports::{Rr3PwmChannel, Rr3PwmPort};
+use serde_json::Value;
 
 use crate::rail_judge::RailTier;
 
@@ -149,6 +151,29 @@ pub fn rr3_servo_release(pwm: &mut impl Rr3PwmPort) {
     let _ = pwm.rr3_pwm_duty(Rr3PwmChannel::Tilt, 0);
 }
 
+/// 点阵帧参数裁决（**纯函数**）：`frame` 变体的 8 字节数组门——长度/元素域
+/// （0–255）不合即点名拒收。真值单点：esp32 与 pi 两侧板档共用，解析产物
+/// 直接可喂 [`crate::oled_codec::rr3_frame_pages`]。
+pub fn rr3_frame_of(v: &Value) -> Result<[u8; 8], String> {
+    let arr = v
+        .as_array()
+        .ok_or_else(|| format!("frame 非法: {v}（须 8 字节数组）"))?;
+    if arr.len() != 8 {
+        return Err(format!("frame 长度非法: {}（须 8）", arr.len()));
+    }
+    let mut f = [0u8; 8];
+    for (i, item) in arr.iter().enumerate() {
+        let b = item
+            .as_u64()
+            .ok_or_else(|| format!("frame[{i}] 非法: {item}"))?;
+        if b > 255 {
+            return Err(format!("frame[{i}] 超 u8: {b}"));
+        }
+        f[i] = b as u8;
+    }
+    Ok(f)
+}
+
 /// OLED 亮度降档阶梯（**整板电压降级**）：从当前档逐级下调，到地板返回 `None`
 /// （调用方据此收手，不再写亮度命令）；重初始化后由调用方 [`Self::reset`] 回顶档。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -184,6 +209,7 @@ impl Rr3OledLadder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     // 测试自带策略值（不引板档常量，与 atoms 机制核同口径）。
     const DUTY_MIN: u32 = 410;
@@ -269,5 +295,27 @@ mod tests {
         assert_eq!(ladder.idx(), 0);
         // 单档阶梯（策略面只配一档）：构造即地板
         assert_eq!(Rr3OledLadder::new().degrade(1), None);
+    }
+
+    #[test]
+    fn frame_of_gates() {
+        let ok = json!([0, 1, 2, 3, 4, 5, 6, 255]);
+        assert_eq!(rr3_frame_of(&ok), Ok([0, 1, 2, 3, 4, 5, 6, 255]));
+        assert_eq!(
+            rr3_frame_of(&json!([0, 1, 2, 3, 4, 5, 6])),
+            Err("frame 长度非法: 7（须 8）".to_string())
+        );
+        assert_eq!(
+            rr3_frame_of(&json!([0, 0, 0, 0, 0, 0, 0, 256])),
+            Err("frame[7] 超 u8: 256".to_string())
+        );
+        assert_eq!(
+            rr3_frame_of(&json!(null)),
+            Err("frame 非法: null（须 8 字节数组）".to_string())
+        );
+        assert_eq!(
+            rr3_frame_of(&json!([0, 0, 0, 0, 0, 0, 0, "x"])),
+            Err("frame[7] 非法: \"x\"".to_string())
+        );
     }
 }

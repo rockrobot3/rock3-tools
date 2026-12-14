@@ -110,13 +110,14 @@ fn frame_handle_servo(bus: &Arc<Mutex<Bus>>, args: &Value) -> Result<Value, Stri
 
 /// `axis` 参数裁决：缺省/`null` = pan，只认 pan/tilt（其余点名拒绝）。
 fn rr3_axis_arg(args: &Value) -> Result<Axis, String> {
-    match args.get("axis") {
-        None | Some(Value::Null) => Ok(Axis::Pan),
-        Some(v) => match v.as_str() {
-            Some("pan") => Ok(Axis::Pan),
-            Some("tilt") => Ok(Axis::Tilt),
-            _ => Err(format!("axis 非法: {v}（pan|tilt）")),
-        },
+    let v = match args.get("axis") {
+        None | Some(Value::Null) => return Ok(Axis::Pan),
+        Some(v) => v,
+    };
+    match v.as_str() {
+        Some("pan") => Ok(Axis::Pan),
+        Some("tilt") => Ok(Axis::Tilt),
+        _ => Err(format!("axis 非法: {v}（pan|tilt）")),
     }
 }
 
@@ -181,22 +182,7 @@ fn rr3_face_expr(bus: &Arc<Mutex<Bus>>, ctl: &mut CtlState, v: &Value) -> Result
 
 /// 点阵臂：8 字节帧门 → 切模式 → 推 64x64 放大渲染作业。
 fn rr3_face_frame(bus: &Arc<Mutex<Bus>>, v: &Value) -> Result<Value, String> {
-    let arr = v
-        .as_array()
-        .ok_or_else(|| format!("frame 非法: {v}（须 8 字节数组）"))?;
-    if arr.len() != 8 {
-        return Err(format!("frame 长度非法: {}（须 8）", arr.len()));
-    }
-    let mut f = [0u8; 8];
-    for (i, item) in arr.iter().enumerate() {
-        let b = item
-            .as_u64()
-            .ok_or_else(|| format!("frame[{i}] 非法: {item}"))?;
-        if b > 255 {
-            return Err(format!("frame[{i}] 超 u8: {b}"));
-        }
-        f[i] = b as u8;
-    }
+    let f = periph_mech::periph_core::rr3_frame_of(v)?;
     {
         let mut b = lock_bus(bus);
         b.st.frame_mode = true;
