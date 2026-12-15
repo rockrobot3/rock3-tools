@@ -21,5 +21,5 @@ path = "src/lib.rs"
 [dependencies]
 rr-ipc = { path = "../../../rock3-base/runtime/protocols/rr-ipc" }
 rr-mech = { path = "../../../rock3-base/runtime/kernel/rr-mech" }
-rr-periph-proto = { path = "../../../rock3-base/runtime/mechanisms/rr-periph-proto" }
+rr-periph-proto = { path = "../../../rock3-base/runtime/protocols/rr-periph-proto" }
 serde_json = "1"
