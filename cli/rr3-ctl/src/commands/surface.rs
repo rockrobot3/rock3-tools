@@ -64,21 +64,46 @@ fn rr3_check_rows(result: &Value) -> Result<Vec<Vec<String>>, String> {
     Ok(rr3_entries(result, "checks")?
         .iter()
         .map(|c| {
-            let pass = match c.get("pass").and_then(Value::as_bool) {
-                Some(true) => "ok".to_string(),
-                Some(false) => "FAIL".to_string(),
-                None => "?".to_string(),
+            // 判果是 rrd 的三态**字符串**（pass / fail / not-applicable，F-31 词表），
+            // 不是布尔——批1164 修正：此前按 as_bool 读，两列全渲染成 ?、计数恒 0，
+            // distro-smoke ⑨-b 首跑实证 `CHECKS（0/29 通过）`（29 条全是 ?）。
+            let pass = match c.get("pass").and_then(Value::as_str) {
+                Some("pass") => "ok".to_string(),
+                Some("fail") => "FAIL".to_string(),
+                Some("not-applicable") => "n/a".to_string(),
+                _ => "?".to_string(),
             };
             vec![cell(c, "item"), pass, cell(c, "reason")]
         })
         .collect())
 }
 
-/// 通过数（判果行第二列）。
-fn rr3_pass_count(rows: &[Vec<String>]) -> usize {
-    rows.iter()
-        .filter(|r| r.get(1).map(String::as_str) == Some("ok"))
-        .count()
+/// 三态计数（通过 / 失败 / 不适用）。三态分开才读得出"全过 / 有格不适用 / 有失败"，
+/// 二元化会把 not-applicable 混成失败或通过（两种情况都会误导现场判断）。
+fn rr3_check_counts(rows: &[Vec<String>]) -> (usize, usize, usize) {
+    let mut c = (0, 0, 0);
+    for r in rows {
+        match r.get(1).map(String::as_str) {
+            Some("ok") => c.0 += 1,
+            Some("FAIL") => c.1 += 1,
+            Some("n/a") => c.2 += 1,
+            _ => {}
+        }
+    }
+    c
+}
+
+/// 判据账一段：标题给三态计数（条数由各态之和表达，不再重复总条数）。
+fn rr3_checks_section(out: &mut String, checks: &[Vec<String>]) {
+    let (p, f, n) = rr3_check_counts(checks);
+    out.push_str(&format!(
+        "CHECKS（pass={p} fail={f} not-applicable={n}）\n"
+    ));
+    if checks.is_empty() {
+        out.push_str("（无）\n");
+    } else {
+        out.push_str(&render_table(&["ITEM", "RESULT", "REASON"], checks));
+    }
 }
 
 /// `wiring` 各段表头与行映射（段序 = 引脚 → 供电域 → 接线 → 轴 → 角色 →
@@ -260,16 +285,7 @@ pub(super) fn format_wiring(envelope: &Value) -> Result<String, String> {
     let mut out = String::new();
     rr3_wiring_std(&mut out, result)?;
     let checks = rr3_check_rows(result)?;
-    rr3_section(
-        &mut out,
-        &format!(
-            "CHECKS（{}/{} 通过）",
-            rr3_pass_count(&checks),
-            checks.len()
-        ),
-        &["ITEM", "RESULT", "REASON"],
-        &checks,
-    );
+    rr3_checks_section(&mut out, &checks);
     Ok(out)
 }
 
@@ -300,15 +316,6 @@ pub(super) fn format_contracts(envelope: &Value) -> Result<String, String> {
             .collect::<Vec<_>>(),
     );
     let checks = rr3_check_rows(result)?;
-    rr3_section(
-        &mut out,
-        &format!(
-            "CHECKS（{}/{} 通过）",
-            rr3_pass_count(&checks),
-            checks.len()
-        ),
-        &["ITEM", "RESULT", "REASON"],
-        &checks,
-    );
+    rr3_checks_section(&mut out, &checks);
     Ok(out)
 }

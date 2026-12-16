@@ -240,8 +240,9 @@ fn wiring_fail_checks() {
                   "calibrated": false, "source": "assumption"}],
         "roles": [{"name": "servo", "slot": "act.servo", "direction": "out",
                    "requires": ["power.v5", "pwm.timer0"], "derives": []}],
-        "checks": [{"item": "rail 覆盖", "pass": true, "reason": "ok"},
-                   {"item": "电流加总", "pass": false, "reason": "超 2000mA"}]
+        "checks": [{"item": "rail 覆盖", "pass": "pass", "reason": "ok"},
+                   {"item": "电流加总", "pass": "fail", "reason": "超 2000mA"},
+                   {"item": "vcc 导体", "pass": "not-applicable", "reason": "供电导体不是 pin 引用"}]
     }});
     let out = format_wiring(&env).unwrap();
     for seen in [
@@ -253,8 +254,9 @@ fn wiring_fail_checks() {
         "AXIS（1）",
         "ROLES（1）",
         "power.v5,pwm.timer0",
-        "CHECKS（1/2 通过）",
+        "CHECKS（pass=1 fail=1 not-applicable=1）",
         "FAIL",
+        "n/a",
         "超 2000mA",
         "false",
     ] {
@@ -278,7 +280,7 @@ fn contracts_set_checks() {
         "available": true,
         "contracts": [{"file": "topics.toml", "sha256": "ab12", "bytes": 321}],
         "truth_set": [{"member": "rrd", "sha256": "cd34", "bytes": 654}],
-        "checks": [{"item": "齐全", "pass": true, "reason": "四册在册"}]
+        "checks": [{"item": "齐全", "pass": "pass", "reason": "四册在册"}]
     }});
     let out = format_contracts(&env).unwrap();
     for seen in [
@@ -289,7 +291,7 @@ fn contracts_set_checks() {
         "TRUTH_SET（1）",
         "rrd",
         "cd34",
-        "CHECKS（1/1 通过）",
+        "CHECKS（pass=1 fail=0 not-applicable=0）",
         "四册在册",
     ] {
         assert!(out.contains(seen), "contracts 输出缺 {seen}: {out}");

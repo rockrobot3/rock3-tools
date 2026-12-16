@@ -168,7 +168,7 @@ mod unix_tests {
         );
         let out = run("wiring", &bus).expect("往返应成功");
         assert!(
-            out.contains("PINS（0）") && out.contains("CHECKS（0/0 通过）"),
+            out.contains("PINS（0）") && out.contains("CHECKS（pass=0 fail=0 not-applicable=0）"),
             "{out}"
         );
     }
