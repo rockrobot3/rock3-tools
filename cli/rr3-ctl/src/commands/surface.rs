@@ -96,9 +96,7 @@ fn rr3_check_counts(rows: &[Vec<String>]) -> (usize, usize, usize) {
 /// 判据账一段：标题给三态计数（条数由各态之和表达，不再重复总条数）。
 fn rr3_checks_section(out: &mut String, checks: &[Vec<String>]) {
     let (p, f, n) = rr3_check_counts(checks);
-    out.push_str(&format!(
-        "CHECKS（pass={p} fail={f} not-applicable={n}）\n"
-    ));
+    out.push_str(&format!("CHECKS（pass={p} fail={f} not-applicable={n}）\n"));
     if checks.is_empty() {
         out.push_str("（无）\n");
     } else {
