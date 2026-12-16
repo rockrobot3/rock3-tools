@@ -275,7 +275,8 @@ fn wiring_fail_checks() {
         "FAIL",
         "n/a",
         "超 2000mA",
-        "false",
+        // 布尔统一 yes/no（批1167）：wiring 与 status/health 同一口径。
+        "no",
     ] {
         assert!(out.contains(seen), "wiring 输出缺 {seen}: {out}");
     }

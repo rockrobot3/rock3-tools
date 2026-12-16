@@ -5,7 +5,7 @@
 
 use serde_json::Value;
 
-use super::render::{cell, render_table, rr3_ctl_result};
+use super::render::{cell, cell_bool, render_table, rr3_ctl_result};
 
 /// 快照未在册（`available:false`，`--manifest` 调试路径）的统一渲染：如实报
 /// 不可得与原因，不造表（与 rrd 侧"不拿 0 冒充"同一口径）。
@@ -50,13 +50,6 @@ fn cell_join(v: &Value, key: &str) -> String {
         .map(|i| i.as_str().unwrap_or("?"))
         .collect::<Vec<_>>()
         .join(",")
-}
-
-/// 布尔渲染：`true`/`false`，缺字段 `?`（不与"假"混用）。
-fn cell_bool(v: &Value, key: &str) -> String {
-    v.get(key)
-        .and_then(Value::as_bool)
-        .map_or_else(|| "?".to_string(), |b| b.to_string())
 }
 
 /// 脚号数组（`physical` / `hdr_pin`）：整数或字符串按原样逗号拼接；空数组 `-`；

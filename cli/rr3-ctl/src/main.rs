@@ -113,16 +113,26 @@ fn main() {
 /// 日志文件（不走总线）；其余八个走一次性 ctl 连接，不接受余参（多传即错，
 /// 避免脚本里的参数被静默吞掉）。
 fn rr3_dispatch(cmd: &str, bus: &str, rest: &[String]) -> Result<String, String> {
-    if cmd == "tail" {
-        return commands::tail::rr3_tail_run(bus, rest);
-    }
-    if cmd == "logs" && !rest.is_empty() {
-        return commands::rr3_unit_log_tail(bus, rest);
+    if let Some(done) = rr3_local_cmd(cmd, bus, rest) {
+        return done;
     }
     if !rest.is_empty() {
         return Err(format!("{cmd} 不接受参数：{}", rest.join(" ")));
     }
     commands::run(cmd, bus)
+}
+
+/// 文件直读的两个子命令（批1167 自 [`rr3_dispatch`] 拆出）：`tail` 是注册型观察者，
+/// `logs --unit/--file` 直读落盘文件——两者都不发总线，与其余八命令的"一问一答"是
+/// 两类机制。返回 `None` = 不归本支路。
+fn rr3_local_cmd(cmd: &str, bus: &str, rest: &[String]) -> Option<Result<String, String>> {
+    if cmd == "tail" {
+        return Some(commands::tail::rr3_tail_run(bus, rest));
+    }
+    if cmd == "logs" && !rest.is_empty() {
+        return Some(commands::rr3_unit_log_tail(bus, rest));
+    }
+    None
 }
 
 #[cfg(test)]

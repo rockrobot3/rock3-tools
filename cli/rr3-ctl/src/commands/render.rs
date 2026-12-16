@@ -63,7 +63,9 @@ fn rr3_cell_num(v: &Value) -> String {
 }
 
 /// 布尔渲染：`yes` / `no`；缺字段或非布尔显式 `?`（与数字口径同一条）。
-fn cell_bool(v: &Value, key: &str) -> String {
+/// 批1167 起是**全工具唯一**的布尔口径（wiring/contracts 的原 `true`/`false` 副本
+/// 退场）——同一份输出里两种布尔词会让运维读错列。
+pub(super) fn cell_bool(v: &Value, key: &str) -> String {
     v[key].as_bool().map_or("?".to_string(), |b| {
         if b { "yes" } else { "no" }.to_string()
     })
