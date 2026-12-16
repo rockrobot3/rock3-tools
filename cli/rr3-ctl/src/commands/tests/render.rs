@@ -230,7 +230,11 @@ fn wiring_fail_checks() {
         "pins": [{"pin_id": "servo.pwm", "role": "servo", "instance": "main",
                   "controller": "pwm0", "channel": 0, "physical": [12, 13],
                   "direction": "out", "rail": "V5", "addr": "0x40", "device": "pwm",
-                  "failsafe": "release", "mux_group": ["g0"]}],
+                  "failsafe": "release", "mux_group": ["g0"]},
+                 {"pin_id": "act.led", "role": "led", "instance": "",
+                  "controller": "gpiochip0", "channel": null, "physical": [4],
+                  "direction": "out", "rail": "none", "addr": "", "device": "",
+                  "failsafe": "hold", "mux_group": []}],
         "domains": [{"name": "V5", "nominal_mv": 5000, "mild_mv": 4500,
                      "severe_mv": 4000, "current_cap_ma": 2000, "sense": "ina219",
                      "current_sense": "none", "switch": "none", "switchable": false,
@@ -250,11 +254,14 @@ fn wiring_fail_checks() {
     }});
     let out = format_wiring(&env).unwrap();
     for seen in [
-        "PINS（1）",
+        "PINS（2）",
         "servo.pwm",
         "12,13",
         "release",
         "g0",
+        // 可选字段的"不适用"写法：`channel: null` 与空数组都落 `-`，不许落 `?`。
+        "act.led",
+        "-",
         "DOMAINS（1）",
         "WIRES（1）",
         "J1",

@@ -89,6 +89,16 @@ fn cell_float(v: &Value, key: &str) -> String {
     }
 }
 
+/// 可选数值单元格（`channel` 是 `Option<i64>`）：`null` 是"不适用"，显式 `-`；
+/// 字段缺失或类型不符才 `?`。两种缺失不混一种写法（与 cell/cell_bool 同一条纪律）。
+fn cell_opt_num(v: &Value, key: &str) -> String {
+    match v.get(key) {
+        Some(Value::Null) => "-".to_string(),
+        Some(n) => n.as_u64().map_or("?".to_string(), |x| x.to_string()),
+        None => "?".to_string(),
+    }
+}
+
 /// 判果行（wiring/contracts 共用）：RESULT 列 `ok` / `FAIL` / `?`。
 fn rr3_check_rows(result: &Value) -> Result<Vec<Vec<String>>, String> {
     Ok(rr3_entries(result, "checks")?
@@ -201,7 +211,7 @@ fn rr3_pin_rows(result: &Value) -> Result<Vec<Vec<String>>, String> {
                 cell(p, "role"),
                 cell(p, "instance"),
                 cell(p, "controller"),
-                cell(p, "channel"),
+                cell_opt_num(p, "channel"),
                 cell_nums(p, "physical"),
                 cell(p, "direction"),
                 cell(p, "rail"),
