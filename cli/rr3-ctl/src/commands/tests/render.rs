@@ -219,21 +219,25 @@ fn reboot_acknowled() {
     assert!(out.contains("重启"), "{out}");
 }
 
-/// `wiring` 渲染（续轮十五）：六段齐全、判果 FAIL 显形、角色数组按逗号拼接；
-/// 空段打 `（无）` 不输出只有表头的噪声。
+/// `wiring` 渲染（续轮十五，批1166 修夹具形状）：六段齐全、判果 FAIL 显形、数组列按
+/// 逗号拼接；夹具按 wire 真形状（`physical`/`hdr_pin`/`signal`/`feeds` 是数组、
+/// `failsafe`/`gnd_common` 是字符串、`rated_a` 是浮点）——按显示口径写夹具正是 1164/1166
+/// 两处漂移能"自证正确"的原因。
 #[test]
 fn wiring_fail_checks() {
     let env = json!({"result": {
         "available": true,
         "pins": [{"pin_id": "servo.pwm", "role": "servo", "instance": "main",
-                  "controller": "pwm0", "channel": 0, "physical": "GPIO12",
-                  "direction": "out", "rail": "V5", "addr": 0, "device": "pwm",
-                  "failsafe": true, "mux_group": "g0"}],
+                  "controller": "pwm0", "channel": 0, "physical": [12, 13],
+                  "direction": "out", "rail": "V5", "addr": "0x40", "device": "pwm",
+                  "failsafe": "release", "mux_group": ["g0"]}],
         "domains": [{"name": "V5", "nominal_mv": 5000, "mild_mv": 4500,
                      "severe_mv": 4000, "current_cap_ma": 2000, "sense": "ina219",
                      "current_sense": "none", "switch": "none", "switchable": false,
                      "armed": false, "max_age_ms": 1000, "evidence": "measured"}],
-        "wires": [],
+        "wires": [{"connector": "J1", "hdr_pin": [1, 2], "signal": ["vcc", "gnd"],
+                   "net": "V5", "feeds": [], "mate": "none", "keyed": true,
+                   "rated_a": 2.5, "gnd_common": "none"}],
         "axis": [{"pin": "servo.pwm", "center_deg": 90, "lo_deg": 0, "hi_deg": 180,
                   "dir_sign": 1, "slew_deg_s": 120, "settle_ms": 300, "hold": "brake",
                   "current_ceil_ma": 900, "warmup_ms": 0, "hard_stop": "clamp",
@@ -248,9 +252,15 @@ fn wiring_fail_checks() {
     for seen in [
         "PINS（1）",
         "servo.pwm",
+        "12,13",
+        "release",
+        "g0",
         "DOMAINS（1）",
-        "WIRES（0）",
-        "（无）",
+        "WIRES（1）",
+        "J1",
+        "1,2",
+        "vcc,gnd",
+        "2.5",
         "AXIS（1）",
         "ROLES（1）",
         "power.v5,pwm.timer0",
@@ -262,6 +272,7 @@ fn wiring_fail_checks() {
     ] {
         assert!(out.contains(seen), "wiring 输出缺 {seen}: {out}");
     }
+    assert!(!out.contains("?"), "wiring 不得有缺字段占位: {out}");
 }
 
 /// 快照未在册（`--manifest` 调试路径）：如实报不可得与原因，不造表。

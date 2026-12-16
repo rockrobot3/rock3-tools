@@ -59,6 +59,36 @@ fn cell_bool(v: &Value, key: &str) -> String {
         .map_or_else(|| "?".to_string(), |b| b.to_string())
 }
 
+/// 脚号数组（`physical` / `hdr_pin`）：整数或字符串按原样逗号拼接；空数组 `-`；
+/// 非数组或含不可渲染元素显式 `?`。装配面的这两列是数组，用 [`cell`] 读只会得到
+/// `?`——distro-smoke ⑨-c 首跑实证 wiring 有七列全占位（批1166）。
+fn cell_nums(v: &Value, key: &str) -> String {
+    let Some(items) = v.get(key).and_then(Value::as_array) else {
+        return "?".to_string();
+    };
+    if items.is_empty() {
+        return "-".to_string();
+    }
+    items
+        .iter()
+        .map(|i| match i.as_str() {
+            Some(s) => s.to_string(),
+            None => i.as_u64().map_or("?".to_string(), |n| n.to_string()),
+        })
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// 浮点单元格（`rated_a`）：整数原样、浮点去无意义尾零（`3.0` → `3`）；非数值 `?`。
+/// serde 的 f64 不是 u64，[`cell`] 的整数口径读不到它。
+fn cell_float(v: &Value, key: &str) -> String {
+    match v.get(key).and_then(Value::as_f64) {
+        Some(f) if f.fract() == 0.0 => format!("{f:.0}"),
+        Some(f) => format!("{f}"),
+        None => "?".to_string(),
+    }
+}
+
 /// 判果行（wiring/contracts 共用）：RESULT 列 `ok` / `FAIL` / `?`。
 fn rr3_check_rows(result: &Value) -> Result<Vec<Vec<String>>, String> {
     Ok(rr3_entries(result, "checks")?
@@ -172,13 +202,13 @@ fn rr3_pin_rows(result: &Value) -> Result<Vec<Vec<String>>, String> {
                 cell(p, "instance"),
                 cell(p, "controller"),
                 cell(p, "channel"),
-                cell(p, "physical"),
+                cell_nums(p, "physical"),
                 cell(p, "direction"),
                 cell(p, "rail"),
                 cell(p, "addr"),
                 cell(p, "device"),
-                cell_bool(p, "failsafe"),
-                cell(p, "mux_group"),
+                cell(p, "failsafe"),
+                cell_join(p, "mux_group"),
             ]
         })
         .collect())
@@ -212,14 +242,14 @@ fn rr3_wire_rows(result: &Value) -> Result<Vec<Vec<String>>, String> {
         .map(|w| {
             vec![
                 cell(w, "connector"),
-                cell(w, "hdr_pin"),
-                cell(w, "signal"),
+                cell_nums(w, "hdr_pin"),
+                cell_join(w, "signal"),
                 cell(w, "net"),
-                cell(w, "feeds"),
+                cell_join(w, "feeds"),
                 cell(w, "mate"),
                 cell_bool(w, "keyed"),
-                cell(w, "rated_a"),
-                cell_bool(w, "gnd_common"),
+                cell_float(w, "rated_a"),
+                cell(w, "gnd_common"),
             ]
         })
         .collect())
