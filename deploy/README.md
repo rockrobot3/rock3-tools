@@ -60,7 +60,7 @@ MCU 无 A/B 分区，升级一律线下重烧。每个芯片平台独立部署�
 的顶层校验与 `rollback()`；改任一侧都要同批改本节。安装成功/回滚行带四段用时（停机 /
 换树 / 二进制 / 启动探针），真板排障先读这一行。包内模块集 = 仓内
 `rock3-modules/rr3-*/module.toml` 全集减 brain（musl 交叉无 C 工具链，归板上原生构建），
-出包与契约断言同源在 [`ci/lib/runtime-members.sh`](../ci/lib/runtime-members.sh)，
+出包与契约断言同源在 [`ci/lib/runtime-members.sh`](../../ci/lib/runtime-members.sh)，
 新增模块自动进包/进断言。
 
 **前置（base 层）**：本包是 A10 更新/重装 payload，**不含也不装 systemd unit**——
@@ -73,7 +73,7 @@ MCU 无 A/B 分区，升级一律线下重烧。每个芯片平台独立部署�
 真 unit 跑 `install-bundle.sh` 正例（六模块 running）、换树后跑
 `verify-board-config.sh --local` 判装机面与仓内逐字节一致（bundle 零改写；再改一件
 config 验 DRIFT 点名并还原），最后以坏 `rrd` 包验回滚。判据体在
-[`ci/platform/install-smoke.sh`](../ci/platform/install-smoke.sh)；
+[`ci/platform/install-smoke.sh`](../../ci/platform/install-smoke.sh)；
 `/etc` 部署副本与 unit drop-in 只承担 CI 的 sim 环境，不进包、不改仓。三段时延（boot /
 换树窗口 / 回滚恢复）以 notice 回传并带**上限判据**（批265：boot/换树各 10000ms、
 回滚 15000ms，超限即红并打印实测/上限；上限按四拍实测留 3-5 倍余量，基线数值见
