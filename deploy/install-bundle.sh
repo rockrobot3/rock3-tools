@@ -146,43 +146,53 @@ restart_old() {
 # 二进制还原单点（批1174）：优先用本次备份，备份缺该件时退回树里的（历史装机可能
 # 只留 /usr/bin，树里没有 bin/）。回滚与"首次安装失败"两条失败路径共用——它们的
 # 差别只在有没有上一版树，**"别把二进制留在半更新态"是同一条契约**。
+# 返回失败件数（批1182）：BIN 不可写（挂载点只读/介质只读）时还原本身会失败，
+# 此时旧件往往**根本没被换掉**，还原失败并不等于状态坏了——所以是"记账交调用方
+# 归因"，不是"就地失败"（就地失败会让回滚崩在还原里、rrd 停在停机态）。
 restore_bins() {
-  local b
+  local b bad=0
   for b in rrd rr3-ctl rr3-ota-ctl; do
     if [ -f "$binbk/$b" ]; then
-      install -m755 "$binbk/$b" "$BIN/$b"
+      install -m755 "$binbk/$b" "$BIN/$b" || bad=$((bad + 1))
     elif [ -f "$ROOT/bin/$b" ]; then
-      install -m755 "$ROOT/bin/$b" "$BIN/$b"
+      install -m755 "$ROOT/bin/$b" "$BIN/$b" || bad=$((bad + 1))
     fi
   done
+  return $bad
 }
 
 # 回滚带归因（批270）：板侧运维通常只读最后一行"已回滚"，不带原因就还得翻整段日志。
 rollback() {
-  local why="${1:-未知原因}"
+  local why="${1:-未知原因}" rb=0 note=""
   echo "FAIL  新树启动验证未过（${why}），回滚" >&2
   systemctl stop rrd >/dev/null 2>&1 || true
   rm -f "$BIN/.rrd.new" "$BIN/.rr3-ctl.new" "$BIN/.rr3-ota-ctl.new"
   rm -rf "$ROOT"
   if [ -d "$backup" ]; then
     mv "$backup" "$ROOT"
-    restore_bins
+    restore_bins || rb=$?
+    if [ "$rb" -gt 0 ]; then
+      note="；二进制还原失败 ${rb} 件（${BIN} 可能不可写；旧件多半未被换掉，按运行态复核）"
+    fi
     # 回滚后确认旧版真的在跑（批316）：树换回来不等于服务恢复——旧树也可能因部署面
     # 变化起不来；只报"已回滚"会让板侧误以为服务在跑。3s 内未 active 就把这半句点名。
     if restart_old; then
-      die "已回滚到上一版（原因：${why}；rrd 已重新 active；该树在 ${ROOT}，二进制备份在 ${binbk}；本次尝试 $(( $(now_ms) - T_STOP ))ms）"
+      die "已回滚到上一版（原因：${why}；rrd 已重新 active${note}；该树在 ${ROOT}，二进制备份在 ${binbk}；本次尝试 $(( $(now_ms) - T_STOP ))ms）"
     fi
-    die "已回滚到上一版（原因：${why}；但 rrd 未恢复 active——旧树也未起来，查 journalctl -u rrd；该树在 ${ROOT}，二进制备份在 ${binbk}；本次尝试 $(( $(now_ms) - T_STOP ))ms）"
+    die "已回滚到上一版（原因：${why}；但 rrd 未恢复 active${note}——旧树也未起来，查 journalctl -u rrd；该树在 ${ROOT}，二进制备份在 ${binbk}；本次尝试 $(( $(now_ms) - T_STOP ))ms）"
   fi
   # 首次安装失败（批1174）：没有上一版树可回退，但**机器不能因此改变状态**——
   # 老实现只报"新树已删除"就退出：/usr/bin 已换成新包二进制（半更新态）、rrd 停在
   # 停机步骤上。二进制放回备份，再把 rrd 拉回（原先在跑就该继续跑；真首次装机
-  # 此时没有可用树，如实说未起来）。
-  restore_bins
-  if restart_old; then
-    die "首次安装失败且无上一版可回退（原因：${why}；新树已删除，机器原状态已恢复：rrd 已重新 active；本次尝试 $(( $(now_ms) - T_STOP ))ms）"
+  # 此时没有可用树，如实说未起来）。还原失败同样只记账（批1182），不阻断拉起。
+  restore_bins || rb=$?
+  if [ "$rb" -gt 0 ]; then
+    note="；二进制还原失败 ${rb} 件（${BIN} 可能不可写）"
   fi
-  die "首次安装失败且无上一版可回退（原因：${why}；新树已删除，/usr/bin 二进制已还原，但 rrd 未恢复 active（若为真首次装机，此时还没有可用的树）——查 journalctl -u rrd；本次尝试 $(( $(now_ms) - T_STOP ))ms）"
+  if restart_old; then
+    die "首次安装失败且无上一版可回退（原因：${why}；新树已删除，机器原状态已恢复：rrd 已重新 active${note}；本次尝试 $(( $(now_ms) - T_STOP ))ms）"
+  fi
+  die "首次安装失败且无上一版可回退（原因：${why}；新树已删除${note}，rrd 未恢复 active（若为真首次装机，此时还没有可用的树）——查 journalctl -u rrd；本次尝试 $(( $(now_ms) - T_STOP ))ms）"
 }
 
 echo "安装 $top → ${ROOT}（rrd 停机窗口内整树换位）"
@@ -228,8 +238,9 @@ SWAP_MS=$(( $(now_ms) - T_SWAP ))
 # 的半更新态，正是本脚本要消灭的故障面。
 T_BIN=$(now_ms)
 for b in rrd rr3-ctl rr3-ota-ctl; do
-  install -m755 "$ROOT/bin/$b" "$BIN/.$b.new" || rollback "二进制 ${b} 安装失败"
-  mv -f "$BIN/.$b.new" "$BIN/$b" || rollback "二进制 ${b} 换位失败"
+  install -m755 "$ROOT/bin/$b" "$BIN/.$b.new" \
+    || rollback "二进制 ${b} 安装失败（${BIN} 不可写：只读介质/挂载点？）"
+  mv -f "$BIN/.$b.new" "$BIN/$b" || rollback "二进制 ${b} 换位失败（${BIN} 不可写？）"
 done
 BIN_MS=$(( $(now_ms) - T_BIN ))
 # 先前的崩溃循环会把 StartLimit 打满（Failed to start: start request repeated
