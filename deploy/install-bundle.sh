@@ -128,6 +128,21 @@ if [ -n "$profile" ]; then
   esac
 fi
 
+# 拉起旧版并确认（批1173 收成单点）：回滚与"换位失败后不得变哑"共用同一套口径——
+# reset-failed 清 StartLimit 账（先前崩溃循环会把它打满，不清账时连旧版都起不来），
+# start 后 3s 内判 active（0.1s 粒度，与健康探针同窗口量级）。
+# 返回 0 = 已 active；1 = 未恢复。文案由调用方给（两种失败的原因不同）。
+restart_old() {
+  local i
+  systemctl reset-failed rrd >/dev/null 2>&1 || true
+  systemctl start rrd >/dev/null 2>&1 || true
+  for i in $(seq 1 30); do
+    systemctl is-active --quiet rrd && return 0
+    sleep 0.1
+  done
+  return 1
+}
+
 # 回滚带归因（批270）：板侧运维通常只读最后一行"已回滚"，不带原因就还得翻整段日志。
 rollback() {
   local why="${1:-未知原因}"
@@ -144,16 +159,9 @@ rollback() {
         install -m755 "$ROOT/bin/$b" "$BIN/$b"
       fi
     done
-    systemctl reset-failed rrd >/dev/null 2>&1 || true
-    systemctl start rrd >/dev/null 2>&1 || true
     # 回滚后确认旧版真的在跑（批316）：树换回来不等于服务恢复——旧树也可能因部署面
     # 变化起不来；只报"已回滚"会让板侧误以为服务在跑。3s 内未 active 就把这半句点名。
-    live=0
-    for _ in $(seq 1 30); do
-      systemctl is-active --quiet rrd && { live=1; break; }
-      sleep 0.1
-    done
-    if [ "$live" -eq 1 ]; then
+    if restart_old; then
       die "已回滚到上一版（原因：${why}；rrd 已重新 active；该树在 ${ROOT}，二进制备份在 ${binbk}；本次尝试 $(( $(now_ms) - T_STOP ))ms）"
     fi
     die "已回滚到上一版（原因：${why}；但 rrd 未恢复 active——旧树也未起来，查 journalctl -u rrd；该树在 ${ROOT}，二进制备份在 ${binbk}；本次尝试 $(( $(now_ms) - T_STOP ))ms）"
@@ -178,14 +186,24 @@ chmod 0755 "$stage"
 T_SWAP=$(now_ms)
 if [ -d "$ROOT" ]; then
   rm -rf "$backup"
-  mv "$ROOT" "$backup"
+  if ! mv "$ROOT" "$backup"; then
+    # 换位第一步失败（批1173）：ROOT 是挂载点（真板上独立分区）或被别处占用时，
+    # rename 直接 EBUSY。此时**旧树仍在原处**、二进制也没动，唯一被牺牲的是
+    # rrd 已被停掉——旧实现把这一拍交给 ERR trap 裸退，机器人就停在"树没问题但
+    # 服务不起"的哑状态（与"失败的安装不得让机器变哑"的契约相反）。
+    # 不能走 rollback：它先 rm -rf "$ROOT"，会把唯一的一份树删掉；树与二进制本就
+    # 零改动，只需把 rrd 拉回旧版（与回滚同一套"拉起并确认"口径）。
+    if restart_old; then
+      die "旧树换位失败（${ROOT} 可能是挂载点或被占用）；装机树与二进制均未改动，rrd 已恢复 active（本次尝试 $(( $(now_ms) - T_STOP ))ms）"
+    fi
+    die "旧树换位失败（${ROOT} 可能是挂载点或被占用）；装机树与二进制均未改动，但 rrd 未恢复 active——查 journalctl -u rrd（本次尝试 $(( $(now_ms) - T_STOP ))ms）"
+  fi
 fi
 if ! mv "$stage" "$ROOT"; then
-  # 第二次换位失败：立即把旧树放回，避免"有备份但无装机树"的裸奔窗口
-  if [ -d "$backup" ]; then
-    mv "$backup" "$ROOT"
-  fi
-  die "新树换位失败（已恢复上一版树；/usr/bin 二进制未改动）"
+  # 换位第二步失败（批1173）：旧树已在 backup 里，交给统一回滚口径——它会把旧树
+  # 与 /usr/bin 二进制一并还原并**重新拉起 rrd**。旧实现只把树搬回来就退出，
+  # rrd 停在停机状态：换树失败被报成"装完了"，实际服务是哑的。
+  rollback "新树换位失败（旧树已放回）"
 fi
 trap - EXIT
 SWAP_MS=$(( $(now_ms) - T_SWAP ))
