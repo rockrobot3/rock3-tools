@@ -19,7 +19,15 @@ pub fn rr3_unit_log_tail(bus: &str, args: &[String]) -> Result<String, String> {
         }
         return rr3_tail_file(&dir.join("rrd.log"));
     }
-    let unit = rr3_arg(args, "--unit").ok_or("logs --unit <name>：缺模块名")?;
+    // 形制拒因（批1196）：`--unit` 给了没值 与 根本没写 `--unit`（把模块名当位置参敲）
+    // 是两种手误，但**一条文案**能同时点清两种：合法形制 + "值紧跟 --unit" + 回显收到
+    // 的东西。分成两条得再引一个判定点，圈复杂度基线只降不升，不值得为措辞付。
+    let unit = rr3_arg(args, "--unit").ok_or_else(|| {
+        format!(
+            "logs 只认 --unit <name> 或 --file（--unit 后紧跟模块名；收到：{}）",
+            args.join(" ")
+        )
+    })?;
     if !rr3_unit_name_ok(unit) {
         return Err(format!("模块名非法 {unit}（只认 rr3-<小写字母>）"));
     }
@@ -97,6 +105,16 @@ mod tests {
 
     #[test]
     fn unit_arg_miss_rej() {
+        // 批1196：`--unit` 没值 与 把模块名当位置参敲 都要点名合法形制并回显收到什么
+        let miss = rr3_unit_log_tail("/tmp/x.sock", &["--unit".to_string()]).unwrap_err();
+        assert!(miss.contains("只认 --unit <name> 或 --file"), "{miss}");
+        assert!(miss.contains("收到：--unit"), "未回显收到的形制：{miss}");
+        let shape = rr3_unit_log_tail("/tmp/x.sock", &["rr3-sense".to_string()]).unwrap_err();
+        assert!(shape.contains("只认 --unit <name> 或 --file"), "{shape}");
+        assert!(
+            shape.contains("收到：rr3-sense"),
+            "未回显收到的形制：{shape}"
+        );
         assert!(
             rr3_unit_log_tail("/tmp/x.sock", &[]).is_err(),
             "缺 --unit 应拒"
