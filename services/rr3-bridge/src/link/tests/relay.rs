@@ -67,6 +67,14 @@ fn upstream_buffered() {
 
 /// 零读拍不是 EOF（批654）：UART 静默跨过多个读拍后链路必须仍存活——上行
 /// 线程的零读只表示"此刻无数据"，不得报 UartDead 关链；随后来数据照常透传。
+///
+/// 批1172 根因修复（CI 实证 `7b873f8c`）：原实现 `settle()`（100ms）后只发一次、
+/// 只等一次——与 `relay_directions` 是同一类赌注（批714 已在那边改成零字节重发，
+/// 本用例漏改）。首块落进"无连接"窗口就被丢弃，判据侧只剩 5s 读超时，看不出是
+/// 交接没完成还是链路真死。改为先用 `rr3_send_up` 投一块证明交接完成，再静默
+/// 1.2s（>4 个 250ms 读拍），最后再投一块——**静默后仍透传**才是本用例要断言的
+/// 东西；链路若被误关，`rr3_send_up` 读到 Ok(0) 会直接点名"连接提前关闭"，
+/// 重发不会掩盖缺陷。
 #[test]
 fn quiet_uart_stays_alive() {
     watchdog();
@@ -76,13 +84,8 @@ fn quiet_uart_stays_alive() {
     let lis = std::os::unix::net::UnixListener::bind(&sock).expect("bind 失败");
     let _shutdown = spawn_link(dev, sock.clone());
     let mut conn = accept_timeout(&lis);
-    settle();
+    rr3_send_up(&mut master, &mut conn, b"alive");
     // 静默 >4 个读拍（250ms/拍）：若零读被误判成断链，桥会关 UDS。
     std::thread::sleep(Duration::from_millis(1200));
-    let payload = b"still-alive";
-    use std::io::Write as _;
-    master.write_all(payload).expect("写 master 失败");
-    let mut got = [0u8; 11];
-    read_stream_exact(&mut conn, &mut got);
-    assert_eq!(&got, &payload[..], "静默期后链路必须仍存活并透传");
+    rr3_send_up(&mut master, &mut conn, b"still-alive");
 }

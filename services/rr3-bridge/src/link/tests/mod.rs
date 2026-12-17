@@ -133,36 +133,6 @@ fn accept_timeout(lis: &std::os::unix::net::UnixListener) -> UnixStream {
     }
 }
 
-/// UDS 侧带 timeout 的 read_exact（等桥的转发落地；逐读 5s）。
-///
-/// 批720 根因处置：旧实现用 `set_read_timeout`（setsockopt SO_RCVTIMEO），
-/// macOS CI 偶发在**设置超时**这一步失败——把"等数据"建在一条会失败的
-/// setsockopt 上，失败面与判据无关。改非阻塞读 + 内部期限：WouldBlock 只是
-/// "还没到"，真错误照旧点名（EBADF 等仍是故障）。
-fn read_stream_exact(s: &mut UnixStream, buf: &mut [u8]) {
-    read_exact_deadline(s, buf, Duration::from_secs(5));
-}
-
-/// 非阻塞整段读：期限内读满 `buf`，超时/提前关闭/真错误各自点名。
-fn read_exact_deadline(s: &mut UnixStream, buf: &mut [u8], limit: Duration) {
-    s.set_nonblocking(true)
-        .unwrap_or_else(|e| panic!("设非阻塞失败: {e}"));
-    let deadline = Instant::now() + limit;
-    let mut done = 0;
-    while done < buf.len() {
-        match s.read(&mut buf[done..]) {
-            Ok(0) => panic!("对端提前关闭（{done}/{}）", buf.len()),
-            Ok(n) => done += n,
-            Err(e) if e.kind() == ErrorKind::WouldBlock => {
-                assert!(Instant::now() < deadline, "读超时（{done}/{}）", buf.len());
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            Err(e) => panic!("读转发流失败: {e}"),
-        }
-    }
-    let _ = s.set_nonblocking(false);
-}
-
 /// 重连后的上行投递（批675 补稳）：桥的契约是"重连窗口内的 UART 字节丢弃、
 /// 不缓冲"，单发在极慢 runner 上偶发落进窗口。这里零字节超时就重发一整块，
 /// 一旦收到首批只等齐剩余（不重发已部分到达的正文，避免重复字节污染对拍）。
@@ -237,7 +207,7 @@ fn rr3_wait_handoff(master: &mut std::fs::File, conn: &mut UnixStream) {
 
 /// 等连接侧 EOF（窗口内见 EOF 返回 true）。
 ///
-/// 批720：与 `read_stream_exact` 同一根因——旧实现用 `set_read_timeout` 设超时，
+/// 批720：与已删的 `read_stream_exact` 同一根因——旧实现用 `set_read_timeout` 设超时，
 /// macOS CI 偶发在设置这一步 panic。改非阻塞读 + 期限；`WouldBlock` 到期即
 /// "没等到"，真错误照旧点名，不把故障当 EOF。
 fn wait_eof(conn: &mut UnixStream, limit: Duration) -> bool {
