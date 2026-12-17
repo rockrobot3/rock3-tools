@@ -2,8 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 # 版本化部署包的原子安装 / 失败回滚（A10.2）。
 #
-# 用法：sudo bash rock3-tools/deploy/install-bundle.sh <bundle.tar.gz> [安装根]
+# 用法：sudo bash rock3-tools/deploy/install-bundle.sh [--check-only] <bundle.tar.gz> [安装根]
 #   安装根缺省 /usr/lib/rockrobot3，二进制位缺省 /usr/bin（RR3_INSTALL_BIN 覆盖）。
+#   --check-only：只跑预检（A10 结构 / 必需件 / 模块二进制 / unit 的 profile 对齐）
+#   即止，**不停 rrd、不动装机树**——产线与现场先验下载件，再决定是否换树（批1186）。
 #
 # 为什么不是"解包覆盖"：2026-11-08 真板实录是 HEAD rrd + 旧 profile/旧模块的
 # 半更新态（装载拒启 + 描述符键不认 → 模块崩溃循环）。本脚本把"整树换位"
@@ -14,8 +16,17 @@
 # 先整树复制再解包覆盖），换树不会把未打包模块连带删掉。
 set -euo pipefail
 
-BUNDLE=${1:-}
-ROOT=${2:-/usr/lib/rockrobot3}
+# 旗标与位置参数分开解析：`--check-only` 可在任意位置，其余按出现顺序落 BUNDLE/ROOT。
+CHECK_ONLY=0
+pos=()
+for a in "$@"; do
+  case "$a" in
+    --check-only) CHECK_ONLY=1 ;;
+    *) pos+=("$a") ;;
+  esac
+done
+BUNDLE=${pos[0]:-}
+ROOT=${pos[1]:-/usr/lib/rockrobot3}
 BIN=${RR3_INSTALL_BIN:-/usr/bin}
 
 # 从 rrd 单元 ExecStart 取开关值（单元缺失 / 开关未写 = 空）。单元是部署面的
@@ -73,6 +84,41 @@ for m in $bmods; do
     || die "包内缺 modules/$m/$m（模块二进制缺失，未停 rrd）"
 done
 
+# 期望模块集：从 rrd 单元命令行取 --profile，读其 [enabled_slots] 键（模块名）。
+# 与"必需件预检"同批前移到**任何副作用之前**（批1186）：这两段只读包清单与 unit，
+# 却原本排在 stage 创建/解包之后——`--check-only` 要能"只验不动"，校验就必须先于动树。
+profile=$(unit_arg --profile)
+expected=""
+if [ -n "$profile" ] && [ -f "$profile" ]; then
+  expected=$(awk '/^\[enabled_slots\]/{f=1;next} /^\[/{f=0} f && /^[A-Za-z0-9_-]+ *=/ {sub(/ *=.*/, ""); print}' "$profile")
+fi
+
+# 必需件预检（批311）：与解包后断言同源，但前移到停 rrd 之前——缺件不该换来停机。
+for f in bin/rrd bin/rr3-ctl bin/rr3-ota-ctl contracts/messaging/topics.toml contracts/capability/slots.toml; do
+  grep -qx "$top/$f" <<<"$list" || die "包内缺 ${f}（A10 必需件，未停 rrd）"
+done
+if [ -n "$profile" ]; then
+  # unit 的 --profile 是装机路径（$ROOT/profiles/<kind>/<name>.toml，ADR-0034），
+  # 包内相对路径 = 去掉安装根前缀。指到安装根之外的（运维/CI 的 unit drop-in
+  # 把部署副本放 /etc）不属本包契约面：明示跳过，不按包内缺件判红。
+  case "$profile" in
+    "$ROOT"/*)
+      prel=${profile#"$ROOT"/}
+      grep -qx "$top/$prel" <<<"$list" \
+        || die "包内缺 ${prel}（unit 的 --profile 不在包内，未停 rrd）"
+      ;;
+    *)
+      echo "NOTE  unit 的 --profile 在安装根之外（${profile}）——部署面外部副本，包内校验跳过"
+      ;;
+  esac
+fi
+
+if [ "$CHECK_ONLY" = 1 ]; then
+  echo "PASS  预检通过：${top} 结构/必需件/模块二进制齐（模块 ${bmods//$'\n'/ }；期望槽位 ${expected//$'\n'/ }）"
+  echo "      check-only：未停 rrd、未动装机树（${ROOT}）——换树请去掉 --check-only 重跑同一条命令"
+  exit 0
+fi
+
 [ "$ROOT" != "/" ] || die "安装根不得为 /"
 parent=$(dirname "$ROOT")
 stage=$(mktemp -d "$parent/.rockrobot3-new.XXXXXX")
@@ -100,33 +146,6 @@ tar -xzf "$BUNDLE" -C "$stage" --strip-components=1
 for f in bin/rrd bin/rr3-ctl bin/rr3-ota-ctl contracts/messaging/topics.toml; do
   [ -f "$stage/$f" ] || die "解包后缺 ${f}（包内容与 A10 契约不符）"
 done
-
-# 期望模块集：从 rrd 单元命令行取 --profile，读其 [enabled_slots] 键（模块名）
-profile=$(unit_arg --profile)
-expected=""
-if [ -n "$profile" ] && [ -f "$profile" ]; then
-  expected=$(awk '/^\[enabled_slots\]/{f=1;next} /^\[/{f=0} f && /^[A-Za-z0-9_-]+ *=/ {sub(/ *=.*/, ""); print}' "$profile")
-fi
-
-# 必需件预检（批311）：与解包后断言同源，但前移到停 rrd 之前——缺件不该换来停机。
-for f in bin/rrd bin/rr3-ctl bin/rr3-ota-ctl contracts/messaging/topics.toml contracts/capability/slots.toml; do
-  grep -qx "$top/$f" <<<"$list" || die "包内缺 ${f}（A10 必需件，未停 rrd）"
-done
-if [ -n "$profile" ]; then
-  # unit 的 --profile 是装机路径（$ROOT/profiles/<kind>/<name>.toml，ADR-0034），
-  # 包内相对路径 = 去掉安装根前缀。指到安装根之外的（运维/CI 的 unit drop-in
-  # 把部署副本放 /etc）不属本包契约面：明示跳过，不按包内缺件判红。
-  case "$profile" in
-    "$ROOT"/*)
-      prel=${profile#"$ROOT"/}
-      grep -qx "$top/$prel" <<<"$list" \
-        || die "包内缺 ${prel}（unit 的 --profile 不在包内，未停 rrd）"
-      ;;
-    *)
-      echo "NOTE  unit 的 --profile 在安装根之外（${profile}）——部署面外部副本，包内校验跳过"
-      ;;
-  esac
-fi
 
 # 拉起旧版并确认（批1173 收成单点）：回滚与"换位失败后不得变哑"共用同一套口径——
 # reset-failed 清 StartLimit 账（先前崩溃循环会把它打满，不清账时连旧版都起不来），

@@ -63,6 +63,14 @@ MCU 无 A/B 分区，升级一律线下重烧。每个芯片平台独立部署�
 出包与契约断言同源在 [`ci/lib/runtime-members.sh`](../../ci/lib/runtime-members.sh)，
 新增模块自动进包/进断言。
 
+**预检干跑（`--check-only`，批1186）**：`sudo bash install-bundle.sh --check-only <bundle.tar.gz>`
+只跑 ① 那套校验（A10 结构 / 必需件 / 每模块 `module.toml`+bin / unit 的 `--profile`
+在包内）即止，**不停 rrd、不动装机树**，成功时打印 `PASS 预检通过…` 与
+`check-only：未停 rrd、未动装机树`。产线与现场先核实下载件再决定换树：去掉
+`--check-only` 重跑同一条命令即可，参数面完全一致。反面同等重要——校验失败一律在
+**任何副作用之前**拒掉（校验段整体前移到 stage 创建与停服之前），所以"验不过"不会
+留下停机窗口。
+
 **前置（base 层）**：本包是 A10 更新/重装 payload，**不含也不装 systemd unit**——
 `install-bundle.sh` 从已装 `rrd.service` 读 `--socket`/`--profile` 开关。干净机首装必须
 先走 deb（unit 随 deb 落位）；bundle-only 干净机上漂移门报 unit `MISS` 是如实提示，
