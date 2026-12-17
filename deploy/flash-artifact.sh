@@ -19,13 +19,15 @@ usage() {
 用法:
   bash rock3-tools/deploy/flash-artifact.sh <elf> [--chip esp32|esp32s3]
                                        [--bootloader <bin>] [--port <dev>] [--monitor]
-                                       [--verify]
+                                       [--verify] [--check-only]
 例:
   bash rock3-tools/deploy/flash-artifact.sh ./rr3-periph-base-esp32-safe-dev.elf \
     --bootloader ./rr3-bootloader-esp32-dev.bin --monitor
 说明:
   --verify   烧录后自动抓串口 boot 报告并按判据打分（#28；需 --port），
              替代人工盯串口——判据见 boot-verify.sh。与 --monitor 互斥。
+  --check-only  只跑 ① 输入校验（制品/分区表/bootloader/工具链）即止，不触串口：
+             无板机器的预检面，也让流水线能验这条上板入口（批1184）。
 EOF
   exit "${1:-2}"
 }
@@ -39,6 +41,7 @@ boot=""
 port=""
 monitor=0
 verify=0
+check_only=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --chip) chip="${2:?--chip 缺参数}"; shift 2 ;;
@@ -46,6 +49,7 @@ while [ $# -gt 0 ]; do
     --port) port="${2:?--port 缺参数}"; shift 2 ;;
     --monitor) monitor=1; shift ;;
     --verify) verify=1; shift ;;
+    --check-only) check_only=1; shift ;;
     -h|--help) usage ;;
     *) echo "ERROR: 未知参数 $1" >&2; usage ;;
   esac
@@ -58,11 +62,14 @@ if [ "$verify" = 1 ] && [ -z "$port" ]; then
   echo "ERROR: --verify 需 --port（自动判分走串口抓取）" >&2
   exit 2
 fi
+# 输入面先判（批1184）：参数错与工具链缺是两种归因，不该被工具链检查抢先掩盖。
+case "$chip" in esp32|esp32s3) ;; *) echo "ERROR: --chip 只支持 esp32/esp32s3: $chip" >&2; exit 2 ;; esac
 
 # 分区表与判分件与本脚本同叶（批950）：路径锚脚本自身而非 git toplevel——
 # toplevel 随调用目录漂移（伞仓根 vs 叶根），脚本相对锚两种上下文同解。
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-csv="$here/../firmware/esp32-periph-base/partitions.csv"
+# 打印面用规范化路径（`deploy/../firmware` 这种形状在板侧日志里看着像另一个目录）。
+csv="$(cd "$here/../firmware/esp32-periph-base" && pwd)/partitions.csv"
 die() { echo "ERROR: $*" >&2; exit 1; }
 
 echo "== ① 输入校验（制品 + 工具链，不构建）=="
@@ -79,8 +86,11 @@ if [ -n "$boot" ]; then
 fi
 command -v espflash >/dev/null 2>&1 || die "espflash 未安装（cargo install espflash --locked）"
 espflash --version | grep -qE '^espflash 4\.' || die "espflash 非 4.x: $(espflash --version)"
-case "$chip" in esp32|esp32s3) ;; *) die "--chip 只支持 esp32/esp32s3: $chip" ;; esac
 echo "PASS  ELF=$elf chip=$chip bootloader=$boot_desc partition-table=$csv"
+if [ "$check_only" = 1 ]; then
+  echo "PASS  check-only：输入校验全过，未触串口（espflash 未调用）"
+  exit 0
+fi
 
 echo "== ② 烧录（espflash，bootloader/分区表/应用一次写入；NVS 保留）=="
 args=(flash --chip "$chip" --partition-table "$csv")
