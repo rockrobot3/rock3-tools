@@ -68,10 +68,18 @@ fn rr3_tail_file(path: &std::path::Path) -> Result<String, String> {
         all.remove(0);
     }
     let tail = all[all.len().saturating_sub(50)..].join("\n");
+    // 来源行（批1210）：读的是**落盘**面还是内存环，输出的第一行必须自己说清——
+    // 现场最常见的误解是"日志怎么少了前几行"（其实是环容量/重启），不标来源就得分不清。
     if tail.is_empty() {
-        return Ok(format!("（{} 无内容）", path.display()));
+        return Ok(format!(
+            "来源：落盘 {}（最近 50 行，跨重启存活）\n（该文件无内容）",
+            path.display()
+        ));
     }
-    Ok(tail)
+    Ok(format!(
+        "来源：落盘 {}（最近 50 行，跨重启存活）\n{tail}",
+        path.display()
+    ))
 }
 
 /// 尾读失败文案（模块未起过 / 路径指错两类嫌疑一并点名）。
@@ -134,7 +142,10 @@ mod tests {
         std::fs::create_dir_all(&logdir).unwrap();
         std::fs::write(logdir.join("rrd.log"), "rrd: a\nrrd: b\n").unwrap();
         let got = rr3_unit_log_tail(bus.to_str().unwrap(), &["--file".to_string()]).unwrap();
-        assert_eq!(got, "rrd: a\nrrd: b", "直读 rrd 自身落盘日志尾部");
+        assert!(
+            got.starts_with("来源：落盘 ") && got.contains("rrd: a\nrrd: b"),
+            "直读 rrd 自身落盘日志尾部，且首行标出「落盘」来源（批1210）：{got}"
+        );
         let both = vec![
             "--file".to_string(),
             "--unit".to_string(),
@@ -153,7 +164,10 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("rr3-sense.log");
         std::fs::write(&path, "a\nb\nc\nd\ne\n").unwrap();
-        assert_eq!(rr3_tail_file(&path).unwrap(), "a\nb\nc\nd\ne");
+        assert!(
+            rr3_tail_file(&path).unwrap().ends_with("\na\nb\nc\nd\ne"),
+            "末行内容不变，来源行只占首行"
+        );
         assert!(rr3_tail_file(&dir.join("rr3-absent.log")).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -172,9 +186,15 @@ mod tests {
         std::fs::write(&path, &text).unwrap();
         let got = rr3_tail_file(&path).unwrap();
         let lines: Vec<&str> = got.lines().collect();
-        assert_eq!(lines.len(), 50, "只留末 50 行");
-        assert_eq!(lines[0], "line10", "最旧 10 行被截掉");
-        assert_eq!(lines[49], "line59");
+        assert!(
+            lines[0].starts_with("来源：落盘 "),
+            "首行是来源行：{}",
+            lines[0]
+        );
+        let body = &lines[1..];
+        assert_eq!(body.len(), 50, "只留末 50 行");
+        assert_eq!(body[0], "line10", "最旧 10 行被截掉");
+        assert_eq!(body[49], "line59");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

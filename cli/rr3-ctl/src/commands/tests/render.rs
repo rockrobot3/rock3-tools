@@ -143,6 +143,12 @@ fn logs_json_plumbing() {
         !out.contains("\"lines\""),
         "日志输出不得漏出 JSON 结构: {out}"
     );
+    // 来源行（批1210）：这一路读的是内存环，首行必须自报口径——与 `logs --file`
+    // 的落盘面是两种东西，不标来源就会被读成"日志丢了"。
+    assert!(
+        out.starts_with("来源：rrd 内存环"),
+        "环输出首行须标来源：{out}"
+    );
 }
 
 #[test]
