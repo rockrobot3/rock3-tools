@@ -15,9 +15,10 @@
 # 保留非本包内容：装机树里的 rr3-brain 等未进包的模块以现树为底叠加（stage
 # 先整树复制再解包覆盖），换树不会把未打包模块连带删掉。
 #
-# 并发面（批1199）：整树换位与二进制替换必须独占——同一台机器上两个安装并发跑会
+# 并发面（批1199/1211）：整树换位与二进制替换必须独占——同一台机器上两个安装并发跑会
 # 留下"新树 + 旧二进制"的哑机。锁住 /run/rockrobot3-install.lock（RR3_INSTALL_LOCK
-# 可覆盖），拿不到即在动 rrd 之前拒；--check-only 只读，不取锁。
+# 可覆盖），拿不到即在动 rrd 之前拒；--check-only 同样取锁：换树窗口内的树是瞬间态，
+# 此时预检的结论无意义，直接点名"安装正在进行"。
 set -euo pipefail
 
 # 旗标与位置参数分开解析：`--check-only` 可在任意位置，其余按出现顺序落 BUNDLE/ROOT。
@@ -117,12 +118,6 @@ if [ -n "$profile" ]; then
   esac
 fi
 
-if [ "$CHECK_ONLY" = 1 ]; then
-  echo "PASS  预检通过：${top} 结构/必需件/模块二进制齐（模块 ${bmods//$'\n'/ }；期望槽位 ${expected//$'\n'/ }）"
-  echo "      check-only：未停 rrd、未动装机树（${ROOT}）——换树请去掉 --check-only 重跑同一条命令"
-  exit 0
-fi
-
 [ "$ROOT" != "/" ] || die "安装根不得为 /"
 # 并发安装互斥（批1199）：整树换位、二进制替换、rrd 停机三件必须一起成立。两个
 # install-bundle 同时跑会互相踩——双方都停 rrd、都 rename、都换二进制，落点按调度
@@ -130,7 +125,9 @@ fi
 # 锁用 flock（内核级独占，进程退出/被杀即释放，不存在残留锁要清）；**拿不到就原地拒**：
 # 不停 rrd、不动装机树——机器此刻归另一个安装者，插进去只会把两边都搞坏。
 # 锁位按**机器**（不是按安装根）：真板只有一套 rrd 与一个 /usr/bin，跨根并发同样危险。
-# 只读路径（--check-only）在上面已退出，不参与者不需要锁。
+# 只读路径（--check-only）同样参与（批1211）：换树窗口内的树是"半旧半新"的瞬间态，
+# 此刻预检出来的结论没有任何意义——与"没装过"区分不开，所以拿不到锁就直接说"安装
+# 正在进行、稍后再验"，而不是给一份读不懂的通过/失败。
 command -v flock >/dev/null \
   || die "本机无 flock（util-linux）：并发互斥无法建立，拒绝在可能撞车的前提下换树"
 LOCK=${RR3_INSTALL_LOCK:-/run/rockrobot3-install.lock}
@@ -139,9 +136,20 @@ LOCK=${RR3_INSTALL_LOCK:-/run/rockrobot3-install.lock}
 exec 9>>"$LOCK"
 if ! flock -n 9; then
   # 持锁 pid 是**提示**（写者正常退出后文件会留旧值，权威判据始终是 flock 本身）。
-  die "已有安装在进行（锁 ${LOCK}，持锁进程 pid=$(cat "${LOCK}.owner" 2>/dev/null || echo 未知)）：本次未停 rrd、未动装机树"
+  owner=$(cat "${LOCK}.owner" 2>/dev/null || echo 未知)
+  if [ "$CHECK_ONLY" = 1 ]; then
+    die "已有安装在进行（锁 ${LOCK}，持锁进程 pid=${owner}）：预检在换树窗口内没有意义，等安装结束再验"
+  fi
+  die "已有安装在进行（锁 ${LOCK}，持锁进程 pid=${owner}）：本次未停 rrd、未动装机树"
 fi
 printf '%s\n' "$$" >"${LOCK}.owner"
+
+if [ "$CHECK_ONLY" = 1 ]; then
+  echo "PASS  预检通过：${top} 结构/必需件/模块二进制齐（模块 ${bmods//$'\n'/ }；期望槽位 ${expected//$'\n'/ }）"
+  echo "      check-only：未停 rrd、未动装机树（${ROOT}）——换树请去掉 --check-only 重跑同一条命令"
+  exit 0
+fi
+
 parent=$(dirname "$ROOT")
 stage=$(mktemp -d "$parent/.rockrobot3-new.XXXXXX")
 backup="$parent/.rockrobot3-prev"
