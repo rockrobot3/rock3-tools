@@ -88,6 +88,11 @@ pub(super) fn format_status(envelope: &Value) -> Result<String, String> {
     out.push_str(&rr3_text_note(result, "ctr_store"));
     out.push_str(&rr3_count_note(result, "ctr_store_fails"));
     out.push_str(&rr3_ctr_err_note(result));
+    // 欠账三格（批1212）：这一行回答"现在欠着什么"——计划 / 活 / 待启与周期摘要行同名
+    // 同义。手上有总线的人不必再翻日志才能知道有没有待启的重启。
+    out.push_str(&rr3_count_note(result, "sup_jobs"));
+    out.push_str(&rr3_count_note(result, "sup_alive"));
+    out.push_str(&rr3_count_note(result, "sup_due"));
     out.push_str(&rr3_boot_note(result));
     Ok(out)
 }

@@ -151,6 +151,23 @@ fn logs_json_plumbing() {
     );
 }
 
+/// 欠账三格（批1212）：status 附加行必须给出计划/活/待启；缺字段时不渲染——不拿 0
+/// 冒充"没有欠账"（那会把"没读到"读成"很健康"）。
+#[test]
+fn status_sup_counts() {
+    let env = json!({"result": {
+        "modules": [{"name": "rr3-a", "task": 1, "phase": "running"}],
+        "sup_jobs": 1, "sup_alive": 6, "sup_due": 2
+    }});
+    let out = format_status(&env).unwrap();
+    for want in ["sup_jobs = 1", "sup_alive = 6", "sup_due = 2"] {
+        assert!(out.contains(want), "缺 {want}：{out}");
+    }
+    let bare = json!({"result": {"modules": []}});
+    let out2 = format_status(&bare).unwrap();
+    assert!(!out2.contains("sup_jobs"), "缺字段不渲染：{out2}");
+}
+
 #[test]
 fn miss_as_not_null() {
     let env = json!({"result": {"modules": [{"name": "rr3-x"}]}});
