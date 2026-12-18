@@ -20,7 +20,7 @@ pub const RR3_SIM_B_TOPIC: &str = "rr3-sense/audio/vad_start";
 pub const RR3_DRILL_RESIDENT: &str = RR3_SIM_MODULE_B;
 /// 两面演练的外部发布者身份（publish_once：发布 [`RR3_SIM_B_TOPIC`] 后退场）
 pub const RR3_DRILL_PUBLISHER: &str = RR3_SIM_MODULE_A;
-/// --brain 演练（M4）里的第三个真模块：Python 认知层
+/// --brain 演练（M4）里的第三个真模块：rr3-brain 认知层
 pub const RR3_SIM_MODULE_BRAIN: &str = "rr3-brain";
 /// 演练实例面板地址：板上常驻系统实例（deb 装机）的 rr3-interact 占缺省
 /// 127.0.0.1:8080，演练必须换端口否则面板绑定失败拖垮模块（批F4 真板实测缺陷）
