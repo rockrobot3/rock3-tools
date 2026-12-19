@@ -25,7 +25,7 @@ use rr_periph_proto::ports::{Rr3AdcPort, Rr3ClockPort, Rr3I2cPort};
 
 use crate::board::{
     env_str, env_u32, ADS1115_CONFIG, ADS1115_RAIL_CHANNEL, ADS1115_WAIT_MS, ENV_UART_BAUD,
-    ENV_UART_DEV, RAIL_DIVIDER_DEN, RAIL_DIVIDER_NUM, UART_BAUD, UART_DEV, UART_WRITE_WAIT_MS,
+    ENV_UART_DEV, UART_BAUD, UART_DEV, UART_WRITE_WAIT_MS,
 };
 
 mod pwm;
@@ -45,10 +45,9 @@ fn rr3_read_text(path: &Path) -> Option<String> {
     std::fs::File::open(path)
         .and_then(|f| f.take(RR3_PWM_READ_MAX + 1).read_to_end(&mut bytes))
         .ok()?;
-    if bytes.len() as u64 > RR3_PWM_READ_MAX {
-        return None;
-    }
-    String::from_utf8(bytes).ok()
+    (bytes.len() as u64 <= RR3_PWM_READ_MAX)
+        .then(|| String::from_utf8(bytes).ok())
+        .flatten()
 }
 
 fn write_u64(path: &Path, val: u64) -> Result<(), String> {
@@ -174,11 +173,19 @@ mod linux_i2c;
 pub struct Ads1115 {
     bus: SharedI2c,
     addr: u8,
+    /// 分压比（S07-A 标定表数据驱动；无表回落 board.rs 缺省常量）。
+    divider_num: u32,
+    divider_den: u32,
 }
 
 impl Ads1115 {
-    pub fn new(bus: SharedI2c, addr: u8) -> Self {
-        Self { bus, addr }
+    pub fn new(bus: SharedI2c, addr: u8, divider_num: u32, divider_den: u32) -> Self {
+        Self {
+            bus,
+            addr,
+            divider_num,
+            divider_den,
+        }
     }
 
     /// 采一次：返回 `(5V 轨 mV, A0 引脚 raw)`。
@@ -196,7 +203,7 @@ impl Ads1115 {
         let pin_raw = raw_i.max(0) as u16;
         // ±4.096V 档：1 LSB = 4.096V / 32768 = 0.125mV；整数式先算 mV。
         let pin_mv = ((pin_raw as u32) * 4096 / 32768) as u16;
-        let rail_mv = rr3_rail_mv_from_pin(pin_mv, RAIL_DIVIDER_NUM, RAIL_DIVIDER_DEN);
+        let rail_mv = rr3_rail_mv_from_pin(pin_mv, self.divider_num, self.divider_den);
         Ok((rail_mv, pin_raw))
     }
 }
@@ -209,8 +216,8 @@ pub enum RailSensor {
 
 impl RailSensor {
     /// 上电探测：能读一次即认为在位；失败转 `Absent` 并点名（不阻断其余端口）。
-    pub fn probe(bus: SharedI2c, addr: u8) -> Self {
-        let mut ads = Ads1115::new(bus, addr);
+    pub fn probe(bus: SharedI2c, addr: u8, divider_num: u32, divider_den: u32) -> Self {
+        let mut ads = Ads1115::new(bus, addr, divider_num, divider_den);
         match ads.read_rail() {
             Ok(_) => Self::Ads(ads),
             Err(e) => {

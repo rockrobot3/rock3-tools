@@ -13,7 +13,9 @@ use serde_json::json;
 use super::test_support::fake;
 use super::*;
 use crate::board::{pwm_ticks_to_ns, PWM_CHANNELS, PWM_PERIOD_NS};
-use crate::board::{ADS1115_ADDR, DUTY_MAX_TICKS, DUTY_MIN_TICKS};
+use crate::board::{
+    ADS1115_ADDR, DUTY_MAX_TICKS, DUTY_MIN_TICKS, RAIL_DIVIDER_DEN, RAIL_DIVIDER_NUM,
+};
 use rr_periph_proto::ports::{Rr3PwmChannel, Rr3PwmPort};
 
 // ----- UART：pty 帧回环（真实 open(path) 入口；帧层与端口共用同一 conn） -----
@@ -182,7 +184,7 @@ fn i2c_port_transaction() {
 fn ads1115_cfg_conv() {
     let (bus, f) = fake();
     f.borrow_mut().read_data = vec![0x51, 0xE0];
-    let mut ads = Ads1115::new(bus, ADS1115_ADDR);
+    let mut ads = Ads1115::new(bus, ADS1115_ADDR, RAIL_DIVIDER_NUM, RAIL_DIVIDER_DEN);
     let (rail_mv, raw) = ads.read_rail().expect("在位件必须读回");
     assert_eq!(raw, 20_960);
     assert_eq!(rail_mv, 5_240);
@@ -199,7 +201,7 @@ fn ads1115_cfg_conv() {
 fn ads1115_err_panic() {
     let (bus, f) = fake();
     f.borrow_mut().read_err = Some("NACK".into());
-    let mut ads = Ads1115::new(bus, ADS1115_ADDR);
+    let mut ads = Ads1115::new(bus, ADS1115_ADDR, RAIL_DIVIDER_NUM, RAIL_DIVIDER_DEN);
     let e = ads.read_rail().expect_err("无器件必须 Err");
     assert!(e.contains("ADS1115"), "{e}");
     assert!(e.contains("NACK"), "{e}");

@@ -32,7 +32,8 @@ use esp_idf_hal::peripherals::Peripherals;
 use esp_idf_sys::{esp_get_free_heap_size, esp_get_minimum_free_heap_size};
 
 use crate::board::{
-    BOOT_PAN_DEG, BOOT_TILT_DEG, RR3_BIND_LEDC_PAN, RR3_BIND_LEDC_TILT, THREAD_STACK,
+    ADC_RAIL_DIVIDER_DEN, ADC_RAIL_DIVIDER_NUM, BOOT_PAN_DEG, BOOT_TILT_DEG, RR3_BIND_LEDC_PAN,
+    RR3_BIND_LEDC_TILT, THREAD_STACK,
 };
 use crate::commands::cmd_loop;
 use crate::face::expr_eye_base;
@@ -49,18 +50,20 @@ use crate::state::{lock_bus, push_job, Bus, Job, PeriphState};
 use oled::open_oled;
 use report::{boot_banner, ram_point};
 
-/// 运行面装配：初始账角 = 各轴中位锚、判定核两线阈值取策略面（`RtPeriph::new` 单点）。
-/// **舵机暂不激磁**：装配即经端口释放两轴 duty=0（无脉冲=舵机松脱），待运行面把
-/// 开机表情画完再走 `Move` 激磁——板上 5V 直供下舵机一动即拉塌轨压触发 BOD 复位
-/// （真板实录：boot 画面出后 ~0.1s 即 Brownout），"先表情上屏再动舵机"是可见性优先。
+/// 运行面装配：初始账角 = 各轴中位锚、判定核两线阈值/接闸态取标定表（无表回落策略面
+/// 缺省，`RtPeriph::new` 单点）。**舵机暂不激磁**：装配即经端口释放两轴 duty=0（无脉冲=
+/// 舵机松脱），待运行面把开机表情画完再走 `Move` 激磁——板上 5V 直供下舵机一动即拉塌
+/// 轨压触发 BOD 复位（真板实录：boot 画面出后 ~0.1s 即 Brownout），"先表情上屏再动舵机"
+/// 是可见性优先。
 fn init_rt(
     i2c: I2cDriver<'static>,
     pan: LedcDriver<'static>,
     tilt: LedcDriver<'static>,
     rail: Option<RailMonitor>,
+    rail_cal: Option<crate::rail_cal::Rr3RailCal>,
 ) -> RtPeriph {
     let max_duty = pan.get_max_duty();
-    let mut rt = RtPeriph::new(i2c, pan, tilt, rail);
+    let mut rt = RtPeriph::new(i2c, pan, tilt, rail, rail_cal);
     rt.servo_release();
     println!(
         "[periph] LEDC ✓ pan=GPIO{RR3_BIND_LEDC_PAN} tilt=GPIO{RR3_BIND_LEDC_TILT} duty=0（待表情上屏后激磁）max={max_duty}"
@@ -194,6 +197,18 @@ fn spawn_audio(face: AudioFace, bus: &Arc<Mutex<Bus>>) {
     let _ = (i2s1, spk); // 默认固件不占 I2S1：外部件就地释放
 }
 
+/// 5V 轨测点开箱（S07-A）：按标定表注入分压比，无表回落策略缺省；`rail_open`
+/// 同时按表打印生效分压比/阈值/接闸态。
+fn open_rail(
+    adc: esp_idf_hal::adc::ADC1,
+    pin: crate::power::Rr3RailPin,
+    cal: Option<&crate::rail_cal::Rr3RailCal>,
+) -> Option<RailMonitor> {
+    let (num, den) =
+        crate::rail_cal::rr3_rail_cal_divider(cal, ADC_RAIL_DIVIDER_NUM, ADC_RAIL_DIVIDER_DEN);
+    hw::rail_open(RailMonitor::new(adc, pin, num, den), cal)
+}
+
 /// 板级外设开箱（自 rr3_boot 抽出）：按芯片档选脚后逐件装配，返回 LEDC timer、
 /// 指令面、运行面与音频面外部件。timer 由调用方持有到进程终局（Drop 会复位硬件）。
 fn open_parts(
@@ -217,11 +232,12 @@ fn open_parts(
     let i2c = open_oled(p.i2c0, p.pins.gpio21, p.pins.gpio22)?;
     #[cfg(feature = "esp32s3")]
     let i2c = open_oled(p.i2c0, p.pins.gpio8, p.pins.gpio9)?;
-    // ADC1 5V 轨测点：classic GPIO34=CH6，S3 GPIO1=CH0（分压比/阈值见 board，待标定）。
+    // ADC1 5V 轨测点：classic GPIO34=CH6，S3 GPIO1=CH0（S07-A 标定表编译期注入，表缺不武装）。
+    let rail_cal = crate::rail_cal::rr3_rail_cal_load_embedded();
     #[cfg(feature = "esp32")]
-    let rail = hw::rail_open(RailMonitor::new(p.adc1, p.pins.gpio34));
+    let rail = open_rail(p.adc1, p.pins.gpio34, rail_cal.as_ref());
     #[cfg(feature = "esp32s3")]
-    let rail = hw::rail_open(RailMonitor::new(p.adc1, p.pins.gpio1));
+    let rail = open_rail(p.adc1, p.pins.gpio1, rail_cal.as_ref());
     // 云台两轴：classic 32/33，S3 4/5。
     #[cfg(feature = "esp32")]
     let (timer, pan, tilt) = hw::open_servos(
@@ -253,7 +269,7 @@ fn open_parts(
         i2s1: p.i2s1,
         spk: (p.pins.gpio16, p.pins.gpio18, p.pins.gpio17),
     };
-    let rt = init_rt(i2c, pan, tilt, rail);
+    let rt = init_rt(i2c, pan, tilt, rail, rail_cal);
     Ok((timer, CtlUart { uart }, rt, audio))
 }
 

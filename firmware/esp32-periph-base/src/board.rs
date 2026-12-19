@@ -339,8 +339,8 @@ pub(crate) const LEDC_RES_BITS: Resolution = Resolution::Bits14;
 pub(crate) const RAIL_SAMPLE_PERIOD_MS: u64 = 500;
 /// 分压比分子：轨压 mV = 引脚 mV × NUM / DEN。**2026-10-29 S3 真板装 10k/10k
 /// （舵机座 5V/GND 列 → 中点接 GPIO1）2:1 分压**：raw 4095 饱和态脱离（实测
-/// pin=2605mV ≈ 5.15V 轨/2）。无表标定（USB 名义值对拍 ±5% 档）；万用表到手
-/// ≤2% 对拍后方可接闸 [`RAIL_GATE_ARMED`]。
+/// pin=2605mV ≈ 5.15V 轨/2）。无表标定（USB 名义值对拍 ±5% 档）；S07-A 起
+/// 合法标定表（`rail_cal.rs`）优先覆盖本缺省，万用表到手 ≤2% 对拍后方可接闸。
 pub(crate) const ADC_RAIL_DIVIDER_NUM: u32 = 2;
 /// 分压比分母（见 [`ADC_RAIL_DIVIDER_NUM`]）。
 pub(crate) const ADC_RAIL_DIVIDER_DEN: u32 = 1;
@@ -362,9 +362,11 @@ pub(crate) const RAIL_MILD_MV: u16 = 4_600;
 /// 5V 轨**重度**欠压阈值（mV）：跌破 → 执行面**拒动**（MC-5 语义：执行面拒动、
 /// 妆面不禁、回阈解禁不自动重放）。须 < [`RAIL_MILD_MV`]。**占位值待标定**。
 pub(crate) const RAIL_SEVERE_MV: u16 = 4_400;
-/// **接闸**（标定闸）：`false` = 分压比/阈值仍是占位、**未真板标定**——档位照算照看
-/// （`INFO rail_tier`）、越阈照打站记数，但**不驱动执行面拒动**。理由：GPIO34 测点
+/// **接闸无表缺省**（S07-A 起退化为缺省值，不再是硬开关）：`false` = 无标定表时
+/// **不武装**——档位照算照看（`INFO rail_tier`）、越阈照打站记数，但**不驱动执行面
+/// 拒动**（与现状等价，零回归）。真值由 `rail_cal.rs` 标定表装载驱动：表缺/形状漂移/
+/// 阈值越界 → 不武装并点名；合法表 → 可武装并驱动分压比/双阈值。理由：GPIO34 测点
 /// **非必接线**，浮空/未标定下 ADC 可能读到近 0 的**伪欠压**，若直接接闸会把正常运动
 /// 误判打死（把一台能跑的板子变砖的回归 > 收益）。真板接分压测点、与万用表对拍
-/// （≤2%）回填分压比与阈值后置 `true` 接闸。**无真板证据前不接闸、不 claim**。
+/// （≤2%）出标定表（`RR3_ESP32_RAIL_CAL` 编译期注入）后方可武装。**无真板证据前不武装**。
 pub(crate) const RAIL_GATE_ARMED: bool = false;

@@ -25,7 +25,7 @@ use periph_mech::periph_core::{rr3_axis_check, rr3_deg_to_duty, rr3_duty_to_deg}
 
 /// 轴身份（行程/中位/点名都从生成表查得——机制不写字面量；查无此轴 panic =
 /// 生成物与本枚举失配，fail-closed 不静默）。
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Axis {
     Pan,
     Tilt,

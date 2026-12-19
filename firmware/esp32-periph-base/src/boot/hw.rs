@@ -14,9 +14,13 @@ use esp_idf_sys::EspError;
 
 use crate::board::{
     ADC_RAIL_DIVIDER_DEN, ADC_RAIL_DIVIDER_NUM, LEDC_FREQ_HZ, LEDC_RES_BITS, RAIL_GATE_ARMED,
-    RR3_BIND_UART2_RX, RR3_BIND_UART2_TX, UART2_BAUD_HZ, UART2_RX_RING, UART2_TX_RING,
+    RAIL_MILD_MV, RAIL_SEVERE_MV, RR3_BIND_UART2_RX, RR3_BIND_UART2_TX, UART2_BAUD_HZ,
+    UART2_RX_RING, UART2_TX_RING,
 };
 use crate::power::RailMonitor;
+use crate::rail_cal::{
+    rr3_rail_cal_armed, rr3_rail_cal_divider, rr3_rail_cal_thresholds, Rr3RailCal,
+};
 
 use super::diag;
 
@@ -73,23 +77,28 @@ where
 }
 
 /// 5V 轨监测装配（失败不 panic，回 `None`——采样路径据此回 Err，不冒领读数）。
-pub(super) fn rail_open(rail: Result<RailMonitor, EspError>) -> Option<RailMonitor> {
-    match rail {
-        Ok(r) => {
+/// `cal` = 标定表装载结果（S07-A）：分压比/双阈值/接闸态由数据驱动，无表回落缺省。
+pub(super) fn rail_open(
+    rail: Result<RailMonitor, EspError>,
+    cal: Option<&Rr3RailCal>,
+) -> Option<RailMonitor> {
+    rail
+        .map(|r| {
             // 测点引脚号不上打印（批N4 件七(c)）：真值以 rr3.set_bindings 注入为准。
-            // 分压比与接闸态从 board 常量取（2026-11-27 批120 修打印口径漂移：
-            // 常量已是 2:1，旧文案写死 1:1——假读数比缺读数更坏）。
+            // 分压比/阈值/接闸态按标定表打印（无表回落 board.rs 缺省；2026-11-27 批120
+            // 修打印口径漂移：常量已是 2:1，旧文案写死 1:1——假读数比缺读数更坏）。
+            let (num, den) =
+                rr3_rail_cal_divider(cal, ADC_RAIL_DIVIDER_NUM, ADC_RAIL_DIVIDER_DEN);
+            let (mild, severe) =
+                rr3_rail_cal_thresholds(cal, RAIL_MILD_MV, RAIL_SEVERE_MV);
+            let armed = rr3_rail_cal_armed(cal, RAIL_GATE_ARMED);
             println!(
-                "[periph] 5V 轨监测 ✓ ADC1 @ 测点引脚经 rr3.set_bindings 下发（分压 {}:{}，接闸 armed={}；RAIL 命令采一次）",
-                ADC_RAIL_DIVIDER_NUM, ADC_RAIL_DIVIDER_DEN, RAIL_GATE_ARMED
+                "[periph] 5V 轨监测 ✓ ADC1 @ 测点引脚经 rr3.set_bindings 下发（分压 {num}:{den} mild={mild}mV severe={severe}mV，接闸 armed={armed}；RAIL 命令采一次）"
             );
-            Some(r)
-        }
-        Err(e) => {
-            println!("[periph] 5V 轨监测装配失败（不 panic 继续跑指令面）: {e:?}");
-            None
-        }
-    }
+            r
+        })
+        .map_err(|e| println!("[periph] 5V 轨监测装配失败（不 panic 继续跑指令面）: {e:?}"))
+        .ok()
 }
 
 /// 云台两轴装配：timer 与两通道同源（50Hz/14bit 见 board），返回 timer 供调用方

@@ -32,9 +32,10 @@ impl Board {
     }
 
     /// 舵机移动（机制核：行程校验 + 轨压闸 + 缓速步进；本面只管写端口与等待）。
+    /// 轨压闸武装态来自标定表（S07-A）：无表/坏表未武装只观测，合法表武装后 severe 拒动。
     fn servo_move(&mut self, axis: Axis, deg: u32) -> Result<u32, String> {
         let d = axis_check(axis, deg)?;
-        rr3_servo_gate(RAIL_GATE_ARMED, self.state.rail_tier, axis.name(), d)?;
+        rr3_servo_gate(self.rail_gate_armed, self.state.rail_tier, axis.name(), d)?;
         let ch = channel_of(axis);
         for step in rr3_slew_steps(self.state.servo.deg(ch), d, SERVO_SLEW_STEP_DEG) {
             let ticks = deg_to_duty(step, DUTY_MIN_TICKS, DUTY_MAX_TICKS);

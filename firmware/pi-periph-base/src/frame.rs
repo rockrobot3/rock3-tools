@@ -16,10 +16,12 @@ impl Board {
         if req.method != "rr3.call" {
             return Err(format!("method 非法: \"{}\"（恒 rr3.call）", req.method));
         }
-        match req.topic.as_str() {
-            RR3_SERVO_TOPIC => self.handle_servo(&req.args),
-            RR3_FACE_TOPIC => self.handle_face(&req.args),
-            other => Err(format!("未知主题: \"{other}\"")),
+        if req.topic == RR3_SERVO_TOPIC {
+            self.handle_servo(&req.args)
+        } else if req.topic == RR3_FACE_TOPIC {
+            self.handle_face(&req.args)
+        } else {
+            Err(format!("未知主题: \"{}\"", req.topic))
         }
     }
 
@@ -29,12 +31,12 @@ impl Board {
             .as_object()
             .ok_or_else(|| format!("args 非法: {args}（须对象）"))?;
         let mut nb = Rr3BoardBindings::default();
-        for (k, v) in obj {
+        obj.iter().try_for_each(|(k, v)| {
             let s = v
                 .as_str()
                 .ok_or_else(|| format!("{k} 值非法: {v}（须字符串）"))?;
-            rr3_board_bind_entry(&mut nb, k, s)?;
-        }
+            rr3_board_bind_entry(&mut nb, k, s)
+        })?;
         println!(
             "[periph] 绑定注入 ✓ i2c_sda={} i2c_scl={} uart2_tx={} uart2_rx={}",
             nb.i2c_sda.map_or("-".into(), |v| v.to_string()),
@@ -57,11 +59,9 @@ pub(crate) fn reconcile_bindings(b: &Rr3BoardBindings) -> u32 {
         ("uart2_tx", b.uart2_tx, BIND_UART2_TX),
         ("uart2_rx", b.uart2_rx, BIND_UART2_RX),
     ] {
-        if let Some(v) = got {
-            if v != want {
-                eprintln!("[periph] 绑定对账 ✗ {key}: 注入 {v} ≠ 装配 {want}");
-                bad = bad.saturating_add(1);
-            }
+        if let Some(v) = got.filter(|v| *v != want) {
+            eprintln!("[periph] 绑定对账 ✗ {key}: 注入 {v} ≠ 装配 {want}");
+            bad = bad.saturating_add(1);
         }
     }
     bad

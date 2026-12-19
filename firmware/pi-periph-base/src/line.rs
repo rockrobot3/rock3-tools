@@ -8,6 +8,25 @@ use crate::args::parse_deg;
 use crate::board::{OLED_COLS, OLED_ROWS};
 use crate::servo::Axis;
 
+/// 运动类不支持项词表（词 → 点名文案；表外按 AUDIO 兜底，与旧 match 逐字同）。
+const RR3_LINE_UNSUPPORTED: [(&str, &str); 3] = [
+    (
+        "WANDER",
+        "WANDER 不支持（T3 档无自主扫摆；INFO 恒报 wander=off）",
+    ),
+    ("SCAN", "SCAN 不支持（用 PAN/TILT/SERVO 逐点）"),
+    ("AUDIO", "AUDIO 不支持（T3 档明确不做语音/DoA）"),
+];
+
+/// 运动类不支持项的点名文案（表驱动，零分支）。
+fn rr3_line_unsupported(head: &str) -> String {
+    RR3_LINE_UNSUPPORTED
+        .iter()
+        .find(|(k, _)| *k == head)
+        .map_or(RR3_LINE_UNSUPPORTED[2].1, |(_, m)| *m)
+        .to_string()
+}
+
 impl Board {
     pub(crate) fn line_round(&mut self, line: &str) {
         let line = line.trim();
@@ -34,14 +53,16 @@ impl Board {
         head: &str,
         parts: &mut SplitWhitespace<'_>,
     ) -> Result<String, String> {
-        match head {
-            "PAN" => self.axis_deg(Axis::Pan, "pan", parts.next()),
-            "TILT" => self.axis_deg(Axis::Tilt, "tilt", parts.next()),
-            "SERVO" => self.servo_pair(parse_deg(parts.next()), parse_deg(parts.next())),
-            "WANDER" => Err("WANDER 不支持（T3 档无自主扫摆；INFO 恒报 wander=off）".into()),
-            "SCAN" => Err("SCAN 不支持（用 PAN/TILT/SERVO 逐点）".into()),
-            _ => Err("AUDIO 不支持（T3 档明确不做语音/DoA）".into()),
+        if head == "PAN" {
+            return self.axis_deg(Axis::Pan, "pan", parts.next());
         }
+        if head == "TILT" {
+            return self.axis_deg(Axis::Tilt, "tilt", parts.next());
+        }
+        if head == "SERVO" {
+            return self.servo_pair(parse_deg(parts.next()), parse_deg(parts.next()));
+        }
+        Err(rr3_line_unsupported(head))
     }
 
     /// 展示/查询类命令（帮助/信息/轨压/文本/表情）。

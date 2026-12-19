@@ -8,7 +8,7 @@ use std::thread;
 use std::time::Duration;
 
 use crate::autonomy::rr3_beat_rt;
-use crate::board::{DUTY_MAX, DUTY_MIN, RAIL_GATE_ARMED, SCAN_POINT_MS};
+use crate::board::{DUTY_MAX, DUTY_MIN, SCAN_POINT_MS};
 use crate::periph::RtPeriph;
 use crate::power::rr3_rail_raw_valid;
 use crate::servo::{axis_scan_points, duty_to_deg, Axis};
@@ -68,12 +68,12 @@ pub(super) fn sample_rail(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) -> Result<(u
         }
     }
     if event {
-        // 未接闸时把"只观测、不拒动"写在同一行：未接分压测点/未标定时 ADC 浮空
+        // 未接闸时把"只观测、不拒动"写在同一行：无标定表/表坏时 ADC 浮空或占位阈值
         // 会读出伪欠压，运维看到 severe 不该去追一个不存在的电源故障。
-        let gate = if RAIL_GATE_ARMED {
+        let gate = if ph.rail_gate_armed() {
             ""
         } else {
-            "（未接闸：占位未标定，仅观测不拒动）"
+            "（未接闸：无合法标定表，仅观测不拒动）"
         };
         println!(
             "[periph] 5V 轨欠压越阈 tier={} rail={mv}mV raw={raw}{gate}",

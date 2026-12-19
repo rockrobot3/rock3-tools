@@ -21,23 +21,45 @@ fn console_baud(mcu: &str) -> String {
         "sdkconfig.defaults".to_string(),
         format!("sdkconfig.defaults.{mcu}"),
     ] {
-        if let Ok(txt) = fs::read_to_string(&f) {
-            for line in txt.lines() {
-                if let Some(v) = line
-                    .trim()
-                    .strip_prefix("CONFIG_ESP_CONSOLE_UART_BAUDRATE=")
-                {
-                    baud = v.trim().to_string();
-                }
-            }
-        }
+        let next = fs::read_to_string(&f).ok().and_then(|txt| {
+            txt.lines()
+                .filter_map(|line| {
+                    line.trim()
+                        .strip_prefix("CONFIG_ESP_CONSOLE_UART_BAUDRATE=")
+                        .map(|v| v.trim().to_string())
+                })
+                .last()
+        });
+        baud = next.unwrap_or(baud);
         println!("cargo:rerun-if-changed={f}");
     }
     baud
+}
+
+/// 5V 轨标定表编译期注入（S07-A）：`RR3_ESP32_RAIL_CAL` 指向 JSON 文件则读入并折成
+/// 单行（`cargo:rustc-env` 不能带换行）；未设/读失败/空文件 → 空串（运行时按表缺 → 不武装）。
+fn rail_cal_text(path: &str) -> String {
+    let path = path.trim();
+    (!path.is_empty())
+        .then(|| {
+            fs::read_to_string(path)
+                .map(|t| t.replace(&['\n', '\r'][..], " "))
+                .unwrap_or_default()
+        })
+        .unwrap_or_default()
 }
 
 fn main() {
     rr3_build_support::rr3_espidf_link();
     let mcu = std::env::var("MCU").unwrap_or_else(|_| "esp32".into());
     println!("cargo:rustc-env=RR3_CONSOLE_BAUD={}", console_baud(&mcu));
+    let cal_path = std::env::var("RR3_ESP32_RAIL_CAL").unwrap_or_default();
+    println!("cargo:rerun-if-env-changed=RR3_ESP32_RAIL_CAL");
+    if !cal_path.trim().is_empty() {
+        println!("cargo:rerun-if-changed={}", cal_path.trim());
+    }
+    println!(
+        "cargo:rustc-env=RR3_RAIL_CAL_TEXT={}",
+        rail_cal_text(&cal_path)
+    );
 }

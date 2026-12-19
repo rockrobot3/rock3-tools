@@ -57,6 +57,9 @@ pub(crate) struct Board {
     pub(crate) rail: ports::RailSensor,
     pub(crate) clock: ports::MonotonicClock,
     pub(crate) judge: RailJudge,
+    /// 5V 轨接闸武装态（S07-A 标定表数据驱动）：合法表 → true；表缺/坏表 → false
+    /// （回落 `RAIL_GATE_ARMED` 无表缺省，只观测不拒动）。
+    pub(crate) rail_gate_armed: bool,
     pub(crate) state: State,
     pub(crate) rail_err_logged: bool,
     /// 逐帧/逐行错误打点限流（批683）：对端持续发坏帧时这些行按输入速率直打，
@@ -68,15 +71,28 @@ pub(crate) struct Board {
 
 impl Board {
     pub(crate) fn new(uart: Rr3UartConn, i2c: ports::SharedI2c) -> Self {
+        let rail_cal = rr3_rail_cal_load();
+        let (div_num, div_den) = crate::rail_cal::rr3_rail_cal_divider(
+            rail_cal.as_ref(),
+            RAIL_DIVIDER_NUM,
+            RAIL_DIVIDER_DEN,
+        );
+        let (mild, severe) = crate::rail_cal::rr3_rail_cal_thresholds(
+            rail_cal.as_ref(),
+            RAIL_MILD_MV,
+            RAIL_SEVERE_MV,
+        );
+        let armed = crate::rail_cal::rr3_rail_cal_armed(rail_cal.as_ref(), RAIL_GATE_ARMED);
         let oled = crate::oled::OledRenderer::new(i2c.clone());
-        let rail = ports::RailSensor::probe(i2c, ADS1115_ADDR);
+        let rail = ports::RailSensor::probe(i2c, ADS1115_ADDR, div_num, div_den);
         Self {
             uart,
             pwm: ports::PwmPort::default_root(),
             oled,
             rail,
             clock: ports::MonotonicClock,
-            judge: RailJudge::new(RAIL_MILD_MV, RAIL_SEVERE_MV),
+            judge: RailJudge::new(mild, severe),
+            rail_gate_armed: armed,
             state: State::boot(),
             rail_err_logged: false,
             frame_drop: Rr3LogCount::default(),

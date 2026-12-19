@@ -26,6 +26,11 @@ mod line;
 mod motion;
 mod oled;
 mod ports;
+// 5V 轨标定表（S07-A，数据驱动接闸开关）：与 ESP32 底座同件复用，不抄第二份；
+// pi 只消费解析/武装/阈值/分压子集（编译期注入装载函数仅 espidf 档消费）。
+#[allow(dead_code)]
+#[path = "../../esp32-periph-base/src/rail_cal.rs"]
+mod rail_cal;
 // 同上：舵机机制与生成行程表共用 ESP32 底座源码，本板消费子集。
 #[allow(dead_code)] // 同上：servo 原子件 pi 侧只消费 Axis/换算子集
 #[path = "../../esp32-periph-base/atoms/servo/mech.rs"]

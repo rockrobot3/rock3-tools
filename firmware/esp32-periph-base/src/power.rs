@@ -15,9 +15,7 @@ use esp_idf_hal::gpio::Gpio34;
 use esp_idf_sys::EspError;
 use periph_mech::rail_judge::rr3_rail_mv_from_pin;
 
-use crate::board::{
-    ADC_ATTEN, ADC_CALIBRATION, ADC_RAIL_DIVIDER_DEN, ADC_RAIL_DIVIDER_NUM, ADC_RESOLUTION,
-};
+use crate::board::{ADC_ATTEN, ADC_CALIBRATION, ADC_RESOLUTION};
 
 pub(crate) use periph_mech::rail_judge::{rr3_rail_raw_valid, RailJudge, RailTier};
 
@@ -39,12 +37,21 @@ pub(crate) type Rr3RailPin = Gpio1;
 /// 本结构自动 Send（随 [`crate::periph::RtPeriph`] 入运行面线程）。
 pub(crate) struct RailMonitor {
     ch: AdcChannelDriver<'static, Rr3RailPin, AdcDriver<'static, ADC1>>,
+    /// 分压比（S07-A 标定表数据驱动；无表回落 board.rs 缺省常量）。
+    divider_num: u32,
+    divider_den: u32,
 }
 
 impl RailMonitor {
     /// 装配 ADC1 单元 + 测点通道（衰减/分辨率/标定全取策略面）。失败即 Err——调用方
     /// 按 OLED init 纪律"打印不 panic"（缺测点/ADC 组件未启用不拖垮其余外设面）。
-    pub(crate) fn new(adc: ADC1, pin: Rr3RailPin) -> Result<Self, EspError> {
+    /// `divider_num/divider_den` 由装配面按标定表注入（表缺回落策略常量）。
+    pub(crate) fn new(
+        adc: ADC1,
+        pin: Rr3RailPin,
+        divider_num: u32,
+        divider_den: u32,
+    ) -> Result<Self, EspError> {
         let driver = AdcDriver::new(adc)?;
         let cfg = AdcChannelConfig {
             attenuation: ADC_ATTEN,
@@ -52,7 +59,11 @@ impl RailMonitor {
             calibration: ADC_CALIBRATION,
         };
         let ch = AdcChannelDriver::new(driver, pin, &cfg)?;
-        Ok(Self { ch })
+        Ok(Self {
+            ch,
+            divider_num,
+            divider_den,
+        })
     }
 
     /// 采一次：读引脚 raw + 标定 mV，换算回 5V 轨 mV。返回 `(轨压 mV, 引脚 raw)`。
@@ -61,7 +72,7 @@ impl RailMonitor {
         let raw = self.ch.read_raw()?;
         let pin_mv = self.ch.raw_to_cal(raw)?;
         Ok((
-            rr3_rail_mv_from_pin(pin_mv, ADC_RAIL_DIVIDER_NUM, ADC_RAIL_DIVIDER_DEN),
+            rr3_rail_mv_from_pin(pin_mv, self.divider_num, self.divider_den),
             raw,
         ))
     }

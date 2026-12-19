@@ -63,11 +63,16 @@ pub const ADS1115_WAIT_MS: u64 = 12;
 /// N43-4 验收。换直入型模块后按本 2:1 重测。
 pub const RAIL_DIVIDER_NUM: u32 = 2;
 pub const RAIL_DIVIDER_DEN: u32 = 1;
-/// 轨压阈值（声明预算位，标定后回填）。
+/// 轨压阈值（无表缺省；S07-A 合法标定表优先覆盖，S12 回填真值只换表值不改形）。
 pub const RAIL_MILD_MV: u16 = 4_600;
 pub const RAIL_SEVERE_MV: u16 = 4_400;
-/// 轨压拒动闸：未标定不武装（与经典板同口径：只观测不拒动）。
+/// 轨压拒动闸**无表缺省**（S07-A 起退化为缺省值，不再是硬开关）：无合法标定表时
+/// 不武装（与现状等价，只观测不拒动）；合法标定表装载后由 `rail_cal` 武装并驱动
+/// 分压比/双阈值。
 pub const RAIL_GATE_ARMED: bool = false;
+/// 5V 轨标定表路径（S07-A 装配数据注入）：JSON schema v1（`rail_cal.rs` 钉死形状）。
+/// 表缺/读失败/形状漂移/阈值越界 → 不武装并点名（fail-closed）。
+pub const RAIL_CAL_PATH: &str = "/etc/rr3/rail-cal.json";
 /// 轨压周期采样间隔（主循环空闲拍）。
 pub const RAIL_SAMPLE_PERIOD_MS: u64 = 500;
 
@@ -93,6 +98,20 @@ pub const ENV_UART_DEV: &str = "RR3_PI_UART";
 pub const ENV_UART_BAUD: &str = "RR3_PI_BAUD";
 pub const ENV_I2C_DEV: &str = "RR3_PI_I2C_DEV";
 pub const ENV_PWM_ROOT: &str = "RR3_PI_PWM_ROOT";
+/// 5V 轨标定表路径覆盖键（S07-A；缺省 [`RAIL_CAL_PATH`]）。
+pub const ENV_RAIL_CAL: &str = "RR3_PI_RAIL_CAL";
+
+/// 5V 轨标定表装载（Pi 档，装配数据注入）：env 覆盖路径缺省 [`RAIL_CAL_PATH`]；
+/// 表缺/读失败/坏表 → 不武装并点名（fail-closed），返回 `None`。
+pub fn rr3_rail_cal_load() -> Option<crate::rail_cal::Rr3RailCal> {
+    let path = env_str(ENV_RAIL_CAL, RAIL_CAL_PATH);
+    let text = std::fs::read_to_string(&path);
+    let label = text
+        .as_ref()
+        .err()
+        .map_or_else(|| path.clone(), |e| format!("{path}（读取失败: {e}）"));
+    crate::rail_cal::rr3_rail_cal_from_text(text.ok().as_deref(), &label)
+}
 
 /// 读取字符串环境覆盖（trim 后非空才生效）。
 pub fn env_str(key: &str, default: &str) -> String {

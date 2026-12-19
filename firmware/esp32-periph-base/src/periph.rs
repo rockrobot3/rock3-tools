@@ -61,6 +61,9 @@ pub(crate) struct RtPeriph {
     pub(crate) rail_judge: RailJudge,
     /// 5V 轨当前档位（快门值；`servo_set` 拒动判据，由运行面采样刷新）。boot 初值 `Ok`。
     pub(crate) rail_tier: RailTier,
+    /// 5V 轨接闸武装态（S07-A 标定表数据驱动）：合法表 → true；表缺/坏表 → false
+    /// （回落 `RAIL_GATE_ARMED` 无表缺省，只观测不拒动）。
+    pub(crate) rail_gate_armed: bool,
     /// 稳态错误打点限流（批685，与 pi/桥同一纪律）：OLED 角度行 / 表情 / 点阵、
     /// 轨压采样、舵机驱动五条各自计数，成功一次即复位；判据在
     /// `periph_mech::log_gate`（前 3 次逐条、其后每 30 次摘要）。逐帧渲染失败在
@@ -80,7 +83,14 @@ impl RtPeriph {
         pan: LedcDriver<'static>,
         tilt: LedcDriver<'static>,
         rail: Option<RailMonitor>,
+        rail_cal: Option<crate::rail_cal::Rr3RailCal>,
     ) -> Self {
+        let (mild, severe) = crate::rail_cal::rr3_rail_cal_thresholds(
+            rail_cal.as_ref(),
+            RAIL_MILD_MV,
+            RAIL_SEVERE_MV,
+        );
+        let armed = crate::rail_cal::rr3_rail_cal_armed(rail_cal.as_ref(), RAIL_GATE_ARMED);
         Self {
             i2c,
             pan,
@@ -89,14 +99,20 @@ impl RtPeriph {
             oled: Rr3OledLadder::new(),
             rail,
             next_rail_ms: 0,
-            rail_judge: RailJudge::new(RAIL_MILD_MV, RAIL_SEVERE_MV),
+            rail_judge: RailJudge::new(mild, severe),
             rail_tier: RailTier::Ok,
+            rail_gate_armed: armed,
             row_log: Rr3LogCount::default(),
             expr_log: Rr3LogCount::default(),
             frame_log: Rr3LogCount::default(),
             rail_log: Rr3LogCount::default(),
             servo_log: Rr3LogCount::default(),
         }
+    }
+
+    /// 5V 轨接闸武装态（S07-A）：由标定表装载结果决定（无表/坏表 = 未武装）。
+    pub(crate) fn rail_gate_armed(&self) -> bool {
+        self.rail_gate_armed
     }
 
     /// 本面记账角（运行面回写共享状态时用：只有成功移动才推进，读角永不复述
@@ -117,14 +133,16 @@ impl RtPeriph {
     /// 步间等待。
     pub(crate) fn servo_set(&mut self, axis: Axis, deg: u32) -> Result<u32, String> {
         let deg = axis_check(axis, deg)?;
-        // 5V 轨**重度欠压 → 执行面拒动**（方案A Q2 / MC-5 语义）：已接闸（真板标定后）
-        // 且档位为 `severe` 时拒收本次动作——fail-closed，绝不带着欠压去驱舵机、不去撞
-        // BOD 复位。**妆面（OLED）不受影响**；**回阈后不自动重放**（调用方须重发）。
-        // `RAIL_GATE_ARMED=false`（占位未标定）时不接闸，仅观测。
-        rr3_servo_gate(RAIL_GATE_ARMED, self.rail_tier, axis.name(), deg)?;
-        let ch = match axis {
-            Axis::Pan => Rr3PwmChannel::Pan,
-            Axis::Tilt => Rr3PwmChannel::Tilt,
+        // 5V 轨**重度欠压 → 执行面拒动**（方案A Q2 / MC-5 语义）：已接闸（合法标定表
+        // 装载后 `rail_gate_armed=true`）且档位为 `severe` 时拒收本次动作——fail-closed，
+        // 绝不带着欠压去驱舵机、不去撞 BOD 复位。**妆面（OLED）不受影响**；**回阈后不
+        // 自动重放**（调用方须重发）。表缺/坏表 → 未武装（`RAIL_GATE_ARMED=false` 无表
+        // 缺省），只观测不拒动。
+        rr3_servo_gate(self.rail_gate_armed, self.rail_tier, axis.name(), deg)?;
+        let ch = if axis == Axis::Pan {
+            Rr3PwmChannel::Pan
+        } else {
+            Rr3PwmChannel::Tilt
         };
         let wrote = self.servo_slew(ch, deg)?;
         if !wrote {

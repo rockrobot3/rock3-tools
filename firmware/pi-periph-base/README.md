@@ -51,13 +51,17 @@ cargo run --release --manifest-path rock3-tools/firmware/pi-periph-base/Cargo.to
 （器件缺席只点名，不 panic、不拦启动）。
 
 设备与波特率可用环境变量应急覆盖：`RR3_PI_UART` / `RR3_PI_BAUD` / `RR3_PI_I2C_DEV` /
-`RR3_PI_PWM_ROOT`；缺省即 `board.rs` 常数（**换板只改策略面，机制与协议字节零改动**）。
+`RR3_PI_PWM_ROOT` / `RR3_PI_RAIL_CAL`；缺省即 `board.rs` 常数（**换板只改策略面，机制与协议字节零改动**）。
 
 ## 未收口（如实登记）
 
 - **轨压标定未回填**：2026-11-05 实测所用 ADS1115 模块输入端不跟踪中点（RAIL 读数与万用表
-  不符），故 `RAIL_GATE_ARMED = false`——**只观测不拒动**；换直入型模块后按 2:1 分压重测、
-  回填分压比与双阈值，才武装闸门。
+  不符），故当前**无标定表 → 不武装**（`RAIL_GATE_ARMED=false` 退化为无表缺省）——**只观测
+  不拒动**。S07-A 起接闸开关由标定表数据驱动：`RR3_PI_RAIL_CAL`（缺省
+  `/etc/rr3/rail-cal.json`）指向合法 schema v1 JSON（`{"schema":"rr3.rail_cal.v1",
+  "divider_num":2,"divider_den":1,"mild_mv":4600,"severe_mv":4400}`）才可武装并驱动分压比/
+  双阈值；表缺/坏表/越界 → 不武装并点名（fail-closed）。换直入型模块后按 2:1 分压重测、
+  出标定表回填真值（S12/S07-B），才武装闸门。
 - **单线程的代价**：控制面与动作在同一线程串行，舵机缓速/整屏重写期间不读新帧（T3 档无
   语音、无并行音频，按此档位成立）；要并行需先把 I2C/PWM 让到独立工作线程。
 - **行面不是契约**：它只是现场面（无宿主时点名、调试用），产品面是帧面；别在行面上开发依赖。

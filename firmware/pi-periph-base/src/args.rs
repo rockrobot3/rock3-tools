@@ -14,13 +14,13 @@ pub(crate) fn channel_of(axis: Axis) -> Rr3PwmChannel {
 }
 
 pub(crate) fn parse_axis(v: Option<&Value>) -> Result<Axis, String> {
-    match v {
-        None | Some(Value::Null) => Ok(Axis::Pan),
-        Some(v) => match v.as_str() {
-            Some("pan") => Ok(Axis::Pan),
-            Some("tilt") => Ok(Axis::Tilt),
-            _ => Err(format!("axis 非法: {v}（pan|tilt）")),
-        },
+    let Some(v) = v.filter(|v| !v.is_null()) else {
+        return Ok(Axis::Pan);
+    };
+    match v.as_str() {
+        Some("pan") => Ok(Axis::Pan),
+        Some("tilt") => Ok(Axis::Tilt),
+        _ => Err(format!("axis 非法: {v}（pan|tilt）")),
     }
 }
 
