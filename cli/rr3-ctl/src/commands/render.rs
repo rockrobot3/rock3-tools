@@ -71,6 +71,18 @@ pub(super) fn cell_bool(v: &Value, key: &str) -> String {
     })
 }
 
+/// `ctl.ota` 成功回执：message 全文人读（在线下载/验签/写槽/上膛/切引导四步）。
+pub(super) fn format_ota(envelope: &Value) -> Result<String, String> {
+    let result = envelope
+        .get("result")
+        .ok_or_else(|| "ota: 应答缺 result".to_string())?;
+    let msg = result.get("message").and_then(Value::as_str).unwrap_or("");
+    if msg.is_empty() {
+        return Err("ota: 应答缺 message".to_string());
+    }
+    Ok(msg.to_string())
+}
+
 pub(super) fn format_status(envelope: &Value) -> Result<String, String> {
     let (result, modules) = rr3_ctl_modules(envelope)?;
     let rows: Vec<Vec<String>> = modules

@@ -4,9 +4,9 @@
 //! 规划能力（architecture.md §3）：查在册模块与健康状态、取日志、触发 OTA、
 //! 读运维计数、系统重启、装配快照与契约审计。F3（ADR-0010）起子命令经 UDS 真连
 //! rrd 的事务面（0.0.4 批B 起 CLI 与 ctl 白名单对齐；续轮十五补 wiring/contracts）：
-//! 一次性控制连接，一问一答即断；`ota` 随 M6，rrd 侧恒拒；`reboot` 缺省恒拒，
-//! 解锁面在装机环境（rrd 执行面双重门），CLI 不加本地门。命令实现不得绕过 rrd 的
-//! 鉴权语义。
+//! 一次性控制连接，一问一答即断；`ota` 走在线升级（显式参数 + `--confirm`，rrd
+//! 执行面委托 `rr3-ota-ctl online-upgrade`）；`reboot` 缺省恒拒，解锁面在装机环境
+//! （rrd 执行面双重门），CLI 不加本地门。命令实现不得绕过 rrd 的鉴权语义。
 
 mod commands;
 
@@ -16,8 +16,15 @@ fn usage() -> ! {
     eprintln!("用法: rr3-ctl [--bus-path <path>] <命令>");
     eprintln!(
         "命令: {}（status/health/logs/counters/wiring/contracts 实查 rrd；\
-         ota 恒拒随 M6；reboot 缺省恒拒，解锁面在装机环境）",
+         ota 在线升级需显式参数与 --confirm；reboot 缺省恒拒，解锁面在装机环境）",
         commands::COMMANDS.join(" | ")
+    );
+    eprintln!(
+        "      ota --url <基址> --platform <p> --board <b> --version <v> \
+         (--pub <文件>|--pub-dir <目录>) --slot <rr_a|rr_b> \
+         (--slot-dev <设备>|--dev-dir <目录>) --bootconf <路径> --env <路径> \
+         --cmdline <路径> --altcmd <命令> --limit <次数> --confirm \
+         [--current-version <v>] [--allow-downgrade]"
     );
     eprintln!(
         "      tail <topic> [--count N] [--secs S]（注册为观察者订阅事件，\
@@ -115,6 +122,9 @@ fn main() {
 fn rr3_dispatch(cmd: &str, bus: &str, rest: &[String]) -> Result<String, String> {
     if let Some(done) = rr3_local_cmd(cmd, bus, rest) {
         return done;
+    }
+    if cmd == "ota" {
+        return commands::rr3_ota_run(bus, rest);
     }
     if !rest.is_empty() {
         return Err(format!("{cmd} 不接受参数：{}", rest.join(" ")));

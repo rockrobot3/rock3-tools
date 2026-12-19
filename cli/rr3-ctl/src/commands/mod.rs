@@ -64,8 +64,13 @@ fn rr3_reject_msg(err: &Value) -> &str {
 }
 
 pub fn run(cmd: &str, bus: &str) -> Result<String, String> {
+    run_with_params(cmd, bus, json!({}))
+}
+
+/// 带 params 的一次 ctl 往返（`ota` 在线升级参数走此口；其余命令空对象）。
+pub fn run_with_params(cmd: &str, bus: &str, params: Value) -> Result<String, String> {
     rr3_cmd_known(cmd)?;
-    let envelope = rr3_ctl_query(bus, &format!("rr3.ctl.{cmd}"))?;
+    let envelope = rr3_ctl_query(bus, &format!("rr3.ctl.{cmd}"), &params)?;
     rr3_ctl_answer(cmd, &envelope)
 }
 
@@ -83,8 +88,8 @@ fn rr3_cmd_known(cmd: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// 错误信封统一走 Err：ota 的恒拒（rrd 回 AIRY_EPERM，文案点 M6）与 reboot 的
-/// 缺省恒拒（文案点双重门）都落在这一条上。
+/// 错误信封统一走 Err：ota 的参数/确认门拒（rrd 回 Invalid/Permission）与
+/// reboot 的缺省恒拒（文案点双重门）都落在这一条上。
 fn rr3_ctl_ensure(cmd: &str, envelope: &Value) -> Result<(), String> {
     rr3_ctl_reject(cmd, envelope).map_or(Ok(()), Err)
 }
@@ -93,10 +98,11 @@ fn rr3_ctl_ensure(cmd: &str, envelope: &Value) -> Result<(), String> {
 type Renderer = fn(&Value) -> Result<String, String>;
 
 /// 命令 → 渲染器（表驱动，与 COMMANDS 白名单同名）。
-const RENDERERS: [(&str, Renderer); 7] = [
+const RENDERERS: [(&str, Renderer); 8] = [
     ("status", format_status),
     ("health", format_health),
     ("logs", format_logs),
+    ("ota", format_ota),
     ("counters", format_counters),
     ("reboot", format_reboot),
     ("wiring", format_wiring),
@@ -114,11 +120,11 @@ fn rr3_ctl_render(cmd: &str, envelope: &Value) -> Result<String, String> {
 
 /// 一次完整往返：连接 → 发请求帧 → 收应答帧 → 解析 JSON 信封（result 或 error 原样带回）
 #[cfg(unix)]
-fn rr3_ctl_query(bus: &str, method: &str) -> Result<Value, String> {
+fn rr3_ctl_query(bus: &str, method: &str, params: &Value) -> Result<Value, String> {
     use std::io::Write as _;
 
     let mut stream = rr3_ctl_connect(bus)?;
-    let frame = rr3_ctl_frame(method);
+    let frame = rr3_ctl_frame(method, params);
     // 整帧一次 write_all（rr3_frame_write 的口径），不按字段分次写
     rr_ipc::rr3_frame_write(&mut stream, &frame).map_err(|e| format!("写帧失败: {e:?}"))?;
     let _ = std::io::stdout().flush();
@@ -140,10 +146,10 @@ fn rr3_ctl_connect(bus: &str) -> Result<std::os::unix::net::UnixStream, String> 
 
 /// 请求帧组包（dst=rrd、src_task=0、载荷 CRC 与体一致）。
 #[cfg(unix)]
-fn rr3_ctl_frame(method: &str) -> rr_ipc::Rr3Frame {
+fn rr3_ctl_frame(method: &str, params: &Value) -> rr_ipc::Rr3Frame {
     use rr_ipc::{opcode, rr3_body_encode, Rr3Frame, Rr3Header, Rr3PayloadType};
 
-    let body = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": {}})
+    let body = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
         .to_string()
         .into_bytes();
     let payload = rr3_body_encode(Rr3PayloadType::Request, &body);
@@ -184,12 +190,17 @@ fn rr3_ctl_reply(stream: &mut std::os::unix::net::UnixStream) -> Result<Value, S
 
 /// 非 Unix 平台的编译面（④ 步只 `cargo check`）：UDS 是 Unix 专属
 #[cfg(not(unix))]
-fn rr3_ctl_query(_bus: &str, _method: &str) -> Result<Value, String> {
+fn rr3_ctl_query(_bus: &str, _method: &str, _params: &Value) -> Result<Value, String> {
     Err("UDS 总线仅在 Unix 可用".to_string())
 }
 
+mod ota;
+pub use ota::rr3_ota_run;
+
 mod render;
-use render::{format_counters, format_health, format_logs, format_reboot, format_status};
+use render::{
+    format_counters, format_health, format_logs, format_ota, format_reboot, format_status,
+};
 
 mod surface;
 use surface::{format_contracts, format_wiring};

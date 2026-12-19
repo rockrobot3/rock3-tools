@@ -122,14 +122,24 @@ mod unix_tests {
     #[test]
     fn error_rrd_cli_error() {
         let bus = spawn_fake_rrd(
-                json!({"error": {"code": -22, "message": "OTA（含模块级 staging 更新）随 M6 落地，当前拒绝执行"}})
+                json!({"error": {"code": -22, "message": "ota 会写槽位/env/引导，必须显式传 confirm=true"}})
                     .to_string(),
             );
         let err = run("ota", &bus).unwrap_err();
         assert!(
-            err.contains("M6") && err.contains("-22"),
+            err.contains("confirm") && err.contains("-22"),
             "错误应带码与文案: {err}"
         );
+    }
+
+    #[test]
+    fn ota_params_roundtrip_sends_params() {
+        let bus = spawn_fake_rrd(
+            json!({"result": {"ok": true, "message": "在线下载并验签通过；升级完成"}}).to_string(),
+        );
+        let out = run_with_params("ota", &bus, json!({"confirm": true, "url": "http://x"}))
+            .expect("ota 回执应渲染");
+        assert!(out.contains("升级完成"), "{out}");
     }
 
     #[test]
