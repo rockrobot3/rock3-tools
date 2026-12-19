@@ -83,10 +83,10 @@ grep -qx "$top/bin/rrd" <<<"$list" || die "部署包缺 bin/rrd"
 bmods=$(printf '%s\n' "$list" | sed -n "s#^$top/modules/\(rr3-[A-Za-z0-9_-]*\)/.*#\1#p" | sort -u)
 [ -n "$bmods" ] || die "包内没有任何模块（modules/* 为空，拒绝换树）"
 for m in $bmods; do
-  grep -qx "$top/modules/$m/module.toml" <<<"$list" \
-    || die "包内缺 modules/$m/module.toml（模块结构不完整，未停 rrd）"
-  grep -qx "$top/modules/$m/$m" <<<"$list" \
-    || die "包内缺 modules/$m/$m（模块二进制缺失，未停 rrd）"
+  grep -qx "$top/modules/${m}/module.toml" <<<"$list" \
+    || die "包内缺 modules/${m}/module.toml（模块结构不完整，未停 rrd）"
+  grep -qx "$top/modules/${m}/${m}" <<<"$list" \
+    || die "包内缺 modules/${m}/${m}（模块二进制缺失，未停 rrd）"
 done
 
 # 期望模块集：从 rrd 单元命令行取 --profile，读其 [enabled_slots] 键（模块名）。

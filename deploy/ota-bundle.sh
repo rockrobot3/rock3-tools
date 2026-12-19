@@ -79,7 +79,7 @@ printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' ||
 	die "--version 只认 major.minor.patch（实得 '$VERSION'）"
 [ -s "$IMAGE" ] || die "镜像不存在或为空: $IMAGE"
 [ -s "$KEY_FILE" ] || die "私钥种子文件不存在或为空: $KEY_FILE"
-command -v "$CTL" >/dev/null 2>&1 || die "找不到 rr3-ota-ctl（RR3_OTA_CTL=$CTL）"
+command -v "$CTL" >/dev/null 2>&1 || die "找不到 rr3-ota-ctl（RR3_OTA_CTL=${CTL}）"
 
 # 输出目录 fail-closed：既有目录必须为空，避免把上一版制品混进本版 bundle。
 if [ -e "$OUT" ]; then
