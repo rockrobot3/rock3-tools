@@ -31,56 +31,64 @@ const RR3_OTA_VALUE_FLAGS: [&str; 15] = [
 /// 布尔开关（出现即 true）。
 const RR3_OTA_BOOL_FLAGS: [&str; 2] = ["--allow-downgrade", "--confirm"];
 
+/// 空参拒因（列出可用参数面与确认门）。
+const RR3_OTA_USAGE: &str =
+    "ota 需要在线升级参数（--url/--platform/--board/--version/--pub|--pub-dir/\
+--slot/--slot-dev|--dev-dir/--bootconf/--env/--cmdline/--altcmd/--limit 且 --confirm）";
+
 /// flag → params 键名（`--slot-dev` → `slot_dev`）。
 fn rr3_ota_key(flag: &str) -> String {
     flag.trim_start_matches("--").replace('-', "_")
 }
 
+/// 参数值归一：`--limit` 转 u32（非无符号整数即拒），其余原样字符串。
+fn rr3_ota_val(flag: &str, raw: &str) -> Result<Value, String> {
+    if flag != "--limit" {
+        return Ok(json!(raw));
+    }
+    raw.parse::<u32>()
+        .map(|n| json!(n))
+        .map_err(|_| format!("ota 参数 --limit 只收无符号整数（收到 {raw:?}）"))
+}
+
+/// 写 params 键：重复参数当场拒。
+fn rr3_ota_put(obj: &mut Map<String, Value>, flag: &str, val: Value) -> Result<(), String> {
+    obj.insert(rr3_ota_key(flag), val)
+        .is_none()
+        .then_some(())
+        .ok_or_else(|| format!("ota 重复参数 {flag}"))
+}
+
+/// 解析单步参数：返回 (flag, 值, 前进格数)。
+fn rr3_ota_parse_one(args: &[String], i: usize) -> Result<(String, Value, usize), String> {
+    let flag = args[i].as_str();
+    if RR3_OTA_BOOL_FLAGS.contains(&flag) {
+        return Ok((flag.to_string(), Value::Bool(true), 1));
+    }
+    if !RR3_OTA_VALUE_FLAGS.contains(&flag) {
+        return Err(format!(
+            "ota 未知参数 {flag}（可用：{} {}）",
+            RR3_OTA_VALUE_FLAGS.join(" "),
+            RR3_OTA_BOOL_FLAGS.join(" ")
+        ));
+    }
+    let Some(raw) = args.get(i + 1) else {
+        return Err(format!("ota 参数 {flag} 缺参数值"));
+    };
+    Ok((flag.to_string(), rr3_ota_val(flag, raw)?, 2))
+}
+
 /// 解析 `ota` 余参为 params 对象（空参直接拒，不猜默认值）。
 pub(crate) fn rr3_ota_params(args: &[String]) -> Result<Value, String> {
     if args.is_empty() {
-        return Err(
-            "ota 需要在线升级参数（--url/--platform/--board/--version/--pub|--pub-dir/\
-             --slot/--slot-dev|--dev-dir/--bootconf/--env/--cmdline/--altcmd/--limit 且 --confirm）"
-                .to_string(),
-        );
+        return Err(RR3_OTA_USAGE.to_string());
     }
     let mut obj = Map::new();
     let mut i = 0;
     while i < args.len() {
-        let a = args[i].as_str();
-        if RR3_OTA_BOOL_FLAGS.contains(&a) {
-            let key = rr3_ota_key(a);
-            if obj.insert(key.clone(), Value::Bool(true)).is_some() {
-                return Err(format!("ota 重复参数 {a}"));
-            }
-            i += 1;
-            continue;
-        }
-        if RR3_OTA_VALUE_FLAGS.contains(&a) {
-            let Some(v) = args.get(i + 1) else {
-                return Err(format!("ota 参数 {a} 缺参数值"));
-            };
-            let key = rr3_ota_key(a);
-            let val = if a == "--limit" {
-                let n: u32 = v
-                    .parse()
-                    .map_err(|_| format!("ota 参数 --limit 只收无符号整数（收到 {v:?}）"))?;
-                json!(n)
-            } else {
-                json!(v)
-            };
-            if obj.insert(key.clone(), val).is_some() {
-                return Err(format!("ota 重复参数 {a}"));
-            }
-            i += 2;
-            continue;
-        }
-        return Err(format!(
-            "ota 未知参数 {a}（可用：{} {}）",
-            RR3_OTA_VALUE_FLAGS.join(" "),
-            RR3_OTA_BOOL_FLAGS.join(" ")
-        ));
+        let (flag, val, step) = rr3_ota_parse_one(args, i)?;
+        rr3_ota_put(&mut obj, &flag, val)?;
+        i += step;
     }
     Ok(Value::Object(obj))
 }
