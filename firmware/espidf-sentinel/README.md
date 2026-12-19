@@ -64,7 +64,7 @@ cargo +esp run      # 烧录 + monitor（runner=espflash，退出键 Ctrl+]）
 
 ## 实测报告（2026-10-10 批D1 板上回填）
 
-环境：ESP32 devkit rev v3.1 / 4MB flash / MAC 48:9d:31:01:16:d4；固件 785,456B
+环境：ESP32 devkit rev v3.1 / 4MB flash / MAC <board-mac>；固件 785,456B
 （19.02%），espflash 4.6.0 烧录；bootloader 报 `ESP-IDF v6.1-beta1-497-g…`
 （backtrace 路径实为 esp-idf-v5.2.2——环境指纹按实登记）。
 

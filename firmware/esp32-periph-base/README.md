@@ -79,7 +79,7 @@ rr-mech 安全核 `Rr3LowEdge` **两实例**（一核两条线）产——"越�
 | 舵机 tilt（俯仰） | 信号→GPIO33 · 电源→**板载 5V（现场档-甲首选：5V/3A 充电头直喂本排针）** · GND→共地 | 独立轨时 UBEC/板/舵机单点共地（铁律） |
 | UART2 指令面 | GPIO18→CP2102 RXD · GPIO19←CP2102 TXD · GND→共地 | **1500000（1.5M，2026-10-30 定档；此前 921600）**（Q1=(a) 带宽账：音频上行 16k 双声道 b64 后 ≈87KB/s，921600 只剩 ~5% 余量；宿主缺省已同档——板/宿主共用 `rr_periph_proto::consts::RR3_BRIDGE_BAUD=1500000`，`RR3_HAL_PERIPH_BAUD` 或 recorder `--baud` 仅作降速实验覆盖），3.3V TTL（严禁 5V）。**引脚定案（2026-10-12 真板实锤）：GPIO16/17 一装 UART2 驱动即把 I2C0 打死（换序/前后装均复现），故改 18/19**；19 与未来点阵 VSPI 预留同脚，已记为技术债 |
 | 5V 轨分压测点（方案A Q1/Q2） | GPIO34 ← 5V 轨经分压网络（5V→≤3.3V） · GND→单点共地 | ADC1_CH6（input-only 档）；分压比 **2:1 已回填**（`board.rs` 常量，启动横幅按常量打印：分压 N:D + armed 态）、阈值仍占位待标定。属观测面、**非必接线**——未接线时浮空读数**不接闸**（`RAIL_GATE_ARMED=false`），只观测不拒动 |
-| 板载 USB（cu.usbserial-1410） | 烧录 + monitor | `cargo +esp run`，Ctrl+] 退出 |
+| 板载 USB（cu.usbserial-<console>） | 烧录 + monitor | `cargo +esp run`，Ctrl+] 退出 |
 
 ## 供电档位（首选 → 整机；2026-10-13 裁定）
 
@@ -224,7 +224,7 @@ curl http://<实际板IP>/api/board/health
    ```bash
    python3 -c "
    import serial, time
-   s = serial.Serial('/dev/cu.usbserial-0001', 1500000, timeout=1)
+   s = serial.Serial('/dev/cu.usbserial-<cp2102>', 1500000, timeout=1)
    s.reset_input_buffer()
    for cmd in ['HELP', 'INFO', 'OLED HELLO ROCK3', 'FACE happy', 'PAN 60', 'PAN 120', 'PAN 90', 'TILT 98', 'SCAN']:
        s.write((cmd + '\n').encode()); time.sleep(1.2)
@@ -277,7 +277,7 @@ OLED 4 行扩行（2→4）的指令面真件验证配套：Mac 侧 1Hz 采集 C
 
 ```bash
 brew install osx-cpu-temp && pip3 install pyserial
-python3 scripts/mac_monitor.py /dev/cu.usbserial-0001   # CP2102 设备号以实际为准
+python3 scripts/mac_monitor.py /dev/cu.usbserial-<cp2102>   # CP2102 设备号以实际为准
 ```
 
 开口帧同步已内置（open 后先发空行冲掉 boot 期 RX 毛刺残行——真板探针实锤：
@@ -291,7 +291,7 @@ python3 scripts/mac_monitor.py /dev/cu.usbserial-0001   # CP2102 设备号以实
 I2S 实际率 ~16.6kHz 与标称 16k 有差，按实测写回放音高才对）：
 
 ```bash
-cd rock3-tools/probes/rr3-audio-rec && cargo run --release -- /dev/cu.usbserial-0001 --secs 20
+cd rock3-tools/probes/rr3-audio-rec && cargo run --release -- /dev/cu.usbserial-<cp2102> --secs 20
 # 缺省 out=rr3-audio-<unix秒>.wav baud=1500000；拍手/说话后听感核对（判据①：
 # 宿主录得双通道 wav 可回放），进度行可见 chunk/seq/gaps（gaps>0 = 板面背压丢片，
 # 与板面 `INFO` 的 drop 互为对账）
