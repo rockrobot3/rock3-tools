@@ -28,7 +28,7 @@ fn console_baud(mcu: &str) -> String {
                         .strip_prefix("CONFIG_ESP_CONSOLE_UART_BAUDRATE=")
                         .map(|v| v.trim().to_string())
                 })
-                .last()
+                .next_back()
         });
         baud = next.unwrap_or(baud);
         println!("cargo:rerun-if-changed={f}");
@@ -40,12 +40,11 @@ fn console_baud(mcu: &str) -> String {
 /// 单行（`cargo:rustc-env` 不能带换行）；未设/读失败/空文件 → 空串（运行时按表缺 → 不武装）。
 fn rail_cal_text(path: &str) -> String {
     let path = path.trim();
-    (!path.is_empty())
-        .then(|| {
-            fs::read_to_string(path)
-                .map(|t| t.replace(&['\n', '\r'][..], " "))
-                .unwrap_or_default()
-        })
+    if path.is_empty() {
+        return String::new();
+    }
+    fs::read_to_string(path)
+        .map(|t| t.replace(&['\n', '\r'][..], " "))
         .unwrap_or_default()
 }
 

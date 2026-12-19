@@ -103,9 +103,21 @@ pub const ENV_RAIL_CAL: &str = "RR3_PI_RAIL_CAL";
 
 /// 5V 轨标定表装载（Pi 档，装配数据注入）：env 覆盖路径缺省 [`RAIL_CAL_PATH`]；
 /// 表缺/读失败/坏表 → 不武装并点名（fail-closed），返回 `None`。
+/// 带帽读（64 KiB 上界；标定表为个位数字节 JSON，超界按不可读处理）。
 pub fn rr3_rail_cal_load() -> Option<crate::rail_cal::Rr3RailCal> {
+    use std::io::Read;
     let path = env_str(ENV_RAIL_CAL, RAIL_CAL_PATH);
-    let text = std::fs::read_to_string(&path);
+    let mut buf = Vec::new();
+    let text = std::fs::File::open(&path)
+        .and_then(|f| f.take(64 * 1024 + 1).read_to_end(&mut buf))
+        .map_err(|e| e.to_string())
+        .and_then(|n| {
+            if n as u64 > 64 * 1024 {
+                Err("超过 64 KiB 上界".into())
+            } else {
+                String::from_utf8(buf).map_err(|e| e.to_string())
+            }
+        });
     let label = text
         .as_ref()
         .err()
