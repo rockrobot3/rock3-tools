@@ -64,7 +64,7 @@ fn rr3_asm_tail_ctl(ctx: &Rr3AsmCtx, report: &mut String) -> Result<(), String> 
     report.push_str(&rr3_ctl_out(ctx.rrctl, ctx.socket, "health")?);
     report.push_str(rr3_section("rr3-ctl logs（rrd 日志环尾部）").as_str());
     report.push_str(&rr3_ctl_out(ctx.rrctl, ctx.socket, "logs")?);
-    report.push_str(rr3_section("rr3-ctl ota（预期恒拒，随 M6）").as_str());
+    report.push_str(rr3_section("rr3-ctl ota（空参预期非 0：CLI 参数面即拒）").as_str());
     rr3_asm_ota(ctx, report);
     Ok(())
 }

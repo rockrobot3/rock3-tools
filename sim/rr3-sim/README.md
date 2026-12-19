@@ -17,7 +17,9 @@ F4 起本入口是**脚本化全链路演练**：全部真进程、真套接字�
    发布契约主题 `rr3-sense/audio/vad_start` 后退场（C14①：asr/text 走 retired 后
    演练主题换 vad_start，发布方身份随之换位——owner 前缀归属要求发布方叫 rr3-sense）；
 4. **rr3-ctl 四命令巡检**：status（断言 `denied_publish = 0`——发布被拒在此现形）、
-   health、logs（rrd 日志环）、ota（恒拒随 M6，预期非 0 退出）；
+   health、logs（rrd 日志环）、ota（演练传空参：缺在线升级参数与 `--confirm`，CLI 层
+   当场拒绝并以非 0 退出；在线升级正门走显式参数 + `--confirm`，rrd 执行面委托
+   `rr3-ota-ctl online-upgrade`）；
 5. **报告 + 收尾**：杀 rrd（resident 喂狗失败自退）；`--keep` 保留现场人工排查。
 
 两个真模块的身份用的是**契约 owner 的真名**（rr3-sense / rr3-interact），所以发布

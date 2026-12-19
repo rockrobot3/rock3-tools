@@ -83,18 +83,18 @@ fn rr3_publisher_audit(rows: &[(String, u64, String)], report: &mut String) -> R
     Ok(())
 }
 
-/// health/logs 原样入报告（取不到即整体报错）；ota 随 M6 恒拒，非 0 退出才是预期。
+/// health/logs 原样入报告（取不到即整体报错）；ota 空参被 CLI 拒，非 0 退出才是预期。
 fn rr3_ctl_reports(rrctl: &Path, socket: &Path, report: &mut String) -> Result<(), String> {
     report.push_str(rr3_section("rr3-ctl health").as_str());
     report.push_str(&rr3_ctl_out(rrctl, socket, "health")?);
     report.push_str(rr3_section("rr3-ctl logs（rrd 日志环尾部）").as_str());
     report.push_str(&rr3_ctl_out(rrctl, socket, "logs")?);
-    report.push_str(rr3_section("rr3-ctl ota（预期恒拒，随 M6）").as_str());
+    report.push_str(rr3_section("rr3-ctl ota（空参预期非 0：CLI 参数面即拒）").as_str());
     rr3_ota_report(rrctl, socket, report);
     Ok(())
 }
 
-/// ota 预期恒拒：成功反而是意外，两种形态都写进报告。
+/// ota 空参预期非 0：成功反而是意外，两种形态都写进报告。
 fn rr3_ota_report(rrctl: &Path, socket: &Path, report: &mut String) {
     let text = rr3_ctl_maybe_fail(rrctl, socket, "ota").map_or_else(
         |(code, out)| format!("按预期被拒（exit {code}）:\n{out}"),

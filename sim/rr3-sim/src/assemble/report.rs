@@ -55,7 +55,7 @@ pub(crate) fn rr3_asm_entries(entries: &[Rr3AssembleEntry], report: &mut String)
     }
 }
 
-/// ota 预期恒拒：成功反而是意外，两种形态都写进报告。
+/// ota 空参预期非 0：成功反而是意外，两种形态都写进报告。
 pub(crate) fn rr3_asm_ota(ctx: &Rr3AsmCtx, report: &mut String) {
     match rr3_ctl_maybe_fail(ctx.rrctl, ctx.socket, "ota") {
         Ok(out) => report.push_str(&format!("意外成功：\n{out}")),

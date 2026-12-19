@@ -7,7 +7,7 @@
 //! 3. 外部起第二个真模块 rr3-sense（sim_peer + `publish_once`），发布
 //!    `rr3-sense/audio/vad_start` 后退场——事件真的流过一次总线；
 //! 4. `rr3-ctl` 四命令巡检：status（断言 `denied_publish = 0`）、health、logs、ota
-//!    （恒拒随 M6，预期非 0 退出）；
+//!    （空参被 CLI 拒，预期非 0 退出）；
 //! 5. 报告 + 收尾（`--keep` 保留现场）。
 //!
 //! 另有三个互斥模式：`--brain`（全语音对话闭环）、`--profile`（装配单驱动 boot + 全模块

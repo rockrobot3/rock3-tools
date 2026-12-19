@@ -1,16 +1,17 @@
 # rock3-tools/cli/rr3-mkmod —— `rr3-mkmod` 模块骨架生成器
 
-生成**合规**的 `rock3-modules/rr3-<域>/` 骨架，落盘五件（缺一不合入）：
+生成**合规**的 `rock3-modules/rr3-<域>/` 骨架，落盘**十件**（缺一不合入）：
 
-    module.toml · config.toml · Cargo.toml · src/main.rs · README.md
+    module.toml · config.toml · Cargo.toml · src/main.rs · src/{app,domain,ports,adapters,rpc}/mod.rs · README.md
 
-用法（CWD 必须是仓库根，默认输出目录是相对的 `rock3-modules/`）：
+用法（CWD 必须是仓库根，默认输出目录是相对的 `./modules`）：
 
     cargo run -q --manifest-path rock3-tools/cli/rr3-mkmod/Cargo.toml --bin rr3-mkmod -- rr3-sense
     # 第二个参数可指定输出根：... -- rr3-arm out/try
+    # 原子件五件套（ADR-0019）：... -- --atom battery power.battery rock3-modules/rr3-power/atoms
 
-生成器是规约的**执行器**，不是模板拷贝：命名规则（`^rr3-[a-z]+$`，词干只许小写字母）、
-五件结构、主题前缀必须等于 `manifest.name` 都在代码里强制。写错名字直接拒绝，
+生成器是规约的**执行器**，不是模板拷贝：命名规则（`^rr3-[a-z]+$`，词干 2–24 个小写 ASCII
+字母）、十件结构、主题前缀必须等于 `manifest.name` 都在代码里强制。写错名字直接拒绝，
 已存在目录拒绝覆盖。产出后仍需人工把主题 append 进 `rock3-contracts/messaging/topics.toml`
 （契约只增不改，改契约 = 走 review），否则运行时引用会被契约测试拒绝。
 
