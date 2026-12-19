@@ -81,7 +81,7 @@ pub(super) fn rail_open(
     cal: Option<&Rr3RailCal>,
 ) -> Option<RailMonitor> {
     rail
-        .map(|r| {
+        .inspect(|_r| {
             // 测点引脚号不上打印（批N4 件七(c)）：真值以 rr3.set_bindings 注入为准。
             // 分压比/阈值/接闸态按标定表打印（无表回落 board.rs 缺省；2026-11-27 批120
             // 修打印口径漂移：常量已是 2:1，旧文案写死 1:1——假读数比缺读数更坏）。
@@ -93,7 +93,6 @@ pub(super) fn rail_open(
             println!(
                 "[periph] 5V 轨监测 ✓ ADC1 @ 测点引脚经 rr3.set_bindings 下发（分压 {num}:{den} mild={mild}mV severe={severe}mV，接闸 armed={armed}；RAIL 命令采一次）"
             );
-            r
         })
         .map_err(|e| println!("[periph] 5V 轨监测装配失败（不 panic 继续跑指令面）: {e:?}"))
         .ok()
