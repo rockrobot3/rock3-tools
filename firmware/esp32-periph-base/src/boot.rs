@@ -233,7 +233,7 @@ fn open_parts(
     #[cfg(feature = "esp32s3")]
     let i2c = open_oled(p.i2c0, p.pins.gpio8, p.pins.gpio9)?;
     // ADC1 5V 轨测点：classic GPIO34=CH6，S3 GPIO1=CH0（S07-A 标定表编译期注入，表缺不武装）。
-    let rail_cal = crate::rail_cal::rr3_rail_cal_load_embedded();
+    let rail_cal = crate::rail_cal::rr3_rail_cal_load();
     #[cfg(feature = "esp32")]
     let rail = open_rail(p.adc1, p.pins.gpio34, rail_cal.as_ref());
     #[cfg(feature = "esp32s3")]

@@ -46,9 +46,9 @@ pub fn rr3_rail_cal_parse(text: &str) -> Result<Rr3RailCal, String> {
     let v: Value =
         serde_json::from_str(text).map_err(|e| format!("轨压标定表 JSON 解析失败: {e}"))?;
     let obj = rr3_rail_cal_obj(&v)?;
-    rr3_rail_cal_validate(obj)?;
+    rr3_rail_cal_check(obj)?;
     let cal = rr3_rail_cal_fields(obj)?;
-    rr3_rail_cal_check(&cal).map(|_| cal)
+    rr3_rail_cal_bounds(&cal).map(|_| cal)
 }
 
 /// 顶层须为 JSON 对象。
@@ -58,7 +58,7 @@ fn rr3_rail_cal_obj(v: &Value) -> Result<&serde_json::Map<String, Value>, String
 }
 
 /// 精确键集校验：未知键/缺键任一命中即点名拒。
-fn rr3_rail_cal_validate(obj: &serde_json::Map<String, Value>) -> Result<(), String> {
+fn rr3_rail_cal_check(obj: &serde_json::Map<String, Value>) -> Result<(), String> {
     let unknown = rr3_rail_cal_unknown(obj).map(|k| {
         format!(
             "轨压标定表未知键 {k:?}（schema v1 只认 {}）",
@@ -128,7 +128,7 @@ fn rr3_cal_u16(obj: &serde_json::Map<String, Value>, key: &str) -> Result<u16, S
 }
 
 /// 数值域检查（分压比 1..=100；双阈值落在 3000..=6000；severe < mild）。
-fn rr3_rail_cal_check(cal: &Rr3RailCal) -> Result<(), String> {
+fn rr3_rail_cal_bounds(cal: &Rr3RailCal) -> Result<(), String> {
     rr3_rail_cal_range("divider_num", cal.divider_num, 1, RR3_RAIL_CAL_DIV_MAX)
         .and_then(|_| rr3_rail_cal_range("divider_den", cal.divider_den, 1, RR3_RAIL_CAL_DIV_MAX))
         .and_then(|_| {
@@ -174,11 +174,7 @@ pub fn rr3_rail_cal_armed(cal: Option<&Rr3RailCal>, no_table_default: bool) -> b
 }
 
 /// 双阈值：有合法表取表值，否则回落板侧缺省常量。
-pub fn rr3_rail_cal_thresholds(
-    cal: Option<&Rr3RailCal>,
-    def_mild: u16,
-    def_severe: u16,
-) -> (u16, u16) {
+pub fn rr3_rail_cal_limits(cal: Option<&Rr3RailCal>, def_mild: u16, def_severe: u16) -> (u16, u16) {
     cal.map_or((def_mild, def_severe), |c| (c.mild_mv, c.severe_mv))
 }
 
@@ -188,7 +184,7 @@ pub fn rr3_rail_cal_divider(cal: Option<&Rr3RailCal>, def_num: u32, def_den: u32
 }
 
 /// 装载结果点名：表缺/坏表 → None 并打一行原因；合法 → Some 并打生效值。
-pub fn rr3_rail_cal_from_text(text: Option<&str>, label: &str) -> Option<Rr3RailCal> {
+pub fn rr3_rail_cal_text(text: Option<&str>, label: &str) -> Option<Rr3RailCal> {
     let Some(text) = text else {
         eprintln!("[rail-cal] {label} 标定表缺 → 不武装（fail-closed）");
         return None;
@@ -210,10 +206,10 @@ pub fn rr3_rail_cal_from_text(text: Option<&str>, label: &str) -> Option<Rr3Rail
 
 /// espidf 档装载：build.rs 从 `RR3_ESP32_RAIL_CAL` 路径注入的编译期文本；
 /// 未注入（空串）按表缺处理 → 不武装（与现状等价）。
-pub fn rr3_rail_cal_load_embedded() -> Option<Rr3RailCal> {
+pub fn rr3_rail_cal_load() -> Option<Rr3RailCal> {
     let text = option_env!("RR3_RAIL_CAL_TEXT").unwrap_or("");
     let present = (!text.trim().is_empty()).then_some(text);
-    rr3_rail_cal_from_text(present, RR3_RAIL_CAL_SRC)
+    rr3_rail_cal_text(present, RR3_RAIL_CAL_SRC)
 }
 
 #[cfg(test)]
@@ -241,9 +237,9 @@ mod tests {
             rr3_rail_cal_armed(Some(&cal), false),
             "合法表 + 无表缺省 false → 可武装"
         );
-        assert_eq!(rr3_rail_cal_thresholds(Some(&cal), 1, 2), (4600, 4400));
+        assert_eq!(rr3_rail_cal_limits(Some(&cal), 1, 2), (4600, 4400));
         assert_eq!(rr3_rail_cal_divider(Some(&cal), 1, 1), (2, 1));
-        assert!(rr3_rail_cal_from_text(Some(GOOD), "test").is_some());
+        assert!(rr3_rail_cal_text(Some(GOOD), "test").is_some());
     }
 
     /// 负例（S07-A 判据 1）：无标定表 → 不武装，且阈值/分压比回落现状缺省（零回归）。
@@ -253,8 +249,8 @@ mod tests {
             !rr3_rail_cal_armed(None, false),
             "无表 + 缺省 false → 不武装"
         );
-        assert!(rr3_rail_cal_from_text(None, "test").is_none());
-        assert_eq!(rr3_rail_cal_thresholds(None, 4600, 4400), (4600, 4400));
+        assert!(rr3_rail_cal_text(None, "test").is_none());
+        assert_eq!(rr3_rail_cal_limits(None, 4600, 4400), (4600, 4400));
         assert_eq!(rr3_rail_cal_divider(None, 2, 1), (2, 1));
     }
 
@@ -277,7 +273,7 @@ mod tests {
             let e = rr3_rail_cal_parse(text).expect_err(text);
             assert!(e.contains("轨压标定表"), "{e}");
             assert!(
-                rr3_rail_cal_from_text(Some(text), "test").is_none(),
+                rr3_rail_cal_text(Some(text), "test").is_none(),
                 "坏表必须拒装不武装: {text}"
             );
         }

@@ -85,11 +85,8 @@ impl RtPeriph {
         rail: Option<RailMonitor>,
         rail_cal: Option<crate::rail_cal::Rr3RailCal>,
     ) -> Self {
-        let (mild, severe) = crate::rail_cal::rr3_rail_cal_thresholds(
-            rail_cal.as_ref(),
-            RAIL_MILD_MV,
-            RAIL_SEVERE_MV,
-        );
+        let (mild, severe) =
+            crate::rail_cal::rr3_rail_cal_limits(rail_cal.as_ref(), RAIL_MILD_MV, RAIL_SEVERE_MV);
         let armed = crate::rail_cal::rr3_rail_cal_armed(rail_cal.as_ref(), RAIL_GATE_ARMED);
         Self {
             i2c,

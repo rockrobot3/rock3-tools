@@ -18,9 +18,7 @@ use crate::board::{
     UART2_RX_RING, UART2_TX_RING,
 };
 use crate::power::RailMonitor;
-use crate::rail_cal::{
-    rr3_rail_cal_armed, rr3_rail_cal_divider, rr3_rail_cal_thresholds, Rr3RailCal,
-};
+use crate::rail_cal::{rr3_rail_cal_armed, rr3_rail_cal_divider, rr3_rail_cal_limits, Rr3RailCal};
 
 use super::diag;
 
@@ -90,7 +88,7 @@ pub(super) fn rail_open(
             let (num, den) =
                 rr3_rail_cal_divider(cal, ADC_RAIL_DIVIDER_NUM, ADC_RAIL_DIVIDER_DEN);
             let (mild, severe) =
-                rr3_rail_cal_thresholds(cal, RAIL_MILD_MV, RAIL_SEVERE_MV);
+                rr3_rail_cal_limits(cal, RAIL_MILD_MV, RAIL_SEVERE_MV);
             let armed = rr3_rail_cal_armed(cal, RAIL_GATE_ARMED);
             println!(
                 "[periph] 5V 轨监测 ✓ ADC1 @ 测点引脚经 rr3.set_bindings 下发（分压 {num}:{den} mild={mild}mV severe={severe}mV，接闸 armed={armed}；RAIL 命令采一次）"

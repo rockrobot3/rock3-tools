@@ -77,11 +77,8 @@ impl Board {
             RAIL_DIVIDER_NUM,
             RAIL_DIVIDER_DEN,
         );
-        let (mild, severe) = crate::rail_cal::rr3_rail_cal_thresholds(
-            rail_cal.as_ref(),
-            RAIL_MILD_MV,
-            RAIL_SEVERE_MV,
-        );
+        let (mild, severe) =
+            crate::rail_cal::rr3_rail_cal_limits(rail_cal.as_ref(), RAIL_MILD_MV, RAIL_SEVERE_MV);
         let armed = crate::rail_cal::rr3_rail_cal_armed(rail_cal.as_ref(), RAIL_GATE_ARMED);
         let oled = crate::oled::OledRenderer::new(i2c.clone());
         let rail = ports::RailSensor::probe(i2c, ADS1115_ADDR, div_num, div_den);

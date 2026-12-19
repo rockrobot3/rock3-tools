@@ -110,7 +110,7 @@ pub fn rr3_rail_cal_load() -> Option<crate::rail_cal::Rr3RailCal> {
         .as_ref()
         .err()
         .map_or_else(|| path.clone(), |e| format!("{path}（读取失败: {e}）"));
-    crate::rail_cal::rr3_rail_cal_from_text(text.ok().as_deref(), &label)
+    crate::rail_cal::rr3_rail_cal_text(text.ok().as_deref(), &label)
 }
 
 /// 读取字符串环境覆盖（trim 后非空才生效）。
