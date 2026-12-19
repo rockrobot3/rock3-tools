@@ -121,11 +121,18 @@ bash rock3-tools/deploy/verify-board-config.sh --self-test
 
 | 流水线 | 制品 | tag 形状 | 触发 |
 |---|---|---|---|
-| `publish.yml` | 运行镜像（rrd + 六模块 + rr3-ctl + 契约/装配单） | `ghcr.io/<owner>/rockrobot3:<tag>-amd64` · `-arm64` · `-riscv64`，合并清单 `<tag>`；`latest` 只跟 `vX.Y.Z` 且与 `VERSION` 同源 | `v*` tag、`main`（edge）、手动 |
+| `publish.yml` | 运行镜像（rrd + 六模块 + rr3-ctl + 契约/装配单） | 现行发布面新包 `ghcr.io/<owner>/rock3:<tag>-amd64` · `-arm64` · `-riscv64`，合并清单 `<tag>`；`latest` 只跟 `vX.Y.Z` 且与 `VERSION` 同源（`v0.0.8` 历史镜像仍住旧包 `rockrobot3`） | `v*` tag、`main`（edge）、手动 |
 | `publish.yml`（固件腿） | ESP32 固件包（整片 + ELF + bootloader + 分区表 + sha256） | `ghcr.io/<owner>/rockrobot3-firmware:<tag>`（`oras pull` 拉取） | 同上 |
 | `buildroot.yml` | Buildroot 全量镜像 / OTA 包 | `rockrobot3-buildroot:v<VER>` · `rockrobot3-ota:v<VER>`（`VER` 取自 `VERSION`） | 提交触发（`[buildroot-full]`）与 tag |
 
 **载体脚本失败归因约定（2026-11-28 批307，批315 扩齐）**：凡是 `set -e` 的部署/打包/烧录/维护窗脚本，都在顶部装 ERR trap 点名失败命令与行号（可选带上下文，如产物/串口/输出路径）；`install-bundle` / `pack-bundle` / `pack-arm64` / `ota-bundle` / `build-riscv-image` / `stage-image` / `image-smoke` / `flash-artifact` / `flash-esp32` / `image-esp32` / `fw-set` / `audio-rec` / `build-onboard` 全部在位，前缀沿用各脚本既有的 `FAIL` / `ERROR` 口径。巡检器 `verify-board-config` 不套：它以非零退出码表达"有漂移"，属判据而非意外。卡住时先看 `…意外退出：…` 这一行，不用靠猜。
+
+**运行镜像包名（2026-12-19 S17 裁定）**：新包 `ghcr.io/<owner>/rock3` 为现行发布面
+（当前 `edge*`，后续正式 `v*` 落此包）；旧包 `ghcr.io/<owner>/rockrobot3` 保留为
+`v0.0.8` 历史发布面与过渡只读面（不静默删包、`v0.0.8` 不重复推新包）。消费方按版本拉取：
+`v0.0.8` 用 `ghcr.io/<owner>/rockrobot3:v0.0.8`，后续版本用 `ghcr.io/<owner>/rock3:<tag>`；
+firmware / OTA / buildroot / distro 包名仍为 `rockrobot3-*`。`release-verify.sh` 按新包
+优先、旧包兜底解析，无需改判据。
 
 **开发分支不产出制品**：`dev/*` 推送只跑门禁与各平台验证腿，发布面只认 tag 与 `main`。
 所以"`VERSION = 0.0.8` + tag `v0.0.8`"这一对成立时才有 `:v0.0.8` 系列制品；
