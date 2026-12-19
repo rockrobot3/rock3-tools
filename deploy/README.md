@@ -42,7 +42,7 @@ MCU 无 A/B 分区，升级一律线下重烧。每个芯片平台独立部署�
 
 | 链 | 已跑（可回查的证据） | 待实板 | 命令来源 |
 |---|---|---|---|
-| ESP32 基本功能档（classic `safe`） | 烧录链本身跑过：S3 首烧（`espflash flash`，[三平台验证计划 §6.6](../../rock3-docs/docs-closed/process/dev/0.0.8/0.0.8版本通用底座三平台验证计划.md)）；classic 真板复烧后 60s 零复位（[证据 0014](../../rock3-docs/docs-closed/evidence/实测/0014.md)）；S3 侧此后 0018/0019/0021/0022 四份真板复验 | classic **safe 整片**（`rr3-esp32-safe-merged.bin`）单条命令的产线式实烧回执；S3 外设接线后的复验 | `rock3-tools/deploy/image-esp32.sh` 装配整片 → `esptool.py write_flash 0x0`；单件走 `rock3-tools/deploy/flash-artifact.sh`（校验 sha 后烧，缺 `spool` 分区即拒） |
+| ESP32 基本功能档（classic `safe`） | 烧录链本身跑过：S3 首烧（`espflash flash`，三平台验证计划 §6.6，见闭源 0.0.8 唯一任务方案）；classic 真板复烧后 60s 零复位（[证据 0014](../../rock3-docs/docs-closed/evidence/实测/0014.md)）；S3 侧此后 0018/0019/0021/0022 四份真板复验 | classic **safe 整片**（`rr3-esp32-safe-merged.bin`）单条命令的产线式实烧回执；S3 外设接线后的复验 | `rock3-tools/deploy/image-esp32.sh` 装配整片 → `esptool.py write_flash 0x0`；单件走 `rock3-tools/deploy/flash-artifact.sh`（校验 sha 后烧，缺 `spool` 分区即拒） |
 | RK3566 maskrom（Buildroot 保底轨） | 构建面全绿：全量 make + 六分区/内容断言（run `44035094772`，详见 status 能力表"Buildroot OS 层"行）；操作序文档在册 | **全链未跑**：目标板 Radxa ZERO 3 未采购，`rkdeveloptool` 实烧与串口出 shell 均未发生 | [`flash-maskrom.md`](../../rock3-base/os/buildroot/board/radxa-zero3/flash-maskrom.md)（idbloader 32K / itb 6M / boot.vfat 16M）+ `buildroot.yml` 的 image job 产物 |
 
 ## 版本化部署包契约（A10，主机档）
