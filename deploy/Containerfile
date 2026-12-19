@@ -21,6 +21,10 @@ RUN groupadd --system rr3 && useradd --system --gid rr3 --no-create-home rr3 \
     && mkdir -p /var/lib/rockrobot3 /run/rrd \
     && chown -R rr3:rr3 /var/lib/rockrobot3 /run/rrd
 
+# HOME 指到数据卷：passwd 缺省 home /home/rr3 无目录且 /home 仅 root 可写，
+# 面板写密钥（$HOME/.rr3/secrets.json）会 Permission denied；落卷同时持久化。
+ENV HOME=/var/lib/rockrobot3
+
 COPY . /
 
 USER rr3:rr3
