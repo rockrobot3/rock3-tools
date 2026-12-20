@@ -74,6 +74,17 @@ fi
 list=$(tar -tzf "$BUNDLE")
 top=$(printf '%s\n' "$list" | sed -n '1s|/.*||p')
 [ -n "$top" ] || die "部署包为空: $BUNDLE"
+# 解包前逐条核对成员路径：全部落在 $top/ 之下且无 `..` 段——本脚本以 root 解包，
+# 不得被归档内逃逸路径（绝对路径/../）写到安装树之外。
+while IFS= read -r entry; do
+  case "$entry" in
+    "$top"|"$top"/*) ;;
+    *) die "部署包含顶层目录之外的条目: ${entry}（拒绝解包）" ;;
+  esac
+  case "/$entry/" in
+    */../*) die "部署包含 .. 路径段: ${entry}（拒绝解包）" ;;
+  esac
+done <<<"$list"
 grep -qx "$top/BUNDLE_VERSION" <<<"$list" \
   || die "部署包缺 $top/BUNDLE_VERSION（非 A10 版本化包）"
 grep -qx "$top/bin/rrd" <<<"$list" || die "部署包缺 bin/rrd"

@@ -19,7 +19,8 @@ set -euo pipefail
 # 装 ERR trap 点名命令与行号（约定见 rock3-tools/deploy/README.md）。
 trap 'echo "FAIL  意外退出：${BASH_COMMAND}（行 ${LINENO}）" >&2' ERR
 
-cd "$(dirname "$0")/../.." # 仓根
+here="$(cd "$(dirname "$0")" && pwd)" # 脚本目录绝对化（cd 后相对 $0 不再可解）
+cd "$here/../.." # 仓根
 
 # 模块清单取仓内真值（rock3-modules/rr3-*/module.toml）；空清单即失败。
 . ci/lib/runtime-members.sh
@@ -94,7 +95,7 @@ if [ -z "${RR3_ONBOARD_HOST:-}" ]; then
   echo "缺 RR3_ONBOARD_HOST（如 pi@<board-ip>）：brain/sense/interact 必须板上构建" >&2
   exit 2
 fi
-bash "$(dirname "$0")/build-onboard.sh" "$RR3_ONBOARD_HOST" "$OUT"
+bash "$here/build-onboard.sh" "$RR3_ONBOARD_HOST" "$OUT"
 
 echo "== ④ rr3-pack --stage-only（staging deb 布局树）=="
 mkdir -p "$OUT"

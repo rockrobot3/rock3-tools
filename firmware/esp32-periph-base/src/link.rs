@@ -177,12 +177,12 @@ pub(crate) struct UartIo<'a> {
 
 impl Rr3ByteStream for UartIo<'_> {
     fn rr3_read_into(&mut self, buf: &mut [u8]) -> usize {
-        if let Some(b) = self.pre.take() {
-            if !buf.is_empty() {
-                buf[0] = b;
-                return 1;
-            }
+        if buf.is_empty() {
             return 0;
+        }
+        if let Some(b) = self.pre.take() {
+            buf[0] = b;
+            return 1;
         }
         // 帧内读与行面同一纪律：**字节间超时 + 无进展预算**，不拿 portMAX_DELAY
         // 赌对端一定把帧发完。半帧断线（UART 误码丢字节、宿主进程被杀）时旧版

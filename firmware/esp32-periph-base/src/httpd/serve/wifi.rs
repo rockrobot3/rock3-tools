@@ -240,7 +240,11 @@ pub(super) unsafe fn wifi_bringup(ssid: &[u8], pass: &[u8]) -> Result<&'static s
     let true = r == ESP_OK else { return Err(r) };
     let r = esp_event_loop_create_default();
     let true = r == ESP_OK else { return Err(r) };
-    let _ = STA_NETIF.set(esp_netif_create_default_wifi_sta() as usize);
+    let sta = esp_netif_create_default_wifi_sta();
+    if sta.is_null() {
+        return Err(esp_idf_sys::ESP_ERR_NO_MEM);
+    }
+    let _ = STA_NETIF.set(sta as usize);
     // ② WiFi 起栈（手抄宏配置见 wifi_default_config）
     let cfg = wifi_default_config();
     let r = esp_wifi_init(&cfg);

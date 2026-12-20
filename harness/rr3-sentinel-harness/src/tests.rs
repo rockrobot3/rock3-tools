@@ -3,6 +3,8 @@
 
 use super::*;
 
+use std::time::Duration;
+
 use rr_core::control::parity::{rr3_parity_run, RR3_PARITY_EXPECTED, RR3_PARITY_VERSION};
 use rr_core::{rr3_frame_compose, RR3_TASK_RRD, RR3_TRACE_ID_DIRECT};
 use rr_ipc::{opcode, rr3_body_encode, rr3_body_split, Rr3PayloadType};
@@ -146,4 +148,28 @@ fn histogram_ms_range() {
     assert!(text.contains("[190-199ms)=1"), "{text}");
     assert!(text.contains("[200-209ms)=3"), "{text}");
     assert!(text.contains("[310-319ms)=1"), "{text}");
+}
+
+/// 拍数参数门：缺省 8；给了必须是 ≥1 整数，类型错不静默回落缺省。
+#[test]
+fn beats_arg_parse() {
+    assert_eq!(crate::args::rr3_beats_arg(None), Ok(8));
+    let ok = "12".to_string();
+    assert_eq!(crate::args::rr3_beats_arg(Some(&ok)), Ok(12));
+    for bad in ["abc", "0", "-3"] {
+        let s = bad.to_string();
+        let e = crate::args::rr3_beats_arg(Some(&s)).unwrap_err();
+        assert!(e.contains("拍数"), "{bad} 须拒: {e}");
+    }
+}
+
+/// 看门狗预算：常规值按公式；极大拍数饱和不溢出 panic/绕回小预算。
+#[test]
+fn watchdog_budget_saturates() {
+    assert_eq!(crate::run::rr3_wd_budget(8), Duration::from_secs(38));
+    let max = crate::run::rr3_wd_budget(usize::MAX);
+    assert!(
+        max >= Duration::from_secs(38),
+        "极大拍数预算不得绕回变小: {max:?}"
+    );
 }

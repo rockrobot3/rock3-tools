@@ -160,6 +160,12 @@ fn play_state() -> Result<Arc<Mutex<Rr3PlayState>>, &'static str> {
 /// 开一条流：等上一条播完（有界），复位环并置 running。生产者随后 feed/end。
 pub(crate) fn rr3_play_begin() -> Result<(), &'static str> {
     let state = play_state()?;
+    rr3_play_claim(&state, PLAY_BUSY_MS)
+}
+
+/// 等位并占用播放环：忙超时只回错，绝不改写上一条流（abort/清环由调用方在
+/// 已成功开流后的失败路径才做）。
+fn rr3_play_claim(state: &Mutex<Rr3PlayState>, wait_ms: u64) -> Result<(), &'static str> {
     let t0 = Instant::now();
     loop {
         {
@@ -173,7 +179,7 @@ pub(crate) fn rr3_play_begin() -> Result<(), &'static str> {
                 return Ok(());
             }
         }
-        if t0.elapsed().as_millis() as u64 > PLAY_BUSY_MS {
+        if t0.elapsed().as_millis() as u64 > wait_ms {
             return Err("播放面忙（上一条流未播完）");
         }
         std_thread::sleep(Duration::from_millis(10));
@@ -242,7 +248,6 @@ pub(crate) fn rr3_play_stream(src: &[u8]) -> Result<(), &'static str> {
     crate::mem::rr3_heap_mark("playout", "start");
     let rc = rr3_play_feed_all(src);
     if rc.is_err() {
-        rr3_play_abort();
         crate::mem::rr3_heap_mark("playout", "fail");
     }
     rc
@@ -269,19 +274,34 @@ fn rr3_play_fmt(src: &[u8]) -> Result<(u16, &[u8]), &'static str> {
     Ok((w.channels, w.data))
 }
 
-/// 源载荷 → 整形 → 播放环 → end（单条流的完整喂入）。
+/// 逐块整形喂环（不含开流/收尾；错误由 [`rr3_feed_pcm`] 统一中止本条流）。
+fn rr3_feed_chunks(
+    data: &[u8],
+    stream: &mut Rr3PcmStream,
+    out: &mut Vec<u8>,
+) -> Result<(), &'static str> {
+    for chunk in data.chunks(PLAY_SRC_CHUNK) {
+        out.clear();
+        stream.rr3_feed(chunk, out)?;
+        rr3_play_feed(out)?;
+    }
+    Ok(())
+}
+
+/// 源载荷 → 整形 → 播放环 → end（单条流的完整喂入）。开流失败（忙/未存活）只回错
+/// 不动上一条流；开流成功后的任何失败才中止本条流，不残留半条流。
 fn rr3_feed_pcm(data: &[u8], channels: u16) -> Result<(), &'static str> {
     let want_ms = rr3_pcm_ms(data.len(), channels, PLAY_RATE_HZ);
     let mut stream = Rr3PcmStream::rr3_new(channels, Some(data.len()), PLAY_FADE_FRAMES)?;
     let mut out = Vec::with_capacity(PLAY_SRC_CHUNK * 2);
     rr3_play_begin()?;
-    for chunk in data.chunks(PLAY_SRC_CHUNK) {
-        out.clear();
-        stream.rr3_feed(chunk, &mut out)?;
-        rr3_play_feed(&out)?;
+    let rc = rr3_feed_chunks(data, &mut stream, &mut out)
+        .and_then(|()| stream.rr3_finish())
+        .and_then(|()| rr3_play_end(want_ms, data.len()));
+    if rc.is_err() {
+        rr3_play_abort();
     }
-    stream.rr3_finish()?;
-    rr3_play_end(want_ms, data.len())
+    rc
 }
 
 #[cfg(test)]

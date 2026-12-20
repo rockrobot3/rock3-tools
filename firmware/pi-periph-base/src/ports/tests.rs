@@ -6,7 +6,7 @@ use std::io::{Read, Write};
 use std::os::unix::io::FromRawFd;
 use std::path::PathBuf;
 
-use rr_ipc::{Rr3Frame, Rr3FrameBuf};
+use rr_ipc::{Rr3ByteStream, Rr3Frame, Rr3FrameBuf};
 use rr_periph_proto::{rr3_bridge_call, rr3_bridge_decode, RR3_SERVO_TOPIC};
 use serde_json::json;
 
@@ -139,6 +139,22 @@ fn frame_read_half_out() {
     let _ = worker.join();
 }
 
+/// 空缓冲读不得吞掉 pre 字节：预读字节须留到下一次非空读。
+#[test]
+fn read_empty_keeps_pre() {
+    let (_master, _slave_keepalive, path) = pty_pair();
+    let mut conn = Rr3UartConn::open_with_baud(&path, 115_200).expect("pty slave 打开失败");
+    let mut io = crate::uart::UartIo {
+        uart: &mut conn,
+        pre: Some(0xAB),
+    };
+    let mut none: [u8; 0] = [];
+    assert_eq!(io.rr3_read_into(&mut none), 0);
+    let mut one = [0u8; 1];
+    assert_eq!(io.rr3_read_into(&mut one), 1);
+    assert_eq!(one[0], 0xAB, "空读不得吞掉 pre 字节");
+}
+
 /// 板→宿主写预算（批657）：宿主停读灌满 pty 发送队列后，回复写必须在预算内
 /// 以 `TimedOut` 显形——旧实现阻塞在 `write(2)` 上，单线程控制面永久挂死
 /// （本件无全程看门狗，读侧已有字节超时+无进展预算，写侧此前没有）。
@@ -178,8 +194,8 @@ fn i2c_port_transaction() {
     assert_eq!(f.borrow().writes, vec![(0x3C, vec![0x00, 0xAE])]);
 }
 
-/// ADS1115：配置字 = 0x8383（A0/±4.096V/单次/128SPS/比较器关）；raw 20960
-/// （A0=2.62V，直入模块目标向量）→ 轨压 5240mV（2:1 分压）。
+/// ADS1115：配置字 = 0xC383（单端 A0 MUX=100/±4.096V/单次/128SPS/比较器关）；
+/// raw 20960（A0=2.62V，直入模块目标向量）→ 轨压 5240mV（2:1 分压）。
 #[test]
 fn ads1115_cfg_conv() {
     let (bus, f) = fake();
@@ -191,7 +207,7 @@ fn ads1115_cfg_conv() {
     {
         let f = f.borrow();
         assert_eq!(f.writes[0].0, ADS1115_ADDR);
-        assert_eq!(f.writes[0].1, vec![0x01, 0x83, 0x83]);
+        assert_eq!(f.writes[0].1, vec![0x01, 0xC3, 0x83]);
         assert_eq!(f.reads, vec![(ADS1115_ADDR, 0x00)]);
     }
 }

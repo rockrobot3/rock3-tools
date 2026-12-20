@@ -8,12 +8,14 @@ use std::sync::atomic::Ordering;
 use crate::state::WatchState;
 
 /// wav 头（44B PCM RIFF；s16le 双通道，rate 由调用方按**实测率**给定）。
+/// 字段为 u32/u16 位宽：超界饱和而不回绕（坏 rate 不 panic、不写出绕回小值）。
 pub(crate) fn wav_header(data_len: u32, channels: u16, rate: u32, bits: u16) -> [u8; 44] {
-    let byte_rate = rate * channels as u32 * bits as u32 / 8;
-    let block_align = channels * bits / 8;
+    let byte_rate = (u64::from(rate) * u64::from(channels) * u64::from(bits) / 8)
+        .min(u64::from(u32::MAX)) as u32;
+    let block_align = ((u32::from(channels) * u32::from(bits)) / 8).min(u32::from(u16::MAX)) as u16;
     let mut h = [0u8; 44];
     h[0..4].copy_from_slice(b"RIFF");
-    h[4..8].copy_from_slice(&(36 + data_len).to_le_bytes());
+    h[4..8].copy_from_slice(&36u32.saturating_add(data_len).to_le_bytes());
     h[8..12].copy_from_slice(b"WAVE");
     h[12..16].copy_from_slice(b"fmt ");
     h[16..20].copy_from_slice(&16u32.to_le_bytes());
@@ -28,9 +30,14 @@ pub(crate) fn wav_header(data_len: u32, channels: u16, rate: u32, bits: u16) -> 
     h
 }
 
+/// RIFF 可表示的 data 长度上限（36 + data_len 须落 u32；超 4 GiB 饱和不回绕）。
+pub(crate) fn rr3_wav_data_len(disk_bytes: u64) -> u32 {
+    disk_bytes.min(u64::from(u32::MAX - 36)) as u32
+}
+
 /// 恢复头（data_len 取盘侧写透字节、rate 取本端实测率）。
 pub(crate) fn rr3_recover_head(watch: &WatchState) -> [u8; 44] {
-    let data_len = watch.disk_bytes.load(Ordering::Acquire) as u32;
+    let data_len = rr3_wav_data_len(watch.disk_bytes.load(Ordering::Acquire));
     let rate = watch.rate.load(Ordering::Acquire);
     wav_header(data_len, 2, rate, 16)
 }

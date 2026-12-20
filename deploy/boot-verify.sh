@@ -106,7 +106,8 @@ grab_port_and_score() {
   command -v python3 >/dev/null 2>&1 || { echo "ERROR: python3 未安装（console-log.py 采集依赖）" >&2; exit 1; }
   local here grab
   here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-  grab="/tmp/rr3-boot-report.$$"
+  grab="$(mktemp "${TMPDIR:-/tmp}/rr3-boot-report.XXXXXX")" \
+    || { echo "ERROR: 建临时留档文件失败（TMPDIR 不可写？）" >&2; exit 1; }
   echo "== 抓取 boot 报告：${port}（${GRAB_SECONDS}s，波特率随固件 console）=="
   espflash reset --port "$port" >/dev/null 2>&1 \
     || echo "WARN: espflash reset 未成功（板可能不在可连态），按原样继续抓取" >&2

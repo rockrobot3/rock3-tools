@@ -53,14 +53,16 @@ pub const I2C_CHUNK_GAP_MS: u64 = 1;
 pub const ADS1115_ADDR: u8 = 0x48;
 /// 轨压测点通道（A0；`Rr3AdcPort::pin` 的对账参数）。
 pub const ADS1115_RAIL_CHANNEL: u8 = 0;
-/// ADS1115 单端 ±4.096V 量程 + 128SPS + 单次转换 + 比较器关闭（0x8383）。
-pub const ADS1115_CONFIG: [u8; 2] = [0x83, 0x83];
+/// ADS1115 单端 A0（MUX=100：AIN0 vs GND）+ ±4.096V 量程 + 128SPS + 单次转换 +
+/// 比较器关闭（0xC383）。旧值 0x8383 的 MUX=000 是差分 AIN0–AIN1，与"单端 A0"不符。
+pub const ADS1115_CONFIG: [u8; 2] = [0xC3, 0x83];
 /// 单次转换等待（128SPS ≈ 7.8ms；取 12ms 留裕量）。
 pub const ADS1115_WAIT_MS: u64 = 12;
 /// 5V 轨 2:1 分压比（外部 2×10k）。
 /// 2026-11-05 实测本机 ADS1115 模块输入端不跟踪中点：中点 2.62V 稳定，芯片重复
 /// 读数对应 AIN0 1.69–1.71V（RAIL 4544–4595mV），与 DMM 5.25V 不符；该模块不用于
-/// N43-4 验收。换直入型模块后按本 2:1 重测。
+/// N43-4 验收。换直入型模块后按本 2:1 重测。（旧配置字 MUX=000 实为差分
+/// AIN0–AIN1，已按单端 A0 修正为 0xC383。）
 pub const RAIL_DIVIDER_NUM: u32 = 2;
 pub const RAIL_DIVIDER_DEN: u32 = 1;
 /// 轨压阈值（无表缺省；S07-A 合法标定表优先覆盖，S12 回填真值只换表值不改形）。

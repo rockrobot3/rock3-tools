@@ -14,7 +14,7 @@ use crate::reader::reader_run;
 use crate::state::WatchState;
 use crate::track::measured_rate;
 use crate::watch::watchdog_run;
-use crate::wav::rr3_head_write;
+use crate::wav::{rr3_head_write, rr3_wav_data_len};
 use crate::writer::writer_run;
 
 /// 首连开口 + 握手（重连同款路径，见 handshake；开口翻转复位板子 → settle 后
@@ -179,10 +179,10 @@ fn rr3_finish_head(
     watch: &WatchState,
     measured: u32,
 ) {
-    let data_len = watch.disk_bytes.load(Ordering::Acquire) as u32;
-    rr3_head_write(out_path, data_len, measured);
+    let disk = watch.disk_bytes.load(Ordering::Acquire);
+    rr3_head_write(out_path, rr3_wav_data_len(disk), measured);
     println!(
-        "[rec] ✓ {}：chunks={} gaps={} restarts={} err={} resyncs={} reconnects={} frames={} rate={}Hz（实测连续段）dur≈{:.1}s size={data_len}B",
+        "[rec] ✓ {}：chunks={} gaps={} restarts={} err={} resyncs={} reconnects={} frames={} rate={}Hz（实测连续段）dur≈{:.1}s size={disk}B",
         out_path.display(),
         st.chunks,
         st.tracker.gaps,

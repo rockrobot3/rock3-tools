@@ -62,13 +62,11 @@ def open_raw(port, baud):
     return fd
 
 
-def report(buf, sec):
+def report(total, printable, sec):
     """收尾自检：可打印率低即点名下一步（不静默返回一堆乱码）。"""
-    n = len(buf)
-    pr = sum(1 for c in buf if 32 <= c < 127 or c in (10, 13))
-    ratio = pr / n * 100 if n else 0.0
-    print(f"\n[console-log] {n}B / {sec:.1f}s printable={ratio:.1f}%", file=sys.stderr)
-    if n and ratio < 70:
+    ratio = printable / total * 100 if total else 0.0
+    print(f"\n[console-log] {total}B / {sec:.1f}s printable={ratio:.1f}%", file=sys.stderr)
+    if total and ratio < 70:
         print(
             "[console-log] 可打印率低：核对 --baud；固件侧 boot 横幅含 "
             "「console=uart0@…」自证行，读到即日志口正确",
@@ -92,7 +90,8 @@ def main():
     print(f"[console-log] {port} @{args.baud}（已清 DTR/RTS）", file=sys.stderr)
 
     t0 = time.time()
-    buf = bytearray()
+    total = 0
+    printable = 0
     try:
         while not stop["v"] and (args.sec <= 0 or time.time() - t0 < args.sec):
             try:
@@ -104,8 +103,10 @@ def main():
                 print(f"[console-log] 读失败: {e}", file=sys.stderr)
                 break
             if not chunk:
+                time.sleep(0.005)
                 continue
-            buf += chunk
+            total += len(chunk)
+            printable += sum(1 for c in chunk if 32 <= c < 127 or c in (10, 13))
             if sink:
                 sink.write(chunk)
                 # 逐块落盘：文件对象默认 8KB 缓冲，采集器被 SIGTERM/中断时
@@ -117,7 +118,7 @@ def main():
         os.close(fd)
         if sink:
             sink.close()
-    report(buf, time.time() - t0)
+    report(total, printable, time.time() - t0)
 
 
 if __name__ == "__main__":

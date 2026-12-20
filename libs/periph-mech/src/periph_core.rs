@@ -20,6 +20,11 @@ pub fn rr3_axis_check(name: &str, lo: u32, hi: u32, center: u32, deg: u32) -> Re
     Ok(deg)
 }
 
+/// 原始 u64 角值 → u32：拒 `as u32` 截断（2^32 回绕会把越界大值伪装成合法角）。
+pub fn rr3_angle_from_u64(raw: u64) -> Result<u32, String> {
+    u32::try_from(raw).map_err(|_| format!("角度超范围 0-180: {raw}"))
+}
+
 /// 协议级角域门：0–180 之外先拒。
 fn rr3_deg_range(deg: u32) -> Result<(), String> {
     if deg > 180 {
@@ -231,6 +236,16 @@ mod tests {
         );
         assert_eq!(rr3_axis_check("pan", 60, 120, 90, 60), Ok(60));
         assert_eq!(rr3_axis_check("tilt", 80, 100, 90, 90), Ok(90));
+    }
+
+    #[test]
+    fn angle_u64_no_wrap() {
+        assert_eq!(rr3_angle_from_u64(90), Ok(90));
+        let wrap = u64::from(u32::MAX) + 90;
+        assert_eq!(
+            rr3_angle_from_u64(wrap).unwrap_err(),
+            format!("角度超范围 0-180: {wrap}")
+        );
     }
 
     #[test]

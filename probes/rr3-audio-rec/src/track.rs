@@ -175,7 +175,7 @@ pub(crate) fn account_chunk(
 fn rr3_declare_rate(rate: u32, declared: &mut Option<u32>, watch: &WatchState) {
     match *declared {
         None => rr3_declare_first(rate, declared, watch),
-        Some(r) => rr3_declare_change(r, rate, declared),
+        Some(r) => rr3_declare_change(r, rate, declared, watch),
     }
 }
 
@@ -185,11 +185,12 @@ fn rr3_declare_first(rate: u32, declared: &mut Option<u32>, watch: &WatchState) 
     watch.rate.store(rate, Ordering::Release);
 }
 
-/// 声明率变更告警（板侧重配置，wav 头以末值/实测为准）。
-fn rr3_declare_change(r: u32, rate: u32, declared: &mut Option<u32>) {
+/// 声明率变更告警（板侧重配置，wav 头以末值/实测为准；恢复头初值同步末值）。
+fn rr3_declare_change(r: u32, rate: u32, declared: &mut Option<u32>, watch: &WatchState) {
     if r != rate {
         eprintln!("rr3-audio-rec: 板侧声明率变更 {r}Hz → {rate}Hz（wav 头以末值/实测为准）");
         *declared = Some(rate);
+        watch.rate.store(rate, Ordering::Release);
     }
 }
 

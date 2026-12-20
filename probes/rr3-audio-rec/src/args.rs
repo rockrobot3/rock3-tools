@@ -49,6 +49,13 @@ fn parse_secs(v: &str) -> Result<u64, String> {
     Ok(secs)
 }
 
+/// `--secs` → 收兵死线（超出可表示时界即点名拒，不在运行期 panic）。
+pub(crate) fn rr3_deadline(secs: u64) -> Result<std::time::Instant, String> {
+    std::time::Instant::now()
+        .checked_add(std::time::Duration::from_secs(secs))
+        .ok_or_else(|| format!("--secs 过大（超出可表示时界）: {secs}"))
+}
+
 /// `--baud` 值域（解析失败点名原值；档位表校验在 [`parse_args`] 收尾段）。
 fn parse_baud(v: &str) -> Result<u32, String> {
     v.parse().map_err(|_| format!("--baud 非法: \"{v}\""))
@@ -74,12 +81,14 @@ fn arg_step(d: &mut ArgsDraft, argv: &[String], i: &mut usize) -> Result<(), Str
     }
 }
 
-/// `--out` 族：取路径参数（缺值点名原文案）。
+/// `--out` 族：取路径参数（缺值/疑似开关点名，不吞下一开关）。
 fn arg_out(d: &mut ArgsDraft, argv: &[String], i: &mut usize) -> Result<(), String> {
     *i += 1;
-    d.out = Some(PathBuf::from(
-        arg_val(argv, *i, "--out 缺路径参数")?.clone(),
-    ));
+    let v = arg_val(argv, *i, "--out 缺路径参数")?;
+    if v.starts_with("--") {
+        return Err(format!("--out 缺路径参数：收到疑似开关的 {v}"));
+    }
+    d.out = Some(PathBuf::from(v.clone()));
     Ok(())
 }
 

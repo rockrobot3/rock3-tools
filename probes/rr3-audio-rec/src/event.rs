@@ -80,12 +80,13 @@ fn audio_chunk_fields(v: &Value) -> Result<AudioChunk, String> {
     })
 }
 
-/// 必给 u32 字段（缺字段点名原文案）。
+/// 必给 u32 字段（缺字段点名原文案；超 u32 点名拒收，不截断回绕）。
 fn rr3_u32_field(v: &Value, key: &str) -> Result<u32, String> {
-    v.get(key)
+    let n = v
+        .get(key)
         .and_then(Value::as_u64)
-        .map(|n| n as u32)
-        .ok_or_else(|| format!("缺 {key}"))
+        .ok_or_else(|| format!("缺 {key}"))?;
+    u32::try_from(n).map_err(|_| format!("{key} 超 u32: {n}"))
 }
 
 /// `pcm_b64` → s16le 字节（缺字段/解码失败点名原文案）。

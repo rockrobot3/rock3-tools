@@ -151,6 +151,7 @@ fn rr3_print_slots(args: &[String]) -> Result<String, String> {
         rr3_slot_arg(args, "--repo").ok_or("--print-slots 需要 --repo <仓根>".to_string())?;
     let profile = rr3_slot_arg(args, "--profile")
         .unwrap_or_else(|| "rock3-profiles/variants/distro.toml".to_string());
+    rr3_profile_ok(&profile)?;
     let path = Path::new(&repo).join(&profile);
     // 批831：装配单读取走 rrd 的带帽入口（打包器不另写第二份读逻辑）。
     let text = rrd::read::rr3_text_read(&path, rrd::read::RR3_TEXT_FILE_MAX)

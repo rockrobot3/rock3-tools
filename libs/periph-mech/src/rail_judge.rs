@@ -34,7 +34,8 @@ impl RailTier {
 /// 分压换算纯函数：轨压 mV = 引脚 mV × NUM / DEN（只算不碰硬件）。比值由策略面
 /// 给（现役板侧常量 2:1；1:1 是历史占位档，恒等仅作单元对照）。
 pub fn rr3_rail_mv_from_pin(pin_mv: u16, num: u32, den: u32) -> u16 {
-    ((pin_mv as u32) * num / den) as u16
+    let scaled = u64::from(pin_mv) * u64::from(num) / u64::from(den.max(1));
+    scaled.min(u64::from(u16::MAX)) as u16
 }
 
 /// 直接 ADC 档 raw 有效性（classic GPIO34 / S3 GPIO1）：`0` 与 `4090..=4095`
@@ -102,6 +103,10 @@ mod tests {
     fn rail_mv_pin_divider() {
         assert_eq!(rr3_rail_mv_from_pin(2_605, 2, 1), 5_210);
         assert_eq!(rr3_rail_mv_from_pin(2_605, 1, 1), 2_605);
+        // 高比值饱和到 u16::MAX，不按位截断绕回小值
+        assert_eq!(rr3_rail_mv_from_pin(u16::MAX, 100, 1), u16::MAX);
+        // den=0 不除零 panic（标定面已保 ≥1，机制面兜底）
+        assert_eq!(rr3_rail_mv_from_pin(2_605, 2, 0), 5_210);
     }
 
     #[test]

@@ -51,6 +51,81 @@ fn wav_header_fields() {
     assert_eq!(u32::from_le_bytes(h[40..44].try_into().unwrap()), 16);
 }
 
+/// 构造任意事件体（字段越界用例）。
+fn custom_event_frame(body: serde_json::Value) -> Rr3Frame {
+    let payload = rr3_body_encode(Rr3PayloadType::Event, body.to_string().as_bytes());
+    let mut hdr = Rr3Header::rr3_hdr_broadcast(opcode::SEND, payload.len() as u32);
+    hdr.trace_id = 0;
+    hdr.timestamp_ns = 100;
+    hdr.src_task = RR3_PERIPH_TASK;
+    hdr.dst_task = RR3_HOST_TASK;
+    Rr3Frame {
+        header: hdr,
+        payload,
+    }
+}
+
+/// seq/rate 超 u32 点名拒收，不截断回绕成看似合法的小值。
+#[test]
+fn event_u32_no_truncate() {
+    let pcm = [0u8; 4];
+    let mk = |seq: serde_json::Value, rate: serde_json::Value| {
+        custom_event_frame(serde_json::json!({
+            "topic": RR3_AUDIO_TOPIC, "seq": seq, "format": "s16le",
+            "rate": rate, "ms": 1u64, "pcm_b64": rr3_base64_encode(&pcm),
+        }))
+    };
+    let big = serde_json::json!(u64::from(u32::MAX) + 1);
+    let e = parse_audio_event(&mk(big.clone(), serde_json::json!(16_000)))
+        .err()
+        .expect("seq 超 u32 须拒");
+    assert!(e.contains("seq") && e.contains("u32"), "{e}");
+    let e = parse_audio_event(&mk(serde_json::json!(1), big))
+        .err()
+        .expect("rate 超 u32 须拒");
+    assert!(e.contains("rate") && e.contains("u32"), "{e}");
+}
+
+/// wav 头位宽饱和：极大 data_len/rate 不回绕、不 panic；4GiB 上限显式夹住。
+#[test]
+fn wav_header_saturates() {
+    let h = wav_header(u32::MAX, 2, u32::MAX, 16);
+    assert_eq!(u32::from_le_bytes(h[4..8].try_into().unwrap()), u32::MAX);
+    assert_eq!(u32::from_le_bytes(h[28..32].try_into().unwrap()), u32::MAX);
+    assert_eq!(crate::wav::rr3_wav_data_len(u64::MAX), u32::MAX - 36);
+    assert_eq!(crate::wav::rr3_wav_data_len(1000), 1000);
+}
+
+/// 声明率中途变更：恢复头初值同步末值（不沿用首片旧率）。
+#[test]
+fn declared_rate_change_updates_watch() {
+    let watch = crate::watch::rr3_watch_state();
+    let mut tracker = SeqTracker {
+        prev: None,
+        gaps: 0,
+        restarts: 0,
+    };
+    let mut declared = None;
+    assert!(!crate::track::account_chunk(
+        1,
+        16_000,
+        &mut tracker,
+        &mut declared,
+        &watch
+    ));
+    assert_eq!(
+        watch.rate.load(std::sync::atomic::Ordering::Acquire),
+        16_000
+    );
+    crate::track::account_chunk(2, 8_000, &mut tracker, &mut declared, &watch);
+    assert_eq!(declared, Some(8_000));
+    assert_eq!(
+        watch.rate.load(std::sync::atomic::Ordering::Acquire),
+        8_000,
+        "声明率变更须同步恢复头初值"
+    );
+}
+
 #[test]
 fn parse_event_gates() {
     let pcm: Vec<u8> = (0..16u8).collect();
@@ -163,4 +238,13 @@ fn parse_tier_table() {
     assert!(ok(&[]).is_err(), "device 必给");
     assert!(ok(&["/dev/tty", "--secs", "0"]).is_err());
     assert!(ok(&["/dev/tty", "--wat"]).is_err(), "未知参数拒收");
+    assert!(
+        ok(&["/dev/tty", "--out", "--doa"]).is_err(),
+        "--out 缺值不得吞下一开关"
+    );
+    assert!(
+        crate::args::rr3_deadline(u64::MAX).is_err(),
+        "超大 secs 退 2 不 panic"
+    );
+    assert!(crate::args::rr3_deadline(30).is_ok());
 }

@@ -3,6 +3,7 @@
 
 use super::*;
 use std::path::Path;
+use std::time::Duration;
 
 use rrd::manifest::rr3_manifest_parse;
 use rrd::profile::rr3_profile_parse;
@@ -93,6 +94,17 @@ fn sim_hal_overrides() {
     assert!(rr3_asm_sim_text(no_hal)
         .unwrap_err()
         .contains("缺 hal_backend"));
+}
+
+/// 就绪预算共用同一 60s 上界：socket 等掉的时长须从模块轮询里扣除。
+#[test]
+fn ready_deadline_shared() {
+    assert_eq!(rr3_asm_left(Duration::ZERO), RR3_ASSEMBLE_READY_DEADLINE);
+    assert_eq!(rr3_asm_left(Duration::from_secs(3600)), Duration::ZERO);
+    assert_eq!(
+        rr3_asm_left(Duration::from_secs(20)),
+        RR3_ASSEMBLE_READY_DEADLINE - Duration::from_secs(20)
+    );
 }
 
 /// 夹具模块：rr3-pa（rust）manifest + config + atoms 申报面。

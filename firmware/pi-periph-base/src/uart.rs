@@ -18,10 +18,10 @@ pub(crate) struct UartIo<'a> {
 
 impl Rr3ByteStream for UartIo<'_> {
     fn rr3_read_into(&mut self, buf: &mut [u8]) -> usize {
+        if buf.is_empty() {
+            return 0;
+        }
         if let Some(b) = self.pre.take() {
-            if buf.is_empty() {
-                return 0;
-            }
             buf[0] = b;
             return 1;
         }

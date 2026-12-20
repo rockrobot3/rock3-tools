@@ -44,9 +44,10 @@ fn rr3_wd_loop(t0: Instant, wd_budget: Duration) {
     }
 }
 
-/// 看门狗预算：基准 + 每拍放宽量。
-fn rr3_wd_budget(beats: usize) -> Duration {
-    Duration::from_secs(WATCHDOG_BASE_SECS + beats as u64 * WATCHDOG_PER_BEAT_MS / 1000)
+/// 看门狗预算：基准 + 每拍放宽量（饱和运算：极大拍数不溢出 panic/绕回）。
+pub(super) fn rr3_wd_budget(beats: usize) -> Duration {
+    let per = (beats as u64).saturating_mul(WATCHDOG_PER_BEAT_MS) / 1000;
+    Duration::from_secs(WATCHDOG_BASE_SECS.saturating_add(per))
 }
 
 /// 打开串口：打不开 = 环境性失败（exit 2，与判据 FAIL=1 分开）。凭看门狗令牌

@@ -107,12 +107,8 @@ fn rr3_pack_finish(cfg: Rr3PackConfig) -> Result<Rr3PackConfig, String> {
 /// 必给项在场门：payload/repo 恒必给；出包出口 `--out` 与 `--install-root` 二选一
 /// （同给是歧义，fail-closed 拒收，不猜调用方意图）。
 fn rr3_pack_required(cfg: &Rr3PackConfig) -> Result<(), String> {
-    if !cfg.profile.starts_with("rock3-profiles/") {
-        return Err(format!(
-            "--profile 须给仓根相对装配单路径（rock3-profiles/...，如 rock3-profiles/variants/distro.toml），收到「{}」\n{}",
-            cfg.profile,
-            usage()
-        ));
+    if let Err(e) = rr3_profile_ok(&cfg.profile) {
+        return Err(format!("{e}\n{}", usage()));
     }
     if cfg.payload.as_os_str().is_empty() || cfg.repo.as_os_str().is_empty() {
         return Err(format!("--payload/--repo 必给\n{}", usage()));
@@ -129,6 +125,23 @@ fn rr3_pack_required(cfg: &Rr3PackConfig) -> Result<(), String> {
         )),
         _ => Ok(()),
     }
+}
+
+/// `--profile` 形制门：仓根相对装配单路径（rock3-profiles/...）且无 `.`/`..`/空段
+/// （staging 与读口按字面 join，逃逸段会读到仓外文件）。
+pub(super) fn rr3_profile_ok(profile: &str) -> Result<(), String> {
+    if !profile.starts_with("rock3-profiles/") {
+        return Err(format!(
+            "--profile 须给仓根相对装配单路径（rock3-profiles/...，如 rock3-profiles/variants/distro.toml），收到「{profile}」"
+        ));
+    }
+    if profile
+        .split('/')
+        .any(|s| s.is_empty() || s == "." || s == "..")
+    {
+        return Err(format!("--profile 含逃逸段（. / ..）: {profile}"));
+    }
+    Ok(())
 }
 
 /// entry 可装机性：必须相对、且每段都是普通名（拒绝对路径与 `..`/`.` 段——

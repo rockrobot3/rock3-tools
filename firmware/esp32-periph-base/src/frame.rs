@@ -6,6 +6,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use periph_mech::periph_core::rr3_angle_from_u64;
 use rr_ipc::{rr3_board_bind_entry, Rr3BoardBindings, RR3_METHOD_SET_BINDINGS};
 use rr_periph_proto::ports::{Rr3ClockPort, Rr3UartPort};
 use serde_json::{json, Value};
@@ -124,8 +125,8 @@ fn rr3_axis_arg(args: &Value) -> Result<Axis, String> {
 /// 写路径：范围校验 → 让位自主扫摆 → 推 `Job::Move` + 重绘（角度只由运行面
 /// 在作业成功后镜像硬件真值，不写前记账）。
 fn rr3_servo_write(bus: &Arc<Mutex<Bus>>, axis: Axis, v: &Value) -> Result<Value, String> {
-    let deg = v.as_u64().ok_or_else(|| format!("angle_deg 非法: {v}"))? as u32;
-    let d = axis_check(axis, deg)?;
+    let raw = v.as_u64().ok_or_else(|| format!("angle_deg 非法: {v}"))?;
+    let d = axis_check(axis, rr3_angle_from_u64(raw)?)?;
     {
         let mut b = lock_bus(bus);
         b.st.wander_on = false; // 外部点名优先，自主扫摆让位

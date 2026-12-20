@@ -3,7 +3,7 @@
 
 use std::path::Path;
 use std::process::Command;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::brain::wait_socket_exists;
 use crate::drill::{rr3_parse_status, rr3_section, rr3_wait_modules};
@@ -11,7 +11,7 @@ use crate::drill::{rr3_parse_status, rr3_section, rr3_wait_modules};
 use super::{rr3_asm_entries, rr3_asm_ota, rr3_with_log_tail, Rr3AsmCtx, Rr3AssembleEntry};
 
 /// 装配演练就绪上界：冷启动 + 六进程注册也要够用
-const RR3_ASSEMBLE_READY_DEADLINE: Duration = Duration::from_secs(60);
+pub(super) const RR3_ASSEMBLE_READY_DEADLINE: Duration = Duration::from_secs(60);
 
 /// 等全模块 running → rr3-ctl 四命令巡检（status/health/logs/ota）。
 pub(crate) fn rr3_asm_wait(ctx: &Rr3AsmCtx, report: &mut String) -> Result<(), String> {
@@ -29,15 +29,18 @@ fn rr3_asm_wait_ready(ctx: &Rr3AsmCtx, report: &mut String) -> Result<(), String
 
 /// 有界等 socket 就位与全部 face 模块 running（失败附 rrd.log 尾部）。
 fn rr3_asm_boot_wait(ctx: &Rr3AsmCtx) -> Result<(), String> {
+    let t0 = Instant::now();
     wait_socket_exists(ctx.socket, RR3_ASSEMBLE_READY_DEADLINE)?;
+    let left = rr3_asm_left(t0.elapsed());
     let wanted = rr3_asm_wanted(ctx.entries);
-    rr3_wait_modules(
-        || rr3_ctl_status_rows(ctx.rrctl, ctx.socket),
-        &wanted,
-        RR3_ASSEMBLE_READY_DEADLINE,
-    )
-    .map_err(|e| rr3_with_log_tail(&e, ctx.log_path))?;
+    rr3_wait_modules(|| rr3_ctl_status_rows(ctx.rrctl, ctx.socket), &wanted, left)
+        .map_err(|e| rr3_with_log_tail(&e, ctx.log_path))?;
     Ok(())
+}
+
+/// 就绪剩余预算：socket 等待与模块轮询共用同一 60s 上界，不叠加成 120s。
+pub(super) fn rr3_asm_left(elapsed: Duration) -> Duration {
+    RR3_ASSEMBLE_READY_DEADLINE.saturating_sub(elapsed)
 }
 
 /// 等跑期望表：每个 face 模块都要到 running。

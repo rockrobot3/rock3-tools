@@ -32,7 +32,7 @@ mod tests;
 
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use rr_ipc::FrameAssembler;
 
@@ -77,6 +77,17 @@ pub(crate) const DECODE_TICK: Duration = Duration::from_millis(200);
 
 // ---------------------------------------------------------------------------
 
+/// 收兵死线或用法退 2（`--secs` 超界走用法错，不在运行期 panic）。
+fn deadline_or_exit(secs: u64) -> std::time::Instant {
+    match args::rr3_deadline(secs) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("rr3-audio-rec: {e}");
+            std::process::exit(2);
+        }
+    }
+}
+
 fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     let args = match parse_args(&argv) {
@@ -86,6 +97,7 @@ fn main() {
             std::process::exit(2);
         }
     };
+    let deadline = deadline_or_exit(args.secs);
     let conn = open_handshake(&args.device, args.baud);
 
     // 收流面线程化（判据② A/B 定案）：读线程只做大块裸读推裸字节通道；解码
@@ -106,7 +118,6 @@ fn main() {
     watch.armed.store(true, Ordering::Release);
 
     let mut st = DecodeState::new(args.doa);
-    let deadline = Instant::now() + Duration::from_secs(args.secs);
     let mut asm = FrameAssembler::new();
     println!(
         "[rec] streaming {}s @ {} ({})…",

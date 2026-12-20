@@ -34,6 +34,20 @@ if [ -z "$out" ] || [ -z "$arch" ]; then
   echo "用法: $0 <stage-out> <arch> [version]" >&2
   exit 1
 fi
+out_clean="$out"
+while [ "${out_clean%/}" != "$out_clean" ]; do out_clean="${out_clean%/}"; done
+case "$out_clean" in
+  ""|.|..)
+    echo "ERROR: stage-out 不得为 /、. 或 ..（收到 ${out}）" >&2
+    exit 1
+    ;;
+esac
+case "/$out_clean/" in
+  */../*)
+    echo "ERROR: stage-out 不得含 .. 路径段（收到 ${out}）" >&2
+    exit 1
+    ;;
+esac
 
 rel="${CARGO_TARGET_DIR:-/tmp/rr3-build}/release"
 pack_bin="${RR3_PACK_BIN:-$rel/rr3-pack}"
@@ -52,7 +66,7 @@ for m in act brain connect interact sense power; do
 done
 
 pay="$(mktemp -d)"
-trap 'rm -rf "$pay"' EXIT
+trap 'rm -rf "${pay:-}" "${pkgdir:-}"' EXIT
 mkdir -p "$pay/rr3-modules"
 cp "$rel/rrd" "$rel/rr3-ctl" "$rel/rr3-ota-ctl" "$pay/"
 for m in act brain connect interact sense power; do

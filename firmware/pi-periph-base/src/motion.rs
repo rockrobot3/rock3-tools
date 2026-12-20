@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use periph_mech::periph_core::{rr3_servo_gate, rr3_slew_steps};
+use periph_mech::periph_core::{rr3_angle_from_u64, rr3_servo_gate, rr3_slew_steps};
 use rr_periph_proto::ports::Rr3PwmPort;
 use serde_json::{json, Value};
 
@@ -21,11 +21,10 @@ impl Board {
                 Ok(json!({ "angle_deg": deg, "move_ms": 0 }))
             }
             Some(v) => {
-                let deg = v
+                let raw = v
                     .as_u64()
-                    .ok_or_else(|| format!("angle_deg 非法: {v}（须 0-180 整数）"))?
-                    as u32;
-                let d = self.servo_move(axis, deg)?;
+                    .ok_or_else(|| format!("angle_deg 非法: {v}（须 0-180 整数）"))?;
+                let d = self.servo_move(axis, rr3_angle_from_u64(raw)?)?;
                 Ok(json!({ "angle_deg": d, "move_ms": 0 }))
             }
         }

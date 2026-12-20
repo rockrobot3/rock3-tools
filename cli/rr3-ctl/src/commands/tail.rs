@@ -66,7 +66,8 @@ mod imp {
             opts.count,
             opts.timeout.as_secs()
         );
-        rr3_tail_collect(&client, &opts)?;
+        let deadline = rr3_tail_deadline(opts.timeout)?;
+        rr3_tail_collect(&client, &opts, deadline)?;
         Ok(String::new())
     }
 
@@ -184,8 +185,11 @@ mod imp {
     }
 
     /// 收帧主循环：总超时 + 目标条数双界；每片回顶检查连接死活。
-    fn rr3_tail_collect(client: &Rr3BusClient, opts: &Rr3TailOpts) -> Result<(), String> {
-        let deadline = Instant::now() + opts.timeout;
+    fn rr3_tail_collect(
+        client: &Rr3BusClient,
+        opts: &Rr3TailOpts,
+        deadline: Instant,
+    ) -> Result<(), String> {
         let mut seen = 0usize;
         while seen < opts.count {
             let left = rr3_tail_left(deadline, seen, opts.count)?;
@@ -204,6 +208,13 @@ mod imp {
         }
         eprintln!("tail: 收到 {seen} 条，正常退出");
         Ok(())
+    }
+
+    /// 总超时死线：超出可表示时界即点名拒，不在运行期 panic。
+    fn rr3_tail_deadline(timeout: Duration) -> Result<Instant, String> {
+        Instant::now()
+            .checked_add(timeout)
+            .ok_or_else(|| format!("--secs 过大（超出可表示时界）: {}s", timeout.as_secs()))
     }
 
     /// 剩余时长；耗尽即超时报错（带已收条数，现场一眼看出卡在哪）。
@@ -297,6 +308,12 @@ mod imp {
                 rr3_tail_opts(&v(&["rr3-sense/audio/vad_start\"\nx"])).is_err(),
                 "引号/换行不得进 manifest"
             );
+        }
+
+        #[test]
+        fn deadline_rejects_huge_secs() {
+            assert!(rr3_tail_deadline(Duration::from_secs(u64::MAX)).is_err());
+            assert!(rr3_tail_deadline(Duration::from_secs(30)).is_ok());
         }
 
         #[test]
