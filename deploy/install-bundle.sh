@@ -85,6 +85,14 @@ while IFS= read -r entry; do
     */../*) die "部署包含 .. 路径段: ${entry}（拒绝解包）" ;;
   esac
 done <<<"$list"
+# 成员类型白名单：root 解包只允许普通文件与目录，symlink/hardlink/设备等一律拒
+# （防止归档借链接成员把写入重定向到安装树之外）。
+while IFS= read -r meta; do
+  case "$meta" in
+    [-d]*) ;;
+    *) die "部署包含非普通文件/目录条目（拒绝解包）: ${meta}" ;;
+  esac
+done <<<"$(tar -tvzf "$BUNDLE")"
 grep -qx "$top/BUNDLE_VERSION" <<<"$list" \
   || die "部署包缺 $top/BUNDLE_VERSION（非 A10 版本化包）"
 grep -qx "$top/bin/rrd" <<<"$list" || die "部署包缺 bin/rrd"
