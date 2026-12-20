@@ -1,11 +1,30 @@
 // SPDX-License-Identifier: Apache-2.0
 //! 摘要与错误：成功结论文案、逐模块登记、ota 留痕与日志尾部。
 
+use std::fs::File;
+use std::io::{BufRead, BufReader};
 use std::path::Path;
 
 use crate::drill::rr3_section;
 
 use super::{rr3_ctl_maybe_fail, Rr3AsmCtx, Rr3AssembleEntry};
+
+/// 逐行流式读日志：内存有界（不整读进 String），行尾 `\r` 剥掉。
+pub(crate) fn rr3_log_lines(path: &Path) -> Result<Vec<String>, String> {
+    let f = File::open(path).map_err(|e| format!("读 {} 失败: {e}", path.display()))?;
+    BufReader::new(f)
+        .lines()
+        .map(|l| {
+            l.map(|mut s| {
+                if s.ends_with('\r') {
+                    s.pop();
+                }
+                s
+            })
+            .map_err(|e| format!("读 {} 失败: {e}", path.display()))
+        })
+        .collect()
+}
 
 /// 结论：成功即收现场（失败保留供排障，错误信息点名 workdir 与现场日志）。
 pub(crate) fn rr3_drill_verdict(
@@ -65,12 +84,12 @@ pub(crate) fn rr3_asm_ota(ctx: &Rr3AsmCtx, report: &mut String) {
 
 /// 失败时带上 rrd.log 尾部（排查起点，不让人再跑一遍去找日志）
 pub(crate) fn rr3_with_log_tail(msg: &str, log_path: &Path) -> String {
-    let tail = std::fs::read_to_string(log_path)
-        .map(|s| {
-            let lines: Vec<&str> = s.lines().collect();
+    let tail = match rr3_log_lines(log_path) {
+        Ok(lines) => {
             let start = lines.len().saturating_sub(15);
             lines[start..].join("\n")
-        })
-        .unwrap_or_else(|e| format!("（读日志失败: {e}）"));
+        }
+        Err(e) => format!("（读日志失败: {e}）"),
+    };
     format!("{msg}\nrrd.log 尾部（{}）:\n{tail}", log_path.display())
 }

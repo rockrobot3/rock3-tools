@@ -193,17 +193,17 @@ fn boot_ms_reg_order() {
 注册被拒（dst=2）: 坏 manifest
 注册 rr3-act task=3 hb=500ms wd=1500ms policy=on-failure boot_ms=48
 ";
-    assert_eq!(rr3_boot_ms_parse(text, "").unwrap(), vec![12, 48]);
+    assert_eq!(rr3_boot_ms_parse(text.lines(), "").unwrap(), vec![12, 48]);
 }
 
 #[test]
 fn boot_rej_bad_field() {
     assert!(
-        rr3_boot_ms_parse("注册 rr3-sense task=2 hb=500ms wd=1500ms\n", "").is_err(),
+        rr3_boot_ms_parse("注册 rr3-sense task=2 hb=500ms wd=1500ms\n".lines(), "").is_err(),
         "没有 boot_ms 的注册行必须报断供"
     );
     assert!(
-        rr3_boot_ms_parse("注册 rr3-act task=3 boot_ms=abc\n", "").is_err(),
+        rr3_boot_ms_parse("注册 rr3-act task=3 boot_ms=abc\n".lines(), "").is_err(),
         "不可解析的 boot_ms 必须报错，不许静默当 0"
     );
 }
@@ -215,7 +215,7 @@ fn boot_ms_can_observer() {
 注册 rr3-sense task=3 hb=500ms wd=1500ms policy=always boot_ms=783
 ";
     assert_eq!(
-        rr3_boot_ms_parse(text, "rr3-obs").unwrap(),
+        rr3_boot_ms_parse(text.lines(), "rr3-obs").unwrap(),
         vec![783],
         "观察者是夹具，不得计入产品模块基线"
     );
