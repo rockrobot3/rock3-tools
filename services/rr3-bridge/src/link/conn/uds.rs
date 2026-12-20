@@ -31,11 +31,17 @@ pub(super) fn uds_attach(ctl: &Rr3LinkCtl, gen: u64) -> Option<Rr3UdsConn> {
         let (stream, waited) = connect_with_backoff(&ctl.cfg.socket, ctl.shutdown)?;
         // 写向窗口必须在交接前设好：这是阻塞写面的唯一上界（见常量注记）。
         let Some(stream) = rr3_uds_ready(stream) else {
+            if !sleep_sliced(BACKOFF_START, ctl.shutdown) {
+                return None;
+            }
             continue;
         };
         let at = Instant::now();
         log_connected(&ctl.cfg.socket, waited, ctl.dropped, gen);
         let Some((wr, rd)) = rr3_uds_halves(&stream) else {
+            if !sleep_sliced(BACKOFF_START, ctl.shutdown) {
+                return None;
+            }
             continue;
         };
         // 三个半边：wr→上行线程、rd→下行线程、kill 留主线程（断链时先行闭合，

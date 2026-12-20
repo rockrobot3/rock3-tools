@@ -114,7 +114,13 @@ pub(crate) fn rr3_log_find(s: &str, needle: &str) -> Option<String> {
 
 /// 读一次日志并找 needle；未命中时把最新全文存进 `seen`（超时尾部用）。
 fn rr3_log_probe(path: &Path, needle: &str, seen: &mut String) -> Option<String> {
-    let s = std::fs::read_to_string(path).ok()?;
+    use std::io::Read;
+    let mut s = String::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(1 << 20)
+        .read_to_string(&mut s)
+        .ok()?;
     let hit = rr3_log_find(&s, needle);
     *seen = s;
     hit
