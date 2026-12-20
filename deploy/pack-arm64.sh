@@ -95,7 +95,7 @@ if [ -z "${RR3_ONBOARD_HOST:-}" ]; then
   echo "缺 RR3_ONBOARD_HOST（如 pi@<board-ip>）：brain/sense/interact 必须板上构建" >&2
   exit 2
 fi
-bash "$here/build-onboard.sh" "$RR3_ONBOARD_HOST" "$OUT"
+bash "$here/build-onboard.sh" "$RR3_ONBOARD_HOST" "$OUT" "~/rockrobot3-src" "$PROFILE"
 
 echo "== ④ rr3-pack --stage-only（staging deb 布局树）=="
 mkdir -p "$OUT"

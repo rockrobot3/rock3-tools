@@ -35,18 +35,24 @@ DRY=0
 trap 'echo "FAIL  意外退出：${BASH_COMMAND}（行 ${LINENO}；串口 ${DEV}；输出 ${OUT:-自动}）" >&2' ERR
 
 usage() {
-	sed -n '3,26p' "$0" | sed 's/^# \{0,1\}//'
+	sed -n '3,24p' "$0" | sed 's/^# \{0,1\}//' || true
 	exit 2
 }
 
 while [ $# -gt 0 ]; do
 	case "$1" in
-		--bin) BIN=${2:-}; shift 2 ;;
-		--dev) DEV=${2:-}; shift 2 ;;
-		--baud) BAUD=${2:-}; shift 2 ;;
-		--secs) SECS=${2:-}; shift 2 ;;
-		--out) OUT=${2:-}; shift 2 ;;
-		--log) LOG=${2:-}; shift 2 ;;
+		--bin|--dev|--baud|--secs|--out|--log)
+			[ $# -ge 2 ] || usage
+			case "$1" in
+				--bin) BIN=$2 ;;
+				--dev) DEV=$2 ;;
+				--baud) BAUD=$2 ;;
+				--secs) SECS=$2 ;;
+				--out) OUT=$2 ;;
+				--log) LOG=$2 ;;
+			esac
+			shift 2
+			;;
 		--no-restore) RESTORE=0; shift ;;
 		--dry-run) DRY=1; shift ;;
 		-h|--help) usage ;;
@@ -112,7 +118,7 @@ restore() {
 		done
 		echo "[audio-rec] 还原后模块态：" >&2
 		if out=$(rr3-ctl status 2>&1); then
-			printf '%s\n' "$out" | head -8 >&2
+			printf '%s\n' "$out" | sed -n '1,8p' >&2
 		else
 			echo "[audio-rec] rrd 已 active，但 ctl socket 暂不可连（稍后重试 rr3-ctl status）" >&2
 		fi

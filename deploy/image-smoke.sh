@@ -22,7 +22,7 @@ set -euo pipefail
 trap 'echo "FAIL  意外退出：${BASH_COMMAND}（行 ${LINENO}；子命令 ${1:-未定}；镜像 ${2:-未定}）" >&2' ERR
 
 usage() {
-	sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+	sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' || true
 	exit 2
 }
 
@@ -52,9 +52,9 @@ rr3_smoke_file() {
 	fi
 	# rrd --help 的退出码是 1（缺装配面属用法错），故判输出而不是退出码。
 	out="$(docker run --rm "$img" --help 2>&1)" || rc=$?
-	printf '%s\n' "$out" | head -3
+	printf '%s\n' "$out" | sed -n '1,3p'
 	if ! printf '%s' "$out" | grep -q "用法: rrd"; then
-		brief="$(printf '%s' "$out" | head -3 | tr '\n' ' ')"
+		brief="$(printf '%s' "$out" | sed -n '1,3p' | tr '\n' ' ')"
 		echo "::error title=image-smoke::镜像内 rrd 未打印用法（rc=${rc}）：${brief:0:600}"
 		exit 1
 	fi

@@ -35,7 +35,7 @@ BOARD=radxa-zero3
 CTL="${RR3_OTA_CTL:-rr3-ota-ctl}"
 
 usage() {
-	sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'
+	sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//' || true
 	exit 2
 }
 

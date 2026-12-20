@@ -136,10 +136,12 @@ st_cases_local() {
 st_cases_profile() {
 	printf '# 无 [platform]\n' >"$st_dir/repo/rock3-profiles/q.toml"
 	printf '[platform]\nchip = "zz"\n' >"$st_dir/repo/rock3-profiles/r.toml"
+	printf '[platform]\nchip = "ck"\n' >"$st_dir/repo/rock3-profiles/s.toml"
 	st_case profile模式三类齐全 0 p
 	st_case 档位不存在报2 2 nope
 	st_case 档位无chip报2 2 q
 	st_case 平台册缺件报2 2 r
+	st_case 机型册缺件报2 2 s
 }
 
 # 远端面（批170/176）：同一夹具经 ssh 桩走 --remote（档位 p）。用档位模式而非全档：

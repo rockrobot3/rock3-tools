@@ -39,7 +39,7 @@ DEFAULT_UNIT_DIR=/lib/systemd/system
 DEFAULT_ETC_DIR=/etc
 
 usage() {
-	sed -n '3,36p' "$0" | sed 's/^# \{0,1\}//'
+	sed -n '3,34p' "$0" | sed 's/^# \{0,1\}//' || true
 	exit 2
 }
 
@@ -105,6 +105,11 @@ rr3_profile_guard() {
 	}
 	[ -f "$repo/rock3-hardware/soc/$chip.toml" ] || {
 		printf '平台册缺件：rock3-hardware/soc/%s.toml（档位 %s 的 chip）\n' "$chip" "$profile" >&2
+		return 1
+	}
+	# 机型册缺席会让比较面在重定向处中途崩掉（rc=1 与 DRIFT 同码且无点名）：与 chip/平台册同口径前置判。
+	[ -f "$repo/rock3-hardware/machines/$profile.toml" ] || {
+		printf '机型册缺件：rock3-hardware/machines/%s.toml（档位 %s）\n' "$profile" "$profile" >&2
 		return 1
 	}
 	return 0
@@ -332,6 +337,11 @@ EOF
 MODE="" REPO="" TARGET="" ROOT="$DEFAULT_ROOT" UNIT_DIR="$DEFAULT_UNIT_DIR" \
 	ETC_DIR="$DEFAULT_ETC_DIR" PROFILE=""
 while [ "$#" -gt 0 ]; do
+	case "$1" in
+	--repo | --remote | --local | --root | --unit-dir | --etc-dir | --profile)
+		[ "$#" -ge 2 ] || { printf '参数 %s 缺值\n' "$1" >&2; usage; }
+		;;
+	esac
 	case "$1" in
 	--repo)
 		REPO="$2"

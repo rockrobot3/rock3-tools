@@ -59,7 +59,7 @@ score_boot_report() {
     echo "✗ boot 横幅缺席（surface=esp-rs-std；固件 boot_banner 未打出）"
   fi
   cmdface=$(grep -m1 '\[periph\] surface=' "$file" \
-    | sed -n 's/.*[ ,;]cmd=\(uart[0-9]*\)@.*/\1/p')
+    | sed -n 's/.*[ ,;]cmd=\(uart[0-9]*\)@.*/\1/p' || true)
   if [ -n "$cmdface" ] && [ "$cmdface" != "uart0" ]; then
     echo "☆ READY periph-base SKIP：命令面 cmd=$cmdface 独立于日志口，console 抓取拓扑够不到（有线上板后以 HELP 探活复核，#28 敞口）"
   else
@@ -214,8 +214,9 @@ while [ $# -gt 0 ]; do
 done
 
 if [ "$selftest" -eq 1 ]; then
-  self_test
-  exit $?
+  rc=0
+  self_test || rc=$?
+  exit "$rc"
 fi
 if [ -n "$port" ] && [ -n "$score_file" ]; then
   echo "ERROR: --port 与 --score 互斥（真板抓取与打分单点两用）" >&2
@@ -223,10 +224,16 @@ if [ -n "$port" ] && [ -n "$score_file" ]; then
 fi
 if [ -n "$port" ]; then
   [ -n "$chip" ] || { echo "ERROR: --port 路径需 --chip" >&2; exit 2; }
+  # 0 会让 console-log 的 -s 变成"直到 Ctrl-C"（抓取面挂死），非数字则退成 argparse 报错
+  if ! [[ "$GRAB_SECONDS" =~ ^[0-9]+(\.[0-9]+)?$ ]] \
+    || ! awk -v s="$GRAB_SECONDS" 'BEGIN { exit !(s > 0) }'; then
+    echo "ERROR: --seconds 需正数（实得 ${GRAB_SECONDS}）" >&2
+    exit 2
+  fi
   grab_port_and_score
 elif [ -n "$score_file" ]; then
   [ -n "$chip" ] || { echo "ERROR: --score 路径需 --chip" >&2; exit 2; }
-  score_boot_report "$score_file" "$chip"
+  score_boot_report "$score_file" "$chip" || exit $?
 else
   usage 2
 fi

@@ -150,7 +150,7 @@ fi
 command -v flock >/dev/null \
   || die "本机无 flock（util-linux）：并发互斥无法建立，拒绝在可能撞车的前提下换树"
 LOCK=${RR3_INSTALL_LOCK:-/run/rockrobot3-install.lock}
-: >>"$LOCK" 2>/dev/null \
+: 2>/dev/null >>"$LOCK" \
   || die "无法创建安装互斥锁 ${LOCK}（用 RR3_INSTALL_LOCK 指到可写路径）"
 exec 9>>"$LOCK"
 if ! flock -n 9; then

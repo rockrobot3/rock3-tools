@@ -86,6 +86,8 @@ done
 cp -R "$ROOT/rock3-profiles/." "$B/profiles/"
 cp -R "$ROOT/rock3-contracts/." "$B/contracts/"
 cp -R "$ROOT/rock3-hardware/." "$B/hardware/"
+# 三个数据仓在本仓是子模块：.git 是 gitdir 指针文件，不该随发布包落板
+find "$B/profiles" "$B/contracts" "$B/hardware" -name .git -prune -exec rm -rf {} +
 
 cat > "$B/BUNDLE_VERSION" <<EOF
 commit=$COMMIT

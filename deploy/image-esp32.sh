@@ -49,6 +49,9 @@ case "$FLASH" in
 esac
 
 if [ -z "$ELF" ]; then
+  # flash-esp32.sh 只构建 classic esp32（target/features 固定）；--chip esp32s3 走自动构建面
+  # 会拿 esp32 ELF 去装 S3 镜像——必须显式给 --elf。
+  [ "$CHIP" = esp32 ] || die "--chip ${CHIP} 需配 --elf（自动构建面只产 classic esp32）"
   echo "== ① 验证面（flash-esp32.sh --check-only）=="
   verif_args=()
   if [ "$BUILD" = release ]; then verif_args+=(--release); fi
@@ -70,6 +73,7 @@ echo "== ② 工具链门（espflash 4.x）=="
 espflash_ver="$(espflash --version 2>/dev/null)" || die "espflash 未安装（cargo install espflash --locked）"
 printf '%s\n' "$espflash_ver" | grep -qE '^espflash 4\.' \
   || die "espflash 非 4.x: ${espflash_ver}（版本钉 4.x）"
+command -v xxd >/dev/null 2>&1 || die "xxd 未安装（第 ④ 步三点 magic 自检依赖）"
 
 echo "== ③ 装配面（save-image --merge）=="
 # 分区表缺省钉工程真值：espflash 猜不到即用内置缺省，spool 分区缺位 = 语音段静默降级。

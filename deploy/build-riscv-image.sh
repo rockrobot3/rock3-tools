@@ -25,11 +25,19 @@ root="$(git rev-parse --show-toplevel 2>/dev/null)" || {
 cd "$root"
 
 push=0
-if [ "${1:-}" = "--push" ]; then
-  push=1
-  shift
-fi
-tag="${1:-rr3-riscv-image:local}"
+tag=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --push) push=1; shift ;;
+    -*) echo "ERROR: 未知参数: ${1}（用法: build-riscv-image.sh [--push] [镜像tag]）" >&2; exit 2 ;;
+    *)
+      [ -z "$tag" ] || { echo "ERROR: 多余参数: ${1}" >&2; exit 2; }
+      tag="$1"
+      shift
+      ;;
+  esac
+done
+tag="${tag:-rr3-riscv-image:local}"
 # 版本读法与发布面同源（见 stage-image.sh 同段注）
 # shellcheck source=../ci/lib/release-tag.sh
 . ci/lib/release-tag.sh
