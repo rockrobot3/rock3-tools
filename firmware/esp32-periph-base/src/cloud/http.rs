@@ -204,10 +204,7 @@ fn rr3_http_read(
     let mut out = Vec::new();
     let mut buf = [0u8; 4096];
     let mut first = true;
-    loop {
-        let Some(n) = rr3_read_chunk(client, &mut buf)? else {
-            break;
-        };
+    while let Some(n) = rr3_read_chunk(client, &mut buf)? {
         if out.len() + n > max_body {
             return Err(format!("{interface} 应答超上限"));
         }
@@ -352,10 +349,7 @@ fn rr3_read_chunks(
     let mut buf = [0u8; STREAM_BUF];
     let mut got = 0usize;
     let mut first = true;
-    loop {
-        let Some(n) = rr3_read_chunk(client, &mut buf)? else {
-            break;
-        };
+    while let Some(n) = rr3_read_chunk(client, &mut buf)? {
         got += n;
         if got > max_body {
             return Err(format!("{interface} 应答超上限"));
