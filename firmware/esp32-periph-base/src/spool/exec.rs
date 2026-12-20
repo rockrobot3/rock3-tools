@@ -154,7 +154,9 @@ fn rr3_do_finish(sp: &mut Rr3Spool<Rr3FlashSpool>, on_seg: Rr3SegFn) {
     );
     if let Err(e) = on_seg(info) {
         println!("[spool] ✗ seq={} 入云队列失败: {e}——本段作废", info.seq);
-        let _ = rr3_do_clear(sp);
+        if let Err(ce) = rr3_do_clear(sp) {
+            println!("[spool] ✗ 本段释放失败: {ce}——Done 占位将拒后续段");
+        }
     }
 }
 

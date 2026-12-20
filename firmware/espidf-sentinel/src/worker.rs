@@ -113,7 +113,15 @@ fn deliver_pending(body: &[u8], sh: &Shared) {
             return;
         }
     };
-    let id = v.get("id").and_then(Value::as_u64).map(|i| i as u32);
+    let raw = v.get("id").and_then(Value::as_u64);
+    let id = match raw.map(u32::try_from) {
+        Some(Ok(id)) => Some(id),
+        Some(Err(_)) => {
+            eprintln!("[sentinel] 应答 id={raw:?} 超 u32 范围，丢弃");
+            return;
+        }
+        None => None,
+    };
     let waiter = id.and_then(|i| {
         sh.pending
             .lock()

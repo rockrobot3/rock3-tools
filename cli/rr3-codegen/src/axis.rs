@@ -176,7 +176,23 @@ fn axis_ident(path: &Path, v: &Value) -> Result<String, String> {
             tail
         ));
     }
+    if !axis_name_ok(&instance) {
+        return Err(format!(
+            "{} instance {:?} 非 [a-z0-9_]+（生成常量 RR3_AXIS_<大写> 须合法 Rust 标识符）",
+            path.display(),
+            instance
+        ));
+    }
     Ok(instance)
+}
+
+/// instance 须为 `[a-z0-9_]+`：生成侧直接拼 `RR3_AXIS_<大写>` 与 match 字符串，
+/// 带 `-`/非 ASCII 会产出不可编译的 Rust。
+fn axis_name_ok(instance: &str) -> bool {
+    !instance.is_empty()
+        && instance
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
 /// 档案文件名 stem（不可读即点名）。
@@ -260,7 +276,27 @@ fn render_axes(axes: &[(String, u32, u32, u32)]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::render_axes;
+    use super::{axis_ident, axis_name_ok, render_axes};
+    use std::path::Path;
+    use toml::Value;
+
+    /// instance 必须是合法 Rust 标识符片段；带连字符的档案须在生成前红。
+    #[test]
+    fn axis_name_ident_gate() {
+        assert!(axis_name_ok("pan"));
+        assert!(axis_name_ok("pan_1"));
+        assert!(!axis_name_ok(""));
+        assert!(!axis_name_ok("pan-x"));
+        assert!(!axis_name_ok("Pan"));
+        let v: Value = toml::from_str("pin = \"servo.pan-x\"").unwrap();
+        let e = axis_ident(Path::new("/x/esp32-mini-pan-x.toml"), &v).unwrap_err();
+        assert!(e.contains("[a-z0-9_]+"), "{e}");
+        let v: Value = toml::from_str("pin = \"servo.pan\"").unwrap();
+        assert_eq!(
+            axis_ident(Path::new("/x/esp32-mini-pan.toml"), &v).unwrap(),
+            "pan"
+        );
+    }
 
     /// 行程常量表形状回归（批N3 件五）：常量名 = RR3_AXIS_<大写 instance>、
     /// 三元组 (lo, hi, center) 序、match 臂逐轴点名、查无回 None、头注在位。

@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use crate::assemble::rr3_ctl_status_rows;
 use crate::drill::{
-    rr3_require_bins, rr3_wait_modules, Rr3SimArgs, RR3_SIM_MODULE_A, RR3_SIM_MODULE_B,
-    RR3_SIM_MODULE_BRAIN,
+    rr3_cleanup_owned, rr3_require_bins, rr3_wait_modules, Rr3SimArgs, RR3_SIM_MODULE_A,
+    RR3_SIM_MODULE_B, RR3_SIM_MODULE_BRAIN,
 };
 
 use super::{
@@ -72,6 +72,8 @@ fn rr3_brain_finish(
         return rr3_brain_done(outcome, report, &ctx.fix.workdir, true, &ok_line);
     }
     rr3_teardown_procs(children, &ctx.fix.socket);
+    let ok = outcome.is_ok();
+    rr3_cleanup_owned(&ctx.fix.workdir, ctx.fix.owned, a.keep, ok);
     rr3_brain_done(outcome, report, &ctx.fix.workdir, false, &ok_line)
 }
 

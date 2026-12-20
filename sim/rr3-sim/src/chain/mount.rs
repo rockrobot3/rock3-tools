@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use crate::brain::rr3_brain_cfg_text;
 use crate::drill::{
-    rr3_manifest_ext, rr3_require_bins, Rr3SimArgs, RR3_SIM_MODULE_A, RR3_SIM_MODULE_B,
-    RR3_SIM_MODULE_BRAIN,
+    rr3_manifest_ext, rr3_require_bins, rr3_unique_dir, Rr3SimArgs, RR3_SIM_MODULE_A,
+    RR3_SIM_MODULE_B, RR3_SIM_MODULE_BRAIN,
 };
 
 /// 全链第四个真模块：执行器（sim 舵机/继电器面）
@@ -227,6 +227,8 @@ pub(crate) struct Rr3ChainFix {
     pub(crate) act_cfg: PathBuf,
     pub(crate) obs_manifest: PathBuf,
     pub(crate) m_sense: PathBuf,
+    /// 目录归演练自建（未显式给 `--socket`）；成功收尾才可清。
+    pub(crate) owned: bool,
 }
 
 pub(crate) fn rr3_chain_fix(a: &Rr3SimArgs, bins: &Rr3ChainBins) -> Result<Rr3ChainFix, String> {
@@ -241,6 +243,7 @@ pub(crate) fn rr3_chain_fix(a: &Rr3SimArgs, bins: &Rr3ChainBins) -> Result<Rr3Ch
         m_sense: workdir.join(format!("{RR3_SIM_MODULE_A}.toml")),
         workdir,
         socket,
+        owned: a.socket.is_none(),
     })
 }
 
@@ -285,10 +288,11 @@ fn rr3_chain_place(a: &Rr3SimArgs) -> Result<(PathBuf, PathBuf), String> {
     Ok((workdir, socket))
 }
 
-/// 演练工作目录：`--socket` 显式给定取其父目录，否则临时目录按进程号。
+/// 演练工作目录：`--socket` 显式给定取其父目录，否则落 tmp 唯一目录（pid 可被
+/// 快速复用，单 pid 命名会撞上一轮遗留套接字/清单）。
 fn rr3_chain_dir(a: &Rr3SimArgs) -> PathBuf {
     match &a.socket {
         Some(s) => s.parent().unwrap_or(Path::new(".")).to_path_buf(),
-        None => std::env::temp_dir().join(format!("rr3-sim-chain-{}", std::process::id())),
+        None => rr3_unique_dir("rr3-sim-chain"),
     }
 }

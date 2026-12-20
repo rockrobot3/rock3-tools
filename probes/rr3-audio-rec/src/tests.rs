@@ -248,3 +248,26 @@ fn parse_tier_table() {
     );
     assert!(crate::args::rr3_deadline(30).is_ok());
 }
+
+/// 非 UTF-8 输出路径：参数解析与看门狗交接都必须原样保留字节（不得 lossy 折 U+FFFD）。
+#[cfg(unix)]
+#[test]
+fn non_utf8_out_path_preserved() {
+    use std::ffi::{OsStr, OsString};
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
+    let mut raw = b"rr3-".to_vec();
+    raw.push(0xff);
+    raw.extend_from_slice(b".wav");
+    let argv = vec![
+        OsString::from("/dev/tty"),
+        OsString::from("--out"),
+        OsString::from_vec(raw.clone()),
+    ];
+    let a = parse_args(&argv).expect("非 UTF-8 输出路径须原样接受");
+    assert_eq!(
+        a.out,
+        std::path::PathBuf::from(OsString::from_vec(raw.clone()))
+    );
+    let p = std::path::Path::new(OsStr::from_bytes(&raw));
+    assert_eq!(crate::watch::rr3_watch_path(p), p, "看门狗路径不得 lossy");
+}

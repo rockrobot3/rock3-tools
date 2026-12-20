@@ -11,8 +11,8 @@ use std::time::Duration;
 
 use crate::assemble::{rr3_ctl_status_rows as rr3_ctl_rows, rr3_with_log_tail};
 use crate::drill::{
-    rr3_default_bins, rr3_manifest_text, rr3_require_bins, rr3_section, rr3_wait_modules,
-    RR3_DRILL_PUBLISHER, RR3_DRILL_RESIDENT, RR3_SIM_B_TOPIC,
+    rr3_cleanup_owned, rr3_default_bins, rr3_manifest_text, rr3_require_bins, rr3_section,
+    rr3_unique_dir, rr3_wait_modules, RR3_DRILL_PUBLISHER, RR3_DRILL_RESIDENT, RR3_SIM_B_TOPIC,
 };
 
 mod audit;
@@ -169,7 +169,8 @@ fn rr3_sim_drill(a: &crate::drill::Rr3SimArgs) -> Result<String, String> {
     let outcome = rr3_sim_wait(&rrctl, &peer, &fx.socket, &fx.m_b, &log_path, &mut report);
     let result = outcome.map(|()| rr3_sim_ok(report));
     // ---- 收尾：杀 rrd；resident 模块喂狗失败自退；--keep 保留现场 ----
-    rr3_cleanup(a, &mut rrd_child, &fx, &log_path);
+    let ok = result.is_ok();
+    rr3_cleanup(a, &mut rrd_child, &fx, &log_path, ok);
     result
 }
 
@@ -210,6 +211,8 @@ struct SimFx {
     socket: std::path::PathBuf,
     m_a: std::path::PathBuf,
     m_b: std::path::PathBuf,
+    /// 目录归演练自建（未显式给 `--socket`）；成功收尾才可清。
+    owned: bool,
 }
 
 /// 建工作目录与两份 manifest；`entry` 一律用 sim_peer 绝对路径。
@@ -224,6 +227,7 @@ fn rr3_fixture(a: &crate::drill::Rr3SimArgs, peer: &Path) -> Result<SimFx, Strin
         socket,
         m_a,
         m_b,
+        owned: a.socket.is_none(),
     };
     rr3_fixture_mans(&fx, peer)?;
     Ok(fx)
@@ -251,11 +255,12 @@ fn rr3_fixture_socket(
     socket
 }
 
-/// 夹具工作目录：显式 `--socket` 取其父目录，否则按 pid 落 tmp。
+/// 夹具工作目录：显式 `--socket` 取其父目录，否则落 tmp 唯一目录（pid 可被
+/// 快速复用，单 pid 命名会撞上一轮遗留套接字/清单）。
 fn rr3_workdir(a: &crate::drill::Rr3SimArgs) -> std::path::PathBuf {
     match &a.socket {
         Some(s) => s.parent().unwrap_or(Path::new(".")).to_path_buf(),
-        None => std::env::temp_dir().join(format!("rr3-sim-{}", std::process::id())),
+        None => rr3_unique_dir("rr3-sim"),
     }
 }
 
@@ -316,12 +321,13 @@ fn rr3_rrd_log(log_path: &Path) -> Result<std::fs::File, String> {
     std::fs::File::create(log_path).map_err(|e| format!("建 {log_path:?} 失败: {e}"))
 }
 
-/// 收尾：`--keep` 保留现场并打印手动命令，否则杀 rrd 并等其退出。
+/// 收尾：`--keep` 保留现场并打印手动命令，否则杀 rrd、等其退出并按成功清自建目录。
 fn rr3_cleanup(
     a: &crate::drill::Rr3SimArgs,
     rrd_child: &mut std::process::Child,
     fx: &SimFx,
     log_path: &Path,
+    ok: bool,
 ) {
     if a.keep {
         rr3_cleanup_keep(rrd_child, fx, log_path);
@@ -329,6 +335,7 @@ fn rr3_cleanup(
     }
     let _ = rrd_child.kill();
     let _ = rrd_child.wait();
+    rr3_cleanup_owned(&fx.workdir, fx.owned, a.keep, ok);
 }
 
 /// `--keep`：打印现场保留与手动收尾指引（不杀 rrd）。

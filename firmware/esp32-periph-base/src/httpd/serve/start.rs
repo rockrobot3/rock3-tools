@@ -11,7 +11,7 @@ use std::time::Duration;
 #[cfg(not(feature = "no-http"))]
 use esp_idf_sys::{
     http_method_HTTP_GET, http_method_HTTP_POST, httpd_config_t, httpd_handle_t,
-    httpd_register_uri_handler, httpd_start, httpd_uri_t,
+    httpd_register_uri_handler, httpd_start, httpd_stop, httpd_uri_t,
 };
 use esp_idf_sys::{nvs_flash_init, ESP_OK};
 
@@ -170,6 +170,19 @@ unsafe fn httpd_register(bus: &Arc<Mutex<Bus>>) -> Result<(), i32> {
     );
     let true = r == ESP_OK else { return Err(r) };
     let _ = HTTPD_BUS.set(Arc::clone(bus));
+    if let Err(e) = rr3_httpd_routes(h) {
+        // 部分注册失败即停服回收任务/端口，不留半白名单 httpd 在跑。
+        httpd_stop(h);
+        return Err(e);
+    }
+    Ok(())
+}
+
+/// 按 `RR3_BOARD_ROUTES` 逐条注册 handler（失败即回 esp_err，由调用方停服回收）。
+// SAFETY: `h` 来自 `httpd_start` 成功返回的句柄；每个 `CString` 在本次注册调用期间
+/// 存活（IDF 注册时复制 URI 串），handler/user_ctx 为静态函数与空指针。
+#[cfg(not(feature = "no-http"))]
+unsafe fn rr3_httpd_routes(h: httpd_handle_t) -> Result<(), i32> {
     for (method, path, _, _, _) in RR3_BOARD_ROUTES {
         let Ok(cpath) = CString::new(*path) else {
             return Err(esp_idf_sys::ESP_ERR_INVALID_ARG);

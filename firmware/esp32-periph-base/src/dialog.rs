@@ -94,7 +94,7 @@ pub(crate) fn rr3_turn(bus: &Arc<Mutex<Bus>>, pcm: Vec<i16>) {
 /// 无论识别成败都释放——段已消费，`Done` 拒新段会让后续语音全部丢弃。
 pub(crate) fn rr3_turn_spool(bus: &Arc<Mutex<Bus>>, info: rr_audio_mech::Rr3SegInfo) {
     let Some(t0) = rr3_turn_open(bus) else {
-        let _ = crate::spool::rr3_spool_clear();
+        rr3_spool_release();
         return;
     };
     println!(
@@ -102,14 +102,19 @@ pub(crate) fn rr3_turn_spool(bus: &Arc<Mutex<Bus>>, info: rr_audio_mech::Rr3SegI
         info.seq, info.len, info.crc32
     );
     if let Err(why) = rr3_spool_gate() {
-        let _ = crate::spool::rr3_spool_clear();
+        rr3_spool_release();
         return rr3_turn_end(bus, &why);
     }
     let asr = rr3_asr_spool(info);
+    rr3_spool_release();
+    rr3_turn_text(bus, t0, asr);
+}
+
+/// 释放 spool 段并点名失败（释放失败会让后续语音段被背压拒绝，不得静默吞）。
+fn rr3_spool_release() {
     if let Err(e) = crate::spool::rr3_spool_clear() {
         println!("[dialog] spool 段释放失败: {e}（后续语音段将被背压拒绝）");
     }
-    rr3_turn_text(bus, t0, asr);
 }
 
 /// 上传前校验：CRC 不符或写线程异常都不送云端（损坏音频只会在云端得到错文本）。

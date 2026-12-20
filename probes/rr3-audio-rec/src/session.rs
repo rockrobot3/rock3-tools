@@ -13,7 +13,7 @@ use crate::decode::DecodeState;
 use crate::reader::reader_run;
 use crate::state::WatchState;
 use crate::track::measured_rate;
-use crate::watch::watchdog_run;
+use crate::watch::{rr3_watch_path, watchdog_run};
 use crate::wav::{rr3_head_write, rr3_wav_data_len};
 use crate::writer::writer_run;
 
@@ -107,7 +107,7 @@ fn rr3_spawn_reader(
 
 /// 看门狗线程（武装后停滞即补 wav 恢复头退 3）。
 fn rr3_spawn_watch(watch: Arc<WatchState>, out_path: &std::path::Path) {
-    let path = out_path.to_string_lossy().into_owned();
+    let path = rr3_watch_path(out_path);
     std::thread::spawn(move || watchdog_run(watch, path));
 }
 

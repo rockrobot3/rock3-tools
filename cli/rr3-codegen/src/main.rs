@@ -19,6 +19,7 @@ mod board;
 mod emit;
 mod probe;
 
+use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -46,8 +47,25 @@ pub(crate) fn rr3_read(root: &Path, rel: &str) -> String {
         .unwrap_or_else(|e| die(&[format!("读 {} 失败: {e}", shown.display())]))
 }
 
+/// 参数门：只认 `--check`，未知参数点名拒收（拼错 `--chek` 不得静默落盘改写生成物）。
+fn rr3_parse_args<T: AsRef<OsStr>>(argv: &[T]) -> Result<bool, String> {
+    let mut check_only = false;
+    for a in argv {
+        if a.as_ref() == OsStr::new("--check") {
+            check_only = true;
+        } else {
+            return Err(format!(
+                "未知参数 {}（用法：rr3-codegen [--check]）",
+                a.as_ref().to_string_lossy()
+            ));
+        }
+    }
+    Ok(check_only)
+}
+
 fn main() {
-    let check_only = std::env::args().any(|a| a == "--check");
+    let argv: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    let check_only = rr3_parse_args(&argv).unwrap_or_else(|e| die(&[e]));
     let root = repo_root();
     let mut errs: Vec<String> = Vec::new();
 
@@ -62,4 +80,17 @@ fn main() {
     emit::rr3_emit(&root, &root.join(board::OUT), board, check_only);
     emit::rr3_emit(&root, &root.join(axis::OUT), axes, check_only);
     emit::rr3_emit(&root, &root.join(probe::OUT), probe, check_only);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rr3_parse_args;
+
+    #[test]
+    fn args_fail_closed() {
+        assert!(!rr3_parse_args::<&str>(&[]).unwrap());
+        assert!(rr3_parse_args(&["--check"]).unwrap());
+        let e = rr3_parse_args(&["--chek"]).unwrap_err();
+        assert!(e.contains("未知参数") && e.contains("--chek"), "{e}");
+    }
 }

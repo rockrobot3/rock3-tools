@@ -238,9 +238,12 @@ fn rr3_mkmod_commit(
     target: &Path,
     files: &[(&str, String)],
 ) -> Result<Vec<PathBuf>, Rr3MkmodError> {
-    rr3_mkmod_stage(staging, files)?;
-
-    std::fs::rename(staging, target)?;
+    let placed = rr3_mkmod_stage(staging, files)
+        .and_then(|()| std::fs::rename(staging, target).map_err(Rr3MkmodError::from));
+    if let Err(e) = placed {
+        let _ = std::fs::remove_dir_all(staging);
+        return Err(e);
+    }
     Ok(files.iter().map(|(rel, _)| target.join(rel)).collect())
 }
 
@@ -369,5 +372,17 @@ mod tests {
         // 失败不留半成品
         assert!(!root.join(".staging-nosuch").exists());
         assert!(!root.join("nosuch").exists());
+    }
+
+    /// 落盘/rename 失败时 staging 临时树必须清掉，不得遗留隐藏半成品目录。
+    #[test]
+    fn commit_cleans_staging_on_fail() {
+        let root = scratch_root("stagefail");
+        let staging = root.join(".staging-bad");
+        let target = root.join("rr3-bad");
+        let files = vec![("a", "1".to_string()), ("a/b", "2".to_string())];
+        let e = rr3_mkmod_commit(&staging, &target, &files).unwrap_err();
+        assert!(matches!(e, Rr3MkmodError::Io(_)), "{e}");
+        assert!(!staging.exists(), "落盘失败不得遗留 staging");
     }
 }

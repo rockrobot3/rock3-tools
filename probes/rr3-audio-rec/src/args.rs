@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! 命令行解析：device/out/secs/baud/doa 逐项收集、值域校验与档位表白名单门。
 
+use std::ffi::OsStr;
 use std::path::PathBuf;
 
 use rr_ipc::rr3_uart_baud_speed;
@@ -36,8 +37,10 @@ impl Default for ArgsDraft {
 }
 
 /// flag 后的值参数（缺＝点名错误；原文案逐字保留）。
-fn arg_val<'a>(argv: &'a [String], i: usize, miss: &str) -> Result<&'a String, String> {
-    argv.get(i).ok_or_else(|| miss.to_string())
+fn arg_val<'a, T: AsRef<OsStr>>(argv: &'a [T], i: usize, miss: &str) -> Result<&'a OsStr, String> {
+    argv.get(i)
+        .map(AsRef::as_ref)
+        .ok_or_else(|| miss.to_string())
 }
 
 /// `--secs` 值域（≥1；解析失败点名原值）。
@@ -71,38 +74,53 @@ fn set_device(device: &mut Option<String>, other: &str) -> Result<(), String> {
 }
 
 /// 单参数步进：消费一个 flag（含其后值参数）或一个裸 device 参数。
-fn arg_step(d: &mut ArgsDraft, argv: &[String], i: &mut usize) -> Result<(), String> {
-    match argv[*i].as_str() {
-        "--out" => arg_out(d, argv, i),
-        "--secs" => arg_secs(d, argv, i),
-        "--baud" => arg_baud(d, argv, i),
-        "--doa" => arg_doa(d),
-        other => arg_other(d, other),
+fn arg_step<T: AsRef<OsStr>>(d: &mut ArgsDraft, argv: &[T], i: &mut usize) -> Result<(), String> {
+    let a = argv[*i].as_ref();
+    if a == OsStr::new("--out") {
+        return arg_out(d, argv, i);
     }
+    if a == OsStr::new("--secs") {
+        return arg_secs(d, argv, i);
+    }
+    if a == OsStr::new("--baud") {
+        return arg_baud(d, argv, i);
+    }
+    if a == OsStr::new("--doa") {
+        return arg_doa(d);
+    }
+    arg_other(d, a)
 }
 
 /// `--out` 族：取路径参数（缺值/疑似开关点名，不吞下一开关）。
-fn arg_out(d: &mut ArgsDraft, argv: &[String], i: &mut usize) -> Result<(), String> {
+/// 路径按 OS 字节原样收（非 UTF-8 路径不得 lossy 折成 U+FFFD）。
+fn arg_out<T: AsRef<OsStr>>(d: &mut ArgsDraft, argv: &[T], i: &mut usize) -> Result<(), String> {
     *i += 1;
     let v = arg_val(argv, *i, "--out 缺路径参数")?;
-    if v.starts_with("--") {
-        return Err(format!("--out 缺路径参数：收到疑似开关的 {v}"));
+    if v.to_string_lossy().starts_with("--") {
+        return Err(format!(
+            "--out 缺路径参数：收到疑似开关的 {}",
+            v.to_string_lossy()
+        ));
     }
-    d.out = Some(PathBuf::from(v.clone()));
+    d.out = Some(PathBuf::from(v.to_os_string()));
     Ok(())
 }
 
 /// `--secs` 族：取秒数参数（缺值点名原文案）。
-fn arg_secs(d: &mut ArgsDraft, argv: &[String], i: &mut usize) -> Result<(), String> {
+fn arg_secs<T: AsRef<OsStr>>(d: &mut ArgsDraft, argv: &[T], i: &mut usize) -> Result<(), String> {
     *i += 1;
-    d.secs = parse_secs(arg_val(argv, *i, "--secs 缺秒数参数")?)?;
+    let v = arg_val(argv, *i, "--secs 缺秒数参数")?;
+    let s = v.to_str().ok_or("--secs 值非 UTF-8")?;
+    d.secs = parse_secs(s)?;
     Ok(())
 }
 
 /// `--baud` 族：取波特率参数（缺值点名原文案）。
-fn arg_baud(d: &mut ArgsDraft, argv: &[String], i: &mut usize) -> Result<(), String> {
+fn arg_baud<T: AsRef<OsStr>>(d: &mut ArgsDraft, argv: &[T], i: &mut usize) -> Result<(), String> {
     *i += 1;
-    d.baud = parse_baud(arg_val(argv, *i, "--baud 缺波特率参数")?)?;
+    let v = arg_val(argv, *i, "--baud 缺波特率参数")?;
+    let s = v.to_str().ok_or("--baud 值非 UTF-8")?;
+    d.baud = parse_baud(s)?;
     Ok(())
 }
 
@@ -113,15 +131,18 @@ fn arg_doa(d: &mut ArgsDraft) -> Result<(), String> {
 }
 
 /// 非已知 flag：`--` 前缀是未知参数，其余按裸 device 收。
-fn arg_other(d: &mut ArgsDraft, other: &str) -> Result<(), String> {
-    if other.starts_with("--") {
-        return Err(format!("未知参数: {other}"));
+fn arg_other(d: &mut ArgsDraft, other: &OsStr) -> Result<(), String> {
+    let Some(s) = other.to_str() else {
+        return Err(format!("参数非 UTF-8: {}", other.to_string_lossy()));
+    };
+    if s.starts_with("--") {
+        return Err(format!("未知参数: {s}"));
     }
-    set_device(&mut d.device, other)
+    set_device(&mut d.device, s)
 }
 
 /// 参数解析（device 必给；波特率过 rr-ipc 档位表白名单——真值单点）。
-pub(crate) fn parse_args(argv: &[String]) -> Result<Args, String> {
+pub(crate) fn parse_args<T: AsRef<OsStr>>(argv: &[T]) -> Result<Args, String> {
     rr3_args_finish(rr3_parse_draft(argv)?)
 }
 
@@ -147,7 +168,7 @@ fn rr3_baud_gate(baud: u32) -> Result<(), String> {
 }
 
 /// 参数逐项收集（缺省值由 [`ArgsDraft::default`] 给）。
-fn rr3_parse_draft(argv: &[String]) -> Result<ArgsDraft, String> {
+fn rr3_parse_draft<T: AsRef<OsStr>>(argv: &[T]) -> Result<ArgsDraft, String> {
     let mut d = ArgsDraft::default();
     let mut i = 0;
     while i < argv.len() {

@@ -4,7 +4,7 @@
 use std::process::Child;
 
 use crate::brain::rr3_teardown_procs;
-use crate::drill::{rr3_section, Rr3SimArgs};
+use crate::drill::{rr3_cleanup_owned, rr3_section, Rr3SimArgs};
 
 use super::{
     Rr3ChainFix, Rr3ChainObs, RR3_CHAIN_DOA_DEG, RR3_CHAIN_LEFT_ANGLE, RR3_CHAIN_OK,
@@ -73,6 +73,8 @@ pub(crate) fn rr3_chain_finish(
         return rr3_chain_done(outcome, report, fix, true, RR3_CHAIN_OK_KEEP);
     }
     rr3_teardown_procs(children, &fix.socket);
+    let ok = outcome.is_ok();
+    rr3_cleanup_owned(&fix.workdir, fix.owned, a.keep, ok);
     rr3_chain_done(outcome, report, fix, false, RR3_CHAIN_OK)
 }
 

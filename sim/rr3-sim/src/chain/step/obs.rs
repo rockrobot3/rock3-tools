@@ -76,10 +76,12 @@ fn rr3_obs_wait(stream: &mut UnixStream) -> Result<(), String> {
     Err("注册应答超时（10s）：rrd 没应答 rr3.register".to_string())
 }
 
-/// 一拍：读到注册成功应答回 `true`；读超时/不入账回 `false` 继续等。
+/// 一拍：读到注册成功应答回 `true`；读超时/不入账回 `false` 继续等；
+/// 对端关闭（rrd 退出）立即报错，不得空转到 deadline。
 fn rr3_obs_one(stream: &mut UnixStream) -> Result<bool, String> {
     match rr3_frame_read(&mut *stream) {
         Ok(frame) => rr3_obs_reply(&frame.payload).map(|hit| hit.is_some()),
+        Err(Rr3FrameError::Closed) => Err("观察者注册前连接已关闭（rrd 退出？）".to_string()),
         // 读超时（2s 一拍）：到 deadline 统一收口
         Err(_) => Ok(false),
     }
@@ -129,15 +131,23 @@ pub(crate) fn rr3_obs_collect(
     let t0 = Instant::now();
     while !obs.rr3_obs_ready() {
         rr3_obs_deadline(t0, deadline, &obs)?;
-        rr3_obs_take(link, &mut obs);
+        rr3_obs_take(link, &mut obs)?;
     }
     Ok(obs)
 }
 
-/// 一拍取证：250ms 内来帧就喂袋，超时按"这拍没帧"继续（deadline 统一收口）。
-fn rr3_obs_take(link: &mut Rr3ObsLink, obs: &mut Rr3ChainObs) {
-    if let Ok(v) = link.rx.recv_timeout(Duration::from_millis(250)) {
-        rr3_obs_feed(obs, &v);
+/// 一拍取证：250ms 内来帧就喂袋，超时按"这拍没帧"继续（deadline 统一收口）；
+/// 读泵退场（rrd 断链）立即报错，不得无等待热转到 deadline。
+fn rr3_obs_take(link: &mut Rr3ObsLink, obs: &mut Rr3ChainObs) -> Result<(), String> {
+    match link.rx.recv_timeout(Duration::from_millis(250)) {
+        Ok(v) => {
+            rr3_obs_feed(obs, &v);
+            Ok(())
+        }
+        Err(mpsc::RecvTimeoutError::Timeout) => Ok(()),
+        Err(mpsc::RecvTimeoutError::Disconnected) => {
+            Err("观察者读泵已退场（rrd 断链，取证无法继续）".to_string())
+        }
     }
 }
 
@@ -234,4 +244,29 @@ fn rr3_obs_event(frame: &Rr3Frame) -> Option<Value> {
 /// 观察者连接不会在 rrd 侧积压（续轮二十七实证的假故障面）。
 pub(crate) fn rr3_obs_drain(link: Rr3ObsLink) {
     drop(link);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 读泵退场：收集端须立刻点名失败，不得无等待热转到 60s deadline。
+    #[test]
+    fn obs_collect_fails_fast_on_pump_exit() {
+        let (tx, rx) = mpsc::channel();
+        drop(tx);
+        let mut link = Rr3ObsLink { rx };
+        let e = rr3_obs_collect(&mut link, Duration::from_secs(30)).unwrap_err();
+        assert!(e.contains("读泵"), "{e}");
+    }
+
+    /// 注册前对端关闭：立即点名关闭，不等 10s 超时。
+    #[test]
+    fn obs_register_closed_fails_fast() {
+        let (mut a, b) = UnixStream::pair().unwrap();
+        drop(b);
+        rr3_obs_arm(&mut a, Duration::from_secs(2)).unwrap();
+        let e = rr3_obs_one(&mut a).unwrap_err();
+        assert!(e.contains("关闭"), "{e}");
+    }
 }

@@ -245,7 +245,9 @@ fn register_module(shared: &Shared) {
         .pointer("/result/src_task")
         .and_then(Value::as_u64)
         .unwrap_or_else(|| shared.rr3_mark_restart("注册应答缺 result.src_task"));
-    shared.task.store(task as u32, Ordering::Relaxed);
+    let task32 = u32::try_from(task)
+        .unwrap_or_else(|_| shared.rr3_mark_restart("注册应答 result.src_task 超 u32 范围"));
+    shared.task.store(task32, Ordering::Relaxed);
     let now_ms = shared.now_ms();
     shared
         .rt

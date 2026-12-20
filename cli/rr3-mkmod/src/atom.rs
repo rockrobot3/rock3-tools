@@ -121,9 +121,12 @@ pub fn rr3_mkmod_gen_atom(
 
     let staging = out_root.join(format!(".staging-{stem}"));
     let files = rr3_mkmod_atom_files(&stem, slot);
-    rr3_mkmod_atom_emit(&staging, &files)?;
-
-    std::fs::rename(&staging, &target)?;
+    let placed = rr3_mkmod_atom_emit(&staging, &files)
+        .and_then(|()| std::fs::rename(&staging, &target).map_err(Rr3MkmodError::from));
+    if let Err(e) = placed {
+        let _ = std::fs::remove_dir_all(&staging);
+        return Err(e);
+    }
     Ok(files.iter().map(|(rel, _)| target.join(rel)).collect())
 }
 

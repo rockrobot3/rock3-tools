@@ -4,17 +4,9 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use crate::drill::{rr3_default_bins, rr3_require_bins_ext, Rr3SimArgs};
+use crate::drill::{rr3_default_bins, rr3_require_bins_ext, rr3_unique_dir, Rr3SimArgs};
 
 use super::{rr3_asm_wait, rr3_assemble_layout, rr3_drill_verdict, Rr3AssembleEntry};
-
-/// 本次运行的唯一戳（纳秒）：缺省工作目录据此与上一轮隔离。
-fn rr3_sim_stamp() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0)
-}
 
 /// 演练夹具定位（工作目录 + socket）：缺省工作目录每次运行唯一（pid 会被容器
 /// 快速复用，单 pid 命名会让上一轮遗留模块混进本轮）；显式 `--socket` 时目录归
@@ -40,16 +32,12 @@ fn rr3_stage_socket(a: &Rr3SimArgs, workdir: &Path) -> PathBuf {
     a.socket.clone().unwrap_or_else(|| workdir.join("bus.sock"))
 }
 
-/// 工作目录归属与位置：显式 `--socket` 归调用方（取其父目录），否则按 pid+戳唯一。
+/// 工作目录归属与位置：显式 `--socket` 归调用方（取其父目录），否则按 pid+戳+序号唯一。
 fn rr3_stage_workdir(a: &Rr3SimArgs) -> (bool, PathBuf) {
     let owned_dir = a.socket.is_none();
     let workdir = match &a.socket {
         Some(s) => s.parent().unwrap_or(Path::new(".")).to_path_buf(),
-        None => std::env::temp_dir().join(format!(
-            "rr3-sim-assemble-{}-{}",
-            std::process::id(),
-            rr3_sim_stamp()
-        )),
+        None => rr3_unique_dir("rr3-sim-assemble"),
     };
     (owned_dir, workdir)
 }

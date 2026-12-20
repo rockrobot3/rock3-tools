@@ -118,6 +118,31 @@ fn hold_ms_bounded() {
     assert!(e.contains("非负整数"), "{e}");
 }
 
+/// 缺省工作目录唯一性（pid 复用不撞旧目录）与成功收尾清理口径。
+#[test]
+fn unique_workdir_and_cleanup() {
+    let a = rr3_unique_dir("rr3-sim-t");
+    let b = rr3_unique_dir("rr3-sim-t");
+    assert_ne!(a, b, "同进程连续两轮目录不得相撞");
+    assert!(
+        a.file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with(&format!("rr3-sim-t-{}-", std::process::id())),
+        "目录名须带 pid: {a:?}"
+    );
+    std::fs::create_dir_all(&a).unwrap();
+    std::fs::write(a.join("x"), b"1").unwrap();
+    rr3_cleanup_owned(&a, true, false, false);
+    assert!(a.exists(), "失败现场须保留");
+    rr3_cleanup_owned(&a, false, false, true);
+    assert!(a.exists(), "非自建目录不得删");
+    rr3_cleanup_owned(&a, true, true, true);
+    assert!(a.exists(), "--keep 须保留");
+    rr3_cleanup_owned(&a, true, false, true);
+    assert!(!a.exists(), "成功收尾须清掉自建目录");
+}
+
 #[test]
 fn repo_root_marker() {
     let base = std::env::temp_dir().join(format!("rr3-sim-root-{}", std::process::id()));

@@ -5,7 +5,8 @@
 //! **纯逻辑**（参数解析、路径定位、manifest 文本、`rr3-ctl` 输出解析、注入式轮询）
 //! ——单测因此全部平台无关，④ 步在 Windows 上也能跑到它们。
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// 演练里两个真模块的身份（名字必须真实存在于 rock3-contracts/messaging/topics.toml 的 owner 集）。
 /// brain/chain 演练里 A=sense（发布 pcm/vad_start，前缀归属按名字首段判）、B=interact。
@@ -226,3 +227,22 @@ use check::*;
 
 mod repo;
 pub use repo::*;
+
+/// 演练临时目录名：`tag-pid-纳秒戳-进程内序号`。单 pid 命名会被容器/系统快速复用，
+/// 撞上一轮遗留的套接字或清单；同进程连续两轮靠序号去重（不依赖时钟粒度）。
+pub(crate) fn rr3_unique_dir(tag: &str) -> PathBuf {
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let ns = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+    std::env::temp_dir().join(format!("{tag}-{}-{ns}-{seq}", std::process::id()))
+}
+
+/// 演练自建目录的收尾：仅成功、未 `--keep` 且目录归演练所有时删除（失败留现场）。
+pub(crate) fn rr3_cleanup_owned(dir: &Path, owned: bool, keep: bool, ok: bool) {
+    if owned && !keep && ok {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

@@ -39,7 +39,9 @@ fn oled_init_retry(i2c: &mut I2cDriver) -> bool {
             }
             Err(e) => {
                 println!("[periph] OLED 100k init 第 {attempt}/5 次失败: {e}");
-                thread::sleep(Duration::from_secs(1));
+                if attempt < 5 {
+                    thread::sleep(Duration::from_secs(1));
+                }
             }
         }
     }
@@ -77,7 +79,7 @@ fn oled_boot(i2c: &mut I2cDriver) {
         oled_boot_rows(i2c);
     } else {
         println!(
-            "[periph] OLED init 终败（400k/100k 双档）——不 panic 继续跑指令面（查上拉/接线/供电）"
+            "[periph] OLED init 终败（100k 档 5 次）——不 panic 继续跑指令面（查上拉/接线/供电）"
         );
     }
 }

@@ -55,6 +55,8 @@ pub(super) struct Rr3BrainFix {
     pub(super) m_sense: PathBuf,
     pub(super) m_interact: PathBuf,
     pub(super) m_brain: PathBuf,
+    /// 目录归演练自建（未显式给 `--socket`）；成功收尾才可清。
+    pub(super) owned: bool,
 }
 
 pub(super) fn rr3_brain_fix(
@@ -78,6 +80,7 @@ pub(super) fn rr3_brain_fix(
         m_sense,
         m_interact,
         m_brain,
+        owned: a.socket.is_none(),
     })
 }
 
@@ -111,11 +114,12 @@ pub(super) fn rr3_brain_place(a: &Rr3SimArgs) -> Result<(PathBuf, PathBuf), Stri
     Ok((workdir, socket))
 }
 
-/// 演练工作目录：`--socket` 显式给定取其父目录，否则临时目录按进程号。
+/// 演练工作目录：`--socket` 显式给定取其父目录，否则落 tmp 唯一目录（pid 可被
+/// 快速复用，单 pid 命名会撞上一轮遗留套接字/清单）。
 pub(super) fn rr3_brain_workdir(a: &Rr3SimArgs) -> PathBuf {
     match &a.socket {
         Some(s) => s.parent().unwrap_or(Path::new(".")).to_path_buf(),
-        None => std::env::temp_dir().join(format!("rr3-sim-brain-{}", std::process::id())),
+        None => crate::drill::rr3_unique_dir("rr3-sim-brain"),
     }
 }
 

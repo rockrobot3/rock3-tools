@@ -180,6 +180,21 @@ pub(crate) fn rr3_http_post(
     rc
 }
 
+/// 读一块应答（含心跳续拍）：`Ok(None)` = EOF，`Ok(Some(n))` = 本块字节数。
+fn rr3_read_chunk(
+    client: esp_http_client_handle_t,
+    buf: &mut [u8],
+) -> Result<Option<usize>, String> {
+    // 分块读可能跨过 dialog 心跳窗（服务端慢/弱网/流式生成）：逐块续一拍。
+    crate::autonomy::rr3_beat(rr_autonomy::Rr3Task::Dialog);
+    // SAFETY：client 有效；缓冲可写；长度按缓冲大小给。
+    let n = unsafe { esp_http_client_read(client, buf.as_mut_ptr() as *mut _, buf.len() as i32) };
+    if n < 0 {
+        return Err("云端不可达: 读响应失败".into());
+    }
+    Ok((n > 0).then_some(n as usize))
+}
+
 /// 读响应体（≤ `max_body`；n<0 传输错、n==0 EOF）。
 fn rr3_http_read(
     client: esp_http_client_handle_t,
@@ -190,19 +205,9 @@ fn rr3_http_read(
     let mut buf = [0u8; 4096];
     let mut first = true;
     loop {
-        // 应答分块读同样可能跨过 dialog 心跳窗（服务端慢/弱网）：逐块续一拍。
-        // 本读路只服务 dialog 的 ASR/LLM 小 JSON，不涉及 `/say` 云 worker。
-        crate::autonomy::rr3_beat(rr_autonomy::Rr3Task::Dialog);
-        // SAFETY：client 有效；缓冲 4 KB 可写；长度按缓冲大小给。
-        let n =
-            unsafe { esp_http_client_read(client, buf.as_mut_ptr() as *mut _, buf.len() as i32) };
-        if n < 0 {
-            return Err("云端不可达: 读响应失败".into());
-        }
-        if n == 0 {
+        let Some(n) = rr3_read_chunk(client, &mut buf)? else {
             break;
-        }
-        let n = n as usize;
+        };
         if out.len() + n > max_body {
             return Err(format!("{interface} 应答超上限"));
         }
@@ -229,13 +234,13 @@ pub(crate) fn rr3_post_retry(
     max_body: usize,
 ) -> Result<Vec<u8>, String> {
     let mut last = String::new();
-    for _ in 0..2 {
+    for attempt in 0..2 {
         // 单次 HTTP 上限 8 s < dialog 心跳窗 10 s；每次尝试前后各续一拍，
         // 长云调用（ASR/LLM/TTS）不会把 dialog 任务误判 dead。
         crate::autonomy::rr3_beat(rr_autonomy::Rr3Task::Dialog);
-        let attempt = rr3_http_post(interface, url, key, body, content_type, max_body);
+        let rc = rr3_http_post(interface, url, key, body, content_type, max_body);
         crate::autonomy::rr3_beat(rr_autonomy::Rr3Task::Dialog);
-        match attempt {
+        match rc {
             Ok(v) => return Ok(v),
             Err(e) => {
                 let true = rr_cloud_proto::rr3_cloud_retryable(interface, &e) else {
@@ -244,7 +249,9 @@ pub(crate) fn rr3_post_retry(
                 last = e;
             }
         }
-        thread::sleep(Duration::from_millis(RETRY_DELAY_MS));
+        if attempt == 0 {
+            thread::sleep(Duration::from_millis(RETRY_DELAY_MS));
+        }
     }
     Err(last)
 }
@@ -264,10 +271,10 @@ pub(crate) fn rr3_http_post_stream(
 ) -> Result<usize, String> {
     let (url_c, auth, ctype) = rr3_cstrs(url, key, content_type)?;
     let mut last = String::new();
-    for _ in 0..2 {
+    for attempt in 0..2 {
         sink.rr3_reset();
         crate::autonomy::rr3_beat(rr_autonomy::Rr3Task::Dialog);
-        let attempt = rr3_stream_try(
+        let rc = rr3_stream_try(
             &url_c,
             auth.as_deref(),
             &ctype,
@@ -277,7 +284,7 @@ pub(crate) fn rr3_http_post_stream(
             sink,
         );
         crate::autonomy::rr3_beat(rr_autonomy::Rr3Task::Dialog);
-        match attempt {
+        match rc {
             Ok(n) => return Ok(n),
             Err(e) => {
                 if sink.rr3_started() {
@@ -290,7 +297,9 @@ pub(crate) fn rr3_http_post_stream(
                 last = e;
             }
         }
-        thread::sleep(Duration::from_millis(RETRY_DELAY_MS));
+        if attempt == 0 {
+            thread::sleep(Duration::from_millis(RETRY_DELAY_MS));
+        }
     }
     Err(last)
 }
@@ -344,16 +353,9 @@ fn rr3_read_chunks(
     let mut got = 0usize;
     let mut first = true;
     loop {
-        // SAFETY：client 有效；缓冲 4 KB 可写；长度按缓冲大小给。
-        let n =
-            unsafe { esp_http_client_read(client, buf.as_mut_ptr() as *mut _, buf.len() as i32) };
-        if n < 0 {
-            return Err("云端不可达: 读响应失败".into());
-        }
-        if n == 0 {
+        let Some(n) = rr3_read_chunk(client, &mut buf)? else {
             break;
-        }
-        let n = n as usize;
+        };
         got += n;
         if got > max_body {
             return Err(format!("{interface} 应答超上限"));
