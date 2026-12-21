@@ -82,15 +82,26 @@ printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' ||
 command -v "$CTL" >/dev/null 2>&1 || die "找不到 rr3-ota-ctl（RR3_OTA_CTL=${CTL}）"
 
 # 输出目录 fail-closed：既有目录必须为空，避免把上一版制品混进本版 bundle。
+OUT_EXISTED=0
 if [ -e "$OUT" ]; then
 	[ -d "$OUT" ] || die "--out 已存在且不是目录: $OUT"
 	[ -z "$(ls -A "$OUT")" ] || die "--out 目录非空，拒绝覆盖既有制品: $OUT"
-else
-	mkdir -p "$OUT"
+	OUT_EXISTED=1
 fi
+OUT_PARENT=$(dirname "$OUT")
+mkdir -p "$OUT_PARENT"
+
+# 先在 --out 同文件系统的临时目录构建，全部判据通过后再原子 rename 到 --out；
+# 中途失败由 EXIT trap 清掉临时目录，不留半成品，重跑不会被"目录非空"挡住。
+WORK=""
+cleanup() {
+	[ -z "${WORK}" ] || rm -rf "${WORK}"
+}
+trap cleanup EXIT
+WORK=$(mktemp -d "$OUT_PARENT/.ota-bundle.XXXXXX")
 
 IMG_NAME="rr3-rootfs-rk3566-$VERSION.img"
-IMG="$OUT/$IMG_NAME"
+IMG="$WORK/$IMG_NAME"
 if [ "$IMAGE" -ef "$IMG" ]; then
 	: # 输入已是规范名的同一文件：不复制
 else
@@ -99,15 +110,15 @@ fi
 chmod 0644 "$IMG"
 
 # 1) 公钥与 key_id：先写临时名，拿到 key_id 后落到 keys/<key_id>.pub。
-pub_line=$("$CTL" keypub --key-file "$KEY_FILE" --out-pub "$OUT/pub.tmp")
+pub_line=$("$CTL" keypub --key-file "$KEY_FILE" --out-pub "$WORK/pub.tmp")
 KEY_ID=$(printf '%s\n' "$pub_line" | sed -n 's/.*key_id=\([0-9a-f][0-9a-f]*\).*/\1/p' | head -n 1)
 [ -n "$KEY_ID" ] || {
-	rm -f "$OUT/pub.tmp"
+	rm -f "$WORK/pub.tmp"
 	die "keypub 输出缺少 key_id：$pub_line"
 }
-mkdir -p "$OUT/keys"
-mv -- "$OUT/pub.tmp" "$OUT/keys/$KEY_ID.pub"
-chmod 0644 "$OUT/keys/$KEY_ID.pub"
+mkdir -p "$WORK/keys"
+mv -- "$WORK/pub.tmp" "$WORK/keys/$KEY_ID.pub"
+chmod 0644 "$WORK/keys/$KEY_ID.pub"
 
 # 2) manifest 与签名：都作用在规范名镜像上，manifest 记录单一路径分量。
 "$CTL" manifest --image "$IMG" --platform "$PLATFORM" --board "$BOARD" \
@@ -117,7 +128,7 @@ chmod 0644 "$OUT/keys/$KEY_ID.pub"
 
 # 3) 发布前自复验：用刚导出的公钥与镜像本体复跑完整验签链；失败即不出 bundle。
 "$CTL" verify --manifest "$IMG.manifest" --sig "$IMG.sig" \
-	--pub "$OUT/keys/$KEY_ID.pub" --image "$IMG" \
+	--pub "$WORK/keys/$KEY_ID.pub" --image "$IMG" \
 	--platform "$PLATFORM" --board "$BOARD" >/dev/null
 
 # 4) 摘要清单：相对路径 + 稳定顺序（镜像、manifest、签名、公钥）。
@@ -129,7 +140,7 @@ sha_of() {
 	fi
 }
 (
-	cd "$OUT"
+	cd "$WORK"
 	{
 		printf '%s  %s\n' "$(sha_of "$IMG_NAME")" "$IMG_NAME"
 		printf '%s  %s\n' "$(sha_of "$IMG_NAME.manifest")" "$IMG_NAME.manifest"
@@ -138,7 +149,7 @@ sha_of() {
 	} >checksums.txt
 )
 
-cat >"$OUT/bundle.txt" <<EOF
+cat >"$WORK/bundle.txt" <<EOF
 version=$VERSION
 platform=$PLATFORM
 board=$BOARD
@@ -148,6 +159,16 @@ sig=$IMG_NAME.sig
 pub=keys/$KEY_ID.pub
 key_id=$KEY_ID
 EOF
+
+# 5) 提交：成功才把临时目录换位到 --out（同文件系统 rename）。
+if [ "$OUT_EXISTED" -eq 1 ]; then
+	rmdir "$OUT" || die "无法移除空的 --out 目录: $OUT"
+fi
+if ! mv "$WORK" "$OUT"; then
+	[ "$OUT_EXISTED" -eq 0 ] || mkdir -p "$OUT"
+	die "无法把构建结果换位到 --out: $OUT"
+fi
+WORK=""
 
 echo "PASS  OTA bundle 已生成：$OUT"
 echo "      image=$IMG_NAME key_id=$KEY_ID"

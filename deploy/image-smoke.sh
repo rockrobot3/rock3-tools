@@ -21,6 +21,13 @@
 set -euo pipefail
 trap 'echo "FAIL  意外退出：${BASH_COMMAND}（行 ${LINENO}；子命令 ${1:-未定}；镜像 ${2:-未定}）" >&2' ERR
 
+# 宿主侧日志用 mktemp 独占，避免并发运行互相覆盖；退出即清理。
+SMOKE_LOG=""
+cleanup() {
+	[ -z "${SMOKE_LOG}" ] || rm -f "${SMOKE_LOG}"
+}
+trap cleanup EXIT
+
 usage() {
 	sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' || true
 	exit 2
@@ -64,6 +71,7 @@ rr3_smoke_file() {
 # 运行面：sim 探测档真起 rrd，六模块全 spawn、零拒绝。
 rr3_smoke_run() {
 	local img="$1" rc=0 brief
+	SMOKE_LOG="$(mktemp "${TMPDIR:-/tmp}/rr3-img-smoke.XXXXXX")"
 	docker run --rm --entrypoint sh "$img" -c '
 		set -e
 		cp -a /usr/lib/rockrobot3 /tmp/rr3root
@@ -99,15 +107,15 @@ rr3_smoke_run() {
 		fi
 		kill $pid 2>/dev/null || true
 		echo "PASS 六模块起齐且零拒绝"
-	' >/tmp/img-smoke.log 2>&1 || rc=$?
+	' >"$SMOKE_LOG" 2>&1 || rc=$?
 	if [ "$rc" -ne 0 ]; then
 		echo "--- 运行面日志尾部 ---"
-		tail -30 /tmp/img-smoke.log || true
-		brief="$(tail -12 /tmp/img-smoke.log 2>/dev/null | tr '\n' ' ')"
+		tail -30 "$SMOKE_LOG" || true
+		brief="$(tail -12 "$SMOKE_LOG" 2>/dev/null | tr '\n' ' ')"
 		echo "::error title=image-run-smoke::未起齐（rc=${rc}）：${brief:0:700}"
 		exit 1
 	fi
-	tail -2 /tmp/img-smoke.log
+	tail -2 "$SMOKE_LOG"
 	echo "PASS  运行面：$img 六模块起齐且零拒绝"
 }
 

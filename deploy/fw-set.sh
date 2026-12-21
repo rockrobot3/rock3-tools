@@ -23,21 +23,22 @@ root="$(git rev-parse --show-toplevel 2>/dev/null)" || {
 # 叶内读取锚本脚本所在叶（批950）：分区表/FLASHING.md 与本脚本同叶，git
 # toplevel 随调用目录漂移（伞仓根 vs 叶根）——脚本相对锚两种上下文同解。
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+usage() {
+  echo "用法: ${0} --from <classic-elf> <s3-elf> <classic-boot> <s3-boot> [--out <目录>]" >&2
+  exit 2
+}
 out="$root"
 args=()
 while [ $# -gt 0 ]; do
   case "$1" in
-    --from) shift; [ $# -ge 4 ] || { echo "ERROR: --from 需要四个路径。" >&2; exit 2; }
+    --from) shift; [ $# -ge 4 ] || { echo "ERROR: --from 需要四个路径。" >&2; usage; }
             args=("$1" "$2" "$3" "$4"); shift 4 ;;
-    --out)  shift; out="${1:?--out 缺参数}"; shift ;;
-    *)      echo "用法: $0 --from <classic-elf> <s3-elf> <classic-boot> <s3-boot> [--out <目录>]" >&2
-            exit 2 ;;
+    --out)  shift; [ $# -ge 1 ] || { echo "ERROR: --out 缺参数。" >&2; usage; }
+            out="$1"; shift ;;
+    *)      usage ;;
   esac
 done
-[ ${#args[@]} -eq 4 ] || {
-  echo "用法: $0 --from <classic-elf> <s3-elf> <classic-boot> <s3-boot> [--out <目录>]" >&2
-  exit 2
-}
+[ ${#args[@]} -eq 4 ] || usage
 mkdir -p "$out"
 
 rr3_fw_copy() {

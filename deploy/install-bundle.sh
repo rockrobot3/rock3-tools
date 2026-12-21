@@ -349,7 +349,11 @@ for _ in $(seq 1 150); do
         || miss="$miss $m"
     done
     [ -n "$miss" ] && ok=0
-    grep -q 'failed' <<<"$out" && ok=0
+    # 只判 status 表的 PHASE 列（表头 NAME TASK PHASE；附加行形如 key = value）：
+    # 整段子串匹配会把备注字段里的 failed 误判成模块失败。
+    awk '$1=="NAME" && $2=="TASK" && $3=="PHASE"{h=1;next}
+         h && NF==3 && $2!="=" && $3=="failed"{f=1}
+         END{exit !f}' <<<"$out" && ok=0
     [ "$ok" -eq 1 ] && break
   fi
   sleep 0.2

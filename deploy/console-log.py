@@ -81,6 +81,8 @@ def main():
     ap.add_argument("-s", "--sec", type=float, default=0, help="采集秒数，0=直到 Ctrl-C")
     ap.add_argument("-o", "--out", help="同时落盘到文件")
     args = ap.parse_args()
+    if not hasattr(termios, f"B{args.baud}"):
+        ap.error(f"不支持的波特率 {args.baud}（termios 无 B{args.baud} 常量）")
 
     port = pick_port(args.port)
     fd = open_raw(port, args.baud)
