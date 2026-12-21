@@ -111,6 +111,22 @@ bash rock3-tools/deploy/verify-board-config.sh --self-test
 
 退出码：`0` 全等 / `1` 有漂移或缺件 / `2` 用法错、档位面不自洽（装配单/芯片/平台册对不上）或远端不可达（未定）/ `3` self-test 失败。
 
+### 部署脚本负例自检（0.0.8 整改）
+
+以下自检均可机跑、零真板依赖；覆盖参数缺失/非法值/缺件/权限契约的稳定退出码与点名词：
+
+```bash
+bash rock3-tools/deploy/ota-bundle.sh --self-test       # 0644/0640 拒并点名 chmod 600；0600 过权限门
+bash rock3-tools/deploy/fw-set.sh --self-test           # 用法错 rc=2；缺件/坏 magic rc=1；正例七件
+python3 rock3-tools/deploy/console-log.py --self-test   # 波特率/秒数/串口缺失稳定拒绝
+bash rock3-tools/deploy/audio-rec.sh --self-test        # 用法错 rc=2；前置失败 rc=1；--dry-run 正例
+bash rock3-tools/deploy/image-esp32.sh --self-test      # chip/flash/elf 缺失或非法均点名 rc=1
+```
+
+`ota-bundle.sh` 现执法头注的私钥种子权限契约：Unix 权限须 group/other 全零（GNU/BSD
+`stat` 双族兼容），否则在调用 `rr3-ota-ctl` 前以 `须 chmod 600 <key>` 拒绝；CI 用
+`umask 077` 生成的 0600 种子保持正例通过。
+
 ## 制品 tag 与 `VERSION` 对表
 
 **版本唯一真源是仓根 `VERSION`（现为 `0.0.8`）**，tag 与它同名且只打在 release 提交上；

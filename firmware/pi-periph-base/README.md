@@ -65,3 +65,18 @@ cargo run --release --manifest-path rock3-tools/firmware/pi-periph-base/Cargo.to
 - **单线程的代价**：控制面与动作在同一线程串行，舵机缓速/整屏重写期间不读新帧（T3 档无
   语音、无并行音频，按此档位成立）；要并行需先把 I2C/PWM 让到独立工作线程。
 - **行面不是契约**：它只是现场面（无宿主时点名、调试用），产品面是帧面；别在行面上开发依赖。
+- **共享件 `#[path]` 耦合债（0.0.8 登记，低风险边界整理）**：本档 `src/main.rs`
+  以 4 条 `#[path]` 直接编入 ESP32 底座源码——`atoms/face/mech.rs`、
+  `atoms/servo/mech.rs`（内部再 `include!("../../src/axis_gen.rs")`）、
+  `src/rail_cal.rs`、`src/topics_gen.rs`。本轮**不强行搬迁**（改动面与回归风险大）：
+  `topics_gen.rs`/`axis_gen.rs` 是 `rr3-codegen` 生成物且路径被伞仓门 ⑨-d 钉住；
+  `face`/`servo` 与 ESP32 原子目录布局/生成行程表同址；`rail_cal.rs` 的
+  `rr3_rail_cal_load` 依赖 esp32 构建期 `option_env!("RR3_RAIL_CAL_TEXT")`，直接搬进
+  共享 crate 会读到错误的编译期环境；`#[allow(dead_code)]` 计数也在 allow-ledger 登记。
+  **边界守护**：`libs/periph-mech/tests/esp_pure.rs` 宿主腿以同一 `#[path]` 编入并
+  运行 face/servo/rail_cal/capture 的纯逻辑用例，共享件语义改坏当场红。
+  **后续拆分方案（分步可回滚）**：① `rail_cal.rs` 纯解析/判定迁 `periph-mech`，
+  esp32 留薄 wrapper 承接 `option_env!` 注入；② `face`/`servo` 几何与行程查表迁入
+  `periph-mech`，同步迁 `axis_gen.rs` 生成路径、伞仓 ⑨-d 门与 allow-ledger 计数；
+  ③ `topics_gen.rs` 由 codegen 直产共享 crate 或统一导出；每步两档 fmt/test/clippy
+  全绿再合。

@@ -980,7 +980,7 @@ dependencies = [
 
 [[package]]
 name = "rr-core"
-version = "0.0.1"
+version = "0.0.8"
 dependencies = [
  "rr-ipc",
  "rr-mech",
@@ -988,11 +988,11 @@ dependencies = [
 
 [[package]]
 name = "rr-ipc"
-version = "0.0.1"
+version = "0.0.8"
 
 [[package]]
 name = "rr-mech"
-version = "0.0.1"
+version = "0.0.8"
 
 [[package]]
 name = "rr3-build-support"

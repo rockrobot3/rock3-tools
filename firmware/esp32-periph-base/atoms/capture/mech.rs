@@ -154,9 +154,9 @@ mod tests {
         let chunk = [1_000_000i32; 4000]; // 2000 帧 ×2ch = 两片 1000 帧
         let a = chunk_to_pcm(&chunk[..2000], 1, &mut dc);
         let b = chunk_to_pcm(&chunk[2000..], 1, &mut dc);
-        for pair in b.chunks(2) {
-            let l = i16::from_le_bytes([pair[0], pair[1]]);
-            let r = i16::from_le_bytes([pair[2], pair[3]]);
+        for frame in b.chunks_exact(4) {
+            let l = i16::from_le_bytes([frame[0], frame[1]]);
+            let r = i16::from_le_bytes([frame[2], frame[3]]);
             assert!(
                 l.abs() <= 2 && r.abs() <= 2,
                 "跨片后的恒定直流必须已收敛，实际 {l}/{r}"

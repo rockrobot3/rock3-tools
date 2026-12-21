@@ -1,8 +1,14 @@
 # tools —— 主机侧工具
 
-九类：`cli/`（运维与生成器）、`ci/`（门禁）、`deploy/`（部署烧录打包）、`sim/`
+八类：`cli/`（运维与生成器）、`deploy/`（部署烧录打包）、`sim/`
 （x86 联调）、`probes/`（板侧探针与收流）、`firmware/`（各芯片档底座与夹具）、
 `libs/`（板侧共享库）、`services/`（常驻中继）、`harness/`（宿主对手件）。
+
+门禁脚本不在本叶：伞仓规约门 `ci/check.sh` 与本叶独立门禁 `ci/leaves/rock3-tools.sh`
+都在伞仓 `ci/` 下；本叶只保留工具源码、脚本与说明。`ci/check.sh` 是本地与 CI 同一条
+入口，当前步序为 ①/①b/①c/①d/②/②b/②c/③/④/④b/⑤/⑥/⑥b/⑦/⑧/⑨-*（a…ae）/⑩/⑪/⑫/⑬/⑭/⑮/⑯/⑰/⑱/⑲/⑳
+（标题沿用方案 D7 的"三检查"语义命名）；步序、命令与每步条数只登记在
+[`rock3-docs/process/conventions.md`](../rock3-docs/docs-closed/process/conventions.md) §2。
 
 | 目录 | bin | 用途 |
 |---|---|---|
@@ -10,7 +16,6 @@
 | `cli/rr3-ctl/` | `rr3-ctl` | 经 UDS 查状态/日志/触发在线升级的运维 CLI（命令面与参数见其 README） |
 | `cli/rr3-codegen/` | `rr3-codegen` | 契约真值 → 板侧常量表生成器 |
 | `cli/rr3-pack/` | `rr3-pack` | deb 打包器 |
-| `ci/` | — | `check.sh`：规约检查的唯一实现与唯一入口，**全步**（① workspace 编译含测试目标 / ①b workspace 全量测试 / ② manifest schema 与注册表形状 / ②b mkmod 产物即契约 / ③ 主题前缀归属 / ④ 独立 Rust 工程编译 / ⑤ 文档门：已跟踪 md 非空、相对链接不断 / ⑥ 独立工程测试接线 / ⑦ §13 静态断言四件 / ⑧ 件级判据三门：对拍计数·依赖闭包·注入面校验 / ⑨ 增量门 / ⑩ 面板覆盖率 / ⑫ 质量度量：重复率·圈复杂度·函数名长度），本地与 CI 跑同一命令；标题沿用方案 D7 的"三检查"语义命名。步序、命令与每步条数只登记在 [`rock3-docs/process/conventions.md`](../rock3-docs/docs-closed/process/conventions.md) §2 |
 | `deploy/` | — | 部署/烧录/打包/OTA 的 **16 个 .sh**（15 支入口 + `verify-board-config.selftest.sh` 自检册，由主脚本 source）与 `Containerfile`、`console-log.py`（`audio-rec`、`boot-verify`、`build-onboard`、`build-riscv-image`、`flash-artifact`、`flash-esp32`、`fw-set`、`image-esp32`、`image-smoke`、`install-bundle`、`ota-bundle`、`pack-arm64`、`pack-bundle`、`stage-image`、`verify-board-config`），按名即义；每支脚本头部注释是唯一详注 |
 | `sim/rr3-sim/` | `rr3-sim` | mock HAL 设备源 + 假模块，x86 全链路联调 |
 | `probes/pi-periph-probe/` | — | 树莓派直连板子的**十五支** Python 探针（全功能冒烟、带宽/混跑压测、U3 digest、帧面残尾、行面 robustness、写前记账、P1 稳健性四探、千次 ping、DoA 判向、舵机运动、声音响应、长跑稳定性、流内 PCM RMS、轨压两点采样），缺省 1.5M 档，`RR3_PROBE_TTY`/`RR3_PROBE_BAUD` 可换口换档；目录 20 个 `.py` = 15 探针 + 5 辅助（公共层 `probe_common.py` / 串口层 `probe_tty.py` / 分析面 `doa_analysis.py` / 生成件 `envelope_gen.py` / 自检册 `doa_probe_selftest.py`）；`probe_common.py` 是波特率解析/开口/收流/帧扫描与字节分类的**唯一实现**（判据口径不得在各脚本里另写一套） |

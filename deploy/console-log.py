@@ -18,6 +18,7 @@ import glob
 import os
 import signal
 import struct
+import subprocess
 import sys
 import termios
 import time
@@ -48,18 +49,24 @@ def pick_port(explicit):
 
 def open_raw(port, baud):
     """raw 8N1 + 清 DTR/RTS（关键：否则芯片可能被按在复位/下载态）。"""
-    fd = os.open(port, os.O_RDONLY | os.O_NONBLOCK)
-    a = termios.tcgetattr(fd)
-    a[0] = 0
-    a[1] = 0
-    a[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
-    a[3] = 0
-    speed = getattr(termios, f"B{baud}")
-    a[4] = speed
-    a[5] = speed
-    termios.tcsetattr(fd, termios.TCSANOW, a)
-    fcntl.ioctl(fd, termios.TIOCMBIC, struct.pack("i", TIOCM_DTR | TIOCM_RTS))
-    return fd
+    fd = -1
+    try:
+        fd = os.open(port, os.O_RDONLY | os.O_NONBLOCK)
+        a = termios.tcgetattr(fd)
+        a[0] = 0
+        a[1] = 0
+        a[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
+        a[3] = 0
+        speed = getattr(termios, f"B{baud}")
+        a[4] = speed
+        a[5] = speed
+        termios.tcsetattr(fd, termios.TCSANOW, a)
+        fcntl.ioctl(fd, termios.TIOCMBIC, struct.pack("i", TIOCM_DTR | TIOCM_RTS))
+        return fd
+    except (OSError, termios.error) as e:
+        if fd >= 0:
+            os.close(fd)
+        sys.exit(f"打开串口失败: {port}: {e}")
 
 
 def report(total, printable, sec):
@@ -72,6 +79,36 @@ def report(total, printable, sec):
             "「console=uart0@…」自证行，读到即日志口正确",
             file=sys.stderr,
         )
+
+
+def self_test():
+    """负例自检：参数缺失/非法值/串口不存在均以稳定退出码与点名词拒绝。"""
+    base = [sys.executable, os.path.abspath(__file__)]
+    cases = [
+        ("非法波特率", ["-b", "12345"], 2, "不支持的波特率"),
+        ("缺波特率值", ["-b"], 2, "-b/--baud"),
+        ("缺秒数值", ["-s"], 2, "-s/--sec"),
+        ("非法秒数值", ["-s", "abc"], 2, "-s/--sec"),
+        ("串口不存在", ["-p", "/tmp/rr3-no-such-console-port"], 1, "打开串口失败"),
+        ("非串口设备", ["-p", "/dev/null"], 1, "打开串口失败"),
+    ]
+    bad = 0
+    for label, args, want_rc, needle in cases:
+        got = subprocess.run(base + args, capture_output=True, text=True, check=False)
+        out = got.stdout + got.stderr
+        if got.returncode != want_rc or needle not in out:
+            print(
+                f"FAIL  console-log self-test/{label}"
+                f"（期望 rc={want_rc} 含 {needle}，实得 rc={got.returncode}）",
+                file=sys.stderr,
+            )
+            bad += 1
+        else:
+            print(f"PASS  console-log self-test/{label}（rc={got.returncode}）")
+    if bad:
+        return 1
+    print(f"PASS  console-log 自检 {len(cases)}/{len(cases)}")
+    return 0
 
 
 def main():
@@ -124,4 +161,6 @@ def main():
 
 
 if __name__ == "__main__":
+    if "--self-test" in sys.argv[1:]:
+        sys.exit(self_test())
     main()

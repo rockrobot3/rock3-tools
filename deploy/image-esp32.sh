@@ -9,6 +9,7 @@
 #                      [--bootloader <bin>] [--partitions <csv>]
 set -euo pipefail
 
+self_path="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 cd "$(dirname "$0")/../.."
 . ci/lib/cargo-artifact.sh
 
@@ -22,6 +23,37 @@ FLASH=4mb
 trap 'echo "FAIL  意外退出：${BASH_COMMAND}（行 ${LINENO}；镜像 ${OUT:-未定}；芯片 ${CHIP}）" >&2' ERR
 
 die() { echo "FAIL  $1" >&2; exit 1; }
+
+st_expect() { # <标签> <期望码> <关键词> -- <参数...>
+  local label="$1" want="$2" needle="$3" rc=0 out
+  shift 3
+  [ "${1:-}" = "--" ] && shift
+  if out=$(bash "$self_path" "$@" 2>&1); then rc=0; else rc=$?; fi
+  if [ "$rc" -ne "$want" ]; then
+    printf 'FAIL  image-esp32 self-test/%s（期望 rc=%s 实得 %s）\n' "$label" "$want" "$rc" >&2
+    return 1
+  fi
+  if ! grep -qF -- "$needle" <<<"$out"; then
+    printf 'FAIL  image-esp32 self-test/%s（未点名 %s）\n' "$label" "$needle" >&2
+    return 1
+  fi
+  printf 'PASS  image-esp32 self-test/%s（rc=%s）\n' "$label" "$rc"
+}
+
+self_test() {
+  st_expect '未知参数' 1 '未知参数' -- --bogus || return 1
+  st_expect 'elf 缺值' 1 '--elf 缺路径' -- --elf || return 1
+  st_expect 'chip 非法' 1 'chip 只支持' -- --chip rk3566 || return 1
+  st_expect 'flash 非法' 1 'flash-size 只支持' -- --flash-size 2mb || return 1
+  st_expect 's3 缺 elf' 1 '需配 --elf' -- --chip esp32s3 || return 1
+  st_expect 'elf 不存在' 1 'ELF 不在树' -- --elf /tmp/rr3-no-such.elf --chip esp32 || return 1
+  echo "PASS  image-esp32 自检 6/6（参数缺失/非法值均 rc=1 并点名）"
+}
+
+if [ "${1:-}" = "--self-test" ]; then
+  self_test
+  exit $?
+fi
 
 while [ $# -gt 0 ]; do
   case "$1" in

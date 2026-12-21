@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: Apache-2.0
+//! esp32-periph-base 纯逻辑宿主测试腿：以 `#[path]` 直接编入板侧零平台依赖的
+//! 机制件（capture/face/servo 机制核与 rail_cal），在宿主执行其内联 `#[cfg(test)]`
+//! 用例——不复制源码、不改板侧实现，补 xtensa 目标本机不可跑时的纯逻辑覆盖。
+//! 依赖 I2S/NVS/httpd 等平台面的用例仍归 xtensa 构建腿与真板验收。
+
+#[path = "../../../firmware/esp32-periph-base/atoms/capture/mech.rs"]
+pub mod capture;
+#[path = "../../../firmware/esp32-periph-base/atoms/face/mech.rs"]
+pub mod face;
+#[path = "../../../firmware/esp32-periph-base/src/rail_cal.rs"]
+pub mod rail_cal;
+#[path = "../../../firmware/esp32-periph-base/atoms/servo/mech.rs"]
+pub mod servo;
+
+#[test]
+fn pure_axis_center_inside_travel() {
+    for axis in [servo::Axis::Pan, servo::Axis::Tilt] {
+        let (lo, hi) = axis.range();
+        let center = axis.center_deg();
+        assert!(
+            lo < center && center < hi,
+            "{} 中位 {center} 不在行程 ({lo}, {hi})",
+            axis.name()
+        );
+    }
+}

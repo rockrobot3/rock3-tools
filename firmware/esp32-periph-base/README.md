@@ -18,6 +18,27 @@ bash ci/platform/esp32-periph-base-check.sh
 
 SKIP 纪律同 espidf-sentinel-check.sh（esp 工具链/ldproxy/ESP-IDF v5.2.2/esp-clang 缺位 = SKIP 明说）。
 
+## 测试面（宿主可跑 vs xtensa 真板，0.0.8 如实登记）
+
+本 crate 共 64 条 `#[test]`。本机/普通开发机无 `cargo +esp` 与 ESP-IDF v5.2.2 时，
+xtensa 测试只能由专用门 ⑧/⑧b `cargo +esp test --no-run` **编译**，**不冒充已执行**。
+
+- **宿主可跑腿（25 条纯逻辑）**：
+  `cargo test --locked --manifest-path rock3-tools/libs/periph-mech/Cargo.toml`
+  的 `tests/esp_pure.rs` 以 `#[path]` 直接编入 `atoms/{capture,face,servo}/mech.rs`
+  与 `src/rail_cal.rs`，运行其中 25 条内联用例（另加 1 条行程中位守护）；不复制源码、
+  不改板侧实现。该腿随伞仓门 ⑥ 每次 `cargo test` 真跑。
+- **本轮宿主腿抓出的真实缺陷**：`atoms/capture/mech.rs` 的 `dc_chunk_boundaries`
+  原按 2 字节分块却索引 `pair[2]/pair[3]`（越界 panic），此前"只编不跑"从未暴露；
+  已改为 `chunks_exact(4)` 按帧取 L/R。
+- **仍归 xtensa/真板的 39 条**：依赖 `esp-idf-sys`/NVS/`esp_http_server`/I2S/
+  `crate::state` 等平台面（`cred`、`cloud/cfg`、`dialog`、`httpd`、`mic/voice`、
+  `playout`、`autonomy`、`speaker`）。后续落地方案：① 继续把其中的纯函数
+  （配置/JSON 校验、路由解析等）析出到 `periph-mech` 等宿主 crate 并补宿主用例；
+  ② 开发机/CI 装齐 esp 工具链后用 `cargo +esp test --features spk-tone,autonomy`
+  配真板 runner 执行剩余 39 条并留回执；③ 专用门把宿主腿纳入（`ci/` 属伞仓，
+  本轮不改）；④ 真板标定/整片实烧仍按"待硬件"登记，不在此冒领。
+
 ## 供电分时仲裁（板载 5V 直供档，2026-10-12 真板实锤的根因修复）
 
 现场已改为**舵机走板载 5V 直供**（无 UBEC、无额外硬件）。真板实测出一条硬机理：

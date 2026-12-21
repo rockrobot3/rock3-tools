@@ -39,6 +39,38 @@ usage() {
 	exit 2
 }
 
+st_expect() { # <标签> <期望码> <关键词> -- <参数...>
+	local label="$1" want="$2" needle="$3" rc=0 out self
+	shift 3
+	[ "${1:-}" = "--" ] && shift
+	self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+	if out=$(bash "$self" "$@" 2>&1); then rc=0; else rc=$?; fi
+	if [ "$rc" -ne "$want" ]; then
+		printf 'FAIL  audio-rec self-test/%s（期望 rc=%s 实得 %s）\n' "$label" "$want" "$rc" >&2
+		return 1
+	fi
+	if ! grep -qF -- "$needle" <<<"$out"; then
+		printf 'FAIL  audio-rec self-test/%s（未点名 %s）\n' "$label" "$needle" >&2
+		return 1
+	fi
+	printf 'PASS  audio-rec self-test/%s（rc=%s）\n' "$label" "$rc"
+}
+
+self_test() {
+	st_expect '未知参数' 2 '未知参数' -- --bogus || return 1
+	st_expect 'dev 缺值' 2 '用法' -- --dev || return 1
+	st_expect 'dev 空值' 2 '用法' -- --dev "" || return 1
+	st_expect '缺收流器' 1 '找不到可执行' -- --bin /no/such-bin --dev /dev/null --dry-run || return 1
+	st_expect '串口不存在' 1 '串口不存在' -- --bin /bin/true --dev /tmp/rr3-no-such-tty --dry-run || return 1
+	st_expect '干跑正例' 0 '--dry-run：不执行停链/收流' -- --bin /bin/true --dev /dev/null --dry-run || return 1
+	echo "PASS  audio-rec 自检 6/6（用法错 rc=2；前置失败 rc=1 点名；干跑正例 rc=0）"
+}
+
+if [ "${1:-}" = "--self-test" ]; then
+	self_test
+	exit $?
+fi
+
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--bin|--dev|--baud|--secs|--out|--log)

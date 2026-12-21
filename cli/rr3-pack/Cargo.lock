@@ -62,14 +62,14 @@ dependencies = [
 
 [[package]]
 name = "rr-bus"
-version = "0.0.1"
+version = "0.0.8"
 dependencies = [
  "rr-core",
 ]
 
 [[package]]
 name = "rr-core"
-version = "0.0.1"
+version = "0.0.8"
 dependencies = [
  "rr-ipc",
  "rr-mech",
@@ -77,19 +77,19 @@ dependencies = [
 
 [[package]]
 name = "rr-hal-api"
-version = "0.0.1"
+version = "0.0.8"
 
 [[package]]
 name = "rr-ipc"
-version = "0.0.1"
+version = "0.0.8"
 
 [[package]]
 name = "rr-mech"
-version = "0.0.1"
+version = "0.0.8"
 
 [[package]]
 name = "rr-registry"
-version = "0.0.1"
+version = "0.0.8"
 dependencies = [
  "toml",
 ]
@@ -103,7 +103,7 @@ dependencies = [
 
 [[package]]
 name = "rrd"
-version = "0.0.1"
+version = "0.0.8"
 dependencies = [
  "libc",
  "rr-bus",

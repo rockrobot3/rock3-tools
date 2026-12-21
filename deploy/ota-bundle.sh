@@ -48,6 +48,69 @@ die() {
 # OTA 包是发布载荷，卡住时必须能看到失败命令与所在行（与 install-bundle 同款）。
 trap 'echo "ERROR: 意外退出：${BASH_COMMAND}（行 ${LINENO}）" >&2' ERR
 
+# 私钥种子权限契约（头注：unix 权限 0600）：只收 group/other 无任何权限位。
+# stat 两族兼容：GNU `stat -c %a` / BSD/macOS `stat -f %Lp`；读不到即 fail-closed。
+key_mode() {
+	if stat -c '%a' "$1" >/dev/null 2>&1; then
+		stat -c '%a' "$1"
+	elif stat -f '%Lp' "$1" >/dev/null 2>&1; then
+		stat -f '%Lp' "$1"
+	else
+		return 1
+	fi
+}
+
+key_mode_ok() {
+	case "$1" in
+	'' | *[!0-7]*) return 1 ;;
+	esac
+	[ $((8#${1} & 077)) -eq 0 ]
+}
+
+st_case() { # <标签> <权限> <期望码> <关键词> [第二关键词]
+	local label="$1" mode="$2" want="$3" needle="$4" extra="${5:-}" rc=0 out
+	chmod "$mode" "$td/key"
+	if out=$(RR3_OTA_CTL="$td/no-such-ctl" bash "$self" --image "$td/img" \
+		--version 0.0.8 --key-file "$td/key" --out "$td/out-${mode}" 2>&1); then
+		rc=0
+	else
+		rc=$?
+	fi
+	if [ "$rc" -ne "$want" ]; then
+		printf 'FAIL  ota-bundle self-test/%s（期望 rc=%s 实得 %s）\n' \
+			"$label" "$want" "$rc" >&2
+		return 1
+	fi
+	if ! grep -qF -- "$needle" <<<"$out"; then
+		printf 'FAIL  ota-bundle self-test/%s（未点名 %s）\n' "$label" "$needle" >&2
+		return 1
+	fi
+	if [ -n "$extra" ] && ! grep -qF -- "$extra" <<<"$out"; then
+		printf 'FAIL  ota-bundle self-test/%s（未点名 %s）\n' "$label" "$extra" >&2
+		return 1
+	fi
+	printf 'PASS  ota-bundle self-test/%s（rc=%s）\n' "$label" "$rc"
+}
+
+self_test() {
+	local td self
+	td=$(mktemp -d "${TMPDIR:-/tmp}/rr3-ota-key.XXXXXX") || return 1
+	ST_TMP="$td"
+	trap 'rm -rf "${ST_TMP:-}"' EXIT
+	self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+	printf 'img' >"$td/img"
+	printf '%s\n' "$(printf '00%.0s' $(seq 1 32))" >"$td/key"
+	st_case '0644 拒' 0644 1 '权限过宽' '须 chmod 600' || return 1
+	st_case '0640 拒' 0640 1 '权限过宽' '须 chmod 600' || return 1
+	st_case '0600 过权限门' 0600 1 '找不到 rr3-ota-ctl' || return 1
+	echo "PASS  ota-bundle 自检 3/3（group/other 位拒并点名 chmod 600；0600 通过权限门）"
+}
+
+if [ "${1:-}" = "--self-test" ]; then
+	self_test
+	exit $?
+fi
+
 IMAGE=""
 VERSION=""
 KEY_FILE=""
@@ -79,6 +142,9 @@ printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' ||
 	die "--version 只认 major.minor.patch（实得 '$VERSION'）"
 [ -s "$IMAGE" ] || die "镜像不存在或为空: $IMAGE"
 [ -s "$KEY_FILE" ] || die "私钥种子文件不存在或为空: $KEY_FILE"
+KEY_MODE=$(key_mode "$KEY_FILE") || die "无法读取私钥种子文件权限: $KEY_FILE"
+key_mode_ok "$KEY_MODE" ||
+	die "私钥种子文件权限过宽（${KEY_MODE}）：须 chmod 600 ${KEY_FILE}"
 command -v "$CTL" >/dev/null 2>&1 || die "找不到 rr3-ota-ctl（RR3_OTA_CTL=${CTL}）"
 
 # 输出目录 fail-closed：既有目录必须为空，避免把上一版制品混进本版 bundle。

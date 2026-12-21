@@ -16,13 +16,62 @@
 set -euo pipefail
 trap 'echo "FAIL  意外退出：${BASH_COMMAND}（行 ${LINENO}；输出 ${out:-未定}）" >&2' ERR
 
+# 叶内读取锚本脚本所在叶（批950）：分区表/FLASHING.md 与本脚本同叶，git
+# toplevel 随调用目录漂移（伞仓根 vs 叶根）——脚本相对锚两种上下文同解。
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+st_expect() { # <标签> <期望码> <关键词> -- <参数...>
+  local label="$1" want="$2" needle="$3" rc=0 out
+  shift 3
+  [ "${1:-}" = "--" ] && shift
+  if out=$(bash "$here/$(basename "$0")" "$@" 2>&1); then rc=0; else rc=$?; fi
+  if [ "$rc" -ne "$want" ]; then
+    printf 'FAIL  fw-set self-test/%s（期望 rc=%s 实得 %s）\n' "$label" "$want" "$rc" >&2
+    return 1
+  fi
+  if ! grep -qF -- "$needle" <<<"$out"; then
+    printf 'FAIL  fw-set self-test/%s（未点名 %s）\n' "$label" "$needle" >&2
+    return 1
+  fi
+  printf 'PASS  fw-set self-test/%s（rc=%s）\n' "$label" "$rc"
+}
+
+self_test() {
+  local td
+  td=$(mktemp -d "${TMPDIR:-/tmp}/rr3-fw-set.XXXXXX") || return 1
+  ST_TMP="$td"
+  trap 'rm -rf "${ST_TMP:-}"' EXIT
+  printf 'classic-elf' >"$td/classic.elf"
+  printf 's3-elf' >"$td/s3.elf"
+  printf '\xe9' >"$td/good.bin"
+  printf '\x00' >"$td/bad.bin"
+  st_expect '无参数' 2 '用法:' -- || return 1
+  st_expect '未知参数' 2 '用法:' -- --bogus || return 1
+  st_expect 'from 缺件' 2 '用法:' -- --from "$td/classic.elf" || return 1
+  st_expect 'out 缺值' 2 '用法:' -- --out || return 1
+  st_expect '缺 ELF' 1 '发布集缺件' -- --from "$td/nope.elf" "$td/s3.elf" \
+    "$td/good.bin" "$td/good.bin" --out "$td/o-missing" || return 1
+  st_expect '坏 bootloader' 1 '首字节非 e9' -- --from "$td/classic.elf" "$td/s3.elf" \
+    "$td/bad.bin" "$td/good.bin" --out "$td/o-bad" || return 1
+  st_expect '正例七件' 0 'rr3-periph-base-esp32s3-full-dev.elf' -- \
+    --from "$td/classic.elf" "$td/s3.elf" "$td/good.bin" "$td/good.bin" \
+    --out "$td/o-ok" || return 1
+  [ -s "$td/o-ok/firmware-sha256.txt" ] || {
+    echo 'FAIL  fw-set self-test/正例缺 firmware-sha256.txt' >&2
+    return 1
+  }
+  echo "PASS  fw-set 自检 7/7（用法错 rc=2；缺件/坏 magic rc=1 点名；正例七件齐）"
+}
+
+if [ "${1:-}" = "--self-test" ]; then
+  self_test
+  exit $?
+fi
+
 root="$(git rev-parse --show-toplevel 2>/dev/null)" || {
   echo "ERROR: git rev-parse --show-toplevel 失败——请在本仓内执行。" >&2
   exit 1
 }
-# 叶内读取锚本脚本所在叶（批950）：分区表/FLASHING.md 与本脚本同叶，git
-# toplevel 随调用目录漂移（伞仓根 vs 叶根）——脚本相对锚两种上下文同解。
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 usage() {
   echo "用法: ${0} --from <classic-elf> <s3-elf> <classic-boot> <s3-boot> [--out <目录>]" >&2
   exit 2
