@@ -23,6 +23,8 @@ import time
 from probe_common import baud_arg_or_env, drain_until_quiet, open_tty, pump, read_avail
 
 DEV = os.environ.get("RR3_PROBE_TTY", "/dev/ttyAMA0")
+if len(sys.argv) < 2:
+    sys.exit("用法: python3 u3_capture.py <输出文件路径>")
 OUT = sys.argv[1]
 CMDS = ["HELP", "OLED U3-A", "FACE happy", "FACE sad", "FACE idle",
         "PAN 90", "TILT 90", "PAN 60", "TILT 100", "SCAN"]

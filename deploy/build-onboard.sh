@@ -71,7 +71,7 @@ rsync -a --checksum --delete \
   --exclude 'rock3-tools/firmware/espidf-std-hello/' --exclude 'rock3-tools/firmware/esp32-uart-echo/' \
   ./ "$HOST:$RMT_SRC/"
 echo "-- 刷新源码 mtime（防 cargo 复用陈旧产物）"
-rrun "find $RMT_SRC/rock3-base $RMT_SRC/rock3-modules -name '*.rs' -o -name 'Cargo.toml' -o -name 'Cargo.lock' | xargs -r touch"
+rrun "find $RMT_SRC/rock3-base $RMT_SRC/rock3-modules \\( -name '*.rs' -o -name 'Cargo.toml' -o -name 'Cargo.lock' \\) | xargs -r touch"
 
 echo "== ③ 依赖通道（板上有外网则直连 crates.io；无外网则预置 vendor）=="
 # 仓库根无 Cargo.toml（分立 workspace 布局：rock3-base/runtime、rock3-modules/*、rock3-tools/* 各自独立，
@@ -100,7 +100,7 @@ echo "== ⑤ 产物归位 staging（payload/rr3-modules/<name>/bin）=="
 # 新鲜度门禁（2026-10-31 事故后加，见 ② 注）：产物必须比任一源文件新，否则
 # "构建成功"只是假象——cargo 复用了陈旧对象。门禁失败即点名退出，不出旧包。
 for m in brain sense interact; do
-  stale="$(rrun "find $RMT_SRC/rock3-base $RMT_SRC/rock3-modules -name '*.rs' -newer $RMT_TARGET/release/rr3-$m | head -3" || true)"
+  stale="$(rrun "find $RMT_SRC/rock3-base $RMT_SRC/rock3-modules \\( -name '*.rs' -o -name 'Cargo.toml' -o -name 'Cargo.lock' \\) -newer $RMT_TARGET/release/rr3-$m | head -3" || true)"
   if [ -n "$stale" ]; then
     echo "rr3-$m 产物陈旧（比源码旧）——拒出包。新于产物的源文件：" >&2
     printf '%s\n' "$stale" >&2

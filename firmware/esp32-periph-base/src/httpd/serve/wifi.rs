@@ -150,6 +150,27 @@ pub(super) unsafe fn wifi_sta_wait_conn() -> bool {
     false
 }
 
+/// 断开后等旧 IP 清零（有界）：disconnect 是异步的，旧 IP 要等事件循环处理
+/// `STA_DISCONNECTED` 才清；不清零直接判新连接会把旧 IP 误当新凭据已连上。
+///
+/// # Safety
+///
+/// 同 [`wifi_sta_wait_conn`]：STA_NETIF 未写入时返回 true（后续等连会失败）。
+unsafe fn wifi_wait_ip_clear() -> bool {
+    let Some(p) = STA_NETIF.get() else {
+        return true;
+    };
+    let netif = *p as *mut esp_netif_t;
+    for _ in 0..(WIFI_CONNECT_WAIT_MS / WIFI_POLL_MS) {
+        let mut info: esp_netif_ip_info_t = std::mem::zeroed();
+        if esp_netif_get_ip_info(netif, &mut info) != ESP_OK || info.ip.addr == 0 {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(WIFI_POLL_MS));
+    }
+    false
+}
+
 /// 配网事务（批N14 件二，fail-safe 方向——消灭"写坏凭据板掉网"砖路径）：
 /// 读旧值 → 写 NVS → apply（disconnect→set→connect）→ 有界等连 → 败即回退
 /// 旧值（Some→写回 / None→erase 回原空态）重连 → 如实应答。全程**不持 bus 锁**
@@ -172,7 +193,8 @@ pub(super) unsafe fn rr3_wifi_write_apply(ssid: &str, pass: &str) -> Rr3WifiWrit
     // apply 新凭据（disconnect 返回值不看——未连态不阻断 apply 链；
     // set/connect 任一败一律进回退分支）
     esp_wifi_disconnect();
-    let mut apply_ok = wifi_sta_set_cred(ssid.as_bytes(), pass.as_bytes()) == ESP_OK;
+    let cleared = wifi_wait_ip_clear();
+    let mut apply_ok = cleared && wifi_sta_set_cred(ssid.as_bytes(), pass.as_bytes()) == ESP_OK;
     apply_ok = apply_ok && esp_wifi_connect() == ESP_OK;
     if apply_ok && wifi_sta_wait_conn() {
         // AP-only 档在本次配网前没有监督线程：连上后补起，后续掉线可自愈。

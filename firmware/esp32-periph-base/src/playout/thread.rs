@@ -52,7 +52,7 @@ pub(super) fn play_run(
                 abort,
                 want_ms,
                 src_bytes,
-            } => play_done(&bus, abort, want_ms, src_bytes, &mut t0),
+            } => play_done(&bus, &state, abort, want_ms, src_bytes, &mut t0),
         }
     }
 }
@@ -98,7 +98,8 @@ fn play_take(state: &Arc<Mutex<Rr3PlayState>>, buf: &mut [u8; PLAY_CHUNK]) -> Op
             want_ms: st.want_ms,
             src_bytes: st.src_bytes,
         };
-        st.finish();
+        // 保持 running=true 直到 play_done 记完账再 finish：生产者 claim 必须
+        // 等到本条流的 tts_played/tts_fail 落袋后才能开新流，避免计数串账。
         return Some(action);
     }
     Some(Action::Idle { running: true })
@@ -129,9 +130,11 @@ fn play_write(
     false
 }
 
-/// 流结束收尾：清半双工门，按 abort/空流计 fail，否则计 played 并对账时长。
+/// 流结束收尾：清半双工门，按 abort/空流计 fail，否则计 played 并对账时长；
+/// 计账完成后才 finish 置 running=false，让下一条流的基线看到已落袋计数。
 fn play_done(
     bus: &Arc<Mutex<Bus>>,
+    state: &Arc<Mutex<Rr3PlayState>>,
     abort: bool,
     want_ms: u64,
     src_bytes: usize,
@@ -149,17 +152,20 @@ fn play_done(
             "[spk] 播放{}: src={src_bytes}B 应播={want_ms}ms 实耗={elapsed}ms",
             if abort { "中止" } else { "空流" }
         );
-        return;
+    } else {
+        {
+            let mut b = lock_bus(bus);
+            b.st.tts_played = b.st.tts_played.saturating_add(1);
+        }
+        crate::mem::rr3_heap_mark("playout", "done");
+        println!(
+            "[spk] 播放完成 pcm={src_bytes}B 应播={want_ms}ms 实耗={elapsed}ms 误差={}%",
+            err_pct(want_ms, elapsed)
+        );
     }
-    {
-        let mut b = lock_bus(bus);
-        b.st.tts_played = b.st.tts_played.saturating_add(1);
+    if let Ok(mut st) = state.lock() {
+        st.finish();
     }
-    crate::mem::rr3_heap_mark("playout", "done");
-    println!(
-        "[spk] 播放完成 pcm={src_bytes}B 应播={want_ms}ms 实耗={elapsed}ms 误差={}%",
-        err_pct(want_ms, elapsed)
-    );
 }
 
 /// 播放线程单拍动作（锁内只做判态/取数，I2S 写在锁外）。

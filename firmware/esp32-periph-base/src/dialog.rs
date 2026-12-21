@@ -131,6 +131,10 @@ fn rr3_spool_gate() -> Result<(), String> {
 /// 与"能力缺失显式回错"同一条纪律，不静默降级。
 fn rr3_turn_open(bus: &Arc<Mutex<Bus>>) -> Option<u64> {
     let t0 = now_ms();
+    if !crate::autonomy::rr3_sntp_synced() {
+        rr3_turn_end(bus, "SNTP 未同步，拒绝云请求（TLS 证书校验依赖墙钟）");
+        return None;
+    }
     crate::mem::rr3_heap_mark("dialog", "start");
     rr3_beat_dialog();
     let int_free = crate::mem::rr3_int_wait(DIALOG_INT_BUDGET_BYTES, DIALOG_INT_WAIT_MS);
@@ -288,6 +292,10 @@ fn rr3_speak_stage(bus: &Arc<Mutex<Bus>>, reply: &str) -> String {
         return "tts=skip(空回复)".to_string();
     }
     crate::mem::rr3_heap_mark("tts", "stream-start");
+    if let Err(e) = crate::playout::rr3_play_wait_idle() {
+        rr3_face(bus, "idle");
+        return format!("tts_fail={e}");
+    }
     let (played0, fail0) = {
         let b = lock_bus(bus);
         (b.st.tts_played, b.st.tts_fail)

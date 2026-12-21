@@ -26,6 +26,7 @@ pub fn rr3_tail_run(_bus: &str, _rest: &[String]) -> Result<String, String> {
 mod imp {
     //! Unix 实现：参数 → 注册 → 过滤收帧 → JSONL。
 
+    use std::io::Write;
     use std::time::{Duration, Instant};
 
     use rr_bus_api::Rr3BusClient;
@@ -193,14 +194,9 @@ mod imp {
         let mut seen = 0usize;
         while seen < opts.count {
             let left = rr3_tail_left(deadline, seen, opts.count)?;
-            for frame in client.rr3_poll_wait(left.min(RR3_TAIL_SLICE)) {
-                if let Some(line) = rr3_tail_line(&frame, &opts.topic) {
-                    println!("{line}");
-                    seen += 1;
-                    if seen == opts.count {
-                        break;
-                    }
-                }
+            let stop = rr3_tail_drain(client, opts, left.min(RR3_TAIL_SLICE), &mut seen)?;
+            if stop {
+                return Ok(());
             }
             if seen < opts.count && !client.rr3_connected() {
                 return Err(format!("总线已断开（已收 {seen}/{} 条）", opts.count));
@@ -208,6 +204,37 @@ mod imp {
         }
         eprintln!("tail: 收到 {seen} 条，正常退出");
         Ok(())
+    }
+
+    /// 单片收帧；返回 true = 下游关管道，调用方正常收兵。
+    fn rr3_tail_drain(
+        client: &Rr3BusClient,
+        opts: &Rr3TailOpts,
+        wait: Duration,
+        seen: &mut usize,
+    ) -> Result<bool, String> {
+        for frame in client.rr3_poll_wait(wait) {
+            if let Some(line) = rr3_tail_line(&frame, &opts.topic) {
+                if !rr3_tail_emit(&line)? {
+                    return Ok(true);
+                }
+                *seen += 1;
+                if *seen == opts.count {
+                    break;
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    /// 写一行 JSONL；下游提前关管道（如 `| head -1`）返回 `false` 正常收兵。
+    fn rr3_tail_emit(line: &str) -> Result<bool, String> {
+        let mut out = std::io::stdout().lock();
+        match writeln!(out, "{line}") {
+            Ok(()) => Ok(true),
+            Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => Ok(false),
+            Err(e) => Err(format!("写 stdout 失败: {e}")),
+        }
     }
 
     /// 总超时死线：超出可表示时界即点名拒，不在运行期 panic。

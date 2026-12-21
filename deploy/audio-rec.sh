@@ -122,7 +122,7 @@ restore() {
 	echo "[audio-rec] 还原：systemctl start rrd" >&2
 	if ! systemctl start rrd; then
 		echo "[audio-rec] 还原失败：rrd 起不来，立即人工介入" >&2
-		return 1
+		exit 1
 	fi
 	i=0
 	while [ "$i" -lt 30 ]; do
@@ -134,7 +134,7 @@ restore() {
 	done
 	if ! systemctl is-active --quiet rrd; then
 		echo "[audio-rec] 还原失败：rrd 未 active" >&2
-		return 1
+		exit 1
 	fi
 	if command -v rr3-ctl >/dev/null 2>&1; then
 		# 还原竞态（2026-11-16 首次实战）：systemctl active 早于 ctl socket

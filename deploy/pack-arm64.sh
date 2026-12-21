@@ -108,7 +108,7 @@ test -x "$STAGE/usr/bin/rrd"
 test -x "$STAGE/usr/bin/rr3-ctl"
 test -x "$STAGE/usr/bin/rr3-ota-ctl"
 test -f "$STAGE/usr/lib/systemd/system/rrd.service"
-test -f "$STAGE/usr/lib/rockrobot3/$PROFILE_REL"
+test -f "$STAGE/usr/lib/rockrobot3/${PROFILE_REL#rock3-}"
 test -f "$STAGE/usr/lib/rockrobot3/contracts/messaging/topics.toml"
 test -f "$STAGE/usr/lib/rockrobot3/contracts/capability/slots.toml"
 for m in $mods; do

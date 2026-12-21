@@ -126,6 +126,11 @@ pub(crate) fn rr3_sntp_set(state: i8) {
     SNTP_STATE.store(state, Ordering::Relaxed);
 }
 
+/// 云请求前的对时门：TLS 证书校验依赖正确墙钟，未同步一律拒。
+pub(crate) fn rr3_sntp_synced() -> bool {
+    SNTP_STATE.load(Ordering::Relaxed) == SNTP_SYNCED
+}
+
 /// 监督栅格：先排空心跳，再 tick 判死并发布快照，最后走去抖复位判定。
 fn rr3_tick_loop(mut sup: Rr3Supervisor) {
     let mut ever = [false; RR3_TASK_COUNT];

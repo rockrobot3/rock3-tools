@@ -107,9 +107,9 @@ pub(crate) fn rr3_post_asr(
 ) -> Result<Vec<u8>, String> {
     let mut last = String::new();
     for attempt in 0..ASR_ATTEMPTS {
-        crate::autonomy::rr3_beat(rr_autonomy::Rr3Task::Dialog);
+        crate::cloud::rr3_cloud_beat();
         let attempt_rc = rr3_asr_once(interface, url, key, content_type, plan, src, max_body);
-        crate::autonomy::rr3_beat(rr_autonomy::Rr3Task::Dialog);
+        crate::cloud::rr3_cloud_beat();
         match attempt_rc {
             Ok(v) => return Ok(v),
             Err(e) => {
@@ -183,7 +183,7 @@ fn rr3_write_src(
     loop {
         // 大语音段（数秒/上百 KB）上行时逐 4 KB 续一拍：单跳虽已收在 9 s，
         // 持续续拍让监督壳看到 dialog 仍在推进（不靠单跳窗口赌心跳）。
-        crate::autonomy::rr3_beat(rr_autonomy::Rr3Task::Dialog);
+        crate::cloud::rr3_cloud_beat();
         let n = src.rr3_fill(&mut buf)?;
         if n == 0 {
             break;

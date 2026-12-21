@@ -69,6 +69,22 @@ fn brain_fail_closed() {
     ]))
     .unwrap_err();
     assert!(e.contains("http"), "{e}");
+    // 端点注入面：引号/空白/反斜杠拒（base_url 会写进 TOML 配置）
+    for bad in [
+        "https://x.example/v1\"\n[x]\n",
+        "https://x.example/v1\\",
+        "https://x.example /v1",
+    ] {
+        let e = rr3_sim_args_parse(&v(&[
+            "--brain",
+            "--brain-cloud",
+            "real",
+            "--brain-base-url",
+            bad,
+        ]))
+        .unwrap_err();
+        assert!(e.contains("http"), "{bad:?}: {e}");
+    }
     // 专用旗标不许在别的演练里静默生效
     let e = rr3_sim_args_parse(&v(&["--chain", "--audio-backend", "mac"])).unwrap_err();
     assert!(e.contains("仅 --brain"), "{e}");

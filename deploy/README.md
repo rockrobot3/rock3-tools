@@ -54,11 +54,11 @@ MCU 无 A/B 分区，升级一律线下重烧。每个芯片平台独立部署�
 |---|---|---|
 | 包顶层目录名 | `rockrobot3-<commit>`（commit 取产物对应提交，不是 tag 或日期） | 装机侧按 `cut -d/ -f1` 取顶层，名字不合 → `非 A10 版本化包` 当场拒 |
 | `BUNDLE_VERSION` | **必在包顶层**，键固定为 `commit=` / `built_at=` / `target=` / `components=` / `natives=`（natives 可为空） | 缺文件或不认识的行 = 不是本仓出的包；装机前先核存在性 |
-| 安装序 | 停 rrd 前先做包结构预检（必需件 + 每模块 `module.toml`/bin，缺件即拒、不停机）→ 新树落 `<parent>/.rockrobot3-new.*` → 启动自检 → 换入 → 失败按 `rollback()` 回旧树**并回旧二进制** | 只回树不回二进制会留下"旧树 + 新 `rrd`"（2026-11-09 真板实测过） |
+| 安装序 | 停 rrd 前先做包结构预检（必需件 + 每模块 `module.toml`/bin，缺件即拒、不停机）→ 停 rrd → 新树落 `<parent>/.rockrobot3-new.*` → 换树（old→prev、stage→root）→ 换二进制 → 启动探针；失败按 `rollback()` 回旧树**并回旧二进制** | 只回树不回二进制会留下"旧树 + 新 `rrd`"（2026-11-09 真板实测过） |
 
 实现单点：[`pack-bundle.sh`](pack-bundle.sh) 的 BUNDLE_VERSION 段、[`install-bundle.sh`](install-bundle.sh)
-的顶层校验与 `rollback()`；改任一侧都要同批改本节。安装成功/回滚行带四段用时（停机 /
-换树 / 二进制 / 启动探针），真板排障先读这一行。包内模块集 = 仓内
+的顶层校验与 `rollback()`；改任一侧都要同批改本节。成功行带四段用时（停机 /
+换树 / 二进制 / 启动探针），回滚行带本次尝试总用时；真板排障先读这一行。包内模块集 = 仓内
 `rock3-modules/rr3-*/module.toml` 全集减 brain（musl 交叉无 C 工具链，归板上原生构建），
 出包与契约断言同源在 [`ci/lib/runtime-members.sh`](../../ci/lib/runtime-members.sh)，
 新增模块自动进包/进断言。
@@ -98,8 +98,9 @@ platforms 的 aarch64 腿跑同一条构建/断言，不回退到手工出包。
 装机树与仓内真值逐文件 sha256 判等，**覆盖六类**：模块 config（含 esp32/pi4b 档）、
 `rock3-profiles/<name>.toml`、契约四册与平台事实表（`rock3-contracts/*.toml`，平台册按档位
 `[platform].chip` 选一）、systemd unit（口径忽略 `ExecStart=` 行）、
-`boards/<profile>/etc/**`、`rock3-hardware/<stem>/{wiring.toml,axis/*.toml}`（rrd 装载直接
-消费，漂了即拒 boot）。缺件与内容不同同权计漂移。
+`boards/<profile>/etc/**`、`rock3-hardware/machines/<machine>.toml` 与
+`rock3-hardware/machines/axis/<machine>-*.toml`（rrd 装载直接消费，漂了即拒 boot）。
+缺件与内容不同同权计漂移。
 
 ```bash
 # 本机装机树 / 远端板卡二选一；--profile 只比该机型（缺省扫全部档）
@@ -199,7 +200,7 @@ bash rock3-tools/deploy/boot-verify.sh --port /dev/ttyACM0 --chip esp32s3
 ```
 
 判据：boot 横幅（`surface=esp-rs-std`）＋ 芯片点名与 `--chip` 一致 ＋
-运行面输出 ＋ 控制面 READY（`READY periph-base`）。**READY 按拓扑裁定**：
+控制面 READY（`READY periph-base`）＋ 失败面零命中（无 `启动失败`/`显式停机` 行）。**READY 按拓扑裁定**：
 surface 行 `cmd=uart2@…` = 命令面独占 UART2，console（UART0）抓取拓扑够
 不到——记 SKIP 并点名复核路径（不计判分；裸核心板实测形态），`cmd=uart0`
 同口时计入判分、缺席即红。启动失败行（`[periph] 启动失败：…`）同样

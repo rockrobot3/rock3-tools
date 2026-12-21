@@ -10,7 +10,7 @@ use std::time::Duration;
 use crate::autonomy::rr3_beat_rt;
 use crate::board::{DUTY_MAX, DUTY_MIN, SCAN_POINT_MS};
 use crate::periph::RtPeriph;
-use crate::power::rr3_rail_raw_valid;
+use crate::power::{rr3_rail_raw_valid, RailTier};
 use crate::servo::{axis_scan_points, duty_to_deg, Axis};
 use crate::state::{lock_bus, outbox_push, Bus};
 
@@ -49,6 +49,11 @@ pub(super) fn job_rail(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) {
 pub(super) fn sample_rail(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) -> Result<(u16, u16), String> {
     let (mv, raw) = ph.rail_sample()?;
     if !rr3_rail_raw_valid(raw) {
+        // 武装态下 ADC 悬空/饱和视为测点失效：fail-closed 落到 severe 拒动档，
+        // 不沿用旧档位放行舵机（未武装仍只观测，维持原口径）。
+        if ph.rail_gate_armed() {
+            ph.rail_tier = RailTier::Severe;
+        }
         let mut b = lock_bus(bus);
         b.st.rail_valid = false;
         b.st.rail_mv = 0;

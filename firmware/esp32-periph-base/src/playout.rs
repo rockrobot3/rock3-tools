@@ -163,6 +163,22 @@ pub(crate) fn rr3_play_begin() -> Result<(), &'static str> {
     rr3_play_claim(&state, PLAY_BUSY_MS)
 }
 
+/// 等待上一条流播完并完成计账（有界）：调用方在取播放计数基线前先归零到空闲态。
+pub(crate) fn rr3_play_wait_idle() -> Result<(), &'static str> {
+    let state = play_state()?;
+    let t0 = Instant::now();
+    loop {
+        let busy = { state.lock().map_err(|_| "播放面锁中毒")?.running };
+        if !busy {
+            return Ok(());
+        }
+        if t0.elapsed().as_millis() as u64 > PLAY_BUSY_MS {
+            return Err("播放面忙（上一条流未播完）");
+        }
+        std_thread::sleep(Duration::from_millis(10));
+    }
+}
+
 /// 等位并占用播放环：忙超时只回错，绝不改写上一条流（abort/清环由调用方在
 /// 已成功开流后的失败路径才做）。
 fn rr3_play_claim(state: &Mutex<Rr3PlayState>, wait_ms: u64) -> Result<(), &'static str> {

@@ -14,6 +14,7 @@
 //! 凭据/配置读写拆在 [`cfg`]（NVS 与形制门），HTTP 在 [`http`]，TTS 流式接收在
 //! [`tts`]；本文件只留队列与编排。
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -111,21 +112,40 @@ fn rr3_enqueue(job: Rr3CloudJob) -> Result<(), &'static str> {
     })
 }
 
+/// 当前云作业是否属于受监督的 dialog 整轮：`/say` 与 `/api/board/play` 不续
+/// dialog 心跳（否则慢速 TTS 会掩盖 dialog 真死），仅整轮/空闲时续拍。
+static RR3_DIALOG_BEAT: AtomicBool = AtomicBool::new(true);
+
+/// 云端 HTTP/ASR 读块统一心跳出口：按当前作业归属决定是否续 dialog 心跳。
+pub(crate) fn rr3_cloud_beat() {
+    if RR3_DIALOG_BEAT.load(Ordering::Relaxed) {
+        crate::autonomy::rr3_beat(rr_autonomy::Rr3Task::Dialog);
+    }
+}
+
 /// worker 主体：Say → 流式 TTS → 播放环；Turn/Spool → 注入的整轮策略；
 /// Play → 整段喂环；空转续 dialog 心跳。
 fn cloud_run(rx: Receiver<Rr3CloudJob>, bus: Arc<Mutex<Bus>>, turn: Rr3TurnFn, spool: Rr3SpoolFn) {
     loop {
         match rx.recv_timeout(Duration::from_millis(IDLE_MS)) {
-            Ok(Rr3CloudJob::Say(text)) => tts_say(&text),
+            Ok(Rr3CloudJob::Say(text)) => {
+                RR3_DIALOG_BEAT.store(false, Ordering::Relaxed);
+                tts_say(&text);
+            }
             Ok(Rr3CloudJob::Turn(pcm)) => {
+                RR3_DIALOG_BEAT.store(true, Ordering::Relaxed);
                 crate::autonomy::rr3_beat(rr_autonomy::Rr3Task::Dialog);
                 turn(&bus, pcm);
             }
             Ok(Rr3CloudJob::Spool(info)) => {
+                RR3_DIALOG_BEAT.store(true, Ordering::Relaxed);
                 crate::autonomy::rr3_beat(rr_autonomy::Rr3Task::Dialog);
                 spool(&bus, info);
             }
-            Ok(Rr3CloudJob::Play(pcm)) => rr3_play(&pcm),
+            Ok(Rr3CloudJob::Play(pcm)) => {
+                RR3_DIALOG_BEAT.store(false, Ordering::Relaxed);
+                rr3_play(&pcm);
+            }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                 crate::autonomy::rr3_beat(rr_autonomy::Rr3Task::Dialog);
             }
@@ -146,6 +166,10 @@ fn rr3_play(pcm: &[u8]) {
 
 /// 朗读一条：云端 TTS 4 KB 流式收包 → 16 KB 播放环（半双工门由播放面收尾）。
 fn tts_say(text: &str) {
+    if !crate::autonomy::rr3_sntp_synced() {
+        println!("[cloud] TTS 拒绝：SNTP 未同步（TLS 证书校验依赖墙钟）");
+        return;
+    }
     let chars = text.chars().count();
     match rr3_tts_stream(text, None) {
         Ok((pcm, want_ms)) => {

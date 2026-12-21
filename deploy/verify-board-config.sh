@@ -145,6 +145,7 @@ rr3_manifest_modules() {
 			[ -f "$d$f" ] && printf 'rock3-modules/%s/%s|modules/%s/%s|full\n' "$name" "$f" "$name" "$f"
 		done
 	done
+	return 0
 }
 
 # 板级资产：boards/<profile>/etc/** 是装机 /etc/** 的源（仓内唯一真值）。
@@ -181,6 +182,7 @@ rr3_manifest_units() {
 	for u in "$repo"/rock3-base/os/distro/units/*.service; do
 		[ -f "$u" ] && printf 'rock3-base/os/distro/units/%s|units/%s|unit\n' "$(basename "$u")" "$(basename "$u")"
 	done
+	return 0
 }
 
 # 装载真值集的 hardware 面（机型册 + 共享 axis）：rr3-pack 随包落
@@ -209,6 +211,7 @@ rr3_manifest_hw_one() {
 		[ -f "$f" ] && printf 'rock3-hardware/machines/axis/%s|hardware/machines/axis/%s|full\n' \
 			"$(basename "$f")" "$(basename "$f")"
 	done
+	return 0
 }
 
 # 装机侧路径：unit 住系统目录（非装机根下），板级资产住 /etc 目录（--etc-dir
@@ -385,7 +388,6 @@ while [ "$#" -gt 0 ]; do
 		;;
 	esac
 done
-
 if [ -z "$REPO" ] || [ -z "$MODE" ]; then
 	usage
 fi

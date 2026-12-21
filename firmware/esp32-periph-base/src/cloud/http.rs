@@ -186,7 +186,7 @@ fn rr3_read_chunk(
     buf: &mut [u8],
 ) -> Result<Option<usize>, String> {
     // 分块读可能跨过 dialog 心跳窗（服务端慢/弱网/流式生成）：逐块续一拍。
-    crate::autonomy::rr3_beat(rr_autonomy::Rr3Task::Dialog);
+    crate::cloud::rr3_cloud_beat();
     // SAFETY：client 有效；缓冲可写；长度按缓冲大小给。
     let n = unsafe { esp_http_client_read(client, buf.as_mut_ptr() as *mut _, buf.len() as i32) };
     if n < 0 {
@@ -234,9 +234,9 @@ pub(crate) fn rr3_post_retry(
     for attempt in 0..2 {
         // 单次 HTTP 上限 8 s < dialog 心跳窗 10 s；每次尝试前后各续一拍，
         // 长云调用（ASR/LLM/TTS）不会把 dialog 任务误判 dead。
-        crate::autonomy::rr3_beat(rr_autonomy::Rr3Task::Dialog);
+        crate::cloud::rr3_cloud_beat();
         let rc = rr3_http_post(interface, url, key, body, content_type, max_body);
-        crate::autonomy::rr3_beat(rr_autonomy::Rr3Task::Dialog);
+        crate::cloud::rr3_cloud_beat();
         match rc {
             Ok(v) => return Ok(v),
             Err(e) => {
@@ -270,7 +270,7 @@ pub(crate) fn rr3_http_post_stream(
     let mut last = String::new();
     for attempt in 0..2 {
         sink.rr3_reset();
-        crate::autonomy::rr3_beat(rr_autonomy::Rr3Task::Dialog);
+        crate::cloud::rr3_cloud_beat();
         let rc = rr3_stream_try(
             &url_c,
             auth.as_deref(),
@@ -280,7 +280,7 @@ pub(crate) fn rr3_http_post_stream(
             max_body,
             sink,
         );
-        crate::autonomy::rr3_beat(rr_autonomy::Rr3Task::Dialog);
+        crate::cloud::rr3_cloud_beat();
         match rc {
             Ok(n) => return Ok(n),
             Err(e) => {

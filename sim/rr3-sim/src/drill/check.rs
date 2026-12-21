@@ -172,12 +172,20 @@ fn rr3_cloud_url_ok(a: &Rr3SimArgs, u: &str) -> Result<(), String> {
         );
     }
     if !rr3_url_http_ok(u) {
-        return Err(format!("--brain-base-url 须以 http(s):// 开头: {u}"));
+        return Err(format!(
+            "--brain-base-url 须是合法 http(s):// 地址（不得含空白/引号/反斜杠/控制字符）: {u}"
+        ));
     }
     Ok(())
 }
 
-/// 端点须是 http(s) 绝对地址。
+/// 端点须是 http(s) 绝对地址，且不得含会破坏 TOML 配置的字符。
 fn rr3_url_http_ok(u: &str) -> bool {
-    u.starts_with("http://") || u.starts_with("https://")
+    let rest = u
+        .strip_prefix("http://")
+        .or_else(|| u.strip_prefix("https://"));
+    matches!(rest, Some(r) if !r.is_empty())
+        && !u.bytes().any(|b| {
+            b.is_ascii_control() || b.is_ascii_whitespace() || b == b'"' || b == b'\\'
+        })
 }

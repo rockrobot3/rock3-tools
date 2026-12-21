@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! 轨压周期采样与 INFO 应答。
 
+use periph_mech::rail_judge::{rr3_rail_raw_valid, RailTier};
 use rr_periph_proto::ports::Rr3PwmChannel;
 
 use crate::app::{Board, State};
@@ -24,6 +25,15 @@ impl Board {
 
     pub(crate) fn sample_rail(&mut self) -> Result<(u16, u16), String> {
         let (mv, raw) = self.rail.sample()?;
+        if !rr3_rail_raw_valid(raw) {
+            self.state.rail_valid = false;
+            self.state.rail_mv = 0;
+            self.state.rail_raw = raw;
+            if self.rail_gate_armed {
+                self.state.rail_tier = RailTier::Severe;
+            }
+            return Ok((0, raw));
+        }
         let (tier, edge) = self.judge.feed(mv);
         if edge {
             self.state.rail_low_events = self.state.rail_low_events.saturating_add(1);
