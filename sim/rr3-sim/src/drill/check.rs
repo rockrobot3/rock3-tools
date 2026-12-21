@@ -185,7 +185,7 @@ fn rr3_url_http_ok(u: &str) -> bool {
         .strip_prefix("http://")
         .or_else(|| u.strip_prefix("https://"));
     matches!(rest, Some(r) if !r.is_empty())
-        && !u.bytes().any(|b| {
-            b.is_ascii_control() || b.is_ascii_whitespace() || b == b'"' || b == b'\\'
-        })
+        && !u
+            .bytes()
+            .any(|b| b.is_ascii_control() || b.is_ascii_whitespace() || b == b'"' || b == b'\\')
 }
