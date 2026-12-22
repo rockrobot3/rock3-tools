@@ -136,3 +136,25 @@ fn boot_markers_ssh_health() {
     }
     assert!(out.unwrap().contains("\"command\":\"verify-boot\""));
 }
+
+#[test]
+fn boot_markers_k1_k3_targets() {
+    for target in ["k1", "k3"] {
+        let dir = rr3_tmp(&format!("boot{target}"));
+        let (mp, pubhex) = rr3_fixture(&dir, target, false);
+        let log = dir.join("boot.log");
+        std::fs::write(&log, "RockRobot3 boot\nready\n").unwrap();
+        let a = rr3_args(&[
+            "plan",
+            "--target",
+            target,
+            "--artifact",
+            mp.to_str().unwrap(),
+            "--pubkey",
+            &pubhex,
+        ]);
+        let p = rr3_plan_make(&a).unwrap();
+        let vb = rr3_args(&["verify-boot", "--port", log.to_str().unwrap()]);
+        assert!(rr3_esp_vboot(&p, &vb).unwrap().contains("PASS"));
+    }
+}
