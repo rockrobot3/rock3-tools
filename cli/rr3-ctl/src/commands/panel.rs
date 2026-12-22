@@ -38,8 +38,8 @@ fn rr3_panel_path(rest: &[String]) -> Result<PathBuf, String> {
 
 fn rr3_panel_hex(n: usize) -> Result<String, String> {
     let mut buf = vec![0u8; n];
-    let mut f = std::fs::File::open("/dev/urandom")
-        .map_err(|e| format!("打开 /dev/urandom 失败: {e}"))?;
+    let mut f =
+        std::fs::File::open("/dev/urandom").map_err(|e| format!("打开 /dev/urandom 失败: {e}"))?;
     f.read_exact(&mut buf)
         .map_err(|e| format!("读取 /dev/urandom 失败: {e}"))?;
     let mut out = String::with_capacity(n * 2);
@@ -51,7 +51,8 @@ fn rr3_panel_hex(n: usize) -> Result<String, String> {
 
 fn rr3_panel_write(path: &Path, token: &str) -> Result<(), String> {
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("建目录 {} 失败: {e}", parent.display()))?;
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("建目录 {} 失败: {e}", parent.display()))?;
     }
     let tmp = path.with_extension("tmp");
     std::fs::write(&tmp, token).map_err(|e| format!("写 {} 失败: {e}", tmp.display()))?;
@@ -87,8 +88,9 @@ pub fn rr3_panel_run(rest: &[String]) -> Result<String, String> {
             {
                 return Ok(format!("环境变量 RR3_PANEL_TOKEN（已配置）: {t}"));
             }
-            let t = std::fs::read_to_string(&path)
-                .map_err(|e| format!("读 {} 失败: {e}（需 sudo 或面板未初始化）", path.display()))?;
+            let t = std::fs::read_to_string(&path).map_err(|e| {
+                format!("读 {} 失败: {e}（需 sudo 或面板未初始化）", path.display())
+            })?;
             let t = t.trim();
             if t.is_empty() {
                 return Err(format!("{} 为空", path.display()));
@@ -98,7 +100,10 @@ pub fn rr3_panel_run(rest: &[String]) -> Result<String, String> {
         "--rotate" => {
             let token = rr3_panel_hex(32)?;
             rr3_panel_write(&path, &token)?;
-            Ok(format!("已轮换面板令牌: {}（0600；重启 rrd 生效）", path.display()))
+            Ok(format!(
+                "已轮换面板令牌: {}（0600；重启 rrd 生效）",
+                path.display()
+            ))
         }
         _ => Err(format!("未知动作 {action}（可用 --path|--show|--rotate）")),
     }
@@ -119,7 +124,14 @@ mod tests {
     fn panel_token_path_show_rotate() {
         let p = tmp("ops");
         let s = p.display().to_string();
-        let args = |a: &str| vec!["token".to_string(), a.to_string(), "--file".to_string(), s.clone()];
+        let args = |a: &str| {
+            vec![
+                "token".to_string(),
+                a.to_string(),
+                "--file".to_string(),
+                s.clone(),
+            ]
+        };
         assert_eq!(rr3_panel_run(&args("--path")).unwrap(), s);
         assert!(rr3_panel_run(&args("--show")).is_err());
         rr3_panel_run(&args("--rotate")).unwrap();
