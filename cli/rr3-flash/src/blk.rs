@@ -9,7 +9,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::{json, Value};
 
 use crate::args::Rr3Args;
-use crate::block::{rr3_block_check, rr3_block_probe, rr3_block_write, Rr3BlockInfo, Rr3SysView};
+use crate::block::{
+    rr3_block_check, rr3_block_erase, rr3_block_probe, rr3_block_write, Rr3BlockInfo, Rr3SysView,
+};
 use crate::cmds::Rr3Plan;
 use crate::err::{rr3_err, Rr3Err, RR3_FLASH, RR3_INTEGRITY, RR3_MANIFEST, RR3_USAGE};
 use crate::esp::rr3_art_path;
@@ -161,6 +163,21 @@ fn rr3_blk_apply(info: &Rr3BlockInfo, src: &Path, allow: bool) -> Result<(String
     res
 }
 
+fn rr3_blk_erase_reply(a: &Rr3Args, info: &Rr3BlockInfo, n: u64) -> String {
+    if rr3_blk_json_mode(a) {
+        json!({
+            "ok": true, "command": "flash", "adapter": "block", "mode": "erase",
+            "device": info.path, "name": info.name, "bytes": n, "verify_readback": true,
+        })
+        .to_string()
+    } else {
+        format!(
+            "擦除 PASS: adapter=block device={} mode=erase bytes={n} verify_readback=true",
+            info.path.display()
+        )
+    }
+}
+
 pub fn rr3_blk_flash_with(
     view: &Rr3SysView<'_>,
     p: &Rr3Plan,
@@ -175,8 +192,12 @@ pub fn rr3_blk_flash_with(
     }
     let dev = Path::new(a.req("--device")?);
     let info = rr3_block_probe(dev, view)?;
-    let (raw, _) = rr3_blk_pick(&p.manifest)?;
     let allow = rr3_blk_allow(a);
+    if p.mode == "erase" {
+        let n = rr3_block_erase(&info, allow)?;
+        return Ok(rr3_blk_erase_reply(a, &info, n));
+    }
+    let (raw, _) = rr3_blk_pick(&p.manifest)?;
     let (sha, n) = rr3_blk_apply(&info, &raw, allow)?;
     Ok(rr3_blk_reply(a, &info, &raw, n, &sha))
 }

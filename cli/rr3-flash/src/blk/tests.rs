@@ -145,6 +145,52 @@ fn blk_recover_writes_backup_image() {
 }
 
 #[test]
+fn blk_erase_zeroes_device_and_guards() {
+    let dir = rr3_tmp("blkerase");
+    let (mp, pubhex) = rr3_fixture(&dir, "pi4b", false);
+    let (view, dev) = rr3_view(&dir, true);
+    std::fs::write(&dev, vec![0xFFu8; 8192]).unwrap();
+    let a = rr3_args(&[
+        "flash",
+        "--target",
+        "pi4b",
+        "--artifact",
+        mp.to_str().unwrap(),
+        "--pubkey",
+        &pubhex,
+        "--device",
+        dev.to_str().unwrap(),
+        "--mode",
+        "erase",
+        "--yes",
+        "--json",
+    ]);
+    let p = rr3_plan_make(&a).unwrap();
+    let out = rr3_blk_flash_with(&view, &p, &a).unwrap();
+    assert!(out.contains("\"mode\":\"erase\""));
+    assert!(out.contains("\"bytes\":8192"));
+    assert!(std::fs::read(&dev).unwrap().iter().all(|b| *b == 0));
+    let a2 = rr3_args(&[
+        "flash",
+        "--target",
+        "pi4b",
+        "--artifact",
+        mp.to_str().unwrap(),
+        "--pubkey",
+        &pubhex,
+        "--device",
+        dev.to_str().unwrap(),
+        "--mode",
+        "erase",
+    ]);
+    let p2 = rr3_plan_make(&a2).unwrap();
+    assert_eq!(
+        rr3_blk_flash_with(&view, &p2, &a2).unwrap_err().code,
+        RR3_USAGE
+    );
+}
+
+#[test]
 fn blk_flash_gzip_stream() {
     let dir = rr3_tmp("blkgz");
     let (mp, pubhex) = rr3_fixture(&dir, "pi4b", false);

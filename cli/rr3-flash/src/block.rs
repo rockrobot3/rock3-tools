@@ -11,6 +11,9 @@ use std::path::{Path, PathBuf};
 use crate::err::{rr3_err, Rr3Err, RR3_FLASH, RR3_PERMISSION, RR3_TARGET};
 use crate::manifest::rr3_read_cap;
 
+mod erase;
+pub use erase::rr3_block_erase;
+
 pub const RR3_CHUNK_BYTES: usize = 1_048_576;
 
 pub struct Rr3SysView<'a> {
@@ -143,7 +146,7 @@ pub fn rr3_block_probe(dev: &Path, view: &Rr3SysView<'_>) -> Result<Rr3BlockInfo
     })
 }
 
-fn rr3_device_gate(info: &Rr3BlockInfo, allow_fixed: bool) -> Result<(), Rr3Err> {
+pub(crate) fn rr3_block_gate(info: &Rr3BlockInfo, allow_fixed: bool) -> Result<(), Rr3Err> {
     if info.system {
         return Err(rr3_err(
             RR3_PERMISSION,
@@ -189,7 +192,7 @@ pub fn rr3_block_check(
     image_len: u64,
     allow_fixed: bool,
 ) -> Result<(), Rr3Err> {
-    rr3_device_gate(info, allow_fixed)?;
+    rr3_block_gate(info, allow_fixed)?;
     rr3_capacity_gate(info, image_len)
 }
 
