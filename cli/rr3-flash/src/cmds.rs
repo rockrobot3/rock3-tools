@@ -241,7 +241,7 @@ fn rr3_plan_steps(
     steps
 }
 
-fn rr3_plan_make(a: &Rr3Args) -> Result<Rr3Plan, Rr3Err> {
+pub(crate) fn rr3_plan_make(a: &Rr3Args) -> Result<Rr3Plan, Rr3Err> {
     let id = a.req("--target")?;
     let artifact = a.req("--artifact")?;
     let mode = a.val("--mode").unwrap_or("full");
@@ -334,6 +334,15 @@ pub fn rr3_cmd_flash(a: &Rr3Args) -> Result<String, Rr3Err> {
             p.mode,
             p.steps.len()
         ));
+    }
+    if p.target.family == "esp32" {
+        let tool = crate::esp::rr3_esp_tool();
+        let out = crate::esp::rr3_esp_flash_with(&tool, &p, a)?;
+        return Ok(if a.has("--json") {
+            crate::esp::rr3_esp_json(&out).to_string()
+        } else {
+            crate::esp::rr3_esp_text(&out)
+        });
     }
     Err(rr3_err(
         RR3_UNSUPPORTED,

@@ -9,6 +9,7 @@ mod args;
 mod block;
 mod cmds;
 mod err;
+mod esp;
 mod manifest;
 mod targets;
 mod verify;

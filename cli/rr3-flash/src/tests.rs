@@ -18,14 +18,14 @@ fn rr3_run(args: &[&str]) -> Result<String, Rr3Err> {
     rr3_dispatch(&a)
 }
 
-fn rr3_tmp(tag: &str) -> PathBuf {
+pub(crate) fn rr3_tmp(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("rr3-flash-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d
 }
 
-fn rr3_fixture(dir: &Path, target: &str, tamper: bool) -> (PathBuf, String) {
+pub(crate) fn rr3_fixture(dir: &Path, target: &str, tamper: bool) -> (PathBuf, String) {
     let img = dir.join("app.bin");
     let data = if tamper {
         b"tampered-image".as_slice()
@@ -237,7 +237,7 @@ fn plan_and_flash_check_only() {
         &pubhex,
     ])
     .unwrap_err();
-    assert_eq!(flash.code, RR3_UNSUPPORTED);
+    assert_eq!(flash.code, RR3_USAGE);
     assert_eq!(
         rr3_run(&["backup", "--target", "pi4b"]).unwrap_err().code,
         RR3_UNSUPPORTED

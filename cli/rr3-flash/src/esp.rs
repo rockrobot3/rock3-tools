@@ -1,0 +1,214 @@
+// SPDX-License-Identifier: Apache-2.0
+//! ESP32 classic/S3 烧录适配（S43-1/2）：esptool 参数装配、模式/制品校验与执行。
+//! 真实写设备必须 `--yes` 且显式/自动探测串口；工具路径可由 `RR3_ESPTOOL` 覆盖。
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use serde_json::{json, Value};
+
+use crate::args::Rr3Args;
+use crate::cmds::Rr3Plan;
+use crate::err::{rr3_err, Rr3Err, RR3_FLASH, RR3_INTEGRITY, RR3_MANIFEST, RR3_TARGET, RR3_USAGE};
+use crate::manifest::{Rr3Artifact, Rr3Manifest};
+
+const CHIPS: [(&str, &str); 2] = [("esp32-classic", "esp32"), ("esp32-s3", "esp32s3")];
+
+#[derive(Debug)]
+pub struct Rr3EspOut {
+    pub action: String,
+    pub chip: String,
+    pub port: String,
+    pub count: usize,
+    pub tool: String,
+}
+
+pub fn rr3_esp_tool() -> String {
+    std::env::var("RR3_ESPTOOL").unwrap_or_else(|_| "esptool".to_string())
+}
+
+fn rr3_esp_chip(target: &str) -> Result<&'static str, Rr3Err> {
+    CHIPS
+        .iter()
+        .find(|(id, _)| *id == target)
+        .map(|(_, chip)| *chip)
+        .ok_or_else(|| {
+            rr3_err(
+                RR3_TARGET,
+                format!("非 ESP 目标: {target}"),
+                "ESP 适配器只接受 esp32-classic/esp32-s3",
+            )
+        })
+}
+
+fn rr3_art_path(m: &Rr3Manifest, art: &Rr3Artifact) -> PathBuf {
+    let p = PathBuf::from(&art.path);
+    if p.is_absolute() {
+        p
+    } else {
+        m.dir.join(p)
+    }
+}
+
+fn rr3_esp_pair(m: &Rr3Manifest, a: &Rr3Artifact) -> Result<(u64, PathBuf), Rr3Err> {
+    let p = rr3_art_path(m, a);
+    if !p.is_file() {
+        return Err(rr3_err(
+            RR3_INTEGRITY,
+            format!("制品缺失: {}", p.display()),
+            "重新拉取完整制品并核对清单",
+        ));
+    }
+    Ok((a.offset.unwrap_or(0), p))
+}
+
+fn rr3_esp_app(mode: &str) -> bool {
+    matches!(mode, "app-only" | "preserve-nvs")
+}
+
+fn rr3_esp_list<'a>(m: &'a Rr3Manifest, mode: &str) -> Vec<&'a Rr3Artifact> {
+    if mode == "full" {
+        if let Some(a) = m.artifacts.iter().find(|a| a.kind == "merged") {
+            return vec![a];
+        }
+    }
+    let app_only = rr3_esp_app(mode);
+    m.artifacts
+        .iter()
+        .filter(|a| {
+            a.kind != "merged" && (!app_only || matches!(a.kind.as_str(), "app" | "flash-bin"))
+        })
+        .collect()
+}
+
+fn rr3_esp_pairs(m: &Rr3Manifest, mode: &str) -> Result<Vec<(u64, PathBuf)>, Rr3Err> {
+    if mode == "erase" {
+        return Ok(Vec::new());
+    }
+    let list = rr3_esp_list(m, mode);
+    if list.is_empty() {
+        return Err(rr3_err(
+            RR3_MANIFEST,
+            format!("模式 {mode} 无可用烧录制品"),
+            "检查清单 artifacts 的 kind/offset 与请求模式",
+        ));
+    }
+    list.into_iter().map(|a| rr3_esp_pair(m, a)).collect()
+}
+
+fn rr3_esp_port(a: &Rr3Args) -> Result<String, Rr3Err> {
+    if let Some(p) = a.val("--port").filter(|p| !p.is_empty() && *p != "auto") {
+        return Ok(p.to_string());
+    }
+    let cands = ["/dev/ttyUSB0", "/dev/ttyACM0", "/dev/ttyUSB1"];
+    cands
+        .iter()
+        .find(|c| Path::new(c).exists())
+        .map(|c| c.to_string())
+        .ok_or_else(|| {
+            rr3_err(
+                RR3_TARGET,
+                "未探测到 ESP 串口设备",
+                "连接开发板或显式传 --port <dev>",
+            )
+        })
+}
+
+fn rr3_esp_action(mode: &str) -> &'static str {
+    if mode == "erase" {
+        "erase_flash"
+    } else {
+        "write_flash"
+    }
+}
+
+fn rr3_esp_args(chip: &str, port: &str, action: &str, pairs: &[(u64, PathBuf)]) -> Vec<String> {
+    let mut args = vec![
+        "--chip".to_string(),
+        chip.to_string(),
+        "--port".to_string(),
+        port.to_string(),
+        "--baud".to_string(),
+        "460800".to_string(),
+        action.to_string(),
+    ];
+    for (off, p) in pairs {
+        args.push(format!("0x{off:x}"));
+        args.push(p.display().to_string());
+    }
+    args
+}
+
+fn rr3_esp_run(tool: &str, args: &[String]) -> Result<(), Rr3Err> {
+    let out = Command::new(tool).args(args).output().map_err(|e| {
+        rr3_err(
+            RR3_TARGET,
+            format!("无法启动 {tool}: {e}"),
+            "安装 esptool 或使用 flasher 容器",
+        )
+    })?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let err = String::from_utf8_lossy(&out.stderr);
+    let tail: Vec<&str> = err.lines().rev().take(3).collect();
+    Err(rr3_err(
+        RR3_FLASH,
+        format!(
+            "{tool} 退出 {:?}: {}",
+            out.status.code(),
+            tail.into_iter().rev().collect::<Vec<_>>().join(" | ")
+        ),
+        "检查串口权限/连接/芯片与镜像后重试；保留现场",
+    ))
+}
+
+fn rr3_esp_out(chip: &str, port: String, action: &str, count: usize, tool: &str) -> Rr3EspOut {
+    Rr3EspOut {
+        action: action.to_string(),
+        chip: chip.to_string(),
+        port,
+        count,
+        tool: tool.to_string(),
+    }
+}
+
+pub fn rr3_esp_flash_with(tool: &str, p: &Rr3Plan, a: &Rr3Args) -> Result<Rr3EspOut, Rr3Err> {
+    if !a.has("--yes") {
+        return Err(rr3_err(
+            RR3_USAGE,
+            "写设备需显式 --yes 确认（危险操作未确认即拒绝）",
+            "先运行 --check-only 预检；确认目标后加 --yes",
+        ));
+    }
+    let chip = rr3_esp_chip(&p.target.id)?;
+    let port = rr3_esp_port(a)?;
+    let pairs = rr3_esp_pairs(&p.manifest, &p.mode)?;
+    let action = rr3_esp_action(&p.mode);
+    let args = rr3_esp_args(chip, &port, action, &pairs);
+    rr3_esp_run(tool, &args)?;
+    Ok(rr3_esp_out(chip, port, action, pairs.len(), tool))
+}
+
+pub fn rr3_esp_json(out: &Rr3EspOut) -> Value {
+    json!({
+        "ok": true,
+        "command": "flash",
+        "adapter": "esp32",
+        "tool": out.tool,
+        "chip": out.chip,
+        "port": out.port,
+        "action": out.action,
+        "artifacts": out.count,
+    })
+}
+
+pub fn rr3_esp_text(out: &Rr3EspOut) -> String {
+    format!(
+        "烧录 PASS: adapter=esp32 chip={} port={} action={} artifacts={} tool={}",
+        out.chip, out.port, out.action, out.count, out.tool
+    )
+}
+
+#[cfg(test)]
+mod tests;
