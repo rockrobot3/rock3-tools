@@ -1,0 +1,239 @@
+// SPDX-License-Identifier: Apache-2.0
+//! 全链路契约 → `rr-dialog-mech` 常量表生成与校验（S38-3）。
+//!
+//! 真值点 `rock3-contracts/capability/chain-contract.toml`；生成物
+//! `rock3-base/runtime/mechanisms/rr-dialog-mech/src/generated.rs`。校验含状态/迁移/
+//! 阶段/事件/错误码引用完整性、终态无出边、重试阶段次数下限与超时错误码存在性。
+
+use std::path::Path;
+use toml::Value;
+
+pub(crate) const OUT: &str = "rock3-base/runtime/mechanisms/rr-dialog-mech/src/generated.rs";
+
+fn rr3_sec<'a>(v: &'a Value, key: &str) -> &'a Value {
+    v.get(key).unwrap_or(v)
+}
+
+fn rr3_str(v: &Value, key: &str) -> Option<String> {
+    v.get(key).and_then(Value::as_str).map(str::to_string)
+}
+
+fn rr3_u64(v: &Value, key: &str) -> Option<u64> {
+    v.get(key)
+        .and_then(Value::as_integer)
+        .and_then(|i| u64::try_from(i).ok())
+}
+
+fn rr3_bool(v: &Value, key: &str) -> Option<bool> {
+    v.get(key).and_then(Value::as_bool)
+}
+
+fn rr3_strs(v: &Value, key: &str) -> Result<Vec<String>, String> {
+    let arr = v
+        .get(key)
+        .and_then(Value::as_array)
+        .ok_or_else(|| format!("缺数组 {key}"))?;
+    let mut out = Vec::with_capacity(arr.len());
+    for (i, item) in arr.iter().enumerate() {
+        let s = item
+            .as_str()
+            .ok_or_else(|| format!("{key}[{i}] 非字符串"))?;
+        out.push(s.to_string());
+    }
+    Ok(out)
+}
+
+fn rr3_tables<'a>(v: &'a Value, key: &str) -> Result<Vec<&'a Value>, String> {
+    let arr = v
+        .get(key)
+        .and_then(Value::as_array)
+        .ok_or_else(|| format!("缺数组 {key}"))?;
+    if arr.iter().any(|x| !x.is_table()) {
+        return Err(format!("{key} 含非表项"));
+    }
+    Ok(arr.iter().collect())
+}
+
+fn rr3_unique(list: &[String], tag: &str, errs: &mut Vec<String>) {
+    for (i, s) in list.iter().enumerate() {
+        if list[..i].iter().any(|x| x == s) {
+            errs.push(format!("{tag} 重复: {s}"));
+        }
+    }
+}
+
+fn rr3_emit_arr(name: &str, vals: &[String]) -> String {
+    let body: Vec<String> = vals.iter().map(|s| format!("    \"{s}\",\n")).collect();
+    format!(
+        "#[rustfmt::skip]\npub const {name}: [&str; {}] = [\n{}];\n",
+        vals.len(),
+        body.concat()
+    )
+}
+
+fn rr3_emit_u64(name: &str, vals: &[u64]) -> String {
+    let body: Vec<String> = vals.iter().map(|v| format!("    {v},\n")).collect();
+    format!(
+        "#[rustfmt::skip]\npub const {name}: [u64; {}] = [\n{}];\n",
+        vals.len(),
+        body.concat()
+    )
+}
+
+fn rr3_emit_u8(name: &str, vals: &[u8]) -> String {
+    let body: Vec<String> = vals.iter().map(|v| format!("    {v},\n")).collect();
+    format!(
+        "#[rustfmt::skip]\npub const {name}: [u8; {}] = [\n{}];\n",
+        vals.len(),
+        body.concat()
+    )
+}
+
+fn rr3_emit_bool(name: &str, vals: &[bool]) -> String {
+    let body: Vec<String> = vals.iter().map(|v| format!("    {v},\n")).collect();
+    format!(
+        "#[rustfmt::skip]\npub const {name}: [bool; {}] = [\n{}];\n",
+        vals.len(),
+        body.concat()
+    )
+}
+
+fn rr3_check_stage(
+    st: &Value,
+    errors: &[String],
+    errs: &mut Vec<String>,
+) -> Result<(String, u64, u8, bool, u8), String> {
+    let name = rr3_str(st, "name").ok_or("stage 缺 name")?;
+    let timeout = rr3_u64(st, "timeout_ms").ok_or_else(|| format!("stage {name} 缺 timeout_ms"))?;
+    let attempts = st
+        .get("max_attempts")
+        .and_then(Value::as_integer)
+        .and_then(|i| u8::try_from(i).ok())
+        .ok_or_else(|| format!("stage {name} max_attempts 非 u8"))?;
+    let retry = rr3_bool(st, "retryable").ok_or_else(|| format!("stage {name} 缺 retryable"))?;
+    let code =
+        rr3_str(st, "timeout_code").ok_or_else(|| format!("stage {name} 缺 timeout_code"))?;
+    if attempts == 0 {
+        errs.push(format!("stage {name} max_attempts 必须 >=1"));
+    }
+    if retry && attempts < 2 {
+        errs.push(format!("stage {name} retryable 需 max_attempts>=2"));
+    }
+    let idx = errors
+        .iter()
+        .position(|c| *c == code)
+        .ok_or_else(|| format!("stage {name} timeout_code 未定义: {code}"))?;
+    Ok((name, timeout, attempts, retry, idx as u8))
+}
+
+/// 读契约、校验并生成 `generated.rs` 文本；错误折进 errs，不产出带病副本。
+pub(crate) fn rr3_chain_gen(root: &Path, errs: &mut Vec<String>) -> String {
+    let raw = crate::rr3_read(root, "rock3-contracts/capability/chain-contract.toml");
+    let doc: Value = match raw.parse() {
+        Ok(v) => v,
+        Err(e) => {
+            errs.push(format!("chain-contract.toml 解析失败: {e}"));
+            return String::new();
+        }
+    };
+    let schema = doc.get("schema_version").and_then(Value::as_integer);
+    if schema != Some(1) {
+        errs.push(format!(
+            "chain-contract schema_version 须为 1（实际 {schema:?}）"
+        ));
+    }
+    if rr3_str(&doc, "contract").as_deref() != Some("chain-contract") {
+        errs.push("chain-contract contract 字段须为 chain-contract".to_string());
+    }
+    let limits = rr3_sec(&doc, "limits");
+    let turn_ms = rr3_u64(limits, "turn_deadline_ms").unwrap_or(0);
+    let cancel_ms = rr3_u64(limits, "cancel_budget_ms").unwrap_or(0);
+    let states = rr3_strs(rr3_sec(&doc, "states"), "all").unwrap_or_default();
+    let terminal = rr3_strs(rr3_sec(&doc, "states"), "terminal").unwrap_or_default();
+    let events = rr3_strs(rr3_sec(&doc, "events"), "all").unwrap_or_default();
+    let reasons = rr3_strs(rr3_sec(&doc, "cancel"), "reasons").unwrap_or_default();
+    let mut errors = Vec::new();
+    let mut error_retry = Vec::new();
+    for e in rr3_tables(&doc, "errors").unwrap_or_default() {
+        if let Some(code) = rr3_str(e, "code") {
+            errors.push(code);
+            error_retry.push(rr3_bool(e, "retryable").unwrap_or(false));
+        }
+    }
+    rr3_unique(&states, "state", errs);
+    rr3_unique(&events, "event", errs);
+    rr3_unique(&errors, "error", errs);
+    rr3_unique(&reasons, "cancel", errs);
+    for t in &terminal {
+        if !states.contains(t) {
+            errs.push(format!("terminal 未在 states: {t}"));
+        }
+    }
+    let stages_raw = rr3_tables(&doc, "stages").unwrap_or_default();
+    let mut stage_names = Vec::new();
+    let mut budgets = Vec::new();
+    let mut attempts = Vec::new();
+    let mut retries = Vec::new();
+    let mut timeouts = Vec::new();
+    for st in stages_raw {
+        match rr3_check_stage(st, &errors, errs) {
+            Ok((n, b, a, r, ti)) => {
+                stage_names.push(n);
+                budgets.push(b);
+                attempts.push(a);
+                retries.push(r);
+                timeouts.push(ti);
+            }
+            Err(e) => errs.push(e),
+        }
+    }
+    rr3_unique(&stage_names, "stage", errs);
+    let trans = rr3_tables(&doc, "transitions").unwrap_or_default();
+    for tr in &trans {
+        let from = rr3_str(tr, "from").unwrap_or_default();
+        let ev = rr3_str(tr, "event").unwrap_or_default();
+        let to = rr3_str(tr, "to").unwrap_or_default();
+        let stage = rr3_str(tr, "stage").unwrap_or_default();
+        if !states.contains(&from) || !states.contains(&to) {
+            errs.push(format!("迁移状态未定义: {from}->{to}"));
+        }
+        if terminal.contains(&from) {
+            errs.push(format!("终态 {from} 不得有出边"));
+        }
+        if !events.contains(&ev) || ev == "cancel" {
+            errs.push(format!("迁移事件非法: {ev}"));
+        }
+        if !stage_names.contains(&stage) {
+            errs.push(format!("迁移阶段未定义: {stage}"));
+        }
+    }
+    for ev in events.iter().filter(|e| *e != "cancel") {
+        if !trans
+            .iter()
+            .any(|t| rr3_str(t, "event").as_deref() == Some(ev.as_str()))
+        {
+            errs.push(format!("事件 {ev} 无迁移"));
+        }
+    }
+    let mut out = String::from(
+        "// SPDX-License-Identifier: Apache-2.0\n\
+         // @generated by rock3-tools/cli/rr3-codegen from rock3-contracts/capability/chain-contract.toml — DO NOT EDIT\n\n",
+    );
+    out.push_str(&format!(
+        "#[rustfmt::skip]\npub const TURN_DEADLINE_MS: u64 = {turn_ms};\n"
+    ));
+    out.push_str(&format!(
+        "#[rustfmt::skip]\npub const CANCEL_BUDGET_MS: u64 = {cancel_ms};\n"
+    ));
+    out.push_str(&rr3_emit_arr("STATE_NAMES", &states));
+    out.push_str(&rr3_emit_arr("STAGE_NAMES", &stage_names));
+    out.push_str(&rr3_emit_u64("STAGE_BUDGET_MS", &budgets));
+    out.push_str(&rr3_emit_u8("STAGE_ATTEMPTS", &attempts));
+    out.push_str(&rr3_emit_bool("STAGE_RETRY", &retries));
+    out.push_str(&rr3_emit_u8("STAGE_TIMEOUT_IDX", &timeouts));
+    out.push_str(&rr3_emit_arr("EVENT_NAMES", &events));
+    out.push_str(&rr3_emit_arr("ERROR_NAMES", &errors));
+    out.push_str(&rr3_emit_bool("ERROR_RETRY", &error_retry));
+    out.push_str(&rr3_emit_arr("CANCEL_NAMES", &reasons));
+    out
+}
