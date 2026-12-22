@@ -143,3 +143,40 @@ fn blk_recover_writes_backup_image() {
     assert!(out.contains("\"command\":\"recover\""));
     assert_eq!(std::fs::read(&dev).unwrap()[0], 7);
 }
+
+#[test]
+fn blk_flash_gzip_stream() {
+    let dir = rr3_tmp("blkgz");
+    let (mp, pubhex) = rr3_fixture(&dir, "pi4b", false);
+    let gz = dir.join("app.bin.gz");
+    let out = std::fs::File::create(&gz).unwrap();
+    assert!(std::process::Command::new("gzip")
+        .args(["-c", dir.join("app.bin").to_str().unwrap()])
+        .stdout(out)
+        .status()
+        .unwrap()
+        .success());
+    let (view, dev) = rr3_view(&dir, true);
+    let a = rr3_args(&[
+        "flash",
+        "--target",
+        "pi4b",
+        "--artifact",
+        mp.to_str().unwrap(),
+        "--pubkey",
+        &pubhex,
+        "--device",
+        dev.to_str().unwrap(),
+        "--yes",
+        "--json",
+    ]);
+    let mut p = rr3_plan_make(&a).unwrap();
+    p.manifest.artifacts[0].path = "app.bin.gz".into();
+    p.manifest.artifacts[0].kind = "merged".into();
+    let out = rr3_blk_flash_with(&view, &p, &a).unwrap();
+    assert!(out.contains("\"verify_readback\":true"));
+    assert_eq!(
+        &std::fs::read(&dev).unwrap()[..24],
+        b"rockrobot3-image-payload"
+    );
+}

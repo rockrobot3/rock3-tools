@@ -3,6 +3,8 @@
 //! 默认拒绝系统盘与非可移动盘；显式 `--yes` 确认；写前容量/对齐校验；写后读回校验。
 
 use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
@@ -12,6 +14,73 @@ use crate::cmds::Rr3Plan;
 use crate::err::{rr3_err, Rr3Err, RR3_FLASH, RR3_INTEGRITY, RR3_MANIFEST, RR3_USAGE};
 use crate::esp::rr3_art_path;
 use crate::manifest::Rr3Manifest;
+
+fn rr3_blk_ext(p: &Path) -> Option<&'static str> {
+    match p.extension().and_then(|x| x.to_str()) {
+        Some("xz") => Some("xz"),
+        Some("gz") => Some("gzip"),
+        _ => None,
+    }
+}
+
+fn rr3_blk_stamp() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0)
+}
+
+fn rr3_blk_decomp(img: &Path) -> Result<(PathBuf, bool), Rr3Err> {
+    let Some(tool) = rr3_blk_ext(img) else {
+        return Ok((img.to_path_buf(), false));
+    };
+    let out = std::env::temp_dir().join(format!(
+        "rr3-flash-{}-{}.img",
+        std::process::id(),
+        rr3_blk_stamp()
+    ));
+    let f = std::fs::File::create(&out).map_err(|e| {
+        rr3_err(
+            RR3_FLASH,
+            format!("临时镜像创建失败: {e}"),
+            "检查 /tmp 空间",
+        )
+    })?;
+    let st = Command::new(tool)
+        .arg("-dc")
+        .arg(img)
+        .stdout(f)
+        .status()
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&out);
+            rr3_err(
+                RR3_FLASH,
+                format!("无法启动 {tool}: {e}"),
+                "安装 xz/gzip 或使用未压缩镜像",
+            )
+        })?;
+    if !st.success() {
+        let _ = std::fs::remove_file(&out);
+        return Err(rr3_err(
+            RR3_FLASH,
+            format!("镜像解压失败: {}", img.display()),
+            "检查压缩镜像完整性",
+        ));
+    }
+    Ok((out, true))
+}
+
+fn rr3_blk_cleanup(p: &Path, tmp: bool) {
+    if tmp {
+        let _ = std::fs::remove_file(p);
+    }
+}
+
+fn rr3_blk_len(p: &Path) -> Result<u64, Rr3Err> {
+    std::fs::metadata(p)
+        .map_err(|e| rr3_err(RR3_FLASH, format!("镜像不可读: {e}"), "检查制品路径"))
+        .map(|m| m.len())
+}
 
 fn rr3_blk_pick(m: &Rr3Manifest) -> Result<(PathBuf, u64), Rr3Err> {
     let a = m
@@ -74,6 +143,24 @@ fn rr3_blk_reply(a: &Rr3Args, info: &Rr3BlockInfo, img: &Path, n: u64, sha: &str
     }
 }
 
+fn rr3_blk_go(
+    info: &Rr3BlockInfo,
+    img: &Path,
+    len: u64,
+    allow: bool,
+) -> Result<(String, u64), Rr3Err> {
+    rr3_block_check(info, len, allow)?;
+    rr3_block_write(info, img, 0, allow, true)
+}
+
+fn rr3_blk_apply(info: &Rr3BlockInfo, src: &Path, allow: bool) -> Result<(String, u64), Rr3Err> {
+    let (img, tmp) = rr3_blk_decomp(src)?;
+    let len = rr3_blk_len(&img)?;
+    let res = rr3_blk_go(info, &img, len, allow);
+    rr3_blk_cleanup(&img, tmp);
+    res
+}
+
 pub fn rr3_blk_flash_with(
     view: &Rr3SysView<'_>,
     p: &Rr3Plan,
@@ -88,11 +175,10 @@ pub fn rr3_blk_flash_with(
     }
     let dev = Path::new(a.req("--device")?);
     let info = rr3_block_probe(dev, view)?;
-    let (img, len) = rr3_blk_pick(&p.manifest)?;
+    let (raw, _) = rr3_blk_pick(&p.manifest)?;
     let allow = rr3_blk_allow(a);
-    rr3_block_check(&info, len, allow)?;
-    let (sha, n) = rr3_block_write(&info, &img, 0, allow, true)?;
-    Ok(rr3_blk_reply(a, &info, &img, n, &sha))
+    let (sha, n) = rr3_blk_apply(&info, &raw, allow)?;
+    Ok(rr3_blk_reply(a, &info, &raw, n, &sha))
 }
 
 fn rr3_blk_bk_json(info: &Rr3BlockInfo, img: &Path, n: u64, sha: &str) -> Value {
@@ -129,12 +215,8 @@ pub fn rr3_blk_recover_with(view: &Rr3SysView<'_>, a: &Rr3Args) -> Result<String
     let dev = Path::new(a.req("--device")?);
     let from = Path::new(a.req("--from")?);
     let info = rr3_block_probe(dev, view)?;
-    let len = std::fs::metadata(from)
-        .map_err(|e| rr3_err(RR3_FLASH, format!("备份镜像不可读: {e}"), "检查 --from"))?
-        .len();
     let allow = rr3_blk_allow(a);
-    rr3_block_check(&info, len, allow)?;
-    let (sha, n) = rr3_block_write(&info, from, 0, allow, true)?;
+    let (sha, n) = rr3_blk_apply(&info, from, allow)?;
     Ok(rr3_blk_bk_reply(a, &info, from, n, &sha))
 }
 
