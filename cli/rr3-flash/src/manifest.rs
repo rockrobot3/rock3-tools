@@ -14,6 +14,7 @@ use crate::targets::rr3_contract_doc;
 
 pub const RR3_MANIFEST_MAX: u64 = 1_048_576;
 
+#[derive(Clone)]
 pub struct Rr3Artifact {
     pub name: String,
     pub kind: String,
