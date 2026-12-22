@@ -347,8 +347,10 @@ pub fn rr3_cmd_flash(a: &Rr3Args) -> Result<String, Rr3Err> {
     crate::rk::rr3_flash_dev(&p, a)
 }
 
+const RR3_VB_FAMILIES: [&str; 3] = ["esp32", "block", "rockchip"];
+
 fn rr3_vb_family(family: &str) -> bool {
-    family == "esp32" || family == "block"
+    RR3_VB_FAMILIES.contains(&family)
 }
 
 pub fn rr3_cmd_vboot(a: &Rr3Args) -> Result<String, Rr3Err> {

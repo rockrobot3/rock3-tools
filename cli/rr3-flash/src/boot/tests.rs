@@ -83,3 +83,23 @@ fn boot_markers_block_target() {
     let vb = rr3_args(&["verify-boot", "--port", log.to_str().unwrap()]);
     assert!(rr3_esp_vboot(&p, &vb).unwrap().contains("PASS"));
 }
+
+#[test]
+fn boot_markers_rk_target() {
+    let dir = rr3_tmp("rkboot");
+    let (mp, pubhex) = rr3_fixture(&dir, "rk3566", false);
+    let log = dir.join("boot.log");
+    std::fs::write(&log, "RockRobot3 boot\nready\n").unwrap();
+    let a = rr3_args(&[
+        "plan",
+        "--target",
+        "rk3566",
+        "--artifact",
+        mp.to_str().unwrap(),
+        "--pubkey",
+        &pubhex,
+    ]);
+    let p = rr3_plan_make(&a).unwrap();
+    let vb = rr3_args(&["verify-boot", "--port", log.to_str().unwrap()]);
+    assert!(rr3_esp_vboot(&p, &vb).unwrap().contains("PASS"));
+}
