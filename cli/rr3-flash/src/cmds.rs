@@ -357,9 +357,13 @@ pub fn rr3_cmd_flash(a: &Rr3Args) -> Result<String, Rr3Err> {
     ))
 }
 
+fn rr3_vb_family(family: &str) -> bool {
+    family == "esp32" || family == "block"
+}
+
 pub fn rr3_cmd_vboot(a: &Rr3Args) -> Result<String, Rr3Err> {
     let p = rr3_plan_make(a)?;
-    if p.target.family == "esp32" {
+    if rr3_vb_family(&p.target.family) {
         return crate::boot::rr3_esp_vboot(&p, a);
     }
     rr3_cmd_other("verify-boot", a)
