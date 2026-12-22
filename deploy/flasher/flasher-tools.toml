@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: Apache-2.0
+# rockrobot3-flasher 工具链锁文件（S42-3）：名称/版本/来源/摘要逐项钉死。
+schema_version = 1
+image = "rockrobot3-flasher"
+tag = "0.0.8"
+base_image = "rust:bookworm"
+
+[tools.esptool]
+version = "4.7.0+dfsg-0.1"
+source = "ubuntu-noble-universe"
+url = "https://mirrors.cloud.tencent.com/ubuntu-ports/pool/universe/e/esptool/esptool_4.7.0%2bdfsg-0.1_all.deb"
+sha256 = "fa144e31d108986b202db4786b2f719c5471054369e8ee55e20dfba2f1d02e54"
+
+[tools.reedsolo]
+version = "1.7.0-1build2"
+source = "ubuntu-noble-universe"
+url = { arm64 = "https://mirrors.cloud.tencent.com/ubuntu-ports/pool/universe/p/python-reedsolo/python3-reedsolo_1.7.0-1build2_arm64.deb", amd64 = "https://mirrors.cloud.tencent.com/ubuntu/pool/universe/p/python-reedsolo/python3-reedsolo_1.7.0-1build2_amd64.deb" }
+sha256 = { arm64 = "8ec3d934066c6dae158c8f31c87d5d37316ac19fa26f523b5467779918bb0c99", amd64 = "6973e63522e1766dbdc94dfbc288666aee790945f396ad4962721809099d9e3a" }
+
+[tools.rkdeveloptool]
+version = "1.32+git20210408.46bb4c0-3"
+source = "debian-bookworm"
+package = "rkdeveloptool"
+sha256 = { arm64 = "b495de7e21ef38eb5bfd27caf0c73251b042e4058a5e0a70d18d510a8a7c73d5", amd64 = "fb77930d2126de1fb425ce279706d01aafc44b1daaabbb8811834c1602c50bfe" }
+
+[tools.lsblk]
+version = "2.38.1-5+deb12u4"
+source = "debian-bookworm"
+package = "util-linux"
+sha256 = { arm64 = "f174f7c5a80d9cc6974c66ddb3f4e8dddaa3c9000992ab025ac02dce0ade4611", amd64 = "8ebae6da0fee123e5204defcf0726459b8b7780eebe51a2d9c0c7d7389674485" }

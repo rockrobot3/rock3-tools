@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# RockRobot3 烧录设备 udev 规则（S42-3）：串口/USB/可移动块设备最小授权面。
+SUBSYSTEM=="tty", ATTRS{idVendor}=="303a", TAG+="uaccess", MODE="0660", GROUP="dialout"
+SUBSYSTEM=="usb", ATTR{idVendor}=="303a", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTR{idVendor}=="2207", TAG+="uaccess"
+SUBSYSTEM=="block", ENV{ID_BUS}=="usb", TAG+="uaccess"
