@@ -39,7 +39,7 @@ MCU 无 A/B 分区，升级一律线下重烧。每个芯片平台独立部署�
 ## 旧脚本 → rr3-flash 映射（S42-5）
 
 旧入口保留一版，能力逐项登记在 [`legacy-flash-map.toml`](../../rock3-contracts/deploy/legacy-flash-map.toml)，
-统一新入口为 `rr3-flash`（`targets/verify/plan/flash/block` 与 `verify-boot`）；发布清单由 `image-manifest-gen.py` 生成并签名（Ed25519，`rr3-flash verify` 自复验）。旧脚本头部均带
+统一新入口为 `rr3-flash`（`targets/verify/plan/flash/block` 与 `verify-boot`）；发布清单由 `image-manifest-gen.py` 生成并签名（Ed25519，`rr3-flash verify` 自复验）；`publish.yml` 的 firmware 腿产出 ESP32 双目标清单，distro-bundle 腿对同一 distro 包产出 `rk3566` 与 `host-distro` 两份清单并随 OCI 推送。旧脚本头部均带
 `legacy-map:` 标头，禁止与 `rr3-flash` 并行两套行为；薄包装与退役在 S49 对表确认。
 
 | 旧脚本 | 新入口 | 状态 |
