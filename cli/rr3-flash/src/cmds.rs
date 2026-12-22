@@ -344,6 +344,9 @@ pub fn rr3_cmd_flash(a: &Rr3Args) -> Result<String, Rr3Err> {
             crate::esp::rr3_esp_text(&out)
         });
     }
+    if p.target.family == "block" {
+        return crate::blk::rr3_blk_flash_with(&crate::block::Rr3SysView::default(), &p, a);
+    }
     Err(rr3_err(
         RR3_UNSUPPORTED,
         format!(

@@ -7,6 +7,7 @@
 
 mod args;
 mod backup;
+mod blk;
 mod block;
 mod boot;
 mod cmds;

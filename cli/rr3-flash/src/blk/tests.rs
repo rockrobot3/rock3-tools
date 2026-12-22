@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: Apache-2.0
+//! 块设备烧录适配测试（S45-2）：假 sysfs/设备文件覆盖写入、系统盘拒绝与确认门。
+
+use super::*;
+use crate::args::rr3_parse;
+use crate::block::Rr3SysView;
+use crate::cmds::rr3_plan_make;
+use crate::tests::{rr3_fixture, rr3_tmp};
+
+fn rr3_args(xs: &[&str]) -> Rr3Args {
+    let argv: Vec<String> = xs.iter().map(|s| s.to_string()).collect();
+    rr3_parse(&argv).unwrap()
+}
+
+fn rr3_view(dir: &Path, removable: bool) -> (Rr3SysView<'static>, PathBuf) {
+    let sys = dir.join("sys");
+    let dev = dir.join("sdz");
+    std::fs::create_dir_all(sys.join("sdz/queue")).unwrap();
+    std::fs::write(&dev, vec![0u8; 8192]).unwrap();
+    std::fs::write(sys.join("sdz/size"), "16\n").unwrap();
+    std::fs::write(sys.join("sdz/queue/logical_block_size"), "512\n").unwrap();
+    std::fs::write(
+        sys.join("sdz/removable"),
+        if removable { "1\n" } else { "0\n" },
+    )
+    .unwrap();
+    let mounts = dir.join("mounts");
+    std::fs::write(&mounts, "tmpfs /tmp tmpfs rw 0 0\n").unwrap();
+    let view = Rr3SysView {
+        sys_root: Box::leak(sys.into_boxed_path()),
+        mounts: Box::leak(mounts.into_boxed_path()),
+    };
+    (view, dev)
+}
+
+#[test]
+fn blk_flash_writes_and_verifies() {
+    let dir = rr3_tmp("blkflash");
+    let (mp, pubhex) = rr3_fixture(&dir, "pi4b", false);
+    let (view, dev) = rr3_view(&dir, true);
+    let a = rr3_args(&[
+        "flash",
+        "--target",
+        "pi4b",
+        "--artifact",
+        mp.to_str().unwrap(),
+        "--pubkey",
+        &pubhex,
+        "--device",
+        dev.to_str().unwrap(),
+        "--yes",
+        "--json",
+    ]);
+    let p = rr3_plan_make(&a).unwrap();
+    let out = rr3_blk_flash_with(&view, &p, &a).unwrap();
+    assert!(out.contains("\"adapter\":\"block\""));
+    assert!(out.contains("\"verify_readback\":true"));
+}
+
+#[test]
+fn blk_flash_refuses_fixed_and_missing_yes() {
+    let dir = rr3_tmp("blkno");
+    let (mp, pubhex) = rr3_fixture(&dir, "pi4b", false);
+    let (view, dev) = rr3_view(&dir, false);
+    let a = rr3_args(&[
+        "flash",
+        "--target",
+        "pi4b",
+        "--artifact",
+        mp.to_str().unwrap(),
+        "--pubkey",
+        &pubhex,
+        "--device",
+        dev.to_str().unwrap(),
+        "--yes",
+    ]);
+    let p = rr3_plan_make(&a).unwrap();
+    assert_eq!(
+        rr3_blk_flash_with(&view, &p, &a).unwrap_err().code,
+        crate::err::RR3_PERMISSION
+    );
+    let a2 = rr3_args(&[
+        "flash",
+        "--target",
+        "pi4b",
+        "--artifact",
+        mp.to_str().unwrap(),
+        "--pubkey",
+        &pubhex,
+        "--device",
+        dev.to_str().unwrap(),
+    ]);
+    let p2 = rr3_plan_make(&a2).unwrap();
+    assert_eq!(
+        rr3_blk_flash_with(&view, &p2, &a2).unwrap_err().code,
+        RR3_USAGE
+    );
+}

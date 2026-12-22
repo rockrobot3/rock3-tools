@@ -41,7 +41,7 @@ pub(crate) fn rr3_esp_chip(target: &str) -> Result<&'static str, Rr3Err> {
         })
 }
 
-fn rr3_art_path(m: &Rr3Manifest, art: &Rr3Artifact) -> PathBuf {
+pub(crate) fn rr3_art_path(m: &Rr3Manifest, art: &Rr3Artifact) -> PathBuf {
     let p = PathBuf::from(&art.path);
     if p.is_absolute() {
         p
