@@ -362,6 +362,24 @@ pub fn rr3_cmd_vboot(a: &Rr3Args) -> Result<String, Rr3Err> {
     rr3_cmd_other("verify-boot", a)
 }
 
+pub fn rr3_cmd_backup(a: &Rr3Args) -> Result<String, Rr3Err> {
+    let t = rr3_target_find(a.req("--target")?)?;
+    if t.family == "esp32" {
+        let out = crate::backup::rr3_esp_backup_with(&crate::esp::rr3_esp_tool(), &t, a)?;
+        return Ok(crate::backup::rr3_bk_reply(a, &out));
+    }
+    rr3_cmd_other("backup", a)
+}
+
+pub fn rr3_cmd_recover(a: &Rr3Args) -> Result<String, Rr3Err> {
+    let t = rr3_target_find(a.req("--target")?)?;
+    if t.family == "esp32" {
+        let out = crate::backup::rr3_esp_recover_with(&crate::esp::rr3_esp_tool(), &t, a)?;
+        return Ok(crate::backup::rr3_bk_reply(a, &out));
+    }
+    rr3_cmd_other("recover", a)
+}
+
 pub fn rr3_cmd_other(cmd: &str, _a: &Rr3Args) -> Result<String, Rr3Err> {
     Err(rr3_err(
         RR3_UNSUPPORTED,

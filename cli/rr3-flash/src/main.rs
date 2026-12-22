@@ -6,6 +6,7 @@
 //! `--json` 输出结构化结果，默认中文文本。
 
 mod args;
+mod backup;
 mod block;
 mod boot;
 mod cmds;
@@ -40,10 +41,10 @@ fn rr3_cmd_vboot(a: &Rr3Args) -> Result<String, Rr3Err> {
     cmds::rr3_cmd_vboot(a)
 }
 fn rr3_cmd_backup(a: &Rr3Args) -> Result<String, Rr3Err> {
-    cmds::rr3_cmd_other("backup", a)
+    cmds::rr3_cmd_backup(a)
 }
 fn rr3_cmd_recover(a: &Rr3Args) -> Result<String, Rr3Err> {
-    cmds::rr3_cmd_other("recover", a)
+    cmds::rr3_cmd_recover(a)
 }
 fn rr3_cmd_prov(a: &Rr3Args) -> Result<String, Rr3Err> {
     cmds::rr3_cmd_other("provision", a)

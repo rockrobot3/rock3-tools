@@ -3,7 +3,7 @@
 
 use crate::err::{rr3_err, Rr3Err, RR3_USAGE};
 
-const VALUE_FLAGS: [&str; 16] = [
+const VALUE_FLAGS: [&str; 17] = [
     "--artifact",
     "--image",
     "--target",
@@ -20,6 +20,7 @@ const VALUE_FLAGS: [&str; 16] = [
     "--backup",
     "--device",
     "--current-version",
+    "--size",
 ];
 
 const BOOL_FLAGS: [&str; 10] = [

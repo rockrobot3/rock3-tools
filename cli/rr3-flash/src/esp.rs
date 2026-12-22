@@ -27,7 +27,7 @@ pub fn rr3_esp_tool() -> String {
     std::env::var("RR3_ESPTOOL").unwrap_or_else(|_| "esptool".to_string())
 }
 
-fn rr3_esp_chip(target: &str) -> Result<&'static str, Rr3Err> {
+pub(crate) fn rr3_esp_chip(target: &str) -> Result<&'static str, Rr3Err> {
     CHIPS
         .iter()
         .find(|(id, _)| *id == target)
@@ -96,7 +96,7 @@ fn rr3_esp_pairs(m: &Rr3Manifest, mode: &str) -> Result<Vec<(u64, PathBuf)>, Rr3
     list.into_iter().map(|a| rr3_esp_pair(m, a)).collect()
 }
 
-fn rr3_esp_port(a: &Rr3Args) -> Result<String, Rr3Err> {
+pub(crate) fn rr3_esp_port(a: &Rr3Args) -> Result<String, Rr3Err> {
     if let Some(p) = a.val("--port").filter(|p| !p.is_empty() && *p != "auto") {
         return Ok(p.to_string());
     }
@@ -122,8 +122,8 @@ fn rr3_esp_action(mode: &str) -> &'static str {
     }
 }
 
-fn rr3_esp_args(chip: &str, port: &str, action: &str, pairs: &[(u64, PathBuf)]) -> Vec<String> {
-    let mut args = vec![
+pub(crate) fn rr3_esp_head(chip: &str, port: &str, action: &str) -> Vec<String> {
+    vec![
         "--chip".to_string(),
         chip.to_string(),
         "--port".to_string(),
@@ -131,7 +131,11 @@ fn rr3_esp_args(chip: &str, port: &str, action: &str, pairs: &[(u64, PathBuf)]) 
         "--baud".to_string(),
         "460800".to_string(),
         action.to_string(),
-    ];
+    ]
+}
+
+fn rr3_esp_args(chip: &str, port: &str, action: &str, pairs: &[(u64, PathBuf)]) -> Vec<String> {
+    let mut args = rr3_esp_head(chip, port, action);
     for (off, p) in pairs {
         args.push(format!("0x{off:x}"));
         args.push(p.display().to_string());
@@ -139,7 +143,7 @@ fn rr3_esp_args(chip: &str, port: &str, action: &str, pairs: &[(u64, PathBuf)]) 
     args
 }
 
-fn rr3_esp_run(tool: &str, args: &[String]) -> Result<(), Rr3Err> {
+pub(crate) fn rr3_esp_run(tool: &str, args: &[String]) -> Result<(), Rr3Err> {
     let out = Command::new(tool).args(args).output().map_err(|e| {
         rr3_err(
             RR3_TARGET,

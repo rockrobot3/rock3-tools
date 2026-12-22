@@ -1,0 +1,202 @@
+// SPDX-License-Identifier: Apache-2.0
+//! ESP32 备份/恢复（S43-4）：esptool read_flash / write_flash 封装与摘要回执。
+//! 备份要求显式 `--size`（字节或 0x hex），避免按错容量读片；恢复要求 `--yes`
+//! 且源文件存在，写入失败按退出码 6 归因并保留现场。
+
+use std::path::{Path, PathBuf};
+
+use serde_json::{json, Value};
+
+use crate::args::Rr3Args;
+use crate::err::{rr3_err, Rr3Err, RR3_INTEGRITY, RR3_USAGE};
+use crate::esp::{rr3_esp_chip, rr3_esp_head, rr3_esp_port, rr3_esp_run};
+use crate::targets::Rr3Target;
+
+#[derive(Debug)]
+pub struct Rr3BkOut {
+    pub action: String,
+    pub target: String,
+    pub port: String,
+    pub path: PathBuf,
+    pub size: u64,
+    pub sha256: String,
+    pub tool: String,
+}
+
+fn rr3_bk_size(text: &str) -> Result<u64, Rr3Err> {
+    let hex = text.strip_prefix("0x");
+    let digits = hex.unwrap_or(text);
+    let radix = if hex.is_some() { 16 } else { 10 };
+    u64::from_str_radix(digits, radix).map_err(|e| {
+        rr3_err(
+            RR3_USAGE,
+            format!("--size 非整数: {e}"),
+            "传字节数或 0x 十六进制容量",
+        )
+    })
+}
+
+fn rr3_bk_hex(bs: &[u8]) -> String {
+    bs.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn rr3_bk_digest(path: &Path) -> Result<(String, u64), Rr3Err> {
+    let (sha, n) = rr_ota::sign::rr3_image_digest(path).map_err(|e| {
+        rr3_err(
+            RR3_INTEGRITY,
+            format!("备份摘要失败: {e}"),
+            "确认输出文件可读且未中断",
+        )
+    })?;
+    Ok((rr3_bk_hex(&sha[..]), n))
+}
+
+fn rr3_bk_args_read(chip: &str, port: &str, size: u64, out: &str) -> Vec<String> {
+    let mut args = rr3_esp_head(chip, port, "read_flash");
+    args.push("0x0".to_string());
+    args.push(format!("0x{size:x}"));
+    args.push(out.to_string());
+    args
+}
+
+fn rr3_bk_args_write(chip: &str, port: &str, src: &str) -> Vec<String> {
+    let mut args = rr3_esp_head(chip, port, "write_flash");
+    args.push("0x0".to_string());
+    args.push(src.to_string());
+    args
+}
+
+fn rr3_bk_out(
+    action: &str,
+    target: &str,
+    port: String,
+    path: PathBuf,
+    size: u64,
+    sha256: String,
+    tool: &str,
+) -> Rr3BkOut {
+    Rr3BkOut {
+        action: action.to_string(),
+        target: target.to_string(),
+        port,
+        path,
+        size,
+        sha256,
+        tool: tool.to_string(),
+    }
+}
+
+pub fn rr3_esp_backup_with(
+    tool: &str,
+    target: &Rr3Target,
+    a: &Rr3Args,
+) -> Result<Rr3BkOut, Rr3Err> {
+    let chip = rr3_esp_chip(&target.id)?;
+    let port = rr3_esp_port(a)?;
+    let out = a.req("--out")?;
+    let size = rr3_bk_size(a.req("--size")?)?;
+    let args = rr3_bk_args_read(chip, &port, size, out);
+    rr3_esp_run(tool, &args)?;
+    let (sha, n) = rr3_bk_digest(Path::new(out))?;
+    Ok(rr3_bk_out(
+        "read_flash",
+        &target.id,
+        port,
+        PathBuf::from(out),
+        n,
+        sha,
+        tool,
+    ))
+}
+
+pub fn rr3_esp_recover_with(
+    tool: &str,
+    target: &Rr3Target,
+    a: &Rr3Args,
+) -> Result<Rr3BkOut, Rr3Err> {
+    if !a.has("--yes") {
+        return Err(rr3_err(
+            RR3_USAGE,
+            "恢复写设备需显式 --yes 确认",
+            "先确认目标与备份文件",
+        ));
+    }
+    let chip = rr3_esp_chip(&target.id)?;
+    let port = rr3_esp_port(a)?;
+    let src = a.req("--from")?;
+    if !Path::new(src).is_file() {
+        return Err(rr3_err(
+            RR3_INTEGRITY,
+            format!("备份文件不存在: {src}"),
+            "传 --from <backup.bin>",
+        ));
+    }
+    let args = rr3_bk_args_write(chip, &port, src);
+    rr3_esp_run(tool, &args)?;
+    let (sha, n) = rr3_bk_digest(Path::new(src))?;
+    Ok(rr3_bk_out(
+        "write_flash",
+        &target.id,
+        port,
+        PathBuf::from(src),
+        n,
+        sha,
+        tool,
+    ))
+}
+
+fn rr3_bk_cmd(action: &str) -> &'static str {
+    if action == "read_flash" {
+        "backup"
+    } else {
+        "recover"
+    }
+}
+
+fn rr3_bk_label(action: &str) -> &'static str {
+    if action == "read_flash" {
+        "备份"
+    } else {
+        "恢复"
+    }
+}
+
+pub fn rr3_bk_json(out: &Rr3BkOut) -> Value {
+    json!({
+        "ok": true, "command": rr3_bk_cmd(&out.action),
+        "target": out.target, "port": out.port, "path": out.path, "size": out.size,
+        "sha256": out.sha256, "tool": out.tool,
+    })
+}
+
+fn rr3_bk_line(out: &Rr3BkOut) -> String {
+    format!(
+        "{} PASS: target={} port={} path={} size={} sha256={} tool={}",
+        rr3_bk_label(&out.action),
+        out.target,
+        out.port,
+        out.path.display(),
+        out.size,
+        out.sha256,
+        out.tool
+    )
+}
+
+pub fn rr3_bk_text(out: &Rr3BkOut) -> String {
+    rr3_bk_line(out)
+}
+
+fn rr3_bk_json_mode(a: &Rr3Args) -> bool {
+    a.has("--json")
+}
+
+pub fn rr3_bk_reply(a: &Rr3Args, out: &Rr3BkOut) -> String {
+    if rr3_bk_json_mode(a) {
+        rr3_bk_json(out).to_string()
+    } else {
+        rr3_bk_text(out)
+    }
+}
+
+#[cfg(test)]
+mod tests;
