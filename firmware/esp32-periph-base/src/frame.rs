@@ -93,6 +93,16 @@ fn rr3_handle_bindings(bus: &Arc<Mutex<Bus>>, args: &Value) -> Result<Value, Str
 /// 缺省 pan（宿主单轴 trait ↔ 板上双轴的映射面，RR3_HAL_PERIPH_AXIS env + 本参数
 /// 两级）。写路径推 `Job::RedrawOled` 令角度行随动（运行面按模式守卫决定刷否）。
 fn frame_handle_servo(bus: &Arc<Mutex<Bus>>, args: &Value) -> Result<Value, String> {
+    if args.get("release").and_then(Value::as_bool) == Some(true) {
+        push_job(
+            bus,
+            Job::Move {
+                pan: None,
+                tilt: None,
+            },
+        );
+        return Ok(json!({ "released": true }));
+    }
     let axis = rr3_axis_arg(args)?;
     match args.get("angle_deg") {
         None | Some(Value::Null) => {
