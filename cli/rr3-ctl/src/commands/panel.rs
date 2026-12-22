@@ -49,6 +49,19 @@ fn rr3_panel_hex(n: usize) -> Result<String, String> {
     Ok(out)
 }
 
+fn rr3_panel_read(path: &Path) -> Result<String, String> {
+    let mut f = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut buf = Vec::new();
+    f.by_ref()
+        .take(129)
+        .read_to_end(&mut buf)
+        .map_err(|e| e.to_string())?;
+    if buf.len() > 128 {
+        return Err("令牌文件过长".to_string());
+    }
+    String::from_utf8(buf).map_err(|e| e.to_string())
+}
+
 fn rr3_panel_write(path: &Path, token: &str) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
@@ -88,7 +101,7 @@ pub fn rr3_panel_run(rest: &[String]) -> Result<String, String> {
             {
                 return Ok(format!("环境变量 RR3_PANEL_TOKEN（已配置）: {t}"));
             }
-            let t = std::fs::read_to_string(&path).map_err(|e| {
+            let t = rr3_panel_read(&path).map_err(|e| {
                 format!("读 {} 失败: {e}（需 sudo 或面板未初始化）", path.display())
             })?;
             let t = t.trim();
