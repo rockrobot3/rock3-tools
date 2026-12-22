@@ -95,5 +95,48 @@ pub fn rr3_blk_flash_with(
     Ok(rr3_blk_reply(a, &info, &img, n, &sha))
 }
 
+fn rr3_blk_bk_json(info: &Rr3BlockInfo, img: &Path, n: u64, sha: &str) -> Value {
+    json!({
+        "ok": true, "command": "recover", "adapter": "block",
+        "device": info.path, "image": img, "bytes": n, "sha256": sha, "verify_readback": true,
+    })
+}
+
+fn rr3_blk_bk_text(info: &Rr3BlockInfo, img: &Path, n: u64, sha: &str) -> String {
+    format!(
+        "恢复 PASS: adapter=block device={} image={} bytes={n} sha256={sha}",
+        info.path.display(),
+        img.display()
+    )
+}
+
+fn rr3_blk_bk_reply(a: &Rr3Args, info: &Rr3BlockInfo, img: &Path, n: u64, sha: &str) -> String {
+    if rr3_blk_json_mode(a) {
+        rr3_blk_bk_json(info, img, n, sha).to_string()
+    } else {
+        rr3_blk_bk_text(info, img, n, sha)
+    }
+}
+
+pub fn rr3_blk_recover_with(view: &Rr3SysView<'_>, a: &Rr3Args) -> Result<String, Rr3Err> {
+    if !a.has("--yes") {
+        return Err(rr3_err(
+            RR3_USAGE,
+            "恢复写设备需显式 --yes 确认",
+            "确认目标与备份镜像",
+        ));
+    }
+    let dev = Path::new(a.req("--device")?);
+    let from = Path::new(a.req("--from")?);
+    let info = rr3_block_probe(dev, view)?;
+    let len = std::fs::metadata(from)
+        .map_err(|e| rr3_err(RR3_FLASH, format!("备份镜像不可读: {e}"), "检查 --from"))?
+        .len();
+    let allow = rr3_blk_allow(a);
+    rr3_block_check(&info, len, allow)?;
+    let (sha, n) = rr3_block_write(&info, from, 0, allow, true)?;
+    Ok(rr3_blk_bk_reply(a, &info, from, n, &sha))
+}
+
 #[cfg(test)]
 mod tests;

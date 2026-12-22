@@ -376,6 +376,9 @@ pub fn rr3_cmd_recover(a: &Rr3Args) -> Result<String, Rr3Err> {
         let out = crate::backup::rr3_esp_recover_with(&crate::esp::rr3_esp_tool(), &t, a)?;
         return Ok(crate::backup::rr3_bk_reply(a, &out));
     }
+    if t.family == "block" {
+        return crate::blk::rr3_blk_recover_with(&crate::block::Rr3SysView::default(), a);
+    }
     rr3_cmd_other("recover", a)
 }
 

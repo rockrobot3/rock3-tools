@@ -121,3 +121,25 @@ fn blk_flash_k1_and_k3_targets() {
         assert!(out.contains("\"adapter\":\"block\""));
     }
 }
+
+#[test]
+fn blk_recover_writes_backup_image() {
+    let dir = rr3_tmp("blkrec");
+    let (view, dev) = rr3_view(&dir, true);
+    let img = dir.join("backup.bin");
+    std::fs::write(&img, vec![7u8; 4096]).unwrap();
+    let a = rr3_args(&[
+        "recover",
+        "--target",
+        "pi4b",
+        "--device",
+        dev.to_str().unwrap(),
+        "--from",
+        img.to_str().unwrap(),
+        "--yes",
+        "--json",
+    ]);
+    let out = rr3_blk_recover_with(&view, &a).unwrap();
+    assert!(out.contains("\"command\":\"recover\""));
+    assert_eq!(std::fs::read(&dev).unwrap()[0], 7);
+}
