@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: Apache-2.0
+//! 面板令牌运维子命令（S35）：`panel token --path|--show|--rotate [--file <p>]`。
+//!
+//! 令牌文件缺省 `/etc/rockrobot3/panel-token`（env `RR3_PANEL_TOKEN_FILE` 可改）；
+//! `--show` 显式打印（需读权限，通常 sudo）；`--rotate` 原子替换为 32 字节随机 hex
+//! 并置 0600，不打印新值，重启 rrd 生效。不触总线。
+
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+pub const RR3_PANEL_TOKEN_FILE_ENV: &str = "RR3_PANEL_TOKEN_FILE";
+pub const RR3_PANEL_TOKEN_FILE_DEFAULT: &str = "/etc/rockrobot3/panel-token";
+
+fn rr3_panel_path(rest: &[String]) -> Result<PathBuf, String> {
+    let mut file: Option<String> = None;
+    let mut i = 0;
+    while i < rest.len() {
+        if rest[i] == "--file" {
+            let Some(v) = rest.get(i + 1) else {
+                return Err("--file 缺路径".to_string());
+            };
+            file = Some(v.clone());
+            i += 2;
+        } else {
+            i += 1;
+        }
+    }
+    if let Some(f) = file {
+        return Ok(PathBuf::from(f));
+    }
+    Ok(PathBuf::from(
+        std::env::var(RR3_PANEL_TOKEN_FILE_ENV)
+            .ok()
+            .filter(|p| !p.trim().is_empty())
+            .unwrap_or_else(|| RR3_PANEL_TOKEN_FILE_DEFAULT.to_string()),
+    ))
+}
+
+fn rr3_panel_hex(n: usize) -> Result<String, String> {
+    let mut buf = vec![0u8; n];
+    let mut f = std::fs::File::open("/dev/urandom")
+        .map_err(|e| format!("打开 /dev/urandom 失败: {e}"))?;
+    f.read_exact(&mut buf)
+        .map_err(|e| format!("读取 /dev/urandom 失败: {e}"))?;
+    let mut out = String::with_capacity(n * 2);
+    for b in buf {
+        out.push_str(&format!("{b:02x}"));
+    }
+    Ok(out)
+}
+
+fn rr3_panel_write(path: &Path, token: &str) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("建目录 {} 失败: {e}", parent.display()))?;
+    }
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, token).map_err(|e| format!("写 {} 失败: {e}", tmp.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))
+            .map_err(|e| format!("设权限失败: {e}"))?;
+    }
+    std::fs::rename(&tmp, path).map_err(|e| format!("替换 {} 失败: {e}", path.display()))
+}
+
+/// `rr3-ctl panel token <action>`：解析动作与文件路径后执行。
+pub fn rr3_panel_run(rest: &[String]) -> Result<String, String> {
+    let Some(sub) = rest.first().map(String::as_str) else {
+        return Err("用法: rr3-ctl panel token --path|--show|--rotate [--file <path>]".to_string());
+    };
+    if sub != "token" {
+        return Err(format!("未知 panel 子命令 {sub}（可用 token）"));
+    }
+    let action = rest
+        .get(1)
+        .map(String::as_str)
+        .ok_or_else(|| "缺动作：--path|--show|--rotate".to_string())?;
+    let path = rr3_panel_path(&rest[2..])?;
+    match action {
+        "--path" => Ok(path.display().to_string()),
+        "--show" => {
+            if let Some(t) = std::env::var("RR3_PANEL_TOKEN")
+                .ok()
+                .map(|t| t.trim().to_string())
+                .filter(|t| !t.is_empty())
+            {
+                return Ok(format!("环境变量 RR3_PANEL_TOKEN（已配置）: {t}"));
+            }
+            let t = std::fs::read_to_string(&path)
+                .map_err(|e| format!("读 {} 失败: {e}（需 sudo 或面板未初始化）", path.display()))?;
+            let t = t.trim();
+            if t.is_empty() {
+                return Err(format!("{} 为空", path.display()));
+            }
+            Ok(t.to_string())
+        }
+        "--rotate" => {
+            let token = rr3_panel_hex(32)?;
+            rr3_panel_write(&path, &token)?;
+            Ok(format!("已轮换面板令牌: {}（0600；重启 rrd 生效）", path.display()))
+        }
+        _ => Err(format!("未知动作 {action}（可用 --path|--show|--rotate）")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmp(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("rr3-panel-cli-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d.join("panel-token")
+    }
+
+    #[test]
+    fn panel_token_path_show_rotate() {
+        let p = tmp("ops");
+        let s = p.display().to_string();
+        let args = |a: &str| vec!["token".to_string(), a.to_string(), "--file".to_string(), s.clone()];
+        assert_eq!(rr3_panel_run(&args("--path")).unwrap(), s);
+        assert!(rr3_panel_run(&args("--show")).is_err());
+        rr3_panel_run(&args("--rotate")).unwrap();
+        let t1 = rr3_panel_run(&args("--show")).unwrap();
+        assert_eq!(t1.len(), 64);
+        rr3_panel_run(&args("--rotate")).unwrap();
+        let t2 = rr3_panel_run(&args("--show")).unwrap();
+        assert_ne!(t1, t2);
+        let meta = std::fs::metadata(&p).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+    }
+}

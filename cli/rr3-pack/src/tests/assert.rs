@@ -69,6 +69,8 @@ pub(super) fn assert_service(stage: &std::path::Path) {
     // ctl socket 属主组（0.0.6 批F5b R12）：幂等建组（组在位不报错），与
     // rrd daemon 的 chgrp 组名同字面
     assert!(postinst.contains("addgroup --system rockrobot3 2>/dev/null || true"));
+    assert!(postinst.contains("/etc/rockrobot3/panel-token"));
+    assert!(postinst.contains("chmod 600 /etc/rockrobot3/panel-token"));
 }
 
 /// 模块位：entry 改写为装机绝对路径，其余字节零差异；bin 按 entry 落位；config 随包。

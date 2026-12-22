@@ -47,6 +47,14 @@ pub(super) fn rr3_postinst_text(profile: &str) -> String {
          # ctl socket 属主组（0.0.6 批F5b R12，ADR-0010 权限模型增补）：rrd bind 后\n\
          # chmod 0o660 + chgrp 到本组，运维用户装机现场入组（deb 不动用户）\n\
          addgroup --system rockrobot3 2>/dev/null || true\n\
+         # 面板令牌（S35）：缺失时生成 32 字节随机 hex，0600；已有不覆盖（幂等）\n\
+         if [ ! -s /etc/rockrobot3/panel-token ]; then\n\
+         mkdir -p /etc/rockrobot3\n\
+         chmod 755 /etc/rockrobot3\n\
+         head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \\n' > /etc/rockrobot3/panel-token\n\
+         chmod 600 /etc/rockrobot3/panel-token\n\
+         chown root:root /etc/rockrobot3/panel-token\n\
+         fi\n\
          # 板级资产：systemd 段归包管覆盖，其余 /etc 件只铺缺失件\n\
          B=/usr/lib/rockrobot3/boards/{profile}\n\
          if [ -d \"$B/etc\" ]; then\n\

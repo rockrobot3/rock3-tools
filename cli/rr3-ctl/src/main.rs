@@ -32,6 +32,7 @@ fn usage() -> ! {
     );
     eprintln!("      logs --unit <name>（直读 <socket>.log/<name>.log 最近 50 行；不发总线）");
     eprintln!("      logs --file（直读 <socket>.log/rrd.log 最近 50 行；跨重启与超环容量仍可读）");
+    eprintln!("      panel token --path|--show|--rotate [--file <path>]（面板令牌文件运维）");
     std::process::exit(2)
 }
 
@@ -120,6 +121,9 @@ fn main() {
 /// 日志文件（不走总线）；其余八个走一次性 ctl 连接，不接受余参（多传即错，
 /// 避免脚本里的参数被静默吞掉）。
 fn rr3_dispatch(cmd: &str, bus: &str, rest: &[String]) -> Result<String, String> {
+    if cmd == "panel" {
+        return commands::rr3_panel_run(rest);
+    }
     if let Some(done) = rr3_local_cmd(cmd, bus, rest) {
         return done;
     }
