@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# legacy-map: 新入口见 rock3-contracts/deploy/legacy-flash-map.toml（rr3-flash）
 # SPDX-License-Identifier: Apache-2.0
 # 发布固件集装配（publish firmware job 的产物合同，2026-11-27 批135 从 workflow 收出）：
 # 把 classic safe / S3 full 两只 release ELF 与同树 bootloader 装配成对外发布的

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# legacy-map: 新入口见 rock3-contracts/deploy/legacy-flash-map.toml（rr3-flash）
 # SPDX-License-Identifier: Apache-2.0
 # boot-verify —— 烧录后 boot 自证自动化（status.md #28 施工半边）。
 #

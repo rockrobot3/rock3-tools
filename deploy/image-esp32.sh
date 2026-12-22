@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# legacy-map: 新入口见 rock3-contracts/deploy/legacy-flash-map.toml（rr3-flash）
 # SPDX-License-Identifier: Apache-2.0
 # image-esp32 —— 生产烧录档装配：ELF → 单文件整片镜像（espflash save-image --merge）。
 # 缺省从构建树取 classic ELF 并先过 flash-esp32.sh --check-only；--elf 供流水线
