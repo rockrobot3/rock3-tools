@@ -8,6 +8,7 @@ use serde_json::Value as Json;
 
 use super::rr3_dispatch;
 use crate::args::rr3_parse;
+use crate::block::*;
 use crate::err::*;
 use crate::targets::{rr3_contract_doc, rr3_targets};
 
@@ -250,4 +251,129 @@ fn manifest_missing_field_rejected() {
     std::fs::write(&mp, "schema_version = 1\nschema = \"image-manifest\"\n").unwrap();
     let e = rr3_run(&["verify", "--artifact", mp.to_str().unwrap()]).unwrap_err();
     assert_eq!(e.code, RR3_MANIFEST);
+}
+
+fn rr3_btmp(tag: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("rr3-block-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn rr3_fake(root: &Path, name: &str, sectors: u64, removable: bool) -> (PathBuf, PathBuf, PathBuf) {
+    let dev = root.join(name);
+    let sys = root.join("sys").join(name);
+    std::fs::create_dir_all(sys.join("queue")).unwrap();
+    std::fs::write(sys.join("size"), format!("{sectors}\n")).unwrap();
+    std::fs::write(sys.join("queue/logical_block_size"), "512\n").unwrap();
+    std::fs::write(sys.join("removable"), if removable { "1\n" } else { "0\n" }).unwrap();
+    std::fs::write(&dev, vec![0xAAu8; (sectors * 512) as usize]).unwrap();
+    let mounts = root.join("mounts");
+    std::fs::write(&mounts, "/dev/mmcblk0p2 / ext4 rw 0 0\n").unwrap();
+    (dev, root.join("sys"), mounts)
+}
+
+fn rr3_view<'a>(sys: &'a Path, mounts: &'a Path) -> Rr3SysView<'a> {
+    Rr3SysView {
+        sys_root: sys,
+        mounts,
+    }
+}
+
+#[test]
+fn block_contract() {
+    let doc = rr3_contract_doc().unwrap();
+    let b = doc.get("block").and_then(|v| v.as_table()).unwrap();
+    assert_eq!(
+        b.get("refuse_system_disk").and_then(|v| v.as_bool()),
+        Some(true)
+    );
+    assert_eq!(
+        b.get("require_removable").and_then(|v| v.as_bool()),
+        Some(true)
+    );
+    assert_eq!(
+        b.get("require_confirm").and_then(|v| v.as_bool()),
+        Some(true)
+    );
+    assert_eq!(
+        b.get("chunk_bytes").and_then(|v| v.as_integer()),
+        Some(RR3_CHUNK_BYTES as i64)
+    );
+    assert_eq!(
+        b.get("verify_readback").and_then(|v| v.as_bool()),
+        Some(true)
+    );
+}
+
+#[test]
+fn block_names() {
+    assert_eq!(rr3_base_name(Path::new("/dev/sda1")), "sda");
+    assert_eq!(rr3_base_name(Path::new("/dev/sda")), "sda");
+    assert_eq!(rr3_base_name(Path::new("/dev/mmcblk0p2")), "mmcblk0");
+    assert_eq!(rr3_base_name(Path::new("/dev/mmcblk0")), "mmcblk0");
+    assert_eq!(rr3_base_name(Path::new("/dev/nvme0n1p3")), "nvme0n1");
+    assert_eq!(rr3_base_name(Path::new("/dev/nvme0n1")), "nvme0n1");
+}
+
+#[test]
+fn block_write() {
+    let root = rr3_btmp("write");
+    let (dev, sys, mounts) = rr3_fake(&root, "sdz1", 8, true);
+    let info = rr3_block_probe(&dev, &rr3_view(&sys, &mounts)).unwrap();
+    assert_eq!(info.size, 4096);
+    assert!(info.removable && !info.system);
+    let img = root.join("app.bin");
+    let data: Vec<u8> = (0..100u8).collect();
+    std::fs::write(&img, &data).unwrap();
+    let (sha, len) = rr3_block_write(&info, &img, 0, false, true).unwrap();
+    assert_eq!(len, 100);
+    assert_eq!(sha.len(), 64);
+    let back = std::fs::read(&dev).unwrap();
+    assert_eq!(&back[..100], &data[..]);
+    assert_eq!(back[100], 0xAA);
+}
+
+#[test]
+fn block_refuse_sys() {
+    let root = rr3_btmp("system");
+    let (dev, sys, mounts) = rr3_fake(&root, "mmcblk0p2", 8, true);
+    let info = rr3_block_probe(&dev, &rr3_view(&sys, &mounts)).unwrap();
+    assert!(info.system);
+    let img = root.join("app.bin");
+    std::fs::write(&img, b"payload").unwrap();
+    let before = std::fs::read(&dev).unwrap();
+    let e = rr3_block_write(&info, &img, 0, true, true).unwrap_err();
+    assert_eq!(e.code, RR3_PERMISSION);
+    assert_eq!(std::fs::read(&dev).unwrap(), before);
+}
+
+#[test]
+fn block_refuse_fixed() {
+    let root = rr3_btmp("fixed");
+    let (dev, sys, mounts) = rr3_fake(&root, "sdz1", 8, false);
+    let info = rr3_block_probe(&dev, &rr3_view(&sys, &mounts)).unwrap();
+    assert!(!info.removable);
+    let img = root.join("app.bin");
+    std::fs::write(&img, b"payload").unwrap();
+    let e = rr3_block_write(&info, &img, 0, false, true).unwrap_err();
+    assert_eq!(e.code, RR3_PERMISSION);
+    let big = root.join("big.bin");
+    std::fs::write(&big, vec![1u8; 8192]).unwrap();
+    let e = rr3_block_write(&info, &big, 0, true, true).unwrap_err();
+    assert_eq!(e.code, RR3_TARGET);
+    assert_eq!(std::fs::read(&dev).unwrap(), vec![0xAAu8; 4096]);
+}
+
+#[test]
+fn block_offset() {
+    let root = rr3_btmp("offset");
+    let (dev, sys, mounts) = rr3_fake(&root, "sdz1", 8, true);
+    let info = rr3_block_probe(&dev, &rr3_view(&sys, &mounts)).unwrap();
+    let img = root.join("app.bin");
+    std::fs::write(&img, b"payload").unwrap();
+    let e = rr3_block_write(&info, &img, 4090, false, true).unwrap_err();
+    assert_eq!(e.code, RR3_TARGET);
+    let e = rr3_block_write(&info, &root.join("missing.bin"), 0, false, true).unwrap_err();
+    assert_eq!(e.code, RR3_FLASH);
 }

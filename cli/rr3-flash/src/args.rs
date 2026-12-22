@@ -3,8 +3,9 @@
 
 use crate::err::{rr3_err, Rr3Err, RR3_USAGE};
 
-const VALUE_FLAGS: [&str; 15] = [
+const VALUE_FLAGS: [&str; 16] = [
     "--artifact",
+    "--image",
     "--target",
     "--mode",
     "--pubkey",
@@ -21,10 +22,12 @@ const VALUE_FLAGS: [&str; 15] = [
     "--current-version",
 ];
 
-const BOOL_FLAGS: [&str; 8] = [
+const BOOL_FLAGS: [&str; 10] = [
     "--json",
     "--check-only",
     "--yes",
+    "--write",
+    "--allow-fixed",
     "--dry-run",
     "--erase",
     "--smoke",

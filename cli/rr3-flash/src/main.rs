@@ -6,6 +6,7 @@
 //! `--json` 输出结构化结果，默认中文文本。
 
 mod args;
+mod block;
 mod cmds;
 mod err;
 mod manifest;
@@ -28,6 +29,7 @@ fn rr3_usage() -> &'static str {
   rr3-flash verify --artifact <image-manifest.toml> [--pubkey <hex|文件>] [--insecure-skip-verify] [--json]\n\
   rr3-flash plan --target <id> --artifact <image-manifest.toml> [--mode <full|preserve-nvs|app-only|erase>] [--json]\n\
   rr3-flash flash --target <id> --artifact <image-manifest.toml> [--mode <...>] [--check-only] [--json]\n\
+  rr3-flash block --device <path> [--image <path>] [--write --yes] [--allow-fixed] [--json]\n\
   rr3-flash verify-boot|backup|recover|provision|install-distro ...（S43-S46 适配器）\n\
 退出码: 0 ok / 2 usage / 3 manifest / 4 integrity / 5 target / 6 flash / 7 verify-boot / 8 permission / 9 unsupported"
 }
@@ -48,12 +50,13 @@ fn rr3_cmd_inst(a: &Rr3Args) -> Result<String, Rr3Err> {
     cmds::rr3_cmd_other("install-distro", a)
 }
 
-const RR3_CMDS: [(&str, Rr3CmdFn); 10] = [
+const RR3_CMDS: [(&str, Rr3CmdFn); 11] = [
     ("doctor", cmds::rr3_cmd_doctor),
     ("targets", cmds::rr3_cmd_targets),
     ("verify", cmds::rr3_cmd_verify),
     ("plan", cmds::rr3_cmd_plan),
     ("flash", cmds::rr3_cmd_flash),
+    ("block", cmds::rr3_cmd_block),
     ("verify-boot", rr3_cmd_vboot),
     ("backup", rr3_cmd_backup),
     ("recover", rr3_cmd_recover),

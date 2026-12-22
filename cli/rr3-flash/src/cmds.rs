@@ -5,6 +5,9 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
+mod block_cmd;
+pub use block_cmd::rr3_cmd_block;
+
 use crate::args::Rr3Args;
 use crate::err::{
     rr3_err, Rr3Err, RR3_FLASH, RR3_INTEGRITY, RR3_MANIFEST, RR3_OK, RR3_PERMISSION, RR3_TARGET,
@@ -60,6 +63,34 @@ fn rr3_doctor_json(
     .to_string()
 }
 
+fn rr3_doctor_text(
+    cv: &str,
+    targets: &[Rr3Target],
+    present: &[String],
+    missing: &[String],
+    opt: &[String],
+) -> String {
+    let join = |v: &[String]| {
+        if v.is_empty() {
+            "(无)".to_string()
+        } else {
+            v.join(",")
+        }
+    };
+    format!(
+        "rr3-flash {} / 契约 {cv}\n目标: {}\n必需工具已就绪: {}\n缺失工具: {}\n可选工具: {}\n提示: 缺失时可用 ci/platform/flash-toolchain.sh 容器",
+        env!("CARGO_PKG_VERSION"),
+        targets
+            .iter()
+            .map(|t| t.id.as_str())
+            .collect::<Vec<_>>()
+            .join(","),
+        join(present),
+        join(missing),
+        opt.join(","),
+    )
+}
+
 pub fn rr3_cmd_doctor(a: &Rr3Args) -> Result<String, Rr3Err> {
     let doc = rr3_contract_doc()?;
     let targets = rr3_targets()?;
@@ -75,25 +106,7 @@ pub fn rr3_cmd_doctor(a: &Rr3Args) -> Result<String, Rr3Err> {
             cv, &targets, &req, &opt, &present, &missing,
         ));
     }
-    let join = |v: &[String]| {
-        if v.is_empty() {
-            "(无)".to_string()
-        } else {
-            v.join(",")
-        }
-    };
-    Ok(format!(
-        "rr3-flash {} / 契约 {cv}\n目标: {}\n必需工具已就绪: {}\n缺失工具: {}\n可选工具: {}\n提示: 缺失时可用 ci/platform/flash-toolchain.sh 容器",
-        env!("CARGO_PKG_VERSION"),
-        targets
-            .iter()
-            .map(|t| t.id.as_str())
-            .collect::<Vec<_>>()
-            .join(","),
-        join(&present),
-        join(&missing),
-        opt.join(","),
-    ))
+    Ok(rr3_doctor_text(cv, &targets, &present, &missing, &opt))
 }
 
 pub fn rr3_cmd_targets(a: &Rr3Args) -> Result<String, Rr3Err> {
@@ -145,6 +158,20 @@ fn rr3_checks_json(checks: &[Rr3Check]) -> Vec<Value> {
         .collect()
 }
 
+fn rr3_verify_text(m: &Rr3Manifest, checks: &[Rr3Check], sign: &Option<String>) -> String {
+    let mut out = format!(
+        "清单校验 PASS: target={} version={} artifacts={} signing={}",
+        m.target,
+        m.version,
+        checks.len(),
+        sign.as_deref().unwrap_or("none")
+    );
+    for c in checks {
+        out.push_str(&format!("\n  {} {}B {}", c.name, c.size, c.sha256));
+    }
+    out
+}
+
 pub fn rr3_cmd_verify(a: &Rr3Args) -> Result<String, Rr3Err> {
     let path = a.req("--artifact")?;
     let m = rr3_manifest_load(Path::new(path))?;
@@ -162,17 +189,7 @@ pub fn rr3_cmd_verify(a: &Rr3Args) -> Result<String, Rr3Err> {
         })
         .to_string());
     }
-    let mut out = format!(
-        "清单校验 PASS: target={} version={} artifacts={} signing={}",
-        m.target,
-        m.version,
-        checks.len(),
-        sign.unwrap_or_else(|| "none".to_string())
-    );
-    for c in &checks {
-        out.push_str(&format!("\n  {} {}B {}", c.name, c.size, c.sha256));
-    }
-    Ok(out)
+    Ok(rr3_verify_text(&m, &checks, &sign))
 }
 
 pub struct Rr3Plan {
