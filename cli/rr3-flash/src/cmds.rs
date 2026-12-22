@@ -344,29 +344,7 @@ pub fn rr3_cmd_flash(a: &Rr3Args) -> Result<String, Rr3Err> {
             crate::esp::rr3_esp_text(&out)
         });
     }
-    rr3_flash_dev(&p, a)
-}
-
-fn rr3_flash_dev(p: &Rr3Plan, a: &Rr3Args) -> Result<String, Rr3Err> {
-    if p.target.family == "block" {
-        return crate::blk::rr3_blk_flash_with(&crate::block::Rr3SysView::default(), p, a);
-    }
-    if rr3_is_rk(&p.target.family) {
-        let tool = crate::rk::rr3_rk_tool();
-        return crate::rk::rr3_rk_flash_with(&tool, &crate::rk::RkUsbView::default(), p, a);
-    }
-    Err(rr3_err(
-        RR3_UNSUPPORTED,
-        format!(
-            "目标 {} 烧录适配器尚未落地（status={}），未写任何设备",
-            p.target.id, p.target.status
-        ),
-        "当前可用 --check-only 完成预检；烧录适配器由 S43-S46 落地后启用",
-    ))
-}
-
-fn rr3_is_rk(family: &str) -> bool {
-    family == "rockchip"
+    crate::rk::rr3_flash_dev(&p, a)
 }
 
 fn rr3_vb_family(family: &str) -> bool {
