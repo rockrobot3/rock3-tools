@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: Apache-2.0
+//! ESP32 启动验证测试（S43-3）：日志夹具覆盖正例/负向/报告。
+
+use super::*;
+use crate::args::rr3_parse;
+use crate::cmds::rr3_plan_make;
+use crate::tests::{rr3_fixture, rr3_tmp};
+
+fn rr3_args(xs: &[&str]) -> Rr3Args {
+    let argv: Vec<String> = xs.iter().map(|s| s.to_string()).collect();
+    rr3_parse(&argv).unwrap()
+}
+
+#[test]
+fn boot_markers_pass_and_report() {
+    let dir = rr3_tmp("espboot");
+    let (mp, pubhex) = rr3_fixture(&dir, "esp32-s3", false);
+    let log = dir.join("boot.log");
+    let report = dir.join("report.json");
+    std::fs::write(&log, "RockRobot3 boot\nready\n").unwrap();
+    let a = rr3_args(&[
+        "plan",
+        "--target",
+        "esp32-s3",
+        "--artifact",
+        mp.to_str().unwrap(),
+        "--pubkey",
+        &pubhex,
+    ]);
+    let p = rr3_plan_make(&a).unwrap();
+    let vb = rr3_args(&[
+        "verify-boot",
+        "--port",
+        log.to_str().unwrap(),
+        "--report",
+        report.to_str().unwrap(),
+        "--json",
+    ]);
+    let out = rr3_esp_vboot(&p, &vb).unwrap();
+    assert!(out.contains("\"ok\":true"));
+    assert!(std::fs::read_to_string(&report)
+        .unwrap()
+        .contains("verify-boot"));
+}
+
+#[test]
+fn boot_negative_marker_fails() {
+    let dir = rr3_tmp("espbootneg");
+    let (mp, pubhex) = rr3_fixture(&dir, "esp32-s3", false);
+    let log = dir.join("boot.log");
+    std::fs::write(&log, "RockRobot3 boot\nKernel panic\n").unwrap();
+    let a = rr3_args(&[
+        "plan",
+        "--target",
+        "esp32-s3",
+        "--artifact",
+        mp.to_str().unwrap(),
+        "--pubkey",
+        &pubhex,
+    ]);
+    let p = rr3_plan_make(&a).unwrap();
+    let vb = rr3_args(&["verify-boot", "--port", log.to_str().unwrap()]);
+    let e = rr3_esp_vboot(&p, &vb).unwrap_err();
+    assert_eq!(e.code, RR3_VERIFY_BOOT);
+}

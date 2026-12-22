@@ -7,6 +7,7 @@
 
 mod args;
 mod block;
+mod boot;
 mod cmds;
 mod err;
 mod esp;
@@ -36,7 +37,7 @@ fn rr3_usage() -> &'static str {
 }
 
 fn rr3_cmd_vboot(a: &Rr3Args) -> Result<String, Rr3Err> {
-    cmds::rr3_cmd_other("verify-boot", a)
+    cmds::rr3_cmd_vboot(a)
 }
 fn rr3_cmd_backup(a: &Rr3Args) -> Result<String, Rr3Err> {
     cmds::rr3_cmd_other("backup", a)

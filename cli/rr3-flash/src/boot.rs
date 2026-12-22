@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: Apache-2.0
+//! ESP32 启动验证（S43-3）：串口/日志读取、清单标记判据与 JSON 报告。
+//! 判据真值来自清单 `[verify]`：boot_markers 全在、negative_markers 全不在。
+
+use std::io::Read;
+use std::path::Path;
+use std::sync::mpsc;
+use std::time::Duration;
+
+use serde_json::{json, Value};
+
+use crate::args::Rr3Args;
+use crate::cmds::Rr3Plan;
+use crate::err::{rr3_err, Rr3Err, RR3_MANIFEST, RR3_VERIFY_BOOT};
+use crate::manifest::rr3_read_cap;
+
+fn rr3_boot_list(v: Option<&toml::value::Table>, key: &str) -> Vec<String> {
+    v.and_then(|t| t.get(key))
+        .and_then(|x| x.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn rr3_boot_doc(raw: &str) -> Result<(Vec<String>, Vec<String>), Rr3Err> {
+    let doc: toml::Value = toml::from_str(raw).map_err(|e| {
+        rr3_err(
+            RR3_MANIFEST,
+            format!("清单 TOML 解析失败: {e}"),
+            "检查清单语法",
+        )
+    })?;
+    let v = doc.get("verify").and_then(|x| x.as_table());
+    Ok((
+        rr3_boot_list(v, "boot_markers"),
+        rr3_boot_list(v, "negative_markers"),
+    ))
+}
+
+fn rr3_read_port(port: &str, timeout_s: u64) -> Result<String, Rr3Err> {
+    let path = Path::new(port);
+    if path.is_file() {
+        return rr3_read_cap(path, 1_048_576).map_err(|e| {
+            rr3_err(
+                RR3_VERIFY_BOOT,
+                format!("启动日志读取失败: {e}"),
+                "检查 --port 文件/串口权限",
+            )
+        });
+    }
+    let (tx, rx) = mpsc::channel();
+    let p = path.to_path_buf();
+    std::thread::spawn(move || {
+        let mut s = String::new();
+        if let Ok(f) = std::fs::File::open(&p) {
+            let _ = f.take(1_048_576).read_to_string(&mut s);
+        }
+        let _ = tx.send(s);
+    });
+    rx.recv_timeout(Duration::from_secs(timeout_s.max(1)))
+        .map_err(|_| {
+            rr3_err(
+                RR3_VERIFY_BOOT,
+                format!("串口 {port} 在 {timeout_s}s 内未返回可判定启动输出"),
+                "检查接线/波特率/供电；保留串口现场后重试",
+            )
+        })
+}
+
+fn rr3_boot_ok(text: &str, pos: &[String], neg: &[String]) -> bool {
+    pos.iter().all(|m| text.contains(m)) && neg.iter().all(|m| !text.contains(m))
+}
+
+fn rr3_boot_report(p: &Rr3Plan, port: &str, markers: usize) -> Value {
+    json!({
+        "ok": true,
+        "command": "verify-boot",
+        "target": p.target.id,
+        "version": p.manifest.version,
+        "port": port,
+        "markers": markers,
+        "negative_hits": 0,
+    })
+}
+
+fn rr3_boot_write(a: &Rr3Args, rep: &Value) -> Result<(), Rr3Err> {
+    if let Some(rp) = a.val("--report") {
+        std::fs::write(rp, rep.to_string()).map_err(|e| {
+            rr3_err(
+                RR3_VERIFY_BOOT,
+                format!("报告写入失败: {e}"),
+                "检查 --report 目录/权限",
+            )
+        })?;
+    }
+    Ok(())
+}
+
+fn rr3_boot_line(p: &Rr3Plan, port: &str, markers: usize) -> String {
+    format!(
+        "启动验证 PASS: target={} version={} port={port} markers={markers}",
+        p.target.id, p.manifest.version
+    )
+}
+
+fn rr3_boot_reply(a: &Rr3Args, p: &Rr3Plan, port: &str, rep: &Value, markers: usize) -> String {
+    if a.has("--json") {
+        rep.to_string()
+    } else {
+        rr3_boot_line(p, port, markers)
+    }
+}
+
+pub fn rr3_esp_vboot(p: &Rr3Plan, a: &Rr3Args) -> Result<String, Rr3Err> {
+    let port = a.req("--port")?;
+    let timeout = a
+        .val("--timeout")
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(90);
+    let text = rr3_read_port(port, timeout)?;
+    let (pos, neg) = rr3_boot_doc(&p.manifest.raw)?;
+    if !rr3_boot_ok(&text, &pos, &neg) {
+        return Err(rr3_err(
+            RR3_VERIFY_BOOT,
+            format!(
+                "启动验证失败: target={} version={} 标记判据未满足",
+                p.target.id, p.manifest.version
+            ),
+            "查看串口日志/报告定位卡点；保留现场",
+        ));
+    }
+    let rep = rr3_boot_report(p, port, pos.len());
+    rr3_boot_write(a, &rep)?;
+    Ok(rr3_boot_reply(a, p, port, &rep, pos.len()))
+}
+
+#[cfg(test)]
+mod tests;

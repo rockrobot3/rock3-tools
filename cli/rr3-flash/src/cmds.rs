@@ -354,6 +354,14 @@ pub fn rr3_cmd_flash(a: &Rr3Args) -> Result<String, Rr3Err> {
     ))
 }
 
+pub fn rr3_cmd_vboot(a: &Rr3Args) -> Result<String, Rr3Err> {
+    let p = rr3_plan_make(a)?;
+    if p.target.family == "esp32" {
+        return crate::boot::rr3_esp_vboot(&p, a);
+    }
+    rr3_cmd_other("verify-boot", a)
+}
+
 pub fn rr3_cmd_other(cmd: &str, _a: &Rr3Args) -> Result<String, Rr3Err> {
     Err(rr3_err(
         RR3_UNSUPPORTED,

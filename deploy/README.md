@@ -47,7 +47,7 @@ MCU 无 A/B 分区，升级一律线下重烧。每个芯片平台独立部署�
 | `flash-esp32.sh` | `rr3-flash plan/flash --target esp32-classic/esp32-s3` | wrapper-pending（S43 适配器） |
 | `flash-artifact.sh` | `rr3-flash plan/flash --mode app-only/full` | wrapper-pending（S43 适配器） |
 | `image-esp32.sh` | 发布流水线 + `image-manifest-gen.py` + `rr3-flash verify/plan` | mapped |
-| `boot-verify.sh` | `rr3-flash verify-boot --port --report` | wrapper-pending（S43 适配器） |
+| `boot-verify.sh` | `rr3-flash verify-boot --port --report` | wrapper-pending（S49 退役对表） |
 | `fw-set.sh` | 发布流水线 → `image-manifest-gen.py` → `image-manifest.toml` + 签名 | mapped |
 
 ## 两条烧录链的现状（0.0.8 发布点，2026-11-27 批70 对表）
