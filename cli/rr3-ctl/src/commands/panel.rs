@@ -93,33 +93,36 @@ pub fn rr3_panel_run(rest: &[String]) -> Result<String, String> {
     let path = rr3_panel_path(&rest[2..])?;
     match action {
         "--path" => Ok(path.display().to_string()),
-        "--show" => {
-            if let Some(t) = std::env::var("RR3_PANEL_TOKEN")
-                .ok()
-                .map(|t| t.trim().to_string())
-                .filter(|t| !t.is_empty())
-            {
-                return Ok(format!("环境变量 RR3_PANEL_TOKEN（已配置）: {t}"));
-            }
-            let t = rr3_panel_read(&path).map_err(|e| {
-                format!("读 {} 失败: {e}（需 sudo 或面板未初始化）", path.display())
-            })?;
-            let t = t.trim();
-            if t.is_empty() {
-                return Err(format!("{} 为空", path.display()));
-            }
-            Ok(t.to_string())
-        }
-        "--rotate" => {
-            let token = rr3_panel_hex(32)?;
-            rr3_panel_write(&path, &token)?;
-            Ok(format!(
-                "已轮换面板令牌: {}（0600；重启 rrd 生效）",
-                path.display()
-            ))
-        }
+        "--show" => rr3_panel_show(&path),
+        "--rotate" => rr3_panel_rotate(&path),
         _ => Err(format!("未知动作 {action}（可用 --path|--show|--rotate）")),
     }
+}
+
+fn rr3_panel_show(path: &Path) -> Result<String, String> {
+    if let Some(t) = std::env::var("RR3_PANEL_TOKEN")
+        .ok()
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
+    {
+        return Ok(format!("环境变量 RR3_PANEL_TOKEN（已配置）: {t}"));
+    }
+    let t = rr3_panel_read(path)
+        .map_err(|e| format!("读 {} 失败: {e}（需 sudo 或面板未初始化）", path.display()))?;
+    let t = t.trim();
+    if t.is_empty() {
+        return Err(format!("{} 为空", path.display()));
+    }
+    Ok(t.to_string())
+}
+
+fn rr3_panel_rotate(path: &Path) -> Result<String, String> {
+    let token = rr3_panel_hex(32)?;
+    rr3_panel_write(path, &token)?;
+    Ok(format!(
+        "已轮换面板令牌: {}（0600；重启 rrd 生效）",
+        path.display()
+    ))
 }
 
 #[cfg(test)]
