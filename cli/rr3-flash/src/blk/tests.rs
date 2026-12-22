@@ -96,3 +96,28 @@ fn blk_flash_refuses_fixed_and_missing_yes() {
         RR3_USAGE
     );
 }
+
+#[test]
+fn blk_flash_k1_and_k3_targets() {
+    for target in ["k1", "k3"] {
+        let dir = rr3_tmp(&format!("blk{target}"));
+        let (mp, pubhex) = rr3_fixture(&dir, target, false);
+        let (view, dev) = rr3_view(&dir, true);
+        let a = rr3_args(&[
+            "flash",
+            "--target",
+            target,
+            "--artifact",
+            mp.to_str().unwrap(),
+            "--pubkey",
+            &pubhex,
+            "--device",
+            dev.to_str().unwrap(),
+            "--yes",
+            "--json",
+        ]);
+        let p = rr3_plan_make(&a).unwrap();
+        let out = rr3_blk_flash_with(&view, &p, &a).unwrap();
+        assert!(out.contains("\"adapter\":\"block\""));
+    }
+}
