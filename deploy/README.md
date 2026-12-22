@@ -39,16 +39,16 @@ MCU 无 A/B 分区，升级一律线下重烧。每个芯片平台独立部署�
 ## 旧脚本 → rr3-flash 映射（S42-5）
 
 旧入口保留一版，能力逐项登记在 [`legacy-flash-map.toml`](../../rock3-contracts/deploy/legacy-flash-map.toml)，
-统一新入口为 `rr3-flash`（`targets/verify/plan/flash/block` 与 `verify-boot`）。旧脚本头部均带
+统一新入口为 `rr3-flash`（`targets/verify/plan/flash/block` 与 `verify-boot`）；发布清单由 `image-manifest-gen.py` 生成并签名（Ed25519，`rr3-flash verify` 自复验）。旧脚本头部均带
 `legacy-map:` 标头，禁止与 `rr3-flash` 并行两套行为；薄包装与退役在 S49 对表确认。
 
 | 旧脚本 | 新入口 | 状态 |
 |---|---|---|
 | `flash-esp32.sh` | `rr3-flash plan/flash --target esp32-classic/esp32-s3` | wrapper-pending（S43 适配器） |
 | `flash-artifact.sh` | `rr3-flash plan/flash --mode app-only/full` | wrapper-pending（S43 适配器） |
-| `image-esp32.sh` | 发布流水线 + `rr3-flash verify/plan` | mapped（统一清单生成待 S42-5 流水线） |
+| `image-esp32.sh` | 发布流水线 + `image-manifest-gen.py` + `rr3-flash verify/plan` | mapped |
 | `boot-verify.sh` | `rr3-flash verify-boot --port --report` | wrapper-pending（S43 适配器） |
-| `fw-set.sh` | 发布流水线 → `image-manifest.toml` + 签名 | mapped（统一清单生成待 S42-5 流水线） |
+| `fw-set.sh` | 发布流水线 → `image-manifest-gen.py` → `image-manifest.toml` + 签名 | mapped |
 
 ## 两条烧录链的现状（0.0.8 发布点，2026-11-27 批70 对表）
 
