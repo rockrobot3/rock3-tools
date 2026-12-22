@@ -64,6 +64,8 @@ MCU 无 A/B 分区，升级一律线下重烧。每个芯片平台独立部署�
 
 发行版快路轨的部署包不是"随便打个 tar"：`pack-bundle.sh` 出包、`install-bundle.sh` 装机，
 两边靠下面**三条**对齐（此前只写在两个脚本的注释里，仓内没有第二处可查——2026-11-27 批96 立此节）：
+统一入口 `rr3-flash install-distro --target host-distro --bundle <bundle.tar.gz> [--check-only] [--yes]`
+包装 `install-bundle.sh` 的预检/原子换树/失败回滚，写装机树默认要求 `--yes`；旧脚本仍可直接调用。
 
 | 契约 | 规则 | 违约后果 |
 |---|---|---|

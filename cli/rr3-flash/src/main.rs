@@ -13,6 +13,7 @@ mod boot;
 mod cmds;
 mod err;
 mod esp;
+mod inst;
 mod manifest;
 mod prov;
 mod rk;
@@ -36,7 +37,8 @@ fn rr3_usage() -> &'static str {
   rr3-flash plan --target <id> --artifact <image-manifest.toml> [--mode <full|preserve-nvs|app-only|erase>] [--json]\n\
   rr3-flash flash --target <id> --artifact <image-manifest.toml> [--mode <...>] [--check-only] [--json]\n\
   rr3-flash block --device <path> [--image <path>] [--write --yes] [--allow-fixed] [--json]\n\
-  rr3-flash verify-boot|backup|recover|provision|install-distro ...（S43-S46 适配器）\n\
+  rr3-flash verify-boot|backup|recover|provision ...（S43-S46 适配器）\n\
+  rr3-flash install-distro --target host-distro --bundle <bundle.tar.gz> [--check-only] [--root <dir>] [--yes] [--json]\n\
 退出码: 0 ok / 2 usage / 3 manifest / 4 integrity / 5 target / 6 flash / 7 verify-boot / 8 permission / 9 unsupported"
 }
 
@@ -53,7 +55,7 @@ fn rr3_cmd_prov(a: &Rr3Args) -> Result<String, Rr3Err> {
     prov::rr3_cmd_provision(a)
 }
 fn rr3_cmd_inst(a: &Rr3Args) -> Result<String, Rr3Err> {
-    cmds::rr3_cmd_other("install-distro", a)
+    inst::rr3_cmd_install(a)
 }
 
 const RR3_CMDS: [(&str, Rr3CmdFn); 11] = [

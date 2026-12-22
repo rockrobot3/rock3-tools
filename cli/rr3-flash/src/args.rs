@@ -3,7 +3,7 @@
 
 use crate::err::{rr3_err, Rr3Err, RR3_USAGE};
 
-const VALUE_FLAGS: [&str; 20] = [
+const VALUE_FLAGS: [&str; 22] = [
     "--artifact",
     "--image",
     "--target",
@@ -24,6 +24,8 @@ const VALUE_FLAGS: [&str; 20] = [
     "--size",
     "--channel",
     "--profile",
+    "--bundle",
+    "--root",
 ];
 
 const BOOL_FLAGS: [&str; 10] = [
