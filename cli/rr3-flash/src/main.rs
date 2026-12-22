@@ -14,6 +14,7 @@ mod cmds;
 mod err;
 mod esp;
 mod manifest;
+mod prov;
 mod rk;
 mod targets;
 mod verify;
@@ -49,7 +50,7 @@ fn rr3_cmd_recover(a: &Rr3Args) -> Result<String, Rr3Err> {
     cmds::rr3_cmd_recover(a)
 }
 fn rr3_cmd_prov(a: &Rr3Args) -> Result<String, Rr3Err> {
-    cmds::rr3_cmd_other("provision", a)
+    prov::rr3_cmd_provision(a)
 }
 fn rr3_cmd_inst(a: &Rr3Args) -> Result<String, Rr3Err> {
     cmds::rr3_cmd_other("install-distro", a)

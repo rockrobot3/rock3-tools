@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: Apache-2.0
+//! 首启供给文件测试：字段校验/原子写出/负例。
+
+use super::*;
+use crate::args::rr3_parse;
+use crate::tests::rr3_tmp;
+
+fn rr3_args(xs: &[&str]) -> Rr3Args {
+    let argv: Vec<String> = xs.iter().map(|s| s.to_string()).collect();
+    rr3_parse(&argv).unwrap()
+}
+
+#[test]
+fn prov_writes_valid_toml() {
+    let dir = rr3_tmp("prov");
+    let out = dir.join("rr3-provision.toml");
+    let a = rr3_args(&[
+        "provision",
+        "--target",
+        "pi4b",
+        "--sku",
+        "pi4b-solo",
+        "--sn",
+        "SN-001",
+        "--channel",
+        "stable",
+        "--profile",
+        "pi4b-solo",
+        "--out",
+        out.to_str().unwrap(),
+        "--json",
+    ]);
+    assert!(rr3_cmd_provision(&a)
+        .unwrap()
+        .contains("\"command\":\"provision\""));
+    let doc: toml::Value = toml::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
+    assert_eq!(doc["sn"].as_str(), Some("SN-001"));
+    assert_eq!(doc["schema_version"].as_str(), Some("1"));
+}
+
+#[test]
+fn prov_rejects_bad_and_dry_run() {
+    let dir = rr3_tmp("provbad");
+    let out = dir.join("rr3-provision.toml");
+    let a = rr3_args(&[
+        "provision",
+        "--target",
+        "pi4b",
+        "--sku",
+        "pi4b-solo",
+        "--sn",
+        "SN 001",
+        "--channel",
+        "stable",
+        "--profile",
+        "pi4b-solo",
+        "--out",
+        out.to_str().unwrap(),
+    ]);
+    assert_eq!(rr3_cmd_provision(&a).unwrap_err().code, RR3_USAGE);
+    let b = rr3_args(&[
+        "provision",
+        "--target",
+        "pi4b",
+        "--sku",
+        "pi4b-solo",
+        "--sn",
+        "SN-001",
+        "--channel",
+        "stable",
+        "--profile",
+        "pi4b-solo",
+        "--out",
+        out.to_str().unwrap(),
+        "--dry-run",
+    ]);
+    assert!(rr3_cmd_provision(&b).unwrap().contains("预检 PASS"));
+    assert!(!out.exists());
+}
