@@ -6,6 +6,7 @@ use std::path::Path;
 use serde_json::{json, Value};
 
 mod block_cmd;
+mod plan;
 pub use block_cmd::rr3_cmd_block;
 
 use crate::args::Rr3Args;
@@ -247,32 +248,13 @@ pub(crate) fn rr3_plan_make(a: &Rr3Args) -> Result<Rr3Plan, Rr3Err> {
     let mode = a.val("--mode").unwrap_or("full");
     let target = rr3_target_find(id)?;
     let manifest = rr3_manifest_load(Path::new(artifact))?;
-    if manifest.target != target.id {
-        return Err(rr3_err(
-            RR3_TARGET,
-            format!(
-                "清单目标 {} 与 --target {} 不一致",
-                manifest.target, target.id
-            ),
-            "使用与目标匹配的清单，禁止错板烧录",
-        ));
-    }
-    if !target.modes.iter().any(|m| m == mode) {
-        return Err(rr3_err(
-            RR3_TARGET,
-            format!(
-                "目标 {} 不支持模式 {mode}（支持: {}）",
-                target.id,
-                target.modes.join(",")
-            ),
-            "改用目标能力矩阵内的模式",
-        ));
-    }
+    plan::rr3_plan_match(&target, &manifest, mode)?;
     let (checks, signing) = rr3_manifest_verify(
         &manifest,
         a.has("--insecure-skip-verify"),
         a.val("--pubkey"),
     )?;
+    plan::rr3_plan_part(&target, &manifest, mode)?;
     let steps = rr3_plan_steps(&target, &manifest, &checks, mode);
     Ok(Rr3Plan {
         target,

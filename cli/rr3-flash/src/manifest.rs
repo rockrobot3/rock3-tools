@@ -30,6 +30,8 @@ pub struct Rr3Manifest {
     pub target: String,
     pub version: String,
     pub artifacts: Vec<Rr3Artifact>,
+    pub part_path: Option<String>,
+    pub part_sha: Option<String>,
     pub algorithm: String,
     pub key_id: String,
     pub signature: String,
@@ -225,11 +227,22 @@ fn rr3_head(doc: &Value) -> Result<(String, String), Rr3Err> {
     ))
 }
 
+fn rr3_part_fields(doc: &Value) -> (Option<String>, Option<String>) {
+    let t = doc.get("partition_table").and_then(Value::as_table);
+    let get = |k: &str| {
+        t.and_then(|x| x.get(k))
+            .and_then(Value::as_str)
+            .map(str::to_string)
+    };
+    (get("path"), get("sha256"))
+}
+
 pub fn rr3_manifest_load(path: &Path) -> Result<Rr3Manifest, Rr3Err> {
     let (raw, doc) = rr3_load_doc(path)?;
     rr3_req_check(&doc)?;
     let (target, version) = rr3_head(&doc)?;
     let artifacts = rr3_artifacts(&doc)?;
+    let (part_path, part_sha) = rr3_part_fields(&doc);
     let (algorithm, key_id, signature) = rr3_signing(&doc)?;
     Ok(Rr3Manifest {
         raw,
@@ -240,6 +253,8 @@ pub fn rr3_manifest_load(path: &Path) -> Result<Rr3Manifest, Rr3Err> {
         target,
         version,
         artifacts,
+        part_path,
+        part_sha,
         algorithm,
         key_id,
         signature,

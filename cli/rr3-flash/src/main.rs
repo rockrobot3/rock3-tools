@@ -15,6 +15,7 @@ mod err;
 mod esp;
 mod inst;
 mod manifest;
+mod part;
 mod prov;
 mod rk;
 mod targets;

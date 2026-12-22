@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: Apache-2.0
+//! ESP32 分区表一致性校验测试（S43）：正例 + 偏移漂移/表 SHA/越界/缺表负例。
+
+use std::path::Path;
+
+use super::*;
+use crate::err::{RR3_INTEGRITY, RR3_MANIFEST};
+use crate::tests::rr3_tmp;
+
+const CSV: &str = "# rr3 layout\n\
+nvs,      data, nvs,       0x9000,   0x6000,\n\
+phy_init, data, phy,       0xf000,   0x1000,\n\
+factory,  app,  factory,   0x10000,  0x2F0000,\n\
+spool,    data, undefined, 0x300000, 0x100000,\n";
+
+fn rr3_row(name: &str, t: u8, st: u8, off: u32, sz: u32) -> [u8; 32] {
+    let mut b = [0u8; 32];
+    b[..2].copy_from_slice(&RR3_PART_MAGIC.to_le_bytes());
+    b[2] = t;
+    b[3] = st;
+    b[4..8].copy_from_slice(&off.to_le_bytes());
+    b[8..12].copy_from_slice(&sz.to_le_bytes());
+    b[12..12 + name.len()].copy_from_slice(name.as_bytes());
+    b
+}
+
+fn rr3_table(rows: &[[u8; 32]]) -> Vec<u8> {
+    let mut out = vec![0u8; RR3_PART_OFF as usize];
+    for r in rows {
+        out.extend_from_slice(r);
+    }
+    let mut end = [0u8; 32];
+    end[..2].copy_from_slice(&RR3_PART_MD5.to_le_bytes());
+    out.extend_from_slice(&end);
+    out
+}
+
+fn rr3_std_rows() -> Vec<[u8; 32]> {
+    vec![
+        rr3_row("nvs", 1, 2, 0x9000, 0x6000),
+        rr3_row("phy_init", 1, 1, 0xf000, 0x1000),
+        rr3_row("factory", 0, 0, 0x10000, 0x2F0000),
+        rr3_row("spool", 1, 6, 0x300000, 0x100000),
+    ]
+}
+
+fn rr3_art(name: &str, kind: &str, size: u64, offset: Option<u64>) -> Rr3Artifact {
+    Rr3Artifact {
+        name: name.to_string(),
+        kind: kind.to_string(),
+        path: name.to_string(),
+        sha256: "0".repeat(64),
+        size,
+        offset,
+    }
+}
+
+fn rr3_man(dir: &Path, arts: Vec<Rr3Artifact>, pp: Option<&str>, ps: Option<&str>) -> Rr3Manifest {
+    Rr3Manifest {
+        raw: String::new(),
+        dir: dir.to_path_buf(),
+        target: "esp32-s3".to_string(),
+        version: "0.0.8".to_string(),
+        artifacts: arts,
+        part_path: pp.map(str::to_string),
+        part_sha: ps.map(str::to_string),
+        algorithm: "ed25519".to_string(),
+        key_id: "0".repeat(16),
+        signature: String::new(),
+    }
+}
+
+fn rr3_csv_sha(dir: &Path) -> String {
+    let p = dir.join("partitions.csv");
+    std::fs::write(&p, CSV).unwrap();
+    let (h, _) = rr_ota::sign::rr3_image_digest(&p).unwrap();
+    rr_ota::sign::rr3_hex_encode(&h)
+}
+
+#[test]
+fn csv_and_image_table_match() {
+    let dir = rr3_tmp("part-ok");
+    let sha = rr3_csv_sha(&dir);
+    std::fs::write(dir.join("merged.bin"), rr3_table(&rr3_std_rows())).unwrap();
+    let m = rr3_man(
+        &dir,
+        vec![rr3_art("merged.bin", "merged", 0x9000, Some(0))],
+        Some("partitions.csv"),
+        Some(&sha),
+    );
+    rr3_esp_part_check(&m, "full").unwrap();
+    let rows = rr3_part_img(&dir.join("merged.bin")).unwrap();
+    assert_eq!(rows.len(), 4);
+    assert_eq!(rows[2].name, "factory");
+    assert_eq!(rows[2].offset, 0x10000);
+}
+
+#[test]
+fn image_offset_drift_rejected() {
+    let dir = rr3_tmp("part-drift");
+    let sha = rr3_csv_sha(&dir);
+    let mut rows = rr3_std_rows();
+    rows[2] = rr3_row("factory", 0, 0, 0x20000, 0x2F0000);
+    std::fs::write(dir.join("merged.bin"), rr3_table(&rows)).unwrap();
+    let m = rr3_man(
+        &dir,
+        vec![rr3_art("merged.bin", "merged", 0x9000, Some(0))],
+        Some("partitions.csv"),
+        Some(&sha),
+    );
+    let e = rr3_esp_part_check(&m, "full").unwrap_err();
+    assert_eq!(e.code, RR3_INTEGRITY);
+}
+
+#[test]
+fn csv_sha_mismatch_rejected() {
+    let dir = rr3_tmp("part-sha");
+    let _ = rr3_csv_sha(&dir);
+    std::fs::write(dir.join("merged.bin"), rr3_table(&rr3_std_rows())).unwrap();
+    let m = rr3_man(
+        &dir,
+        vec![rr3_art("merged.bin", "merged", 0x9000, Some(0))],
+        Some("partitions.csv"),
+        Some(&"a".repeat(64)),
+    );
+    assert_eq!(
+        rr3_esp_part_check(&m, "full").unwrap_err().code,
+        RR3_INTEGRITY
+    );
+}
+
+#[test]
+fn app_outside_partition_rejected() {
+    let dir = rr3_tmp("part-cover");
+    let sha = rr3_csv_sha(&dir);
+    let m = rr3_man(
+        &dir,
+        vec![rr3_art("app.bin", "flash-bin", 0x100, Some(0x500000))],
+        Some("partitions.csv"),
+        Some(&sha),
+    );
+    assert_eq!(
+        rr3_esp_part_check(&m, "app-only").unwrap_err().code,
+        RR3_INTEGRITY
+    );
+}
+
+#[test]
+fn full_image_requires_declared_table() {
+    let dir = rr3_tmp("part-none");
+    std::fs::write(dir.join("merged.bin"), rr3_table(&rr3_std_rows())).unwrap();
+    let m = rr3_man(
+        &dir,
+        vec![rr3_art("merged.bin", "merged", 0x9000, Some(0))],
+        None,
+        None,
+    );
+    assert_eq!(
+        rr3_esp_part_check(&m, "full").unwrap_err().code,
+        RR3_MANIFEST
+    );
+    rr3_esp_part_check(&m, "erase").unwrap();
+}
+
+#[test]
+fn placeholder_table_skips_check() {
+    let dir = rr3_tmp("part-ph");
+    let m = rr3_man(
+        &dir,
+        vec![rr3_art("app.bin", "flash-bin", 0x100, Some(0))],
+        Some("partitions.csv"),
+        Some(&"0".repeat(64)),
+    );
+    rr3_esp_part_check(&m, "app-only").unwrap();
+}
