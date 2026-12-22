@@ -103,3 +103,36 @@ fn boot_markers_rk_target() {
     let vb = rr3_args(&["verify-boot", "--port", log.to_str().unwrap()]);
     assert!(rr3_esp_vboot(&p, &vb).unwrap().contains("PASS"));
 }
+
+#[test]
+fn boot_markers_ssh_health() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = rr3_tmp("sshboot");
+    let (mp, pubhex) = rr3_fixture(&dir, "pi4b", false);
+    let ssh = dir.join("ssh");
+    std::fs::write(
+        &ssh,
+        "#!/bin/sh\necho active\necho \"RockRobot3 boot\"\necho ready\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let old = std::env::var("RR3_SSH").ok();
+    std::env::set_var("RR3_SSH", &ssh);
+    let a = rr3_args(&[
+        "plan",
+        "--target",
+        "pi4b",
+        "--artifact",
+        mp.to_str().unwrap(),
+        "--pubkey",
+        &pubhex,
+    ]);
+    let p = rr3_plan_make(&a).unwrap();
+    let vb = rr3_args(&["verify-boot", "--host", "pi@board", "--json"]);
+    let out = rr3_esp_vboot(&p, &vb);
+    match old {
+        Some(v) => std::env::set_var("RR3_SSH", v),
+        None => std::env::remove_var("RR3_SSH"),
+    }
+    assert!(out.unwrap().contains("\"command\":\"verify-boot\""));
+}

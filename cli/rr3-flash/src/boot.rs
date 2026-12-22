@@ -4,6 +4,7 @@
 
 use std::io::Read;
 use std::path::Path;
+use std::process::Command;
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -86,6 +87,47 @@ fn rr3_boot_report(p: &Rr3Plan, port: &str, markers: usize) -> Value {
     })
 }
 
+fn rr3_ssh_tool() -> String {
+    std::env::var("RR3_SSH").unwrap_or_else(|_| "ssh".to_string())
+}
+
+fn rr3_ssh_read(host: &str) -> Result<String, Rr3Err> {
+    let tool = rr3_ssh_tool();
+    let out = Command::new(&tool)
+        .args([
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "ConnectTimeout=5",
+            host,
+            "systemctl is-active rrd && rr3-ctl status",
+        ])
+        .output()
+        .map_err(|e| {
+            rr3_err(
+                RR3_VERIFY_BOOT,
+                format!("无法启动 {tool}: {e}"),
+                "安装 ssh 客户端或使用 --port 串口日志",
+            )
+        })?;
+    if !out.status.success() {
+        return Err(rr3_err(
+            RR3_VERIFY_BOOT,
+            format!("SSH 健康检查失败: {host} 退出 {:?}", out.status.code()),
+            "检查主机可达性/密钥/服务状态；保留现场",
+        ));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+fn rr3_boot_src(a: &Rr3Args, timeout: u64) -> Result<(String, String), Rr3Err> {
+    if let Some(h) = a.val("--host") {
+        return Ok((h.to_string(), rr3_ssh_read(h)?));
+    }
+    let port = a.req("--port")?;
+    Ok((port.to_string(), rr3_read_port(port, timeout)?))
+}
+
 fn rr3_boot_write(a: &Rr3Args, rep: &Value) -> Result<(), Rr3Err> {
     if let Some(rp) = a.val("--report") {
         std::fs::write(rp, rep.to_string()).map_err(|e| {
@@ -115,12 +157,11 @@ fn rr3_boot_reply(a: &Rr3Args, p: &Rr3Plan, port: &str, rep: &Value, markers: us
 }
 
 pub fn rr3_esp_vboot(p: &Rr3Plan, a: &Rr3Args) -> Result<String, Rr3Err> {
-    let port = a.req("--port")?;
     let timeout = a
         .val("--timeout")
         .and_then(|s| s.parse::<u64>().ok())
         .unwrap_or(90);
-    let text = rr3_read_port(port, timeout)?;
+    let (port, text) = rr3_boot_src(a, timeout)?;
     let (pos, neg) = rr3_boot_doc(&p.manifest.raw)?;
     if !rr3_boot_ok(&text, &pos, &neg) {
         return Err(rr3_err(
@@ -132,9 +173,9 @@ pub fn rr3_esp_vboot(p: &Rr3Plan, a: &Rr3Args) -> Result<String, Rr3Err> {
             "查看串口日志/报告定位卡点；保留现场",
         ));
     }
-    let rep = rr3_boot_report(p, port, pos.len());
+    let rep = rr3_boot_report(p, &port, pos.len());
     rr3_boot_write(a, &rep)?;
-    Ok(rr3_boot_reply(a, p, port, &rep, pos.len()))
+    Ok(rr3_boot_reply(a, p, &port, &rep, pos.len()))
 }
 
 #[cfg(test)]

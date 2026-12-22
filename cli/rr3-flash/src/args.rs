@@ -3,7 +3,7 @@
 
 use crate::err::{rr3_err, Rr3Err, RR3_USAGE};
 
-const VALUE_FLAGS: [&str; 17] = [
+const VALUE_FLAGS: [&str; 18] = [
     "--artifact",
     "--image",
     "--target",
@@ -11,6 +11,7 @@ const VALUE_FLAGS: [&str; 17] = [
     "--pubkey",
     "--report",
     "--timeout",
+    "--host",
     "--out",
     "--from",
     "--sku",
