@@ -60,9 +60,8 @@ fn rr3_batch_load(path: &str) -> Result<BatchDoc, Rr3Err> {
     let Ok(text) = std::fs::read_to_string(path) else {
         return Err(rr3_err("io", format!("读取批量状态失败 {path}")));
     };
-    let Ok(doc) = serde_json::from_str::<BatchDoc>(&text) else {
-        return Err(rr3_err("config", "批量状态解析失败"));
-    };
+    let doc: BatchDoc = serde_json::from_str(&text)
+        .map_err(|e| rr3_err("config", format!("批量状态解析失败: {e}")))?;
     if !rr3_batch_ok(&doc) {
         return Err(rr3_err("config", "批量状态字段/约束非法"));
     }
@@ -161,9 +160,7 @@ fn rr3_batch_next(rest: &[String]) -> Result<String, Rr3Err> {
     let Ok(_lock) = rr3_batch_lock(state) else {
         return Err(rr3_err("io", "批量状态被占用（锁未释放）"));
     };
-    let Ok(mut doc) = rr3_batch_load(state) else {
-        return Err(rr3_err("config", "批量状态读取/校验失败"));
-    };
+    let mut doc = rr3_batch_load(state)?;
     let Some(it) = doc
         .items
         .iter_mut()
@@ -213,9 +210,7 @@ fn rr3_batch_fin(rest: &[String]) -> Result<String, Rr3Err> {
     let Ok(_lock) = rr3_batch_lock(state) else {
         return Err(rr3_err("io", "批量状态被占用（锁未释放）"));
     };
-    let Ok(mut doc) = rr3_batch_load(state) else {
-        return Err(rr3_err("config", "批量状态读取/校验失败"));
-    };
+    let mut doc = rr3_batch_load(state)?;
     let Some(it) = doc.items.iter_mut().find(|i| i.sn == sn) else {
         return Err(rr3_err("usage", "批量状态无此 SN"));
     };
@@ -240,9 +235,7 @@ fn rr3_batch_retry(rest: &[String]) -> Result<String, Rr3Err> {
     let Ok(_lock) = rr3_batch_lock(state) else {
         return Err(rr3_err("io", "批量状态被占用（锁未释放）"));
     };
-    let Ok(mut doc) = rr3_batch_load(state) else {
-        return Err(rr3_err("config", "批量状态读取/校验失败"));
-    };
+    let mut doc = rr3_batch_load(state)?;
     let Some(it) = doc.items.iter_mut().find(|i| i.sn == sn) else {
         return Err(rr3_err("usage", "批量状态无此 SN"));
     };
@@ -265,9 +258,7 @@ fn rr3_batch_summary(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(state) = rr3_req(rest, "--state") else {
         return Err(rr3_err("usage", "缺少 --state"));
     };
-    let Ok(doc) = rr3_batch_load(state) else {
-        return Err(rr3_err("config", "批量状态读取/校验失败"));
-    };
+    let doc = rr3_batch_load(state)?;
     let count = |st: ItemStatus| doc.items.iter().filter(|i| i.status == st).count() as u64;
     let total = doc.items.len() as u64;
     let pending = count(ItemStatus::Pending);

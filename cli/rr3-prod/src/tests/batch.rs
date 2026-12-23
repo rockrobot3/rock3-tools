@@ -124,7 +124,7 @@ fn batch_summary_ok() {
     assert_eq!(v["done"], 2);
     assert_eq!(v["retried"], 0);
     let missing = rr3_args(&["batch", "summary", "--state", &format!("{state_s}.nope")]);
-    assert_eq!(rr3_dispatch(&missing).unwrap_err().code, "config");
+    assert_eq!(rr3_dispatch(&missing).unwrap_err().code, "io");
     let tampered = dir.join("tampered.json");
     let doc = serde_json::json!({
         "schema": "rock3.batch.v1",
@@ -133,6 +133,12 @@ fn batch_summary_ok() {
     std::fs::write(&tampered, doc.to_string()).unwrap();
     let argv = rr3_args(&["batch", "summary", "--state", &tampered.to_string_lossy()]);
     assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
+    let corrupt = dir.join("corrupt.json");
+    std::fs::write(&corrupt, "{bad").unwrap();
+    let argv = rr3_args(&["batch", "summary", "--state", &corrupt.to_string_lossy()]);
+    let err = rr3_dispatch(&argv).unwrap_err();
+    assert_eq!(err.code, "config");
+    assert!(err.msg.contains("解析失败:"));
 }
 
 #[test]
