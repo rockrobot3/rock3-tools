@@ -28,12 +28,12 @@ pub fn rr3_unit_log_tail(bus: &str, args: &[String]) -> Result<String, String> {
     // 形制拒因（批1196）：`--unit` 给了没值 与 根本没写 `--unit`（把模块名当位置参敲）
     // 是两种手误，但**一条文案**能同时点清两种：合法形制 + "值紧跟 --unit" + 回显收到
     // 的东西。分成两条得再引一个判定点，圈复杂度基线只降不升，不值得为措辞付。
-    let unit = rr3_arg(args, "--unit").ok_or_else(|| {
-        format!(
+    let Some(unit) = rr3_arg(args, "--unit") else {
+        return Err(format!(
             "logs 只认 --unit <name>、--file 或 --audit（--unit 后紧跟模块名；收到：{}）",
             args.join(" ")
-        )
-    })?;
+        ));
+    };
     if !rr3_unit_name_ok(unit) {
         return Err(format!("模块名非法 {unit}（只认 rr3-<小写字母>）"));
     }

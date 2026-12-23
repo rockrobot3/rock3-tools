@@ -185,13 +185,13 @@ pub fn rr3_rk_flash_with(
     if p.mode == "erase" {
         steps.push(vec!["ef".into()]);
     } else {
-        let ld = loader.ok_or_else(|| {
-            rr3_err(
+        let Some(ld) = loader else {
+            return Err(rr3_err(
                 RR3_MANIFEST,
                 "RK 清单缺少 loader 制品",
                 "full 模式需要 loader",
-            )
-        })?;
+            ));
+        };
         steps.push(vec!["db".into(), ld.to_string_lossy().to_string()]);
         steps.push(vec![
             "wl".into(),

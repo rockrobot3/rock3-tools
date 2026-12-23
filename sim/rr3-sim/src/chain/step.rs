@@ -120,20 +120,20 @@ pub(crate) fn rr3_boot_ms_parse<'a>(
     skip: &str,
 ) -> Result<Vec<u64>, String> {
     let mut out = Vec::new();
-    for line in lines {
-        if !line.contains(" task=") || !line.contains("boot_ms=") {
-            continue;
-        }
-        if !skip.is_empty() && line.contains(&format!("注册 {skip} ")) {
-            continue;
-        }
+    let skip_pat = (!skip.is_empty()).then(|| format!("注册 {skip} "));
+    let filtered = lines.filter(|l| {
+        l.contains(" task=")
+            && l.contains("boot_ms=")
+            && skip_pat.as_ref().is_none_or(|p| !l.contains(p))
+    });
+    for line in filtered {
         let raw: String = line
             .split_once("boot_ms=")
             .map(|(_, rest)| rest.chars().take_while(|c| c.is_ascii_digit()).collect())
             .unwrap_or_default();
-        let v = raw
-            .parse::<u64>()
-            .map_err(|e| format!("注册行 boot_ms 不可解析（{line}）: {e}"))?;
+        let Ok(v) = raw.parse::<u64>() else {
+            return Err(format!("注册行 boot_ms 不可解析（{line}）"));
+        };
         out.push(v);
     }
     if out.is_empty() {

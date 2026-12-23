@@ -86,17 +86,20 @@ pub fn rr3_panel_run(rest: &[String]) -> Result<String, String> {
     if sub != "token" {
         return Err(format!("未知 panel 子命令 {sub}（可用 token）"));
     }
-    let action = rest
-        .get(1)
-        .map(String::as_str)
-        .ok_or_else(|| "缺动作：--path|--show|--rotate".to_string())?;
+    let Some(action) = rest.get(1).map(String::as_str) else {
+        return Err("缺动作：--path|--show|--rotate".to_string());
+    };
     let path = rr3_panel_path(&rest[2..])?;
-    match action {
-        "--path" => Ok(path.display().to_string()),
-        "--show" => rr3_panel_show(&path),
-        "--rotate" => rr3_panel_rotate(&path),
-        _ => Err(format!("未知动作 {action}（可用 --path|--show|--rotate）")),
+    if action == "--path" {
+        return Ok(path.display().to_string());
     }
+    if action == "--show" {
+        return rr3_panel_show(&path);
+    }
+    if action == "--rotate" {
+        return rr3_panel_rotate(&path);
+    }
+    Err(format!("未知动作 {action}（可用 --path|--show|--rotate）"))
 }
 
 fn rr3_panel_show(path: &Path) -> Result<String, String> {

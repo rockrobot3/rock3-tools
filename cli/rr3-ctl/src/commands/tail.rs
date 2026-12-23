@@ -81,8 +81,9 @@ mod imp {
         while i < rest.len() {
             i += rr3_tail_arg(rest, i, &mut topic, &mut count, &mut secs)?;
         }
-        let topic =
-            topic.ok_or_else(|| "缺少主题（形如 rr3-sense/audio/vad_start）".to_string())?;
+        let Some(topic) = topic else {
+            return Err("缺少主题（形如 rr3-sense/audio/vad_start）".to_string());
+        };
         rr3_tail_check(&topic, count, secs)?;
         Ok(Rr3TailOpts {
             topic,
@@ -126,7 +127,9 @@ mod imp {
 
     /// 开关值：缺值 / 非整数都点名（不在下游拿 0 冒充）。
     fn rr3_tail_num<T: std::str::FromStr>(v: Option<&String>, flag: &str) -> Result<T, String> {
-        let raw = v.ok_or_else(|| format!("{flag} 缺值"))?;
+        let Some(raw) = v else {
+            return Err(format!("{flag} 缺值"));
+        };
         raw.parse()
             .map_err(|_| format!("{flag} 的值 {raw:?} 不是非负整数"))
     }

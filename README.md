@@ -16,6 +16,7 @@
 | `cli/rr3-ctl/` | `rr3-ctl` | 经 UDS 查状态/日志/触发在线升级的运维 CLI（命令面与参数见其 README） |
 | `cli/rr3-codegen/` | `rr3-codegen` | 契约真值 → 板侧常量表生成器 |
 | `cli/rr3-pack/` | `rr3-pack` | deb 打包器 |
+| `cli/rr3-prod/` | `rr3-prod` | 产线工位工具（S47-2）：工位配置校验、扫码动作校验与本地 JSONL 缓存 |
 | `deploy/` | — | 部署/烧录/打包/OTA 的 **16 个 .sh**（15 支入口 + `verify-board-config.selftest.sh` 自检册，由主脚本 source）与 `Containerfile`、`console-log.py`（`audio-rec`、`boot-verify`、`build-onboard`、`build-riscv-image`、`flash-artifact`、`flash-esp32`、`fw-set`、`image-esp32`、`image-smoke`、`install-bundle`、`ota-bundle`、`pack-arm64`、`pack-bundle`、`stage-image`、`verify-board-config`），按名即义；每支脚本头部注释是唯一详注 |
 | `sim/rr3-sim/` | `rr3-sim` | mock HAL 设备源 + 假模块，x86 全链路联调 |
 | `probes/pi-periph-probe/` | — | 树莓派直连板子的**十五支** Python 探针（全功能冒烟、带宽/混跑压测、U3 digest、帧面残尾、行面 robustness、写前记账、P1 稳健性四探、千次 ping、DoA 判向、舵机运动、声音响应、长跑稳定性、流内 PCM RMS、轨压两点采样），缺省 1.5M 档，`RR3_PROBE_TTY`/`RR3_PROBE_BAUD` 可换口换档；目录 20 个 `.py` = 15 探针 + 5 辅助（公共层 `probe_common.py` / 串口层 `probe_tty.py` / 分析面 `doa_analysis.py` / 生成件 `envelope_gen.py` / 自检册 `doa_probe_selftest.py`）；`probe_common.py` 是波特率解析/开口/收流/帧扫描与字节分类的**唯一实现**（判据口径不得在各脚本里另写一套） |

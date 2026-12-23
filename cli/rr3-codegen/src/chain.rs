@@ -29,25 +29,23 @@ fn rr3_bool(v: &Value, key: &str) -> Option<bool> {
 }
 
 fn rr3_strs(v: &Value, key: &str) -> Result<Vec<String>, String> {
-    let arr = v
-        .get(key)
-        .and_then(Value::as_array)
-        .ok_or_else(|| format!("缺数组 {key}"))?;
+    let Some(arr) = v.get(key).and_then(Value::as_array) else {
+        return Err(format!("缺数组 {key}"));
+    };
     let mut out = Vec::with_capacity(arr.len());
     for (i, item) in arr.iter().enumerate() {
-        let s = item
-            .as_str()
-            .ok_or_else(|| format!("{key}[{i}] 非字符串"))?;
+        let Some(s) = item.as_str() else {
+            return Err(format!("{key}[{i}] 非字符串"));
+        };
         out.push(s.to_string());
     }
     Ok(out)
 }
 
 fn rr3_tables<'a>(v: &'a Value, key: &str) -> Result<Vec<&'a Value>, String> {
-    let arr = v
-        .get(key)
-        .and_then(Value::as_array)
-        .ok_or_else(|| format!("缺数组 {key}"))?;
+    let Some(arr) = v.get(key).and_then(Value::as_array) else {
+        return Err(format!("缺数组 {key}"));
+    };
     if arr.iter().any(|x| !x.is_table()) {
         return Err(format!("{key} 含非表项"));
     }
