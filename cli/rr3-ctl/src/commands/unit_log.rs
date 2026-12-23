@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `logs --unit` / `logs --file`：直读日志文件尾部（不走总线）。
+//! `logs --unit` / `logs --file` / `logs --audit`：直读日志与审计文件尾部（不走总线）。
 //!
 //! 与 rrd 的 `<socket>.log/<unit>.log`、`<socket>.log/rrd.log` 派生同源
 //! （`rr3_unit_log_dir` 同一规则），补上"`logs` 只读 rrd 内存环、落盘面在文件里"
@@ -9,10 +9,16 @@
 //! 参数/名字门/尾部截取三层各自可测。
 
 /// `logs --unit <name>`：读 per-unit 日志尾部；`logs --file`：读 rrd 自身落盘
-/// 日志尾部（固定最近 50 行）。模块名 fail-closed 只认 `rr3-<小写字母>`
-/// （路径穿越防御）；`--file` 与 `--unit` 二选一，同时给即拒。
+/// 日志尾部（固定最近 50 行）；`logs --audit`：读审计尾（最近 200 条）。模块名
+/// fail-closed 只认 `rr3-<小写字母>`（路径穿越防御）；三选一，同时给即拒。
 pub fn rr3_unit_log_tail(bus: &str, args: &[String]) -> Result<String, String> {
     let dir = std::path::PathBuf::from(format!("{bus}.log"));
+    if args.iter().any(|a| a == "--audit") {
+        if rr3_arg(args, "--unit").is_some() || args.iter().any(|a| a == "--file") {
+            return Err("logs --audit 与 --unit/--file 三选一".to_string());
+        }
+        return rr3_tail_audit(&dir.join("audit.jsonl"));
+    }
     if args.iter().any(|a| a == "--file") {
         if rr3_arg(args, "--unit").is_some() {
             return Err("logs --file 与 --unit 二选一".to_string());
@@ -24,7 +30,7 @@ pub fn rr3_unit_log_tail(bus: &str, args: &[String]) -> Result<String, String> {
     // 的东西。分成两条得再引一个判定点，圈复杂度基线只降不升，不值得为措辞付。
     let unit = rr3_arg(args, "--unit").ok_or_else(|| {
         format!(
-            "logs 只认 --unit <name> 或 --file（--unit 后紧跟模块名；收到：{}）",
+            "logs 只认 --unit <name>、--file 或 --audit（--unit 后紧跟模块名；收到：{}）",
             args.join(" ")
         )
     })?;
@@ -79,6 +85,22 @@ pub(super) fn rr3_tail_lines(
         .collect())
 }
 
+/// 审计尾（S37）：读 `<socket>.log/audit.jsonl` 最近 200 行，与诊断包同脱敏口径
+fn rr3_tail_audit(path: &std::path::Path) -> Result<String, String> {
+    let lines = rr3_tail_lines(path, 200, RR3_LOG_TAIL_MAX)?;
+    if lines.is_empty() {
+        return Ok(format!(
+            "来源：落盘 {}（最近 200 条审计；无记录）",
+            path.display()
+        ));
+    }
+    Ok(format!(
+        "来源：落盘 {}（最近 200 条审计）\n{}",
+        path.display(),
+        lines.join("\n")
+    ))
+}
+
 /// 读文件尾部 50 行：先定位尾块再读，不整读（per-unit 文件可跨重启存活）。
 fn rr3_tail_file(path: &std::path::Path) -> Result<String, String> {
     let lines = rr3_tail_lines(path, 50, RR3_LOG_TAIL_MAX)?;
@@ -130,10 +152,16 @@ mod tests {
     fn unit_arg_miss_rej() {
         // 批1196：`--unit` 没值 与 把模块名当位置参敲 都要点名合法形制并回显收到什么
         let miss = rr3_unit_log_tail("/tmp/x.sock", &["--unit".to_string()]).unwrap_err();
-        assert!(miss.contains("只认 --unit <name> 或 --file"), "{miss}");
+        assert!(
+            miss.contains("只认 --unit <name>、--file 或 --audit"),
+            "{miss}"
+        );
         assert!(miss.contains("收到：--unit"), "未回显收到的形制：{miss}");
         let shape = rr3_unit_log_tail("/tmp/x.sock", &["rr3-sense".to_string()]).unwrap_err();
-        assert!(shape.contains("只认 --unit <name> 或 --file"), "{shape}");
+        assert!(
+            shape.contains("只认 --unit <name>、--file 或 --audit"),
+            "{shape}"
+        );
         assert!(
             shape.contains("收到：rr3-sense"),
             "未回显收到的形制：{shape}"
@@ -169,6 +197,32 @@ mod tests {
         assert!(
             rr3_unit_log_tail(bus.to_str().unwrap(), &both).is_err(),
             "--file 与 --unit 同时给应 fail-closed"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn audit_tail_reads_masked() {
+        let dir = std::env::temp_dir().join(format!("rr3-ctl-auditlog-{}", std::process::id()));
+        let bus = dir.join("rr3-x.sock");
+        let logdir = dir.join("rr3-x.sock.log");
+        std::fs::create_dir_all(&logdir).unwrap();
+        std::fs::write(
+            logdir.join("audit.jsonl"),
+            "{\"method\":\"rr3.ctl.ota\",\"detail\":\"token=abc\"}\n",
+        )
+        .unwrap();
+        let got = rr3_unit_log_tail(bus.to_str().unwrap(), &["--audit".to_string()]).unwrap();
+        assert!(
+            got.contains("最近 200 条审计")
+                && got.contains("token=***")
+                && !got.contains("token=abc"),
+            "审计尾直读并脱敏：{got}"
+        );
+        let mixed = vec!["--audit".to_string(), "--file".to_string()];
+        assert!(
+            rr3_unit_log_tail(bus.to_str().unwrap(), &mixed).is_err(),
+            "--audit 与 --file 同时给应 fail-closed"
         );
         std::fs::remove_dir_all(&dir).unwrap();
     }

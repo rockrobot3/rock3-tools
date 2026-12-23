@@ -32,6 +32,9 @@ fn usage() -> ! {
     );
     eprintln!("      logs --unit <name>（直读 <socket>.log/<name>.log 最近 50 行；不发总线）");
     eprintln!("      logs --file（直读 <socket>.log/rrd.log 最近 50 行；跨重启与超环容量仍可读）");
+    eprintln!(
+        "      logs --audit（直读 <socket>.log/audit.jsonl 最近 200 条；写操作与授权拒绝审计尾）"
+    );
     eprintln!("      diag --out <目录>（导出脱敏诊断包：状态/健康/计数/契约/装配/日志+单元日志+manifest）");
     eprintln!("      panel token --path|--show|--rotate [--file <path>]（面板令牌文件运维）");
     std::process::exit(2)
