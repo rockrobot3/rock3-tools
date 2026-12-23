@@ -211,6 +211,73 @@ fn scan_corrupt_ledger() {
     assert!(err.msg.contains("第 2 行"));
 }
 
+fn scan_args(cfg: &std::path::Path, led: &std::path::Path, extra: &[&str]) -> Vec<String> {
+    let mut argv: Vec<String> = vec![
+        "scan".into(),
+        "--config".into(),
+        cfg.to_string_lossy().into_owned(),
+        "--sn".into(),
+        "RK3A0001".into(),
+        "--action".into(),
+        "test".into(),
+        "--ledger".into(),
+        led.to_string_lossy().into_owned(),
+    ];
+    argv.extend(extra.iter().map(|s| s.to_string()));
+    argv
+}
+
+#[test]
+fn scan_audit_ok() {
+    let dir = rr3_tmp("scanaud");
+    let cfg = dir.join("station.toml");
+    let ledger = dir.join("scans.jsonl");
+    let audit = dir.join("audit.jsonl");
+    std::fs::write(&cfg, STATION_TOML).unwrap();
+    let audit_s = audit.to_string_lossy().into_owned();
+    let ok = scan_args(&cfg, &ledger, &["--audit", &audit_s, "--actor", "op-07"]);
+    assert!(rr3_dispatch(&ok).unwrap().contains("扫码 PASS"));
+    let lines: Vec<String> = std::fs::read_to_string(&audit)
+        .unwrap()
+        .lines()
+        .map(str::to_string)
+        .collect();
+    assert_eq!(lines.len(), 1);
+    let ev: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
+    assert_eq!(ev["result"], "allow");
+    assert_eq!(ev["actor"], "op-07");
+    assert_eq!(ev["role"], "test");
+    assert_eq!(ev["action"], "test");
+    assert_eq!(ev["target"], "RK3A0001");
+    assert_eq!(ev["station"], "ft-01");
+    assert_eq!(rr3_dispatch(&ok).unwrap_err().code, "usage");
+    let lines: Vec<String> = std::fs::read_to_string(&audit)
+        .unwrap()
+        .lines()
+        .map(str::to_string)
+        .collect();
+    assert_eq!(lines.len(), 2);
+    let deny: serde_json::Value = serde_json::from_str(&lines[1]).unwrap();
+    assert_eq!(deny["result"], "deny");
+    assert!(deny["reason"].as_str().unwrap().contains("重复扫码"));
+    let bad_actor = scan_args(
+        &cfg,
+        &ledger,
+        &["--audit", &audit_s, "--actor", "bad actor"],
+    );
+    assert_eq!(rr3_dispatch(&bad_actor).unwrap_err().code, "usage");
+    let verify: Vec<String> = vec![
+        "audit".into(),
+        "verify".into(),
+        "--ledger".into(),
+        audit_s.clone(),
+        "--json".into(),
+    ];
+    let v: serde_json::Value = serde_json::from_str(&rr3_dispatch(&verify).unwrap()).unwrap();
+    assert_eq!(v["total"], 2);
+    assert_eq!(v["deny"], 1);
+}
+
 mod audit;
 mod backup;
 mod batch;

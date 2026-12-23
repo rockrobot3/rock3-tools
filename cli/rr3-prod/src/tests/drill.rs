@@ -76,6 +76,7 @@ fn host_chain_drill() {
     .contains("履历事件 PASS"));
     let scan = rr3_arg(&[
         "scan", "--config", &cfg_s, "--sn", "RK3A0001", "--action", "test", "--ledger", &scans_s,
+        "--audit", &audits_s,
     ]);
     assert!(rr3_dispatch(&scan).unwrap().contains("扫码 PASS"));
     assert_eq!(rr3_dispatch(&scan).unwrap_err().code, "usage");
@@ -129,7 +130,7 @@ fn host_chain_drill() {
         "audit", "verify", "--ledger", &audits_s, "--json",
     ]))
     .unwrap()
-    .contains("\"total\":1"));
+    .contains("\"total\":3"));
     assert!(rr3_dispatch(&rr3_arg(&[
         "rma",
         "add",

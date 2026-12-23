@@ -95,6 +95,16 @@ fn rr3_audit_check(rest: &[String]) -> Result<String, Rr3Err> {
     })
 }
 
+pub(crate) struct AuditIn<'a> {
+    pub actor: &'a str,
+    pub role: &'a str,
+    pub action: &'a str,
+    pub target: &'a str,
+    pub result: &'a str,
+    pub station: Option<&'a str>,
+    pub reason: Option<String>,
+}
+
 fn rr3_audit_new(
     actor: &str,
     role_s: &str,
@@ -103,27 +113,54 @@ fn rr3_audit_new(
     result_s: &str,
     rest: &[String],
 ) -> Result<AuditEv, Rr3Err> {
-    let Ok(role) = serde_json::from_value::<Role>(json!(role_s)) else {
-        return Err(rr3_err("usage", format!("未知审计角色: {role_s}")));
+    let inp = AuditIn {
+        actor,
+        role: role_s,
+        action: action_s,
+        target,
+        result: result_s,
+        station: rr3_req(rest, "--station"),
+        reason: rr3_req(rest, "--reason").map(str::to_string),
     };
-    let Ok(action) = serde_json::from_value::<Action>(json!(action_s)) else {
-        return Err(rr3_err("usage", format!("未知审计动作: {action_s}")));
+    rr3_audit_ev(&inp)
+}
+
+fn rr3_audit_ev(inp: &AuditIn) -> Result<AuditEv, Rr3Err> {
+    let Ok(role) = serde_json::from_value::<Role>(json!(inp.role)) else {
+        return Err(rr3_err("usage", format!("未知审计角色: {}", inp.role)));
     };
-    let Ok(result) = serde_json::from_value::<Decision>(json!(result_s)) else {
-        return Err(rr3_err("usage", format!("未知审计结果: {result_s}")));
+    let Ok(action) = serde_json::from_value::<Action>(json!(inp.action)) else {
+        return Err(rr3_err("usage", format!("未知审计动作: {}", inp.action)));
     };
-    let ts = rr3_ts()?;
+    let Ok(result) = serde_json::from_value::<Decision>(json!(inp.result)) else {
+        return Err(rr3_err("usage", format!("未知审计结果: {}", inp.result)));
+    };
     Ok(AuditEv {
         schema: "rock3.audit.v1".into(),
-        ts,
-        actor: actor.into(),
+        ts: rr3_ts()?,
+        actor: inp.actor.into(),
         role,
         action,
-        target: target.into(),
+        target: inp.target.into(),
         result,
-        station: rr3_req(rest, "--station").map(str::to_string),
-        reason: rr3_req(rest, "--reason").map(str::to_string),
+        station: inp.station.map(str::to_string),
+        reason: inp.reason.clone(),
     })
+}
+
+pub(crate) fn rr3_actor_ok(actor: &str) -> bool {
+    rr3_hw_ok(actor)
+}
+
+/// 其他命令内嵌登记审计事件（如扫码动作自动留痕）：同源校验后原子追加。
+pub(crate) fn rr3_audit_emit(ledger: &str, inp: &AuditIn) -> Result<(), Rr3Err> {
+    let ev = rr3_audit_ev(inp)?;
+    if !rr3_audit_ok(&ev) {
+        return Err(rr3_err("config", "审计事件字段/约束非法"));
+    }
+    let line = serde_json::to_string(&ev)
+        .map_err(|e| rr3_err("config", format!("审计事件序列化失败: {e}")))?;
+    rr3_append_line(ledger, &line)
 }
 
 fn rr3_audit_add(rest: &[String]) -> Result<String, Rr3Err> {

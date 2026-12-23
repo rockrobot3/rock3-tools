@@ -92,6 +92,31 @@ fn rr3_restore_cmd(argv: &[String]) -> Result<String, Rr3Err> {
     crate::backup::rr3_restore_cmd(&argv[1..])
 }
 
+fn rr3_scan_audit(
+    path: &str,
+    st: &Station,
+    actor: &str,
+    sn: &str,
+    action: &str,
+    res: &Result<String, Rr3Err>,
+) -> Result<(), Rr3Err> {
+    let result_s = if res.is_ok() { "allow" } else { "deny" };
+    let reason = res
+        .as_ref()
+        .err()
+        .map(|e| e.msg.chars().take(128).collect());
+    let inp = crate::audit::AuditIn {
+        actor,
+        role: &st.role,
+        action,
+        target: sn,
+        result: result_s,
+        station: Some(&st.id),
+        reason,
+    };
+    crate::audit::rr3_audit_emit(path, &inp)
+}
+
 fn rr3_scan_cmd(argv: &[String]) -> Result<String, Rr3Err> {
     let st = rr3_load(argv)?;
     let Some(sn) = rr3_req(argv, "--sn") else {
@@ -103,7 +128,20 @@ fn rr3_scan_cmd(argv: &[String]) -> Result<String, Rr3Err> {
     let Some(ledger) = rr3_req(argv, "--ledger") else {
         return Err(rr3_err("usage", "缺少 --ledger"));
     };
-    let line = scan::rr3_scan_append(&st, sn, action, ledger)?;
+    let audit = rr3_req(argv, "--audit");
+    let actor = rr3_req(argv, "--actor").unwrap_or(&st.id);
+    if audit.is_some() && !crate::audit::rr3_actor_ok(actor) {
+        return Err(rr3_err(
+            "usage",
+            format!("操作者标识非法（1-32 位字母数字._-）: {actor}"),
+        ));
+    }
+    let res = scan::rr3_scan_append(&st, sn, action, ledger);
+    let audited = audit.map(|path| rr3_scan_audit(path, &st, actor, sn, action, &res));
+    let line = res?;
+    if let Some(a) = audited {
+        a?;
+    }
     Ok(if argv.iter().any(|a| a == "--json") {
         format!("{{\"ok\":true,\"command\":\"scan\",\"event\":{line}}}")
     } else {
@@ -159,7 +197,7 @@ pub fn rr3_dispatch(argv: &[String]) -> Result<String, Rr3Err> {
              rr3-prod batch finish --state <batch.json> --sn <SN> --status <passed|failed|quarantined> [--note <备注>] [--json] | \
              rr3-prod batch retry --state <batch.json> --sn <SN> [--json] | \
              rr3-prod batch summary --state <batch.json> [--json] | \
-             rr3-prod scan --config <工位配置.toml> --sn <SN> --action <动作> --ledger <jsonl> [--json] | \
+             rr3-prod scan --config <工位配置.toml> --sn <SN> --action <动作> --ledger <jsonl> [--audit <audit.jsonl>] [--actor <id>] [--json] | \
              rr3-prod stats --ledger <scan.jsonl> [--json] | \
              rr3-prod backup --source <ledger.jsonl> --out <backup.json> [--json] | \
              rr3-prod restore --backup <backup.json> --out <ledger.jsonl> [--json] | \
