@@ -14,10 +14,11 @@ fn relay_directions() {
     let lis = std::os::unix::net::UnixListener::bind(&sock).expect("bind 失败");
     let _shutdown = spawn_link(dev, sock.clone());
     let mut conn = accept_timeout(&lis);
-    // 批714 根因修复：固定 `settle()` 是把 100ms 当"交接已完成"的赌注，并行负载下
-    // 会被抢占窗口击穿（本轮实测 1/8 抖动）。改走 `rr3_send_up` 的零字节重发：
-    // 首块若落进"无连接"窗口就整块重发，不赌时序；也不用下行探测（那会吃掉本条
-    // 用例要断言的"首个下行突发带空闲前导 \n"）。
+    // 上行交接必须先实证：桥的 sink.put 在 src.put 之前（uds.rs），下行探测读到 'H'
+    // 即证明 sink 槽已投递。若跳过这步，首块 1000B 被 pty 拆成 512+488 时，sink
+    // 恰在两次读之间挂上会吞掉 512B、只转发尾部 488B——`rr3_send_up` 只在零字节时
+    // 重发，部分到达无法自愈（批1343 实证 488/1000 卡死）。
+    rr3_wait_handoff(&mut master, &mut conn);
 
     // 上行：master（UART 对端）→ 桥 → UDS
     let up: std::vec::Vec<u8> = (0..1000u32).map(|i| (i % 251) as u8).collect();
@@ -26,6 +27,8 @@ fn relay_directions() {
     // 下行：UDS → 桥 → master；开头塞坏 magic 头字节——桥必须原样搬运
     let mut down: std::vec::Vec<u8> = vec![0xDE, 0xAD, 0xBE, 0xEF, 0x52, 0x52, 0x33];
     down.extend((0..600u32).map(|i| (i % 253) as u8));
+    // 探测写过 'H' 已刷新 last_tx；等过前导空闲阈值（20ms）让下行首突发重新带前导
+    std::thread::sleep(Duration::from_millis(30));
     conn.write_all(&down).expect("写 conn 失败");
     // 桥对板链路的**首个下行突发**带空闲前导 `\n`（rr-ipc Rr3UartConn
     // tx_idle_preamble：帧失步根因处置，板面把孤立 \n 当空行跳过）——
@@ -84,6 +87,7 @@ fn quiet_uart_stays_alive() {
     let lis = std::os::unix::net::UnixListener::bind(&sock).expect("bind 失败");
     let _shutdown = spawn_link(dev, sock.clone());
     let mut conn = accept_timeout(&lis);
+    rr3_wait_handoff(&mut master, &mut conn);
     rr3_send_up(&mut master, &mut conn, b"alive");
     // 静默 >4 个读拍（250ms/拍）：若零读被误判成断链，桥会关 UDS。
     std::thread::sleep(Duration::from_millis(1200));
