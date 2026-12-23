@@ -68,6 +68,14 @@ fn rr3_stats_cmd(argv: &[String]) -> Result<String, Rr3Err> {
     crate::stats::rr3_stats_cmd(&argv[1..])
 }
 
+fn rr3_backup_cmd(argv: &[String]) -> Result<String, Rr3Err> {
+    crate::backup::rr3_backup_cmd(&argv[1..])
+}
+
+fn rr3_restore_cmd(argv: &[String]) -> Result<String, Rr3Err> {
+    crate::backup::rr3_restore_cmd(&argv[1..])
+}
+
 fn rr3_scan_cmd(argv: &[String]) -> Result<String, Rr3Err> {
     let st = rr3_load(argv)?;
     let Some(sn) = rr3_req(argv, "--sn") else {
@@ -94,7 +102,7 @@ type Rr3Cmd = fn(&[String]) -> Result<String, Rr3Err>;
 
 /// 分派入口：`station check` / `scan` / `unit` / `rma` / `fleet` / `cohort`。
 pub fn rr3_dispatch(argv: &[String]) -> Result<String, Rr3Err> {
-    let table: [(&str, Rr3Cmd); 9] = [
+    let table: [(&str, Rr3Cmd); 11] = [
         ("station", rr3_station_cmd),
         ("unit", crate::unit::rr3_unit_cmd),
         ("rma", crate::rma::rr3_rma_cmd),
@@ -102,6 +110,8 @@ pub fn rr3_dispatch(argv: &[String]) -> Result<String, Rr3Err> {
         ("audit", crate::audit::rr3_audit_cmd),
         ("scan", rr3_scan_cmd),
         ("stats", rr3_stats_cmd),
+        ("backup", rr3_backup_cmd),
+        ("restore", rr3_restore_cmd),
         ("fleet", crate::fleet::rr3_fleet_cmd),
         ("cohort", crate::cohort::rr3_cohort_cmd),
     ];
@@ -114,6 +124,8 @@ pub fn rr3_dispatch(argv: &[String]) -> Result<String, Rr3Err> {
             "用法: rr3-prod station check --config <工位配置.toml> [--json] | \
              rr3-prod scan --config <工位配置.toml> --sn <SN> --action <动作> --ledger <jsonl> [--json] | \
              rr3-prod stats --ledger <scan.jsonl> [--json] | \
+             rr3-prod backup --source <ledger.jsonl> --out <backup.json> [--json] | \
+             rr3-prod restore --backup <backup.json> --out <ledger.jsonl> [--json] | \
              rr3-prod unit check --file <unit.json> [--json] | \
              rr3-prod unit lookup --records <履历.jsonl> --sn <SN> [--json] | \
              rr3-prod rma check --file <rma.json> [--json] | \

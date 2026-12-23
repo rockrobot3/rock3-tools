@@ -174,6 +174,7 @@ fn scan_dup_rejected() {
 }
 
 mod audit;
+mod backup;
 mod drill;
 mod prod;
 mod rma;

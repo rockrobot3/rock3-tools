@@ -7,6 +7,7 @@
 
 mod args;
 mod audit;
+mod backup;
 mod cohort;
 mod fleet;
 mod rma;
