@@ -5,8 +5,8 @@ use serde_json::json;
 
 use crate::args::{rr3_err, rr3_req, Rr3Err};
 use crate::rma_rec::{
-    rr3_rma_find, rr3_rma_mut, rr3_rma_ok, rr3_rma_read, rr3_rma_save, rr3_rma_swapped, RmaAction,
-    RmaHist, RmaReason, RmaRec, RmaResult, RmaStatus,
+    rr3_rma_fault, rr3_rma_find, rr3_rma_mut, rr3_rma_ok, rr3_rma_read, rr3_rma_save,
+    rr3_rma_swapped, RmaAction, RmaHist, RmaReason, RmaRec, RmaResult, RmaStatus,
 };
 use crate::scan::{rr3_append_line, rr3_line_has};
 fn rr3_rma_check_cmd(rest: &[String]) -> Result<String, Rr3Err> {
@@ -203,17 +203,53 @@ fn rr3_rma_swap(rest: &[String]) -> Result<String, Rr3Err> {
     })
 }
 
-/// `rma check/add/show/close/list/swap`（S48-3 返修记录）
+fn rr3_rma_fault_cmd(rest: &[String]) -> Result<String, Rr3Err> {
+    let Some(records) = rr3_req(rest, "--records") else {
+        return Err(rr3_err("usage", "缺少 --records"));
+    };
+    let Some(id) = rr3_req(rest, "--rma-id") else {
+        return Err(rr3_err("usage", "缺少 --rma-id"));
+    };
+    let Some(code) = rr3_req(rest, "--code") else {
+        return Err(rr3_err("usage", "缺少 --code"));
+    };
+    let Some(op) = rr3_req(rest, "--operator") else {
+        return Err(rr3_err("usage", "缺少 --operator"));
+    };
+    let Ok(mut recs) = rr3_rma_read(records) else {
+        return Err(rr3_err("config", "返修库读取/校验失败"));
+    };
+    let Some(rec) = recs.iter_mut().find(|r| r.rma_id == id) else {
+        return Err(rr3_err("config", format!("返修库未找到单号 {id}")));
+    };
+    rr3_rma_fault(rec, code, op)?;
+    let rec = rec.clone();
+    let Ok(()) = rr3_rma_save(records, &recs) else {
+        return Err(rr3_err("io", "返修库写入失败"));
+    };
+    Ok(if rest.iter().any(|a| a == "--json") {
+        json!({"ok": true, "command": "rma", "record": rec}).to_string()
+    } else {
+        format!(
+            "故障码登记 PASS: id={} code={code} count={}",
+            rec.rma_id,
+            rec.fault_codes.len()
+        )
+    })
+}
+
+/// `rma check/add/show/close/list/swap/fault`（S48-3 返修记录）
 type RmaCmd = fn(&[String]) -> Result<String, Rr3Err>;
 
 pub fn rr3_rma_cmd(argv: &[String]) -> Result<String, Rr3Err> {
-    let table: [(&str, RmaCmd); 6] = [
+    let table: [(&str, RmaCmd); 7] = [
         ("check", rr3_rma_check_cmd),
         ("add", rr3_rma_add),
         ("show", rr3_rma_show),
         ("close", rr3_rma_close),
         ("list", rr3_rma_list),
         ("swap", rr3_rma_swap),
+        ("fault", rr3_rma_fault_cmd),
     ];
     let Some((_, run)) = table
         .iter()
@@ -221,7 +257,7 @@ pub fn rr3_rma_cmd(argv: &[String]) -> Result<String, Rr3Err> {
     else {
         return Err(rr3_err(
             "usage",
-            "rma 仅支持 check/add/show/close/list/swap",
+            "rma 仅支持 check/add/show/close/list/swap/fault",
         ));
     };
     run(&argv[2..])

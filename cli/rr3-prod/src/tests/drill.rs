@@ -114,6 +114,20 @@ fn host_chain_drill() {
     .contains("返修登记 PASS"));
     assert!(rr3_dispatch(&rr3_arg(&[
         "rma",
+        "fault",
+        "--records",
+        &rmas_s,
+        "--rma-id",
+        "RMA-2026-0001",
+        "--code",
+        "AUDIO_LOOP",
+        "--operator",
+        "op-01",
+    ]))
+    .unwrap()
+    .contains("故障码登记 PASS"));
+    assert!(rr3_dispatch(&rr3_arg(&[
+        "rma",
         "close",
         "--records",
         &rmas_s,

@@ -197,6 +197,31 @@ pub(crate) fn rr3_rma_mut(rec: &mut RmaRec, op: &str, status_s: &str) -> Result<
     Ok(())
 }
 
+pub(crate) fn rr3_rma_fault(rec: &mut RmaRec, code: &str, op: &str) -> Result<(), Rr3Err> {
+    let closed = matches!(rec.status, RmaStatus::Closed | RmaStatus::Scrapped);
+    let dup = rec.fault_codes.iter().any(|c| c == code);
+    if closed | !rr3_code_ok(code) | dup {
+        return Err(rr3_err("usage", "返修单已关闭、故障码非法或重复"));
+    }
+    let Ok(dur) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) else {
+        return Err(rr3_err("io", "系统时间早于 UNIX 纪元"));
+    };
+    let ts = dur.as_secs();
+    rec.fault_codes.push(code.into());
+    rec.updated_unix = ts;
+    rec.history.push(RmaHist {
+        ts,
+        action: RmaAction::Diagnosed,
+        operator: op.into(),
+        result: RmaResult::Info,
+        note: Some(format!("fault:{code}")),
+    });
+    if !rr3_rma_ok(rec) {
+        return Err(rr3_err("usage", "故障码追加后返修记录约束非法"));
+    }
+    Ok(())
+}
+
 pub(crate) fn rr3_rma_swapped(rec: &mut RmaRec, new_sn: &str, op: &str) -> Result<(), Rr3Err> {
     if matches!(rec.status, RmaStatus::Closed | RmaStatus::Scrapped) {
         return Err(rr3_err("usage", "返修单已关闭，不得换板"));
