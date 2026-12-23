@@ -130,6 +130,7 @@ pub fn rr3_dispatch(argv: &[String]) -> Result<String, Rr3Err> {
              rr3-prod batch init --plan <sn.txt> --state <batch.json> [--json] | \
              rr3-prod batch next --state <batch.json> [--json] | \
              rr3-prod batch finish --state <batch.json> --sn <SN> --status <passed|failed|quarantined> [--note <备注>] [--json] | \
+             rr3-prod batch retry --state <batch.json> --sn <SN> [--json] | \
              rr3-prod scan --config <工位配置.toml> --sn <SN> --action <动作> --ledger <jsonl> [--json] | \
              rr3-prod stats --ledger <scan.jsonl> [--json] | \
              rr3-prod backup --source <ledger.jsonl> --out <backup.json> [--json] | \

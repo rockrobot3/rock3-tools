@@ -230,20 +230,52 @@ fn rr3_batch_fin(rest: &[String]) -> Result<String, Rr3Err> {
     Ok(rr3_batch_reply(rest, &doc, "批量回写 PASS"))
 }
 
+fn rr3_batch_retry(rest: &[String]) -> Result<String, Rr3Err> {
+    let Some(state) = rr3_req(rest, "--state") else {
+        return Err(rr3_err("usage", "缺少 --state"));
+    };
+    let Some(sn) = rr3_req(rest, "--sn") else {
+        return Err(rr3_err("usage", "缺少 --sn"));
+    };
+    let Ok(_lock) = rr3_batch_lock(state) else {
+        return Err(rr3_err("io", "批量状态被占用（锁未释放）"));
+    };
+    let Ok(mut doc) = rr3_batch_load(state) else {
+        return Err(rr3_err("config", "批量状态读取/校验失败"));
+    };
+    let Some(it) = doc.items.iter_mut().find(|i| i.sn == sn) else {
+        return Err(rr3_err("usage", "批量状态无此 SN"));
+    };
+    let ok = (it.status == ItemStatus::Failed) & (it.attempts < 3);
+    if !ok {
+        return Err(rr3_err(
+            "usage",
+            "仅失败且尝试次数小于 3 的条目可重试（隔离条目须返修复测）",
+        ));
+    }
+    it.status = ItemStatus::Pending;
+    it.note = None;
+    let Ok(()) = rr3_batch_save(state, &doc) else {
+        return Err(rr3_err("io", format!("写批量状态失败 {state}")));
+    };
+    Ok(rr3_batch_reply(rest, &doc, "批量重试 PASS"))
+}
+
 type BatchCmd = fn(&[String]) -> Result<String, Rr3Err>;
 
-/// `batch init/next/finish`（S47-2 批量与续做）
+/// `batch init/next/finish/retry`（S47-2 批量与续做）
 pub fn rr3_batch_cmd(argv: &[String]) -> Result<String, Rr3Err> {
-    let table: [(&str, BatchCmd); 3] = [
+    let table: [(&str, BatchCmd); 4] = [
         ("init", rr3_batch_init),
         ("next", rr3_batch_next),
         ("finish", rr3_batch_fin),
+        ("retry", rr3_batch_retry),
     ];
     let Some((_, run)) = table
         .iter()
         .find(|(name, _)| Some(*name) == argv.get(1).map(String::as_str))
     else {
-        return Err(rr3_err("usage", "batch 仅支持 init/next/finish"));
+        return Err(rr3_err("usage", "batch 仅支持 init/next/finish/retry"));
     };
     run(&argv[2..])
 }

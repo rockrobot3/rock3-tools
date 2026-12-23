@@ -51,6 +51,48 @@ fn batch_flow_ok() {
 }
 
 #[test]
+fn batch_retry_ok() {
+    let dir = rr3_tmp("batchretry");
+    let plan = dir.join("plan.txt");
+    let state = dir.join("batch.json");
+    std::fs::write(&plan, "RK3A0001\n").unwrap();
+    let plan_s = plan.to_string_lossy().into_owned();
+    let state_s = state.to_string_lossy().into_owned();
+    rr3_dispatch(&rr3_args(&[
+        "batch", "init", "--plan", &plan_s, "--state", &state_s,
+    ]))
+    .unwrap();
+    let next = rr3_args(&["batch", "next", "--state", &state_s]);
+    rr3_dispatch(&next).unwrap();
+    let fin = rr3_args(&[
+        "batch", "finish", "--state", &state_s, "--sn", "RK3A0001", "--status", "failed", "--note",
+        "retry me",
+    ]);
+    rr3_dispatch(&fin).unwrap();
+    let retry = rr3_args(&[
+        "batch", "retry", "--state", &state_s, "--sn", "RK3A0001", "--json",
+    ]);
+    let v: serde_json::Value = serde_json::from_str(&rr3_dispatch(&retry).unwrap()).unwrap();
+    assert_eq!(v["batch"]["items"][0]["status"], "pending");
+    assert_eq!(v["batch"]["items"][0]["attempts"], 1);
+    let next_j = rr3_args(&["batch", "next", "--state", &state_s, "--json"]);
+    let next2: serde_json::Value = serde_json::from_str(&rr3_dispatch(&next_j).unwrap()).unwrap();
+    assert_eq!(next2["attempts"], 2);
+    let q = rr3_args(&[
+        "batch",
+        "finish",
+        "--state",
+        &state_s,
+        "--sn",
+        "RK3A0001",
+        "--status",
+        "quarantined",
+    ]);
+    rr3_dispatch(&q).unwrap();
+    assert_eq!(rr3_dispatch(&retry).unwrap_err().code, "usage");
+}
+
+#[test]
 fn batch_bad_plan() {
     let dir = rr3_tmp("batchbad");
     let plan = dir.join("plan.txt");
