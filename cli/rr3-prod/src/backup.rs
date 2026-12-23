@@ -89,16 +89,12 @@ pub fn rr3_restore_cmd(rest: &[String]) -> Result<String, Rr3Err> {
     let Ok(text) = std::fs::read_to_string(backup) else {
         return Err(rr3_err("io", format!("读取备份失败 {backup}")));
     };
-    let Ok(doc) = rr3_bak_doc(&text) else {
-        return Err(rr3_err("config", "备份文档校验失败"));
-    };
+    let doc = rr3_bak_doc(&text)?;
     let body = format!("{}\n", doc.lines.join("\n"));
     let Ok(()) = crate::fleet::rr3_write_atomic(out, &body) else {
-        return Err(rr3_err("io", "恢复写入失败"));
+        return Err(rr3_err("io", format!("恢复写入失败 {out}")));
     };
-    let Ok(check) = rr3_lines_load(out) else {
-        return Err(rr3_err("config", "恢复结果不可读"));
-    };
+    let check = rr3_lines_load(out)?;
     if check.len() != doc.line_count {
         return Err(rr3_err("config", "恢复后行数与备份计数不一致"));
     }

@@ -56,5 +56,13 @@ fn restore_bad_count() {
         out.to_string_lossy().into_owned(),
     ];
     assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
+    std::fs::write(
+        &bak,
+        "{\"schema\":\"rock3.backup.v1\",\"line_count\":2,\"lines\":[\"{}\"]}",
+    )
+    .unwrap();
+    let err = rr3_dispatch(&argv).unwrap_err();
+    assert_eq!(err.code, "config");
+    assert!(err.msg.contains("行数"));
     assert!(!out.exists());
 }
