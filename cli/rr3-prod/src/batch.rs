@@ -178,11 +178,12 @@ fn rr3_batch_next(rest: &[String]) -> Result<String, Rr3Err> {
     it.status = ItemStatus::Running;
     it.attempts = it.attempts.saturating_add(1);
     let sn = it.sn.clone();
+    let attempts = it.attempts;
     let Ok(()) = rr3_batch_save(state, &doc) else {
         return Err(rr3_err("io", format!("写批量状态失败 {state}")));
     };
     Ok(if rest.iter().any(|a| a == "--json") {
-        json!({"ok": true, "command": "batch", "sn": sn, "attempts": 1}).to_string()
+        json!({"ok": true, "command": "batch", "sn": sn, "attempts": attempts}).to_string()
     } else {
         format!("批量领取 PASS: sn={sn}")
     })
