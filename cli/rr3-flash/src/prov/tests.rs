@@ -21,7 +21,7 @@ fn prov_writes_valid_toml() {
         "--sku",
         "pi4b-solo",
         "--sn",
-        "SN-001",
+        "SN0001",
         "--channel",
         "stable",
         "--profile",
@@ -34,7 +34,7 @@ fn prov_writes_valid_toml() {
         .unwrap()
         .contains("\"command\":\"provision\""));
     let doc: toml::Value = toml::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
-    assert_eq!(doc["sn"].as_str(), Some("SN-001"));
+    assert_eq!(doc["sn"].as_str(), Some("SN0001"));
     assert_eq!(doc["schema_version"].as_str(), Some("1"));
 }
 
@@ -65,7 +65,7 @@ fn prov_rejects_bad_and_dry_run() {
         "--sku",
         "pi4b-solo",
         "--sn",
-        "SN-001",
+        "SN0001",
         "--channel",
         "stable",
         "--profile",
@@ -76,4 +76,42 @@ fn prov_rejects_bad_and_dry_run() {
     ]);
     assert!(rr3_cmd_provision(&b).unwrap().contains("预检 PASS"));
     assert!(!out.exists());
+}
+
+#[test]
+fn prov_rejects_bad_enum() {
+    let dir = rr3_tmp("provenum");
+    let out = dir.join("rr3-provision.toml");
+    let a = rr3_args(&[
+        "provision",
+        "--target",
+        "pi4b",
+        "--sku",
+        "unknown-sku",
+        "--sn",
+        "SN0001",
+        "--channel",
+        "stable",
+        "--profile",
+        "pi4b-solo",
+        "--out",
+        out.to_str().unwrap(),
+    ]);
+    assert_eq!(rr3_cmd_provision(&a).unwrap_err().code, RR3_USAGE);
+    let b = rr3_args(&[
+        "provision",
+        "--target",
+        "pi4b",
+        "--sku",
+        "pi4b-solo",
+        "--sn",
+        "SN0001",
+        "--channel",
+        "canary",
+        "--profile",
+        "pi4b-solo",
+        "--out",
+        out.to_str().unwrap(),
+    ]);
+    assert_eq!(rr3_cmd_provision(&b).unwrap_err().code, RR3_USAGE);
 }

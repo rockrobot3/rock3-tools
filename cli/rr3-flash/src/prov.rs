@@ -9,6 +9,30 @@ use crate::targets::rr3_target_find;
 
 const PROV_FIELDS: [&str; 4] = ["sku", "sn", "channel", "profile"];
 const PROV_CHARS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-:";
+const PROV_SKUS: [&str; 6] = [
+    "esp32-mini",
+    "esp32s3-mini",
+    "pi4b-solo",
+    "rk3566-zero3",
+    "spacemit-k1",
+    "spacemit-k3",
+];
+const PROV_CHANNELS: [&str; 3] = ["factory", "stable", "beta"];
+
+fn rr3_prov_sn_ok(v: &str) -> bool {
+    (4..=32).contains(&v.len())
+        && v.bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+}
+
+fn rr3_prov_field_ok(field: &str, v: &str) -> bool {
+    match field {
+        "sn" => rr3_prov_sn_ok(v),
+        "sku" => PROV_SKUS.contains(&v),
+        "channel" => PROV_CHANNELS.contains(&v),
+        _ => true,
+    }
+}
 
 fn rr3_prov_ok(v: &str) -> bool {
     (1..=128).contains(&v.len()) && v.chars().all(|c| PROV_CHARS.contains(c))
@@ -42,6 +66,13 @@ fn rr3_prov_doc(a: &Rr3Args) -> Result<String, Rr3Err> {
                 "检查产线供给参数",
             ));
         };
+        if !rr3_prov_field_ok(f, &v) {
+            return Err(rr3_err(
+                RR3_USAGE,
+                format!("供给字段 {f} 不符合 prod 契约枚举/形制"),
+                "检查 provisioning.schema.json 与 SKU 矩阵",
+            ));
+        }
         out.push_str(&format!("{f} = \"{v}\"\n"));
     }
     Ok(out)
