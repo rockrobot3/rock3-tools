@@ -64,6 +64,9 @@ fn upgrade_check_bad() {
         file.to_string_lossy().into_owned(),
     ];
     assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
+    let dup_stage = PLAN_VALID.replace("\"stage\": \"full\"", "\"stage\": \"canary\"");
+    std::fs::write(&file, dup_stage).unwrap();
+    assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
 }
 
 #[test]
