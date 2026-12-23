@@ -102,9 +102,10 @@ fn rr3_rma_sub(r: &RmaRec) -> bool {
     r.swap
         .as_ref()
         .is_none_or(|s| s.old_sn != s.new_sn && rr3_sn_ok(&s.old_sn) && rr3_sn_ok(&s.new_sn))
-        && r.fault_codes.iter().all(|c| rr3_code_ok(c))
-        && !r.history.is_empty()
-        && r.history.iter().all(rr3_hist_ok)
+        & r.fault_codes.iter().all(|c| rr3_code_ok(c))
+        & (r.fault_codes.len() <= 16)
+        & !r.history.is_empty()
+        & r.history.iter().all(rr3_hist_ok)
 }
 
 pub(crate) fn rr3_rma_ok(r: &RmaRec) -> bool {
@@ -234,6 +235,7 @@ pub(crate) fn rr3_rma_swapped(rec: &mut RmaRec, new_sn: &str, op: &str) -> Resul
         old_sn: rec.sn.clone(),
         new_sn: new_sn.into(),
     });
+    rec.status = RmaStatus::Replaced;
     rec.updated_unix = ts;
     rec.history.push(RmaHist {
         ts,
