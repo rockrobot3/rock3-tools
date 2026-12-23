@@ -249,4 +249,26 @@ fn host_chain_drill() {
     ]))
     .unwrap()
     .contains("装箱清单 PASS: count=1"));
+    let bak = dir.join("backup.json");
+    let restored = dir.join("restored.jsonl");
+    let bak_s = bak.to_string_lossy().into_owned();
+    let restored_s = restored.to_string_lossy().into_owned();
+    assert!(rr3_dispatch(&rr3_arg(
+        &["backup", "--source", &scans_s, "--out", &bak_s,]
+    ))
+    .unwrap()
+    .contains("记录备份 PASS"));
+    assert!(rr3_dispatch(&rr3_arg(&[
+        "restore",
+        "--backup",
+        &bak_s,
+        "--out",
+        &restored_s,
+    ]))
+    .unwrap()
+    .contains("记录恢复 PASS"));
+    assert_eq!(
+        std::fs::read_to_string(&restored).unwrap(),
+        std::fs::read_to_string(&scans).unwrap()
+    );
 }
