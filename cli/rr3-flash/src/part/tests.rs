@@ -78,7 +78,7 @@ fn rr3_csv_sha(dir: &Path) -> String {
 }
 
 #[test]
-fn csv_and_image_table_match() {
+fn csv_image_match() {
     let dir = rr3_tmp("part-ok");
     let sha = rr3_csv_sha(&dir);
     std::fs::write(dir.join("merged.bin"), rr3_table(&rr3_std_rows())).unwrap();
@@ -96,7 +96,7 @@ fn csv_and_image_table_match() {
 }
 
 #[test]
-fn image_offset_drift_rejected() {
+fn image_drift_rej() {
     let dir = rr3_tmp("part-drift");
     let sha = rr3_csv_sha(&dir);
     let mut rows = rr3_std_rows();
@@ -113,7 +113,7 @@ fn image_offset_drift_rejected() {
 }
 
 #[test]
-fn csv_sha_mismatch_rejected() {
+fn csv_sha_rej() {
     let dir = rr3_tmp("part-sha");
     let _ = rr3_csv_sha(&dir);
     std::fs::write(dir.join("merged.bin"), rr3_table(&rr3_std_rows())).unwrap();
@@ -130,7 +130,7 @@ fn csv_sha_mismatch_rejected() {
 }
 
 #[test]
-fn app_outside_partition_rejected() {
+fn app_outside_rej() {
     let dir = rr3_tmp("part-cover");
     let sha = rr3_csv_sha(&dir);
     let m = rr3_man(
@@ -146,7 +146,7 @@ fn app_outside_partition_rejected() {
 }
 
 #[test]
-fn full_image_requires_declared_table() {
+fn full_needs_table() {
     let dir = rr3_tmp("part-none");
     std::fs::write(dir.join("merged.bin"), rr3_table(&rr3_std_rows())).unwrap();
     let m = rr3_man(
@@ -163,7 +163,7 @@ fn full_image_requires_declared_table() {
 }
 
 #[test]
-fn placeholder_table_skips_check() {
+fn placeholder_skip() {
     let dir = rr3_tmp("part-ph");
     let m = rr3_man(
         &dir,

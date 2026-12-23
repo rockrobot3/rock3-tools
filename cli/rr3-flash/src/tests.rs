@@ -59,7 +59,7 @@ timeout_s = 90\nsmoke_profile = \"health-status\"\n"
 }
 
 #[test]
-fn contract_codes_and_targets() {
+fn contract_codes() {
     let doc = rr3_contract_doc().unwrap();
     let codes = doc.get("exit_codes").and_then(|v| v.as_table()).unwrap();
     let pairs = [
@@ -87,7 +87,7 @@ fn contract_codes_and_targets() {
 }
 
 #[test]
-fn args_reject_unknown_and_missing() {
+fn args_reject_bad() {
     assert_eq!(rr3_run(&["verify"]).unwrap_err().code, RR3_USAGE);
     assert_eq!(rr3_run(&["verify", "--nope"]).unwrap_err().code, RR3_USAGE);
     assert_eq!(
@@ -98,7 +98,7 @@ fn args_reject_unknown_and_missing() {
 }
 
 #[test]
-fn targets_and_doctor_json() {
+fn targets_doctor() {
     let t: Json = serde_json::from_str(&rr3_run(&["targets", "--json"]).unwrap()).unwrap();
     assert_eq!(t["targets"].as_array().unwrap().len(), 7);
     let d: Json = serde_json::from_str(&rr3_run(&["doctor", "--json"]).unwrap()).unwrap();
@@ -111,7 +111,7 @@ fn targets_and_doctor_json() {
 }
 
 #[test]
-fn verify_signed_manifest_and_tamper() {
+fn verify_signed_bad() {
     let dir = rr3_tmp("verify");
     let (mp, pubhex) = rr3_fixture(&dir, "esp32-s3", false);
     let out = rr3_run(&[
@@ -142,7 +142,7 @@ fn verify_signed_manifest_and_tamper() {
 }
 
 #[test]
-fn verify_rejects_unsigned_without_skip() {
+fn verify_unsigned() {
     let dir = rr3_tmp("unsigned");
     let (mp, _) = rr3_fixture(&dir, "esp32-s3", false);
     let text = std::fs::read_to_string(&mp).unwrap();
@@ -172,7 +172,7 @@ fn verify_rejects_unsigned_without_skip() {
 }
 
 #[test]
-fn plan_and_flash_check_only() {
+fn plan_check_only() {
     let dir = rr3_tmp("plan");
     let (mp, pubhex) = rr3_fixture(&dir, "esp32-s3", false);
     let m = mp.to_str().unwrap();
@@ -245,7 +245,7 @@ fn plan_and_flash_check_only() {
 }
 
 #[test]
-fn manifest_missing_field_rejected() {
+fn manifest_missing() {
     let dir = rr3_tmp("badmanifest");
     let mp = dir.join("image-manifest.toml");
     std::fs::write(&mp, "schema_version = 1\nschema = \"image-manifest\"\n").unwrap();

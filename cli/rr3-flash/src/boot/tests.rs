@@ -12,7 +12,7 @@ fn rr3_args(xs: &[&str]) -> Rr3Args {
 }
 
 #[test]
-fn boot_markers_pass_and_report() {
+fn boot_pass_report() {
     let dir = rr3_tmp("espboot");
     let (mp, pubhex) = rr3_fixture(&dir, "esp32-s3", false);
     let log = dir.join("boot.log");
@@ -44,7 +44,7 @@ fn boot_markers_pass_and_report() {
 }
 
 #[test]
-fn boot_negative_marker_fails() {
+fn boot_neg_marker() {
     let dir = rr3_tmp("espbootneg");
     let (mp, pubhex) = rr3_fixture(&dir, "esp32-s3", false);
     let log = dir.join("boot.log");
@@ -65,7 +65,7 @@ fn boot_negative_marker_fails() {
 }
 
 #[test]
-fn boot_markers_block_target() {
+fn boot_block_target() {
     let dir = rr3_tmp("blkboot");
     let (mp, pubhex) = rr3_fixture(&dir, "pi4b", false);
     let log = dir.join("boot.log");
@@ -85,7 +85,7 @@ fn boot_markers_block_target() {
 }
 
 #[test]
-fn boot_markers_rk_target() {
+fn boot_rk_target() {
     let dir = rr3_tmp("rkboot");
     let (mp, pubhex) = rr3_fixture(&dir, "rk3566", false);
     let log = dir.join("boot.log");
@@ -105,7 +105,7 @@ fn boot_markers_rk_target() {
 }
 
 #[test]
-fn boot_markers_ssh_health() {
+fn boot_ssh_health() {
     use std::os::unix::fs::PermissionsExt;
     let dir = rr3_tmp("sshboot");
     let (mp, pubhex) = rr3_fixture(&dir, "pi4b", false);
@@ -138,7 +138,7 @@ fn boot_markers_ssh_health() {
 }
 
 #[test]
-fn boot_markers_k1_k3_targets() {
+fn boot_k1_k3() {
     for target in ["k1", "k3"] {
         let dir = rr3_tmp(&format!("boot{target}"));
         let (mp, pubhex) = rr3_fixture(&dir, target, false);

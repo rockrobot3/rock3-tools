@@ -34,7 +34,7 @@ fn rr3_view(dir: &Path, removable: bool) -> (Rr3SysView<'static>, PathBuf) {
 }
 
 #[test]
-fn blk_flash_writes_and_verifies() {
+fn blk_flash_verify() {
     let dir = rr3_tmp("blkflash");
     let (mp, pubhex) = rr3_fixture(&dir, "pi4b", false);
     let (view, dev) = rr3_view(&dir, true);
@@ -58,7 +58,7 @@ fn blk_flash_writes_and_verifies() {
 }
 
 #[test]
-fn blk_flash_refuses_fixed_and_missing_yes() {
+fn blk_refuse_fixed() {
     let dir = rr3_tmp("blkno");
     let (mp, pubhex) = rr3_fixture(&dir, "pi4b", false);
     let (view, dev) = rr3_view(&dir, false);
@@ -98,7 +98,7 @@ fn blk_flash_refuses_fixed_and_missing_yes() {
 }
 
 #[test]
-fn blk_flash_k1_and_k3_targets() {
+fn blk_k1_k3() {
     for target in ["k1", "k3"] {
         let dir = rr3_tmp(&format!("blk{target}"));
         let (mp, pubhex) = rr3_fixture(&dir, target, false);
@@ -123,7 +123,7 @@ fn blk_flash_k1_and_k3_targets() {
 }
 
 #[test]
-fn blk_recover_writes_backup_image() {
+fn blk_recover() {
     let dir = rr3_tmp("blkrec");
     let (view, dev) = rr3_view(&dir, true);
     let img = dir.join("backup.bin");
@@ -145,7 +145,7 @@ fn blk_recover_writes_backup_image() {
 }
 
 #[test]
-fn blk_erase_zeroes_device_and_guards() {
+fn blk_erase_guard() {
     let dir = rr3_tmp("blkerase");
     let (mp, pubhex) = rr3_fixture(&dir, "pi4b", false);
     let (view, dev) = rr3_view(&dir, true);
@@ -191,7 +191,7 @@ fn blk_erase_zeroes_device_and_guards() {
 }
 
 #[test]
-fn blk_flash_gzip_stream() {
+fn blk_gzip_stream() {
     let dir = rr3_tmp("blkgz");
     let (mp, pubhex) = rr3_fixture(&dir, "pi4b", false);
     let gz = dir.join("app.bin.gz");
