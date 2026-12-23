@@ -98,3 +98,72 @@ fn pack_gate_blocks() {
     assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
     assert!(!out.exists());
 }
+
+fn pack_scan_args(packing: &std::path::Path, sn: &str, ledger: &std::path::Path) -> Vec<String> {
+    vec![
+        "pack".into(),
+        "scan".into(),
+        "--packing".into(),
+        packing.to_string_lossy().into_owned(),
+        "--sn".into(),
+        sn.into(),
+        "--ledger".into(),
+        ledger.to_string_lossy().into_owned(),
+        "--json".into(),
+    ]
+}
+
+#[test]
+fn pack_scan_ok() {
+    let dir = rr3_tmp("packscan");
+    let provs = dir.join("prov.jsonl");
+    let tests = dir.join("tests.jsonl");
+    let packing = dir.join("packing.json");
+    let ledger = dir.join("pack-scan.jsonl");
+    std::fs::write(&provs, format!("{PROV}\n")).unwrap();
+    std::fs::write(&tests, format!("{TEST}\n")).unwrap();
+    rr3_dispatch(&pack_args(&provs, &tests, &packing)).unwrap();
+    let ok = pack_scan_args(&packing, "RK3A0001", &ledger);
+    let v: serde_json::Value = serde_json::from_str(&rr3_dispatch(&ok).unwrap()).unwrap();
+    assert_eq!(v["scan"]["sn"], "RK3A0001");
+    assert_eq!(v["scan"]["sku"], "pi4b-solo");
+    assert_eq!(std::fs::read_to_string(&ledger).unwrap().lines().count(), 1);
+    let dup = rr3_dispatch(&ok).unwrap_err();
+    assert_eq!(dup.code, "usage");
+    let miss = pack_scan_args(&packing, "RK3A9999", &ledger);
+    assert_eq!(rr3_dispatch(&miss).unwrap_err().code, "config");
+    let bad_ledger = dir.join("bad.jsonl");
+    std::fs::write(&bad_ledger, "{not-json}\n").unwrap();
+    let err = rr3_dispatch(&pack_scan_args(&packing, "RK3A0001", &bad_ledger)).unwrap_err();
+    assert_eq!(err.code, "config");
+    assert!(err.msg.contains("第 1 行"));
+}
+
+#[test]
+fn pack_scan_bad_packing() {
+    let dir = rr3_tmp("packbad");
+    let packing = dir.join("packing.json");
+    let ledger = dir.join("pack-scan.jsonl");
+    let bad_count = r#"{"schema":"rock3.packing.v1","count":2,"items":[{"sn":"RK3A0001","sku":"pi4b-solo","batch":"B2612","channel":"factory","wifi_mac":"AA:BB:CC:DD:EE:01","test_profile":"pi4b-full"}]}"#;
+    std::fs::write(&packing, bad_count).unwrap();
+    assert_eq!(
+        rr3_dispatch(&pack_scan_args(&packing, "RK3A0001", &ledger))
+            .unwrap_err()
+            .code,
+        "config"
+    );
+    std::fs::write(&packing, "{not-json}").unwrap();
+    assert_eq!(
+        rr3_dispatch(&pack_scan_args(&packing, "RK3A0001", &ledger))
+            .unwrap_err()
+            .code,
+        "config"
+    );
+    let missing = dir.join("nope.json");
+    assert_eq!(
+        rr3_dispatch(&pack_scan_args(&missing, "RK3A0001", &ledger))
+            .unwrap_err()
+            .code,
+        "io"
+    );
+}

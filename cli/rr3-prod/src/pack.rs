@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::args::{rr3_err, rr3_req, Rr3Err};
+use crate::args::{rr3_err, rr3_now, rr3_req, Rr3Err};
 use crate::factory::{rr3_tests_load, Overall, TestRec};
 use crate::fleet::rr3_write_atomic;
 use crate::provision::{rr3_prov_all, Prov};
@@ -92,10 +92,64 @@ fn rr3_pack_list(rest: &[String]) -> Result<String, Rr3Err> {
     })
 }
 
-/// `pack list --provisions <prov.jsonl> --tests <tests.jsonl> --out <packing.json>`（S47-5）
-pub fn rr3_pack_cmd(argv: &[String]) -> Result<String, Rr3Err> {
-    if argv.get(1).map(String::as_str) != Some("list") {
-        return Err(rr3_err("usage", "pack 仅支持 list"));
+fn rr3_pack_load(path: &str) -> Result<PackDoc, Rr3Err> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| rr3_err("io", format!("读取装箱清单失败 {path}: {e}")))?;
+    let doc: PackDoc = serde_json::from_str(&text)
+        .map_err(|e| rr3_err("config", format!("装箱清单解析失败: {e}")))?;
+    let shape_ok = (doc.count == doc.items.len() as u64)
+        & (doc.schema == "rock3.packing.v1")
+        & !doc.items.is_empty();
+    if !shape_ok {
+        return Err(rr3_err("config", "装箱清单字段/形制约束非法"));
     }
-    rr3_pack_list(&argv[2..])
+    Ok(doc)
+}
+
+fn rr3_pack_scan(rest: &[String]) -> Result<String, Rr3Err> {
+    let Some(packing) = rr3_req(rest, "--packing") else {
+        return Err(rr3_err("usage", "缺少 --packing"));
+    };
+    let Some(sn) = rr3_req(rest, "--sn") else {
+        return Err(rr3_err("usage", "缺少 --sn"));
+    };
+    let Some(ledger) = rr3_req(rest, "--ledger") else {
+        return Err(rr3_err("usage", "缺少 --ledger"));
+    };
+    let doc = rr3_pack_load(packing)?;
+    let Some(item) = doc.items.iter().find(|i| i.sn == sn) else {
+        return Err(rr3_err(
+            "config",
+            format!("SN 不在装箱清单，禁止装箱: {sn}"),
+        ));
+    };
+    let dup = crate::scan::rr3_line_has(ledger, "sn", sn)
+        .map_err(|e| rr3_err("config", format!("装箱扫码库读取失败: {}", e.msg)))?;
+    if dup {
+        return Err(rr3_err("usage", format!("重复装箱扫码: sn={sn}")));
+    }
+    let line = json!({
+        "ts": rr3_now(), "sn": item.sn, "sku": item.sku, "batch": item.batch,
+    })
+    .to_string();
+    crate::scan::rr3_append_line(ledger, &line)?;
+    Ok(if rest.iter().any(|a| a == "--json") {
+        json!({"ok": true, "command": "pack", "scan": item}).to_string()
+    } else {
+        format!("装箱扫码 PASS: sn={sn} sku={}", item.sku)
+    })
+}
+
+type PackCmd = fn(&[String]) -> Result<String, Rr3Err>;
+
+/// `pack list|scan`（S47-5）
+pub fn rr3_pack_cmd(argv: &[String]) -> Result<String, Rr3Err> {
+    let table: [(&str, PackCmd); 2] = [("list", rr3_pack_list), ("scan", rr3_pack_scan)];
+    let Some((_, run)) = table
+        .iter()
+        .find(|(name, _)| Some(*name) == argv.get(1).map(String::as_str))
+    else {
+        return Err(rr3_err("usage", "pack 仅支持 list/scan"));
+    };
+    run(&argv[2..])
 }

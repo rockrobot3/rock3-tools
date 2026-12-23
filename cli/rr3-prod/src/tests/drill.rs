@@ -279,6 +279,20 @@ fn host_chain_drill() {
     ]))
     .unwrap()
     .contains("装箱清单 PASS: count=1"));
+    let pack_scans = dir.join("pack-scan.jsonl");
+    let pack_scans_s = pack_scans.to_string_lossy().into_owned();
+    assert!(rr3_dispatch(&rr3_arg(&[
+        "pack",
+        "scan",
+        "--packing",
+        &packing_s,
+        "--sn",
+        "RK3A0001",
+        "--ledger",
+        &pack_scans_s,
+    ]))
+    .unwrap()
+    .contains("装箱扫码 PASS: sn=RK3A0001"));
     let labels = dir.join("labels.json");
     let labels_s = labels.to_string_lossy().into_owned();
     assert!(rr3_dispatch(&rr3_arg(&[
