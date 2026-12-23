@@ -39,7 +39,7 @@ MCU 无 A/B 分区，升级一律线下重烧。每个芯片平台独立部署�
 ## 旧脚本 → rr3-flash 映射（S42-5）
 
 旧入口保留一版，能力逐项登记在 [`legacy-flash-map.toml`](../../rock3-contracts/deploy/legacy-flash-map.toml)，
-统一新入口为 `rr3-flash`（`targets/verify/plan/flash/block` 与 `verify-boot`）；发布清单由 `image-manifest-gen.py` 生成并签名（Ed25519，`rr3-flash verify` 自复验）；`publish.yml` 的 firmware 腿产出 ESP32 双目标清单，distro-bundle 腿对同一 aarch64 distro 包产出 `rk3566`、`pi4b` 与 `host-distro` 三份清单并随 OCI 推送。旧脚本头部均带
+统一新入口为 `rr3-flash`（`targets/verify/plan/flash/block` 与 `verify-boot`）；发布清单由 `image-manifest-gen.py` 生成并签名（Ed25519，`rr3-flash verify` 自复验）；`publish.yml` 的 firmware 腿产出 ESP32 双目标清单，distro-bundle 腿对同一 aarch64 distro 包产出 `rk3566`、`pi4b` 与 `host-distro` 三份清单并随 OCI 推送；build-riscv64 腿在 tag 窗另出 riscv64 版本化部署包（A10 契约断言）并对同一包产出 `k1`、`k3` 清单，推 `rockrobot3-distro:<tag>-riscv64`（不可变标签 + keyless 签名）。旧脚本头部均带
 `legacy-map:` 标头，禁止与 `rr3-flash` 并行两套行为；薄包装与退役在 S49 对表确认。
 
 | 旧脚本 | 新入口 | 状态 |
@@ -108,7 +108,9 @@ config 验 DRIFT 点名并还原），最后以坏 `rrd` 包验回滚。判据�
 `pack-bundle.sh` 出包、过 `ci/platform/bundle-contract.sh` 的 A10 断言，随 release
 出 `rockrobot3-distro-<ver>-aarch64.tar.gz`、`image-manifest-{rk3566,pi4b,host-distro}.toml`
 与 `distro-sha256.txt`，并以 oras 推
-`ghcr.io/<owner>/rockrobot3-distro:<tag>`（不可变标签 + keyless 签名）；日常推送由
+`ghcr.io/<owner>/rockrobot3-distro:<tag>`（不可变标签 + keyless 签名）；tag 窗同时由
+`build-riscv64` 腿出 riscv64 版本化部署包与 `image-manifest-{k1,k3}.toml`，推
+`rockrobot3-distro:<tag>-riscv64`；日常推送由
 platforms 的 aarch64 腿跑同一条构建/断言，不回退到手工出包。
 
 ### 装机后核验：`verify-board-config.sh`
