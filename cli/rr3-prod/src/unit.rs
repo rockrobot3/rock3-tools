@@ -285,9 +285,7 @@ fn rr3_unit_event(rest: &[String]) -> Result<String, Rr3Err> {
         return Err(rr3_err("usage", "缺少 --sn"));
     };
     let ev = rr3_ev_build(rest)?;
-    let Ok(mut recs) = rr3_unit_load(records) else {
-        return Err(rr3_err("config", "履历库读取/校验失败"));
-    };
+    let mut recs = rr3_unit_load(records)?;
     let Some(rec) = recs.iter_mut().find(|r| r.sn == sn) else {
         return Err(rr3_err("config", format!("履历库未找到 SN {sn}")));
     };

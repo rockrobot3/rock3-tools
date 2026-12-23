@@ -100,4 +100,23 @@ fn unit_event_ok() {
         "pass".into(),
     ];
     assert_eq!(rr3_dispatch(&miss).unwrap_err().code, "config");
+    let corrupt = dir.join("bad.jsonl");
+    std::fs::write(&corrupt, "{not-json}\n").unwrap();
+    let bad_led: Vec<String> = vec![
+        "unit".into(),
+        "event".into(),
+        "--records".into(),
+        corrupt.to_string_lossy().into_owned(),
+        "--sn".into(),
+        "RK3A0009".into(),
+        "--kind".into(),
+        "tested".into(),
+        "--station".into(),
+        "st-01".into(),
+        "--result".into(),
+        "pass".into(),
+    ];
+    let err = rr3_dispatch(&bad_led).unwrap_err();
+    assert_eq!(err.code, "config");
+    assert!(err.msg.contains("解析失败"));
 }
