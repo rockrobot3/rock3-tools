@@ -126,6 +126,8 @@ pub fn rr3_dispatch(argv: &[String]) -> Result<String, Rr3Err> {
             "usage",
             "用法: rr3-prod station check --config <工位配置.toml> [--json] | \
              rr3-prod provision check --file <provisioning.json> [--json] | \
+             rr3-prod provision add --records <prov.jsonl> --file <provisioning.json> [--json] | \
+             rr3-prod provision show --records <prov.jsonl> --sn <SN> [--json] | \
              rr3-prod test check --file <factory-test.json> [--json] | \
              rr3-prod test add --records <tests.jsonl> --file <factory-test.json> [--json] | \
              rr3-prod test yield --records <tests.jsonl> [--json] | \

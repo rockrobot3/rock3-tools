@@ -132,22 +132,23 @@ fn rr3_prov_ok(p: &Prov) -> bool {
     .all(|x| x)
 }
 
-/// `provision check --file <provisioning.json> [--json]`（S47-4）
-pub fn rr3_provision_cmd(argv: &[String]) -> Result<String, Rr3Err> {
-    if argv.get(1).map(String::as_str) != Some("check") {
-        return Err(rr3_err("usage", "provision 仅支持 check"));
-    }
-    let rest = &argv[2..];
-    let Some(file) = rr3_req(rest, "--file") else {
-        return Err(rr3_err("usage", "缺少 --file"));
-    };
+fn rr3_prov_load(file: &str) -> Result<Prov, Rr3Err> {
     let text = std::fs::read_to_string(file)
         .map_err(|e| rr3_err("io", format!("读取供给记录失败 {file}: {e}")))?;
     let rec: Prov = serde_json::from_str(&text)
         .map_err(|e| rr3_err("config", format!("供给记录解析失败: {e}")))?;
-    if !rr3_prov_ok(&rec) {
-        return Err(rr3_err("config", "供给记录字段/约束非法"));
+    if rr3_prov_ok(&rec) {
+        Ok(rec)
+    } else {
+        Err(rr3_err("config", "供给记录字段/约束非法"))
     }
+}
+
+fn rr3_prov_check(rest: &[String]) -> Result<String, Rr3Err> {
+    let Some(file) = rr3_req(rest, "--file") else {
+        return Err(rr3_err("usage", "缺少 --file"));
+    };
+    let rec = rr3_prov_load(file)?;
     Ok(if rest.iter().any(|a| a == "--json") {
         json!({"ok": true, "command": "provision", "record": rec}).to_string()
     } else {
@@ -156,4 +157,90 @@ pub fn rr3_provision_cmd(argv: &[String]) -> Result<String, Rr3Err> {
             rec.sn, rec.sku, rec.channel, rec.wifi_mac
         )
     })
+}
+
+fn rr3_prov_add(rest: &[String]) -> Result<String, Rr3Err> {
+    let Some(records) = rr3_req(rest, "--records") else {
+        return Err(rr3_err("usage", "缺少 --records"));
+    };
+    let Some(file) = rr3_req(rest, "--file") else {
+        return Err(rr3_err("usage", "缺少 --file"));
+    };
+    let rec = rr3_prov_load(file)?;
+    let Ok(dup_sn) = crate::scan::rr3_line_has(records, "sn", &rec.sn) else {
+        return Err(rr3_err("config", "供给库读取失败"));
+    };
+    if dup_sn {
+        return Err(rr3_err("usage", "同一 SN 供给记录已存在"));
+    }
+    let Ok(dup_mac) = crate::scan::rr3_line_has(records, "wifi_mac", &rec.wifi_mac) else {
+        return Err(rr3_err("config", "供给库读取失败"));
+    };
+    if dup_mac {
+        return Err(rr3_err("usage", "同一 MAC 已被其他设备占用"));
+    }
+    let Ok(line) = serde_json::to_string(&rec) else {
+        return Err(rr3_err("config", "供给记录序列化失败"));
+    };
+    let Ok(()) = crate::scan::rr3_append_line(records, &line) else {
+        return Err(rr3_err("io", "供给库写入失败"));
+    };
+    Ok(if rest.iter().any(|a| a == "--json") {
+        json!({"ok": true, "command": "provision", "record": rec}).to_string()
+    } else {
+        format!("供给登记 PASS: sn={} mac={}", rec.sn, rec.wifi_mac)
+    })
+}
+
+fn rr3_prov_show(rest: &[String]) -> Result<String, Rr3Err> {
+    let Some(records) = rr3_req(rest, "--records") else {
+        return Err(rr3_err("usage", "缺少 --records"));
+    };
+    let Some(sn) = rr3_req(rest, "--sn") else {
+        return Err(rr3_err("usage", "缺少 --sn"));
+    };
+    let Ok(text) = std::fs::read_to_string(records) else {
+        return Err(rr3_err("io", format!("读取供给库失败 {records}")));
+    };
+    let mut found = None;
+    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+        let Ok(rec) = serde_json::from_str::<Prov>(line) else {
+            return Err(rr3_err("config", "供给库行解析失败"));
+        };
+        if !rr3_prov_ok(&rec) {
+            return Err(rr3_err("config", "供给库记录约束非法"));
+        }
+        if rec.sn == sn {
+            found = Some(rec);
+        }
+    }
+    let Some(rec) = found else {
+        return Err(rr3_err("usage", "供给库无此 SN"));
+    };
+    Ok(if rest.iter().any(|a| a == "--json") {
+        json!({"ok": true, "command": "provision", "record": rec}).to_string()
+    } else {
+        format!(
+            "供给查询 PASS: sn={} sku={} mac={}",
+            rec.sn, rec.sku, rec.wifi_mac
+        )
+    })
+}
+
+type ProvCmd = fn(&[String]) -> Result<String, Rr3Err>;
+
+/// `provision check/add/show`（S47-4 供给与校准）
+pub fn rr3_provision_cmd(argv: &[String]) -> Result<String, Rr3Err> {
+    let table: [(&str, ProvCmd); 3] = [
+        ("check", rr3_prov_check),
+        ("add", rr3_prov_add),
+        ("show", rr3_prov_show),
+    ];
+    let Some((_, run)) = table
+        .iter()
+        .find(|(name, _)| Some(*name) == argv.get(1).map(String::as_str))
+    else {
+        return Err(rr3_err("usage", "provision 仅支持 check/add/show"));
+    };
+    run(&argv[2..])
 }

@@ -85,3 +85,47 @@ fn prov_check_bad() {
     let argv: Vec<String> = vec!["provision".into(), "nope".into()];
     assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "usage");
 }
+
+#[test]
+fn prov_add_show_ok() {
+    let dir = rr3_tmp("provadd");
+    let rec = dir.join("prov.json");
+    let led = dir.join("prov.jsonl");
+    let led_s = led.to_string_lossy().into_owned();
+    let rec_s = rec.to_string_lossy().into_owned();
+    std::fs::write(&rec, PROV_VALID).unwrap();
+    let add: Vec<String> = vec![
+        "provision".into(),
+        "add".into(),
+        "--records".into(),
+        led_s.clone(),
+        "--file".into(),
+        rec_s.clone(),
+    ];
+    assert!(rr3_dispatch(&add).unwrap().contains("供给登记 PASS"));
+    assert_eq!(rr3_dispatch(&add).unwrap_err().code, "usage");
+    let other = PROV_VALID.replace("RK3A0001", "RK3A0002");
+    std::fs::write(&rec, other).unwrap();
+    assert_eq!(rr3_dispatch(&add).unwrap_err().code, "usage");
+    std::fs::write(&rec, PROV_VALID).unwrap();
+    let show: Vec<String> = vec![
+        "provision".into(),
+        "show".into(),
+        "--records".into(),
+        led_s.clone(),
+        "--sn".into(),
+        "RK3A0001".into(),
+        "--json".into(),
+    ];
+    let v: serde_json::Value = serde_json::from_str(&rr3_dispatch(&show).unwrap()).unwrap();
+    assert_eq!(v["record"]["sn"], "RK3A0001");
+    let miss: Vec<String> = vec![
+        "provision".into(),
+        "show".into(),
+        "--records".into(),
+        led_s,
+        "--sn".into(),
+        "RK3A9999".into(),
+    ];
+    assert_eq!(rr3_dispatch(&miss).unwrap_err().code, "usage");
+}
