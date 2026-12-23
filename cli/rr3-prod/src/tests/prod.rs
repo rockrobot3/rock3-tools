@@ -3,7 +3,7 @@
 
 use super::*;
 
-fn rr3_unit_json(sn: &str, sku: &str, status: &str) -> String {
+pub(super) fn rr3_unit_json(sn: &str, sku: &str, status: &str) -> String {
     serde_json::json!({
         "schema": "rock3.unit-record.v1",
         "sn": sn, "sku": sku, "hw_rev": "revA", "batch": "B2612",

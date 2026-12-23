@@ -4,7 +4,7 @@
 use super::rr3_tmp;
 use crate::args::rr3_dispatch;
 
-const PLAN_VALID: &str = r#"{
+pub(super) const PLAN_VALID: &str = r#"{
   "schema": "rock3.upgrade.v1",
   "plan_id": "UPG-2026-0001",
   "cohort_digest": "sha256:00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
