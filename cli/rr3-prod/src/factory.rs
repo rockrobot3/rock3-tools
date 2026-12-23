@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::args::{rr3_err, rr3_req, Rr3Err};
-use crate::scan::rr3_sn_ok;
+use crate::scan::{rr3_append_line, rr3_line_has, rr3_sn_ok};
 use crate::station::{rr3_station_id_ok, RR3_SKUS};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -137,16 +137,56 @@ fn rr3_test_check(rest: &[String]) -> Result<String, Rr3Err> {
     })
 }
 
-/// `test check --file <factory-test.json> [--json]`（S47-2）
+fn rr3_test_add(rest: &[String]) -> Result<String, Rr3Err> {
+    let Some(records) = rr3_req(rest, "--records") else {
+        return Err(rr3_err("usage", "缺少 --records"));
+    };
+    let Some(file) = rr3_req(rest, "--file") else {
+        return Err(rr3_err("usage", "缺少 --file"));
+    };
+    let Ok(text) = std::fs::read_to_string(file) else {
+        return Err(rr3_err("io", format!("读取产测记录失败 {file}")));
+    };
+    let Ok(rec) = serde_json::from_str::<TestRec>(&text) else {
+        return Err(rr3_err("config", "产测记录解析失败"));
+    };
+    if !rr3_test_ok(&rec) {
+        return Err(rr3_err("config", "产测记录字段/约束非法"));
+    }
+    let Ok(dup) = rr3_line_has(records, "sn", &rec.sn) else {
+        return Err(rr3_err("config", "产测库读取失败"));
+    };
+    if dup {
+        return Err(rr3_err("usage", "同一 SN 产测记录已存在"));
+    }
+    let Ok(line) = serde_json::to_string(&rec) else {
+        return Err(rr3_err("config", "产测记录序列化失败"));
+    };
+    let Ok(()) = rr3_append_line(records, &line) else {
+        return Err(rr3_err("io", "产测库写入失败"));
+    };
+    Ok(if rest.iter().any(|a| a == "--json") {
+        json!({"ok": true, "command": "test", "record": rec}).to_string()
+    } else {
+        format!(
+            "产测登记 PASS: sn={} overall={:?} items={}",
+            rec.sn,
+            rec.overall,
+            rec.items.len()
+        )
+    })
+}
+
+/// `test check --file <factory-test.json> [--json]` / `test add ...`（S47-2）
 type TestCmd = fn(&[String]) -> Result<String, Rr3Err>;
 
 pub fn rr3_test_cmd(argv: &[String]) -> Result<String, Rr3Err> {
-    let table: [(&str, TestCmd); 1] = [("check", rr3_test_check)];
+    let table: [(&str, TestCmd); 2] = [("check", rr3_test_check), ("add", rr3_test_add)];
     let Some((_, run)) = table
         .iter()
         .find(|(name, _)| Some(*name) == argv.get(1).map(String::as_str))
     else {
-        return Err(rr3_err("usage", "test 仅支持 check"));
+        return Err(rr3_err("usage", "test 仅支持 check/add"));
     };
     run(&argv[2..])
 }

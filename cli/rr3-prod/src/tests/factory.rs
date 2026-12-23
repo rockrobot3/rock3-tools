@@ -57,3 +57,27 @@ fn test_check_bad() {
     std::fs::write(&file, fail_pass).unwrap();
     assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
 }
+
+#[test]
+fn test_add_ok() {
+    let dir = rr3_tmp("ftadd");
+    let rec = dir.join("rec.json");
+    let ledger = dir.join("tests.jsonl");
+    std::fs::write(&rec, REC_VALID).unwrap();
+    let rec_s = rec.to_string_lossy().into_owned();
+    let led_s = ledger.to_string_lossy().into_owned();
+    let argv: Vec<String> = vec![
+        "test".into(),
+        "add".into(),
+        "--records".into(),
+        led_s.clone(),
+        "--file".into(),
+        rec_s.clone(),
+        "--json".into(),
+    ];
+    let out = rr3_dispatch(&argv).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["record"]["sn"], "RK3A0001");
+    assert_eq!(std::fs::read_to_string(&ledger).unwrap().lines().count(), 1);
+    assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "usage");
+}

@@ -93,7 +93,9 @@ pub fn rr3_restore_cmd(rest: &[String]) -> Result<String, Rr3Err> {
         return Err(rr3_err("config", "备份文档校验失败"));
     };
     let body = format!("{}\n", doc.lines.join("\n"));
-    crate::fleet::rr3_write_atomic(out, &body)?;
+    let Ok(()) = crate::fleet::rr3_write_atomic(out, &body) else {
+        return Err(rr3_err("io", "恢复写入失败"));
+    };
     let Ok(check) = rr3_lines_load(out) else {
         return Err(rr3_err("config", "恢复结果不可读"));
     };
