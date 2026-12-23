@@ -118,5 +118,5 @@ fn unit_event_ok() {
     ];
     let err = rr3_dispatch(&bad_led).unwrap_err();
     assert_eq!(err.code, "config");
-    assert!(err.msg.contains("解析失败"));
+    assert!(err.msg.contains("第 1 行"));
 }

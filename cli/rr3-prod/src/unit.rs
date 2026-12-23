@@ -160,8 +160,9 @@ fn rr3_unit_load(path: &str) -> Result<Vec<UnitRec>, Rr3Err> {
         .map_err(|e| rr3_err("io", format!("读取履历库失败 {path}: {e}")))?;
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
-    for line in text.lines().filter(|l| !l.trim().is_empty()) {
-        let rec = rr3_unit_parse(line)?;
+    for (i, line) in text.lines().filter(|l| !l.trim().is_empty()).enumerate() {
+        let rec = rr3_unit_parse(line)
+            .map_err(|e| rr3_err("config", format!("履历库第 {} 行: {}", i + 1, e.msg)))?;
         if !seen.insert(rec.sn.clone()) {
             return Err(rr3_err("config", "履历库存在重复 SN"));
         }
