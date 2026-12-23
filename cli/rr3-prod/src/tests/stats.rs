@@ -27,6 +27,8 @@ fn stats_ok() {
     assert_eq!(v["span_s"], 60);
     assert_eq!(v["by_action"]["test"], 2);
     assert_eq!(v["by_station"]["ft-02"], 1);
+    assert_eq!(v["by_station_span_s"]["ft-01"], 30);
+    assert_eq!(v["by_station_span_s"]["ft-02"], 0);
 }
 
 #[test]

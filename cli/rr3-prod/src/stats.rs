@@ -51,11 +51,19 @@ fn rr3_stats_build(evs: &[ScanEvent]) -> Value {
     let mut by_action = BTreeMap::new();
     let mut by_station = BTreeMap::new();
     let mut by_sku = BTreeMap::new();
+    let mut st_span: BTreeMap<String, (u64, u64)> = BTreeMap::new();
     for ev in evs {
         *by_action.entry(ev.action.clone()).or_insert(0u64) += 1;
         *by_station.entry(ev.station.clone()).or_insert(0u64) += 1;
         *by_sku.entry(ev.sku.clone()).or_insert(0u64) += 1;
+        let e = st_span.entry(ev.station.clone()).or_insert((ev.ts, ev.ts));
+        e.0 = e.0.min(ev.ts);
+        e.1 = e.1.max(ev.ts);
     }
+    let station_span: BTreeMap<String, u64> = st_span
+        .into_iter()
+        .map(|(k, (a, b))| (k, b.saturating_sub(a)))
+        .collect();
     let first = evs.iter().map(|e| e.ts).min().unwrap_or(0);
     let last = evs.iter().map(|e| e.ts).max().unwrap_or(0);
     json!({
@@ -66,6 +74,7 @@ fn rr3_stats_build(evs: &[ScanEvent]) -> Value {
         "span_s": last.saturating_sub(first),
         "by_action": by_action,
         "by_station": by_station,
+        "by_station_span_s": station_span,
         "by_sku": by_sku,
     })
 }
