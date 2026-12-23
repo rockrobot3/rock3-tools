@@ -103,6 +103,18 @@ fn rr3_diag_units(dir: &Path) -> Value {
     Value::Object(map)
 }
 
+/// 自检尾（S41-2d）：面板最近一次自检结果落盘于总线日志目录，缺失如实申报
+fn rr3_diag_selftest(dir: &Path) -> Value {
+    let path = dir.join("selftest.json");
+    let Ok(text) = rr_ipc::read::rr3_text_read(&path, 64 * 1024) else {
+        return json!({ "available": false });
+    };
+    let Ok(v) = serde_json::from_str::<Value>(&text) else {
+        return json!({ "available": false });
+    };
+    rr3_diag_mask_json(&v)
+}
+
 fn rr3_diag_collect(bus: &str) -> Result<Vec<(&'static str, Value)>, String> {
     let mut out = Vec::new();
     for (file, cmd, tail) in RR3_DIAG_CTL {
@@ -111,6 +123,7 @@ fn rr3_diag_collect(bus: &str) -> Result<Vec<(&'static str, Value)>, String> {
     }
     let dir = PathBuf::from(format!("{bus}.log"));
     out.push(("unit_logs.json", rr3_diag_units(&dir)));
+    out.push(("selftest.json", rr3_diag_selftest(&dir)));
     Ok(out)
 }
 
@@ -288,10 +301,29 @@ mod tests {
             serde_json::from_str(&std::fs::read_to_string(out.join("manifest.json")).unwrap())
                 .unwrap();
         assert_eq!(man["schema_version"], 1);
-        assert_eq!(man["files"].as_array().unwrap().len(), 7);
+        assert_eq!(man["files"].as_array().unwrap().len(), 8);
         let logs = std::fs::read_to_string(out.join("logs.json")).unwrap();
         assert!(logs.contains("token=***") && !logs.contains("token=abc"));
         assert!(out.join("unit_logs.json").exists());
+        let st: Value =
+            serde_json::from_str(&std::fs::read_to_string(out.join("selftest.json")).unwrap())
+                .unwrap();
+        assert_eq!(st["available"], false, "无自检落盘如实申报缺失");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn diag_selftest_reads_and_masks() {
+        let dir = std::env::temp_dir().join(format!("rr3-diag-st-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let rec = json!({"recorded_unix": 7, "verdict": "fail", "legs": [{"leg": "x", "reason": "token=abc"}]});
+        std::fs::write(dir.join("selftest.json"), rec.to_string()).unwrap();
+        let v = rr3_diag_selftest(&dir);
+        assert_eq!(v["verdict"], "fail");
+        assert_eq!(v["legs"][0]["reason"], "token=***");
+        std::fs::write(dir.join("selftest.json"), "not-json").unwrap();
+        assert_eq!(rr3_diag_selftest(&dir)["available"], false);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
