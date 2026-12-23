@@ -134,14 +134,31 @@ fn rr3_rk_art(m: &Rr3Manifest) -> Result<(PathBuf, Option<PathBuf>), Rr3Err> {
     Ok((img, loader.map(|a: &Rr3Artifact| rr3_art_path(m, a))))
 }
 
+fn rr3_rk_exec(tool: &str, args: &[String]) -> Result<std::process::Output, Rr3Err> {
+    for attempt in 0..5 {
+        match Command::new(tool).args(args).output() {
+            Ok(out) => return Ok(out),
+            Err(e) if attempt < 4 && e.raw_os_error() == Some(26) => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            Err(e) => {
+                return Err(rr3_err(
+                    RR3_TARGET,
+                    format!("无法启动 {tool}: {e}"),
+                    "安装 rkdeveloptool 或使用 flasher 容器",
+                ));
+            }
+        }
+    }
+    Err(rr3_err(
+        RR3_TARGET,
+        format!("无法启动 {tool}: 可执行文件持续忙"),
+        "检查是否有并发写入或安装进程占用该工具",
+    ))
+}
+
 pub(crate) fn rr3_rk_run(tool: &str, args: &[String]) -> Result<(), Rr3Err> {
-    let out = Command::new(tool).args(args).output().map_err(|e| {
-        rr3_err(
-            RR3_TARGET,
-            format!("无法启动 {tool}: {e}"),
-            "安装 rkdeveloptool 或使用 flasher 容器",
-        )
-    })?;
+    let out = rr3_rk_exec(tool, args)?;
     if out.status.success() {
         return Ok(());
     }

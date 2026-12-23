@@ -9,7 +9,7 @@ use crate::scan::rr3_append_line;
 use crate::station::rr3_station_id_ok;
 use crate::unit::rr3_hw_ok;
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Role {
     Provision,
@@ -20,7 +20,7 @@ pub enum Role {
     Pack,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Action {
     Login,
@@ -160,16 +160,116 @@ fn rr3_audit_add(rest: &[String]) -> Result<String, Rr3Err> {
     })
 }
 
-/// `audit check --file <event.json> [--json]` / `audit add ...`（S48-5）
+const ROLE_ALLOWS: [(Role, &[Action]); 6] = [
+    (
+        Role::Provision,
+        &[
+            Action::Login,
+            Action::StationCheck,
+            Action::Provision,
+            Action::Scan,
+            Action::Export,
+            Action::Config,
+        ],
+    ),
+    (
+        Role::Flash,
+        &[
+            Action::Login,
+            Action::StationCheck,
+            Action::Flash,
+            Action::Scan,
+            Action::Export,
+        ],
+    ),
+    (
+        Role::Test,
+        &[
+            Action::Login,
+            Action::StationCheck,
+            Action::Test,
+            Action::Scan,
+            Action::Export,
+        ],
+    ),
+    (
+        Role::Rework,
+        &[
+            Action::Login,
+            Action::StationCheck,
+            Action::Rework,
+            Action::Rma,
+            Action::Scan,
+            Action::Export,
+        ],
+    ),
+    (
+        Role::Rma,
+        &[
+            Action::Login,
+            Action::StationCheck,
+            Action::Rma,
+            Action::Rework,
+            Action::Scan,
+            Action::Export,
+        ],
+    ),
+    (
+        Role::Pack,
+        &[
+            Action::Login,
+            Action::StationCheck,
+            Action::Export,
+            Action::Upgrade,
+        ],
+    ),
+];
+
+fn rr3_role_allow(role: Role) -> &'static [Action] {
+    ROLE_ALLOWS
+        .iter()
+        .find(|(r, _)| *r == role)
+        .map(|(_, acts)| *acts)
+        .unwrap_or(&[])
+}
+
+fn rr3_audit_permit(rest: &[String]) -> Result<String, Rr3Err> {
+    let Some(role_s) = rr3_req(rest, "--role") else {
+        return Err(rr3_err("usage", "缺少 --role"));
+    };
+    let Some(action_s) = rr3_req(rest, "--action") else {
+        return Err(rr3_err("usage", "缺少 --action"));
+    };
+    let Ok(role) = serde_json::from_value::<Role>(json!(role_s)) else {
+        return Err(rr3_err("usage", format!("未知审计角色: {role_s}")));
+    };
+    let Ok(action) = serde_json::from_value::<Action>(json!(action_s)) else {
+        return Err(rr3_err("usage", format!("未知审计动作: {action_s}")));
+    };
+    let allowed = rr3_role_allow(role).contains(&action);
+    Ok(if rest.iter().any(|a| a == "--json") {
+        json!({"ok": true, "allowed": allowed, "role": role, "action": action}).to_string()
+    } else if allowed {
+        format!("权限判定 PASS: role={role_s} action={action_s} allow")
+    } else {
+        format!("权限判定 PASS: role={role_s} action={action_s} deny")
+    })
+}
+
+/// `audit check/add/permit`（S48-5）
 type AuditCmd = fn(&[String]) -> Result<String, Rr3Err>;
 
 pub fn rr3_audit_cmd(argv: &[String]) -> Result<String, Rr3Err> {
-    let table: [(&str, AuditCmd); 2] = [("check", rr3_audit_check), ("add", rr3_audit_add)];
+    let table: [(&str, AuditCmd); 3] = [
+        ("check", rr3_audit_check),
+        ("add", rr3_audit_add),
+        ("permit", rr3_audit_permit),
+    ];
     let Some((_, run)) = table
         .iter()
         .find(|(name, _)| Some(*name) == argv.get(1).map(String::as_str))
     else {
-        return Err(rr3_err("usage", "audit 仅支持 check/add"));
+        return Err(rr3_err("usage", "audit 仅支持 check/add/permit"));
     };
     run(&argv[2..])
 }

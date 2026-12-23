@@ -123,6 +123,7 @@ pub fn rr3_dispatch(argv: &[String]) -> Result<String, Rr3Err> {
              rr3-prod upgrade step --plan <upgrade.json> --stage <canary|batch|full> --status <pending|running|passed|paused|rolled_back> --failures <N> [--json] | \
              rr3-prod audit check --file <event.json> [--json] | \
              rr3-prod audit add --ledger <audit.jsonl> --actor <操作者> --role <角色> --action <动作> --target <对象> --result <allow|deny> [--station <工位>] [--reason <原因>] [--json] | \
+             rr3-prod audit permit --role <角色> --action <动作> [--json] | \
              rr3-prod fleet export --records <履历.jsonl> --out <车队.json> [--json] | \
              rr3-prod cohort select --fleet <车队.json> --out <cohort.json> [--batch/--sku/--channel/--status/--limit] [--json]",
         ));
