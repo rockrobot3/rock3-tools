@@ -52,6 +52,24 @@ fn unit_check_ok() {
         bad.to_string_lossy().into_owned(),
     ];
     assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
+    let base = rr3_unit_json("RK3A0001", "pi4b-solo", "active");
+    let ev_cases = [
+        base.replace("\"kind\":\"provisioned\"", "\"kind\":\"unknown\""),
+        base.replace("\"result\":\"pass\"", "\"result\":\"ok\""),
+        base.replace("\"station\":\"st-01\"", "\"station\":\"\""),
+        base.replace(
+            "\"kind\":\"provisioned\"",
+            "\"kind\":\"provisioned\",\"secret\":\"x\"",
+        ),
+        base.replace(
+            "\"result\":\"pass\"",
+            "\"result\":\"pass\",\"error_code\":\"bad code\"",
+        ),
+    ];
+    for bad_json in ev_cases {
+        std::fs::write(&bad, bad_json).unwrap();
+        assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
+    }
 }
 
 #[test]

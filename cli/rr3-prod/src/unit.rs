@@ -2,13 +2,35 @@
 //! 单台设备履历解析与契约校验：与 `prod/unit-record.schema.json` 同源。
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::json;
 
 use crate::args::{rr3_err, Rr3Err};
-use crate::scan::rr3_sn_ok;
+use crate::scan::{rr3_code_ok, rr3_sn_ok};
 use crate::station::{RR3_CHANNELS, RR3_SKUS};
 
 pub(crate) const RR3_STATUS: [&str; 5] = ["active", "quarantine", "rework", "rma", "retired"];
+const RR3_EV_KINDS: [&str; 6] = [
+    "provisioned",
+    "flashed",
+    "tested",
+    "reworked",
+    "rma",
+    "released",
+];
+const RR3_EV_RESULTS: [&str; 3] = ["pass", "fail", "info"];
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct UnitEvent {
+    pub ts: u64,
+    pub kind: String,
+    pub station: String,
+    pub result: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -26,7 +48,18 @@ pub struct UnitRec {
     pub provisioning_ref: String,
     pub created_unix: u64,
     pub updated_unix: u64,
-    pub events: Vec<Value>,
+    pub events: Vec<UnitEvent>,
+}
+
+fn rr3_ev_ok(e: &UnitEvent) -> bool {
+    let code_ok = e.error_code.as_deref().is_none_or(rr3_code_ok);
+    let note_ok = e.note.as_deref().is_none_or(|n| n.chars().count() <= 128);
+    let st_ok = (1..=32).contains(&e.station.chars().count());
+    st_ok
+        & RR3_EV_KINDS.contains(&e.kind.as_str())
+        & RR3_EV_RESULTS.contains(&e.result.as_str())
+        & code_ok
+        & note_ok
 }
 
 pub(crate) fn rr3_hw_ok(v: &str) -> bool {
@@ -102,6 +135,9 @@ fn rr3_check_misc(raw: &UnitRec) -> Result<(), Rr3Err> {
     }
     if raw.events.is_empty() {
         return Err(rr3_err("config", "履历 events 不得为空"));
+    }
+    if !raw.events.iter().all(rr3_ev_ok) {
+        return Err(rr3_err("config", "履历事件字段/约束非法"));
     }
     if raw.created_unix > raw.updated_unix {
         return Err(rr3_err("config", "履历时间戳倒挂（created > updated）"));

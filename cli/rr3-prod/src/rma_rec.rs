@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::args::{rr3_err, Rr3Err};
-use crate::scan::rr3_sn_ok;
+use crate::scan::{rr3_code_ok, rr3_sn_ok};
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RmaReason {
@@ -90,12 +90,6 @@ pub(crate) fn rr3_id_ok(v: &str) -> bool {
     (4..=32).contains(&v.len())
         && v.bytes()
             .all(|b| matches!(b, b'A'..=b'Z' | b'0'..=b'9' | b'-'))
-}
-
-fn rr3_code_ok(v: &str) -> bool {
-    (1..=32).contains(&v.len())
-        && v.bytes()
-            .all(|b| matches!(b, b'A'..=b'Z' | b'0'..=b'9' | b'_' | b'.' | b'-'))
 }
 
 fn rr3_hist_ok(h: &RmaHist) -> bool {

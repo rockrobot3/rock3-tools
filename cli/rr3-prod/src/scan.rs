@@ -14,6 +14,12 @@ pub(crate) fn rr3_sn_ok(sn: &str) -> bool {
     (4..=32).contains(&sn.len()) && sn.bytes().all(|b| matches!(b, b'A'..=b'Z' | b'0'..=b'9'))
 }
 
+pub(crate) fn rr3_code_ok(s: &str) -> bool {
+    (1..=32).contains(&s.len())
+        && s.bytes()
+            .all(|b| matches!(b, b'A'..=b'Z' | b'0'..=b'9' | b'_' | b'.' | b'-'))
+}
+
 pub(crate) fn rr3_line_has(path: &str, key: &str, val: &str) -> Result<bool, Rr3Err> {
     if !Path::new(path).exists() {
         return Ok(false);
