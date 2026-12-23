@@ -116,11 +116,12 @@ pub(crate) fn rr3_log_find(s: &str, needle: &str) -> Option<String> {
 fn rr3_log_probe(path: &Path, needle: &str, seen: &mut String) -> Option<String> {
     use std::io::Read;
     let mut s = String::new();
-    std::fs::File::open(path)
-        .ok()?
-        .take(1 << 20)
-        .read_to_string(&mut s)
-        .ok()?;
+    let Ok(file) = std::fs::File::open(path) else {
+        return None;
+    };
+    let Ok(_) = file.take(1 << 20).read_to_string(&mut s) else {
+        return None;
+    };
     let hit = rr3_log_find(&s, needle);
     *seen = s;
     hit

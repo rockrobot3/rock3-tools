@@ -262,7 +262,9 @@ fn rr3_status_row(line: &str) -> Option<(String, u64, String)> {
     if parts.len() != 3 {
         return None;
     }
-    let task = parts[1].parse::<u64>().ok()?;
+    let Ok(task) = parts[1].parse::<u64>() else {
+        return None;
+    };
     Some((parts[0].to_string(), task, parts[2].to_string()))
 }
 

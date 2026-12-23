@@ -42,9 +42,11 @@ fn read_u64(path: &Path) -> Option<u64> {
 fn rr3_read_text(path: &Path) -> Option<String> {
     use std::io::Read;
     let mut bytes = Vec::new();
-    std::fs::File::open(path)
+    let Ok(_) = std::fs::File::open(path)
         .and_then(|f| f.take(RR3_PWM_READ_MAX + 1).read_to_end(&mut bytes))
-        .ok()?;
+    else {
+        return None;
+    };
     (bytes.len() as u64 <= RR3_PWM_READ_MAX)
         .then(|| String::from_utf8(bytes).ok())
         .flatten()
