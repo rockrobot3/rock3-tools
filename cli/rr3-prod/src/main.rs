@@ -8,6 +8,7 @@
 mod args;
 mod audit;
 mod backup;
+mod batch;
 mod cohort;
 mod factory;
 mod fleet;

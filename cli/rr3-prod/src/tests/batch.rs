@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: Apache-2.0
+//! 批量状态机测试。
+
+use super::rr3_tmp;
+use crate::args::rr3_dispatch;
+
+fn rr3_args(items: &[&str]) -> Vec<String> {
+    items.iter().map(|s| s.to_string()).collect()
+}
+
+#[test]
+fn batch_flow_ok() {
+    let dir = rr3_tmp("batchok");
+    let plan = dir.join("plan.txt");
+    let state = dir.join("batch.json");
+    std::fs::write(&plan, "RK3A0001\nRK3A0002\n").unwrap();
+    let plan_s = plan.to_string_lossy().into_owned();
+    let state_s = state.to_string_lossy().into_owned();
+    let init = rr3_args(&["batch", "init", "--plan", &plan_s, "--state", &state_s]);
+    let out = rr3_dispatch(&init).unwrap();
+    assert!(out.contains("items=2"));
+    assert_eq!(rr3_dispatch(&init).unwrap_err().code, "usage");
+    let next = rr3_args(&["batch", "next", "--state", &state_s, "--json"]);
+    let v: serde_json::Value = serde_json::from_str(&rr3_dispatch(&next).unwrap()).unwrap();
+    assert_eq!(v["sn"], "RK3A0001");
+    let fin = rr3_args(&[
+        "batch",
+        "finish",
+        "--state",
+        &state_s,
+        "--sn",
+        "RK3A0001",
+        "--status",
+        "quarantined",
+        "--note",
+        "audio loop",
+        "--json",
+    ]);
+    let v: serde_json::Value = serde_json::from_str(&rr3_dispatch(&fin).unwrap()).unwrap();
+    assert_eq!(v["batch"]["items"][0]["status"], "quarantined");
+    assert_eq!(v["batch"]["items"][0]["attempts"], 1);
+    let next2: serde_json::Value = serde_json::from_str(&rr3_dispatch(&next).unwrap()).unwrap();
+    assert_eq!(next2["sn"], "RK3A0002");
+    let bad = rr3_args(&[
+        "batch", "finish", "--state", &state_s, "--sn", "RK3A0002", "--status", "passed",
+    ]);
+    assert!(rr3_dispatch(&bad).is_ok());
+    let done = rr3_args(&["batch", "next", "--state", &state_s, "--json"]);
+    let v: serde_json::Value = serde_json::from_str(&rr3_dispatch(&done).unwrap()).unwrap();
+    assert_eq!(v["done"], true);
+}
+
+#[test]
+fn batch_bad_plan() {
+    let dir = rr3_tmp("batchbad");
+    let plan = dir.join("plan.txt");
+    let state = dir.join("batch.json");
+    let plan_s = plan.to_string_lossy().into_owned();
+    let state_s = state.to_string_lossy().into_owned();
+    std::fs::write(&plan, "RK3A0001\nRK3A0001\n").unwrap();
+    let argv = rr3_args(&["batch", "init", "--plan", &plan_s, "--state", &state_s]);
+    assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
+    std::fs::write(&plan, "\n  \n").unwrap();
+    assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
+}

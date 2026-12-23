@@ -102,9 +102,10 @@ type Rr3Cmd = fn(&[String]) -> Result<String, Rr3Err>;
 
 /// 分派入口：`station check` / `scan` / `unit` / `rma` / `fleet` / `cohort`。
 pub fn rr3_dispatch(argv: &[String]) -> Result<String, Rr3Err> {
-    let table: [(&str, Rr3Cmd); 12] = [
+    let table: [(&str, Rr3Cmd); 13] = [
         ("station", rr3_station_cmd),
         ("test", crate::factory::rr3_test_cmd),
+        ("batch", crate::batch::rr3_batch_cmd),
         ("unit", crate::unit::rr3_unit_cmd),
         ("rma", crate::rma::rr3_rma_cmd),
         ("upgrade", crate::upgrade::rr3_upgrade_cmd),
@@ -126,6 +127,9 @@ pub fn rr3_dispatch(argv: &[String]) -> Result<String, Rr3Err> {
              rr3-prod test check --file <factory-test.json> [--json] | \
              rr3-prod test add --records <tests.jsonl> --file <factory-test.json> [--json] | \
              rr3-prod test yield --records <tests.jsonl> [--json] | \
+             rr3-prod batch init --plan <sn.txt> --state <batch.json> [--json] | \
+             rr3-prod batch next --state <batch.json> [--json] | \
+             rr3-prod batch finish --state <batch.json> --sn <SN> --status <passed|failed|quarantined> [--note <备注>] [--json] | \
              rr3-prod scan --config <工位配置.toml> --sn <SN> --action <动作> --ledger <jsonl> [--json] | \
              rr3-prod stats --ledger <scan.jsonl> [--json] | \
              rr3-prod backup --source <ledger.jsonl> --out <backup.json> [--json] | \
