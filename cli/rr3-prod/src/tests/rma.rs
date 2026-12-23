@@ -59,6 +59,9 @@ fn rma_check_bad() {
     );
     std::fs::write(&file, many).unwrap();
     assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
+    let wrong_old = RMA_VALID.replace("\"old_sn\": \"RK3A0001\"", "\"old_sn\": \"RK3A0002\"");
+    std::fs::write(&file, wrong_old).unwrap();
+    assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
 }
 
 #[test]
