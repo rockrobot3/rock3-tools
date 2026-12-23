@@ -202,3 +202,46 @@ fn rma_close_ok() {
     ];
     assert_eq!(rr3_dispatch(&bad_status).unwrap_err().code, "usage");
 }
+
+#[test]
+fn rma_list_ok() {
+    let dir = rr3_tmp("rmalist");
+    let records = dir.join("rma.jsonl");
+    let rec_s = records.to_string_lossy().into_owned();
+    let add: Vec<String> = vec![
+        "rma".into(),
+        "add".into(),
+        "--records".into(),
+        rec_s.clone(),
+        "--rma-id".into(),
+        "RMA-2026-0006".into(),
+        "--sn".into(),
+        "RK3A0006".into(),
+        "--reason".into(),
+        "no_boot".into(),
+        "--operator".into(),
+        "op-01".into(),
+    ];
+    rr3_dispatch(&add).unwrap();
+    let list: Vec<String> = vec![
+        "rma".into(),
+        "list".into(),
+        "--records".into(),
+        rec_s,
+        "--sn".into(),
+        "RK3A0006".into(),
+        "--json".into(),
+    ];
+    let v: serde_json::Value = serde_json::from_str(&rr3_dispatch(&list).unwrap()).unwrap();
+    assert_eq!(v["count"], 1);
+    assert_eq!(v["records"][0]["rma_id"], "RMA-2026-0006");
+    let miss: Vec<String> = vec![
+        "rma".into(),
+        "list".into(),
+        "--records".into(),
+        records.to_string_lossy().into_owned(),
+        "--sn".into(),
+        "RK3A9999".into(),
+    ];
+    assert_eq!(rr3_dispatch(&miss).unwrap_err().code, "usage");
+}

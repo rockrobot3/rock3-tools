@@ -137,6 +137,17 @@ fn host_chain_drill() {
     ]))
     .unwrap()
     .contains("\"status\":\"closed\""));
+    assert!(rr3_dispatch(&rr3_arg(&[
+        "rma",
+        "list",
+        "--records",
+        &rmas_s,
+        "--sn",
+        "RK3A0001",
+        "--json",
+    ]))
+    .unwrap()
+    .contains("\"count\":1"));
     let bplan = dir.join("batch-plan.txt");
     let bstate = dir.join("batch.json");
     std::fs::write(&bplan, "RK3A0001\n").unwrap();

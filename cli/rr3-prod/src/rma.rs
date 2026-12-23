@@ -329,21 +329,45 @@ fn rr3_rma_show(rest: &[String]) -> Result<String, Rr3Err> {
     })
 }
 
-/// `rma check/add/show/close`（S48-3 返修记录）
+fn rr3_rma_list(rest: &[String]) -> Result<String, Rr3Err> {
+    let Some(records) = rr3_req(rest, "--records") else {
+        return Err(rr3_err("usage", "缺少 --records"));
+    };
+    let Some(sn) = rr3_req(rest, "--sn") else {
+        return Err(rr3_err("usage", "缺少 --sn"));
+    };
+    let recs = rr3_rma_read(records)?;
+    let hits: Vec<RmaRec> = recs.into_iter().filter(|r| r.sn == sn).collect();
+    let Some(()) = (!hits.is_empty()).then_some(()) else {
+        return Err(rr3_err("usage", format!("该 SN 无返修记录: {sn}")));
+    };
+    Ok(if rest.iter().any(|a| a == "--json") {
+        json!({
+            "ok": true, "command": "rma", "sn": sn,
+            "count": hits.len(), "records": hits,
+        })
+        .to_string()
+    } else {
+        format!("返修履历 PASS: sn={sn} count={}", hits.len())
+    })
+}
+
+/// `rma check/add/show/close/list`（S48-3 返修记录）
 type RmaCmd = fn(&[String]) -> Result<String, Rr3Err>;
 
 pub fn rr3_rma_cmd(argv: &[String]) -> Result<String, Rr3Err> {
-    let table: [(&str, RmaCmd); 4] = [
+    let table: [(&str, RmaCmd); 5] = [
         ("check", rr3_rma_check_cmd),
         ("add", rr3_rma_add),
         ("show", rr3_rma_show),
         ("close", rr3_rma_close),
+        ("list", rr3_rma_list),
     ];
     let Some((_, run)) = table
         .iter()
         .find(|(name, _)| Some(*name) == argv.get(1).map(String::as_str))
     else {
-        return Err(rr3_err("usage", "rma 仅支持 check/add/show/close"));
+        return Err(rr3_err("usage", "rma 仅支持 check/add/show/close/list"));
     };
     run(&argv[2..])
 }
