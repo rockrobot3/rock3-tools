@@ -61,10 +61,9 @@ fn rr3_batch_load(path: &str) -> Result<BatchDoc, Rr3Err> {
         .map_err(|e| rr3_err("io", format!("读取批量状态失败 {path}: {e}")))?;
     let doc: BatchDoc = serde_json::from_str(&text)
         .map_err(|e| rr3_err("config", format!("批量状态解析失败: {e}")))?;
-    if !rr3_batch_ok(&doc) {
-        return Err(rr3_err("config", "批量状态字段/约束非法"));
-    }
-    Ok(doc)
+    let ok = rr3_batch_ok(&doc);
+    ok.then_some(doc)
+        .ok_or_else(|| rr3_err("config", "批量状态字段/约束非法"))
 }
 
 fn rr3_batch_save(path: &str, doc: &BatchDoc) -> Result<(), Rr3Err> {
@@ -74,28 +73,41 @@ fn rr3_batch_save(path: &str, doc: &BatchDoc) -> Result<(), Rr3Err> {
     rr3_write_atomic(path, &format!("{text}\n"))
 }
 
-fn rr3_batch_lock_err() -> Rr3Err {
-    rr3_err("io", "批量状态被占用（锁未释放）")
-}
-
 fn rr3_batch_lock(state: &str) -> Result<BatchLock, Rr3Err> {
     let path = format!("{state}.lock");
-    if let Some(parent) = Path::new(&path).parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
+    let parent = Path::new(&path)
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty());
+    let made = parent.map(std::fs::create_dir_all).transpose();
+    let Ok(_) = made.as_ref() else {
+        let why = made.err().map(|e| e.to_string()).unwrap_or_default();
+        return Err(rr3_err("io", format!("创建批量锁目录失败 {state}: {why}")));
+    };
+    let mut last = String::new();
     for _ in 0..5 {
         let opened = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(&path);
-        let Ok(f) = opened else {
+        let Ok(_f) = opened.as_ref() else {
+            let err = opened.err();
+            let busy = err
+                .as_ref()
+                .is_some_and(|e| e.kind() == std::io::ErrorKind::AlreadyExists);
+            let why = err.map(|e| e.to_string()).unwrap_or_default();
+            if !busy {
+                return Err(rr3_err("io", format!("创建批量锁失败 {path}: {why}")));
+            }
+            last = why;
             std::thread::sleep(Duration::from_millis(10));
             continue;
         };
-        drop(f);
         return Ok(BatchLock(PathBuf::from(path)));
     }
-    Err(rr3_batch_lock_err())
+    Err(rr3_err(
+        "io",
+        format!("批量状态被占用（锁未释放）{path}: {last}"),
+    ))
 }
 
 fn rr3_batch_reply(rest: &[String], doc: &BatchDoc, label: &str) -> String {
@@ -117,9 +129,7 @@ fn rr3_batch_init(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(state) = rr3_req(rest, "--state") else {
         return Err(rr3_err("usage", "缺少 --state"));
     };
-    let Ok(_lock) = rr3_batch_lock(state) else {
-        return Err(rr3_batch_lock_err());
-    };
+    let _lock = rr3_batch_lock(state)?;
     let Some(()) = (!Path::new(state).exists()).then_some(()) else {
         return Err(rr3_err("usage", "批量状态已存在，拒绝覆盖"));
     };
@@ -157,9 +167,7 @@ fn rr3_batch_next(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(state) = rr3_req(rest, "--state") else {
         return Err(rr3_err("usage", "缺少 --state"));
     };
-    let Ok(_lock) = rr3_batch_lock(state) else {
-        return Err(rr3_batch_lock_err());
-    };
+    let _lock = rr3_batch_lock(state)?;
     let mut doc = rr3_batch_load(state)?;
     let Some(it) = doc
         .items
@@ -205,9 +213,7 @@ fn rr3_batch_fin(rest: &[String]) -> Result<String, Rr3Err> {
             "batch finish 仅支持 passed/failed/quarantined",
         ));
     };
-    let Ok(_lock) = rr3_batch_lock(state) else {
-        return Err(rr3_batch_lock_err());
-    };
+    let _lock = rr3_batch_lock(state)?;
     let mut doc = rr3_batch_load(state)?;
     let Some(it) = doc.items.iter_mut().find(|i| i.sn == sn) else {
         return Err(rr3_err("usage", "批量状态无此 SN"));
@@ -228,9 +234,7 @@ fn rr3_batch_retry(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(sn) = rr3_req(rest, "--sn") else {
         return Err(rr3_err("usage", "缺少 --sn"));
     };
-    let Ok(_lock) = rr3_batch_lock(state) else {
-        return Err(rr3_batch_lock_err());
-    };
+    let _lock = rr3_batch_lock(state)?;
     let mut doc = rr3_batch_load(state)?;
     let Some(it) = doc.items.iter_mut().find(|i| i.sn == sn) else {
         return Err(rr3_err("usage", "批量状态无此 SN"));

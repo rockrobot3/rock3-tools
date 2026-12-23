@@ -159,10 +159,19 @@ fn batch_lock_busy() {
     let lock = format!("{state_s}.lock");
     std::fs::write(&lock, "busy").unwrap();
     let next = rr3_args(&["batch", "next", "--state", &state_s]);
-    assert_eq!(rr3_dispatch(&next).unwrap_err().code, "io");
+    let busy = rr3_dispatch(&next).unwrap_err();
+    assert_eq!(busy.code, "io");
+    assert!(busy.msg.contains("占用") && busy.msg.contains(&lock));
     std::fs::remove_file(&lock).unwrap();
     assert!(rr3_dispatch(&next).unwrap().contains("批量领取 PASS"));
     assert!(!std::path::Path::new(&lock).exists());
+    let blocker = dir.join("notdir");
+    std::fs::write(&blocker, "x").unwrap();
+    let bad_state = format!("{}/b.json", blocker.display());
+    let bad = rr3_args(&["batch", "next", "--state", &bad_state]);
+    let err = rr3_dispatch(&bad).unwrap_err();
+    assert_eq!(err.code, "io");
+    assert!(err.msg.contains("创建批量锁目录失败"), "{}", err.msg);
 }
 
 #[test]
