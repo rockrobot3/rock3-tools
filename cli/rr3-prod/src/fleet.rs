@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! 车队清单导出（S48-1）：履历库 JSONL → `prod/fleet.schema.json` 清单。
 
-use std::collections::HashSet;
 use std::io::Write;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -30,16 +29,8 @@ pub(crate) fn rr3_write_atomic(path: &str, doc: &str) -> Result<(), Rr3Err> {
     })
 }
 
-fn rr3_fleet_entries(text: &str) -> Result<Vec<UnitRec>, Rr3Err> {
-    let mut seen = HashSet::new();
-    let mut out = Vec::new();
-    for line in text.lines().filter(|l| !l.trim().is_empty()) {
-        let rec = unit::rr3_unit_parse(line)?;
-        if !seen.insert(rec.sn.clone()) {
-            return Err(rr3_err("config", format!("履历库 SN 重复: {}", rec.sn)));
-        }
-        out.push(rec);
-    }
+fn rr3_fleet_entries(path: &str) -> Result<Vec<UnitRec>, Rr3Err> {
+    let mut out = unit::rr3_unit_load(path)?;
     if out.is_empty() {
         return Err(rr3_err("config", "履历库为空，无法导出车队清单"));
     }
@@ -70,9 +61,7 @@ fn rr3_fleet_build(records: &[UnitRec]) -> String {
 }
 
 fn rr3_fleet_export(records_path: &str, out_path: &str) -> Result<String, Rr3Err> {
-    let text = std::fs::read_to_string(records_path)
-        .map_err(|e| rr3_err("io", format!("读取履历库失败 {records_path}: {e}")))?;
-    let recs = rr3_fleet_entries(&text)?;
+    let recs = rr3_fleet_entries(records_path)?;
     let doc = rr3_fleet_build(&recs);
     rr3_write_atomic(out_path, &doc)?;
     Ok(doc)

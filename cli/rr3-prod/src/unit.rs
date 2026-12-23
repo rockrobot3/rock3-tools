@@ -155,7 +155,7 @@ pub fn rr3_unit_parse(line: &str) -> Result<UnitRec, Rr3Err> {
     Ok(raw)
 }
 
-fn rr3_unit_load(path: &str) -> Result<Vec<UnitRec>, Rr3Err> {
+pub(crate) fn rr3_unit_load(path: &str) -> Result<Vec<UnitRec>, Rr3Err> {
     let text = std::fs::read_to_string(path)
         .map_err(|e| rr3_err("io", format!("读取履历库失败 {path}: {e}")))?;
     let mut out = Vec::new();
