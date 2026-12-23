@@ -126,7 +126,9 @@ pub(super) fn format_cfg(envelope: &Value) -> Result<String, String> {
         ],
         &rows,
     );
-    let drift = result.get("drift").and_then(Value::as_u64).unwrap_or(0);
+    let Some(drift) = result.get("drift").and_then(Value::as_u64) else {
+        return Err("cfg: 应答缺 result.drift 整数".to_string());
+    };
     out.push_str(&format!(
         "三态汇总：profile={} 条目={} 漂移={drift}\n",
         cell(result, "profile"),
@@ -376,4 +378,21 @@ pub(super) fn format_reboot(envelope: &Value) -> Result<String, String> {
         return Ok("系统重启已发起（rrd 侧重启命令已执行）".to_string());
     }
     Err("reboot 应答缺 result.reboot 或非 true".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn cfg_requires_drift() {
+        let ok = json!({"result": {"available": true, "entries": [], "profile": "p", "drift": 2}});
+        assert!(format_cfg(&ok).unwrap().contains("漂移=2"));
+        let missing = json!({"result": {"available": true, "entries": [], "profile": "p"}});
+        assert!(format_cfg(&missing).unwrap_err().contains("result.drift"));
+        let wrong =
+            json!({"result": {"available": true, "entries": [], "profile": "p", "drift": "2"}});
+        assert!(format_cfg(&wrong).unwrap_err().contains("result.drift"));
+    }
 }
