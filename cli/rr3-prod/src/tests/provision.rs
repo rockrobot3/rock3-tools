@@ -141,3 +141,129 @@ fn prov_add_show_ok() {
     ];
     assert_eq!(rr3_dispatch(&bad).unwrap_err().code, "config");
 }
+
+fn prov_line(sn: &str, mac: &str, ver: &str, oled: u32) -> String {
+    let mut v: serde_json::Value = serde_json::from_str(PROV_VALID).unwrap();
+    v["sn"] = sn.into();
+    v["wifi_mac"] = mac.into();
+    v["calibration_version"] = ver.into();
+    v["calibration"]["oled_contrast"] = oled.into();
+    v.to_string()
+}
+
+#[test]
+fn prov_export_restore_ok() {
+    let dir = rr3_tmp("provcal");
+    let led = dir.join("prov.jsonl");
+    let cal = dir.join("cal.json");
+    let led_s = led.to_string_lossy().into_owned();
+    let cal_s = cal.to_string_lossy().into_owned();
+    let rows = [
+        prov_line("RK3A0001", "AA:BB:CC:DD:EE:01", "1.0.0", 128),
+        prov_line("RK3A0002", "AA:BB:CC:DD:EE:02", "2.0.0", 96),
+    ];
+    std::fs::write(&led, format!("{}\n", rows.join("\n"))).unwrap();
+    let exp: Vec<String> = vec![
+        "provision".into(),
+        "export".into(),
+        "--records".into(),
+        led_s.clone(),
+        "--sn".into(),
+        "RK3A0001".into(),
+        "--out".into(),
+        cal_s.clone(),
+        "--json".into(),
+    ];
+    let v: serde_json::Value = serde_json::from_str(&rr3_dispatch(&exp).unwrap()).unwrap();
+    assert_eq!(v["backup"]["sn"], "RK3A0001");
+    assert_eq!(v["backup"]["calibration"]["oled_contrast"], 128);
+    let exp_txt: Vec<String> = exp[..exp.len() - 1].to_vec();
+    assert!(rr3_dispatch(&exp_txt).unwrap().contains("校准导出 PASS"));
+    let res: Vec<String> = vec![
+        "provision".into(),
+        "restore".into(),
+        "--backup".into(),
+        cal_s.clone(),
+        "--records".into(),
+        led_s.clone(),
+        "--sn".into(),
+        "RK3A0002".into(),
+        "--json".into(),
+    ];
+    let v: serde_json::Value = serde_json::from_str(&rr3_dispatch(&res).unwrap()).unwrap();
+    assert_eq!(v["record"]["sn"], "RK3A0002");
+    assert_eq!(v["record"]["wifi_mac"], "AA:BB:CC:DD:EE:02");
+    assert_eq!(v["record"]["calibration_version"], "1.0.0");
+    assert_eq!(v["record"]["calibration"]["oled_contrast"], 128);
+    assert_eq!(v["source_sn"], "RK3A0001");
+    let res_txt: Vec<String> = res[..res.len() - 1].to_vec();
+    assert!(rr3_dispatch(&res_txt).unwrap().contains("校准恢复 PASS"));
+    let saved: serde_json::Value = serde_json::from_str(
+        std::fs::read_to_string(&led)
+            .unwrap()
+            .lines()
+            .nth(1)
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(saved["calibration_version"], "1.0.0");
+    let miss: Vec<String> = vec![
+        "provision".into(),
+        "export".into(),
+        "--records".into(),
+        led_s.clone(),
+        "--sn".into(),
+        "RK3A9999".into(),
+        "--out".into(),
+        cal_s.clone(),
+    ];
+    assert_eq!(rr3_dispatch(&miss).unwrap_err().code, "usage");
+    let miss2: Vec<String> = vec![
+        "provision".into(),
+        "restore".into(),
+        "--backup".into(),
+        cal_s.clone(),
+        "--records".into(),
+        led_s.clone(),
+        "--sn".into(),
+        "RK3A9999".into(),
+    ];
+    assert_eq!(rr3_dispatch(&miss2).unwrap_err().code, "usage");
+    let bad = dir.join("bad.json");
+    std::fs::write(&bad, "{not-json}").unwrap();
+    let bad_res: Vec<String> = vec![
+        "provision".into(),
+        "restore".into(),
+        "--backup".into(),
+        bad.to_string_lossy().into_owned(),
+        "--records".into(),
+        led_s.clone(),
+        "--sn".into(),
+        "RK3A0002".into(),
+    ];
+    assert_eq!(rr3_dispatch(&bad_res).unwrap_err().code, "config");
+    let nofile = dir.join("nope.json");
+    let no_s = nofile.to_string_lossy().into_owned();
+    let io_res: Vec<String> = vec![
+        "provision".into(),
+        "restore".into(),
+        "--backup".into(),
+        no_s.clone(),
+        "--records".into(),
+        led_s.clone(),
+        "--sn".into(),
+        "RK3A0002".into(),
+    ];
+    assert_eq!(rr3_dispatch(&io_res).unwrap_err().code, "io");
+    let io_exp: Vec<String> = vec![
+        "provision".into(),
+        "export".into(),
+        "--records".into(),
+        no_s,
+        "--sn".into(),
+        "RK3A0001".into(),
+        "--out".into(),
+        cal_s,
+    ];
+    assert_eq!(rr3_dispatch(&io_exp).unwrap_err().code, "io");
+}

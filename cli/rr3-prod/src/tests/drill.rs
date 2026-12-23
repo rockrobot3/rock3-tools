@@ -248,6 +248,32 @@ fn host_chain_drill() {
     ]))
     .unwrap()
     .contains("供给登记 PASS"));
+    let cal = dir.join("cal.json");
+    let cal_s = cal.to_string_lossy().into_owned();
+    assert!(rr3_dispatch(&rr3_arg(&[
+        "provision",
+        "export",
+        "--records",
+        &provs_s,
+        "--sn",
+        "RK3A0001",
+        "--out",
+        &cal_s,
+    ]))
+    .unwrap()
+    .contains("校准导出 PASS"));
+    assert!(rr3_dispatch(&rr3_arg(&[
+        "provision",
+        "restore",
+        "--backup",
+        &cal_s,
+        "--records",
+        &provs_s,
+        "--sn",
+        "RK3A0001",
+    ]))
+    .unwrap()
+    .contains("校准恢复 PASS"));
     assert!(rr3_dispatch(&rr3_arg(&[
         "test",
         "add",

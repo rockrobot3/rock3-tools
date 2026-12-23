@@ -146,6 +146,8 @@ pub fn rr3_dispatch(argv: &[String]) -> Result<String, Rr3Err> {
              rr3-prod provision check --file <provisioning.json> [--json] | \
              rr3-prod provision add --records <prov.jsonl> --file <provisioning.json> [--json] | \
              rr3-prod provision show --records <prov.jsonl> --sn <SN> [--json] | \
+             rr3-prod provision export --records <prov.jsonl> --sn <SN> --out <cal.json> [--json] | \
+             rr3-prod provision restore --backup <cal.json> --records <prov.jsonl> --sn <SN> [--json] | \
              rr3-prod pack list --provisions <prov.jsonl> --tests <tests.jsonl> --out <packing.json> [--json] | \
              rr3-prod pack scan --packing <packing.json> --sn <SN> --ledger <pack-scan.jsonl> [--json] | \
              rr3-prod label export --records <履历.jsonl> --out <labels.json> [--batch <批次>] [--date YYYY-MM-DD] [--json] | \

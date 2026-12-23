@@ -236,20 +236,110 @@ fn rr3_prov_show(rest: &[String]) -> Result<String, Rr3Err> {
     })
 }
 
+fn rr3_prov_find<'a>(recs: &'a [Prov], sn: &str) -> Result<&'a Prov, Rr3Err> {
+    recs.iter()
+        .find(|r| r.sn == sn)
+        .ok_or_else(|| rr3_err("usage", format!("供给库无此 SN: {sn}")))
+}
+
+fn rr3_prov_store(path: &str, recs: &[Prov]) -> Result<(), Rr3Err> {
+    let rows: Result<Vec<String>, _> = recs.iter().map(serde_json::to_string).collect();
+    let Ok(rows) = rows else {
+        return Err(rr3_err("config", "供给记录序列化失败"));
+    };
+    crate::fleet::rr3_write_atomic(path, &format!("{}\n", rows.join("\n")))
+}
+
+fn rr3_prov_apply(rec: &mut Prov, bak: &Prov) {
+    rec.calibration = bak.calibration.clone();
+    rec.calibration_version = bak.calibration_version.clone();
+    rec.calibration_timestamp = bak.calibration_timestamp;
+    rec.factory_profile = bak.factory_profile.clone();
+    rec.test_limits_profile = bak.test_limits_profile.clone();
+}
+
+fn rr3_prov_export(rest: &[String]) -> Result<String, Rr3Err> {
+    let Some(records) = rr3_req(rest, "--records") else {
+        return Err(rr3_err("usage", "缺少 --records"));
+    };
+    let Some(sn) = rr3_req(rest, "--sn") else {
+        return Err(rr3_err("usage", "缺少 --sn"));
+    };
+    let Some(out) = rr3_req(rest, "--out") else {
+        return Err(rr3_err("usage", "缺少 --out"));
+    };
+    let recs = rr3_prov_all(records)?;
+    let rec = rr3_prov_find(&recs, sn)?;
+    let Ok(body) = serde_json::to_string_pretty(rec) else {
+        return Err(rr3_err("config", "供给记录序列化失败"));
+    };
+    crate::fleet::rr3_write_atomic(out, &body)?;
+    Ok(if rest.iter().any(|a| a == "--json") {
+        json!({"ok": true, "command": "provision", "backup": rec}).to_string()
+    } else {
+        format!(
+            "校准导出 PASS: sn={sn} version={} out={out}",
+            rec.calibration_version
+        )
+    })
+}
+
+fn rr3_prov_restore(rest: &[String]) -> Result<String, Rr3Err> {
+    let Some(backup) = rr3_req(rest, "--backup") else {
+        return Err(rr3_err("usage", "缺少 --backup"));
+    };
+    let Some(records) = rr3_req(rest, "--records") else {
+        return Err(rr3_err("usage", "缺少 --records"));
+    };
+    let Some(sn) = rr3_req(rest, "--sn") else {
+        return Err(rr3_err("usage", "缺少 --sn"));
+    };
+    let bak = rr3_prov_load(backup)?;
+    let mut recs = rr3_prov_all(records)?;
+    let Some(rec) = recs.iter_mut().find(|r| r.sn == sn) else {
+        return Err(rr3_err("usage", format!("供给库无此 SN: {sn}")));
+    };
+    rr3_prov_apply(rec, &bak);
+    let updated = rec.clone();
+    rr3_prov_store(records, &recs)?;
+    let back = rr3_prov_all(records)?;
+    let got = rr3_prov_find(&back, sn)?;
+    let same = (got.calibration_version == updated.calibration_version)
+        & (got.calibration_timestamp == updated.calibration_timestamp)
+        & (got.calibration.oled_contrast == updated.calibration.oled_contrast);
+    if !same {
+        return Err(rr3_err("config", "校准恢复回读不一致"));
+    }
+    Ok(if rest.iter().any(|a| a == "--json") {
+        json!({"ok": true, "command": "provision", "record": updated, "source_sn": bak.sn})
+            .to_string()
+    } else {
+        format!(
+            "校准恢复 PASS: sn={sn} from={} version={} out={records}",
+            bak.sn, updated.calibration_version
+        )
+    })
+}
+
 type ProvCmd = fn(&[String]) -> Result<String, Rr3Err>;
 
-/// `provision check/add/show`（S47-4 供给与校准）
+/// `provision check/add/show/export/restore`（S47-4/S48-3 供给与校准）
 pub fn rr3_provision_cmd(argv: &[String]) -> Result<String, Rr3Err> {
-    let table: [(&str, ProvCmd); 3] = [
+    let table: [(&str, ProvCmd); 5] = [
         ("check", rr3_prov_check),
         ("add", rr3_prov_add),
         ("show", rr3_prov_show),
+        ("export", rr3_prov_export),
+        ("restore", rr3_prov_restore),
     ];
     let Some((_, run)) = table
         .iter()
         .find(|(name, _)| Some(*name) == argv.get(1).map(String::as_str))
     else {
-        return Err(rr3_err("usage", "provision 仅支持 check/add/show"));
+        return Err(rr3_err(
+            "usage",
+            "provision 仅支持 check/add/show/export/restore",
+        ));
     };
     run(&argv[2..])
 }
