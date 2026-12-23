@@ -282,9 +282,9 @@ fn rr3_stage_one_file(cfg: &Rr3PackConfig, root: &Path, rel: &str) -> Result<(),
 
 /// 落位父目录就绪（清单相对路径无父目录即拒）。
 fn rr3_stage_parent(dst: &Path, rel: &str) -> Result<(), String> {
-    let parent = dst
-        .parent()
-        .ok_or_else(|| format!("清单相对路径异常（无父目录）: {rel}"))?;
+    let Some(parent) = dst.parent() else {
+        return Err(format!("清单相对路径异常（无父目录）: {rel}"));
+    };
     fs::create_dir_all(parent).map_err(|e| format!("建目录 {} 失败: {e}", parent.display()))
 }
 

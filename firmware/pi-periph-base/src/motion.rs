@@ -21,9 +21,9 @@ impl Board {
                 Ok(json!({ "angle_deg": deg, "move_ms": 0 }))
             }
             Some(v) => {
-                let raw = v
-                    .as_u64()
-                    .ok_or_else(|| format!("angle_deg 非法: {v}（须 0-180 整数）"))?;
+                let Some(raw) = v.as_u64() else {
+                    return Err(format!("angle_deg 非法: {v}（须 0-180 整数）"));
+                };
                 let d = self.servo_move(axis, rr3_angle_from_u64(raw)?)?;
                 Ok(json!({ "angle_deg": d, "move_ms": 0 }))
             }

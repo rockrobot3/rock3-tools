@@ -52,14 +52,14 @@ pub(crate) fn frame_dispatch(
 /// ＋累计 `binding_mismatch`（fail-visible，不拒收不拒 boot），不齐数随应答
 /// `mismatch` 字段回带供宿主实录判读。
 fn rr3_handle_bindings(bus: &Arc<Mutex<Bus>>, args: &Value) -> Result<Value, String> {
-    let obj = args
-        .as_object()
-        .ok_or_else(|| format!("args 非法: {args}（须对象）"))?;
+    let Some(obj) = args.as_object() else {
+        return Err(format!("args 非法: {args}（须对象）"));
+    };
     let mut nb = Rr3BoardBindings::default();
     for (k, v) in obj {
-        let s = v
-            .as_str()
-            .ok_or_else(|| format!("{k} 值非法: {v}（须字符串）"))?;
+        let Some(s) = v.as_str() else {
+            return Err(format!("{k} 值非法: {v}（须字符串）"));
+        };
         rr3_board_bind_entry(&mut nb, k, s)?;
     }
     rr3_board_binds_set(nb.clone());
@@ -135,7 +135,9 @@ fn rr3_axis_arg(args: &Value) -> Result<Axis, String> {
 /// 写路径：范围校验 → 让位自主扫摆 → 推 `Job::Move` + 重绘（角度只由运行面
 /// 在作业成功后镜像硬件真值，不写前记账）。
 fn rr3_servo_write(bus: &Arc<Mutex<Bus>>, axis: Axis, v: &Value) -> Result<Value, String> {
-    let raw = v.as_u64().ok_or_else(|| format!("angle_deg 非法: {v}"))?;
+    let Some(raw) = v.as_u64() else {
+        return Err(format!("angle_deg 非法: {v}"));
+    };
     let d = axis_check(axis, rr3_angle_from_u64(raw)?)?;
     {
         let mut b = lock_bus(bus);
@@ -180,9 +182,9 @@ fn frame_handle_face(
 /// 表情臂：白名单门 → 基态预设 → 提交控制面状态（模式/基态/动画时钟清零）→
 /// 推渲染作业；previous 记账在 [`CtlState`]。
 fn rr3_face_expr(bus: &Arc<Mutex<Bus>>, ctl: &mut CtlState, v: &Value) -> Result<Value, String> {
-    let expr = v
-        .as_str()
-        .ok_or_else(|| format!("expression 非法: {v}（须字符串）"))?;
+    let Some(expr) = v.as_str() else {
+        return Err(format!("expression 非法: {v}（须字符串）"));
+    };
     if !RR3_FACE_EXPRS.contains(&expr) {
         return Err(format!("expression 不在白名单: \"{expr}\""));
     }

@@ -41,9 +41,9 @@ pub(crate) fn rr3_probe_gen(root: &Path, errs: &mut Vec<String>) -> String {
 
 /// 契约文档 → 生成文本（头长、偏移表、magic 自证三段各自点名）。
 fn probe_layout(doc: &Value) -> Result<String, Vec<String>> {
-    let header = doc
-        .pointer("/properties/header")
-        .ok_or_else(|| vec![format!("{SRC} 缺 properties.header")])?;
+    let Some(header) = doc.pointer("/properties/header") else {
+        return Err(vec![format!("{SRC} 缺 properties.header")]);
+    };
     let header_len =
         u32_of(header.get("x-byte-size"), "header.x-byte-size").map_err(|e| vec![e])?;
     let rows = layout_rows(header)?;
@@ -81,11 +81,10 @@ fn layout_rows(header: &Value) -> Result<Vec<Row>, Vec<String>> {
 
 /// 单行取数：name/offset/length 必备，value/wire_bytes_hex 只有 magic 行需要。
 fn row_of(v: &Value) -> Result<Row, String> {
-    let name = v
-        .get("name")
-        .and_then(Value::as_str)
-        .ok_or("缺 name")?
-        .to_string();
+    let Some(name) = v.get("name").and_then(Value::as_str) else {
+        return Err("缺 name".to_string());
+    };
+    let name = name.to_string();
     let offset = u32_of(v.get("offset"), "offset")?;
     let length = u32_of(v.get("length"), "length")?;
     let value = v
@@ -115,17 +114,20 @@ fn u32_of(v: Option<&Value>, what: &str) -> Result<u32, String> {
 /// magic 行：先取行并钉位（offset=0/length=4），再自证线上字节。
 fn magic_of(rows: &[Row]) -> Result<(u32, Vec<u8>), String> {
     let row = magic_row(rows)?;
-    let value = row.value.ok_or("magic 行缺字段值 value")?;
-    let hex = row.wire.as_deref().ok_or("magic 行缺 wire_bytes_hex")?;
+    let Some(value) = row.value else {
+        return Err("magic 行缺字段值 value".to_string());
+    };
+    let Some(hex) = row.wire.as_deref() else {
+        return Err("magic 行缺 wire_bytes_hex".to_string());
+    };
     magic_wire(value, hex).map(|wire| (value, wire))
 }
 
 /// 取 magic 行并钉固定位（字段值按 u32 读，宽度必须是 4）。
 fn magic_row(rows: &[Row]) -> Result<&Row, String> {
-    let row = rows
-        .iter()
-        .find(|r| r.name == "magic")
-        .ok_or("x-offset-table 缺 magic 行")?;
+    let Some(row) = rows.iter().find(|r| r.name == "magic") else {
+        return Err("x-offset-table 缺 magic 行".to_string());
+    };
     if row.offset != 0 || row.length != 4 {
         return Err(format!(
             "magic 行须 offset=0/length=4（实为 {}/{}）",

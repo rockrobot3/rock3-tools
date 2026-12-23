@@ -121,7 +121,9 @@ fn rr3_bridge_baud(baud: u32) -> Result<(), String> {
 
 /// 取值：缺值或疑似开关一律拒（静默忽略拼写错误是脚本工具的第一错法）。
 fn rr3_arg_value<'a>(flag: &str, args: &'a [String], i: usize) -> Result<&'a str, String> {
-    let v = args.get(i + 1).ok_or_else(|| format!("{flag} 缺参数"))?;
+    let Some(v) = args.get(i + 1) else {
+        return Err(format!("{flag} 缺参数"));
+    };
     rr3_arg_switch_ok(flag, v)?;
     Ok(v)
 }

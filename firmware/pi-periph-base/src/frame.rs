@@ -27,14 +27,14 @@ impl Board {
 
     /// 绑定注入（控制面）：键域/值域走 rr-ipc 单点；板侧逐键对账只计数不拒收。
     fn handle_set_bindings(&mut self, args: &Value) -> Result<Value, String> {
-        let obj = args
-            .as_object()
-            .ok_or_else(|| format!("args 非法: {args}（须对象）"))?;
+        let Some(obj) = args.as_object() else {
+            return Err(format!("args 非法: {args}（须对象）"));
+        };
         let mut nb = Rr3BoardBindings::default();
         obj.iter().try_for_each(|(k, v)| {
-            let s = v
-                .as_str()
-                .ok_or_else(|| format!("{k} 值非法: {v}（须字符串）"))?;
+            let Some(s) = v.as_str() else {
+                return Err(format!("{k} 值非法: {v}（须字符串）"));
+            };
             rr3_board_bind_entry(&mut nb, k, s)
         })?;
         println!(

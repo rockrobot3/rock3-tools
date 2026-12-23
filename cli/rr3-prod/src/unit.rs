@@ -8,7 +8,7 @@ use crate::args::{rr3_err, Rr3Err};
 use crate::scan::rr3_sn_ok;
 use crate::station::{RR3_CHANNELS, RR3_SKUS};
 
-const RR3_STATUS: [&str; 5] = ["active", "quarantine", "rework", "rma", "retired"];
+pub(crate) const RR3_STATUS: [&str; 5] = ["active", "quarantine", "rework", "rma", "retired"];
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -29,13 +29,13 @@ pub struct UnitRec {
     pub events: Vec<Value>,
 }
 
-fn rr3_hw_ok(v: &str) -> bool {
+pub(crate) fn rr3_hw_ok(v: &str) -> bool {
     (1..=32).contains(&v.len())
         && v.bytes()
             .all(|b| matches!(b, b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'.' | b'_' | b'-'))
 }
 
-fn rr3_ver_ok(v: &str) -> bool {
+pub(crate) fn rr3_ver_ok(v: &str) -> bool {
     v.split('.').count() == 3
         && v.split('.')
             .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
@@ -46,7 +46,7 @@ fn rr3_sha_ok(v: &str) -> bool {
         .is_some_and(|h| h.len() == 64 && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
 }
 
-fn rr3_len_ok(v: &str) -> bool {
+pub(crate) fn rr3_len_ok(v: &str) -> bool {
     (1..=32).contains(&v.len())
 }
 

@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use crate::args::{rr3_err, Rr3Err};
 use crate::unit::{self, UnitRec};
 
-fn rr3_write_atomic(path: &str, doc: &str) -> Result<(), Rr3Err> {
+pub(crate) fn rr3_write_atomic(path: &str, doc: &str) -> Result<(), Rr3Err> {
     let p = std::path::Path::new(path);
     if let Some(parent) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent)

@@ -21,9 +21,9 @@ impl Board {
 
     /// 表情臂：白名单门 → 渲染 → 提交状态（先渲染后提交：渲染失败不污染视图）。
     fn expr_apply(&mut self, v: &Value) -> Result<Value, String> {
-        let expr = v
-            .as_str()
-            .ok_or_else(|| format!("expression 非法: {v}（须字符串）"))?;
+        let Some(expr) = v.as_str() else {
+            return Err(format!("expression 非法: {v}（须字符串）"));
+        };
         if !RR3_FACE_EXPRS.contains(&expr) {
             return Err(format!("expression 不在白名单: \"{expr}\""));
         }

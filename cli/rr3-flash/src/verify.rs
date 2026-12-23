@@ -111,13 +111,13 @@ fn rr3_sign_check(
             "仅支持 ed25519",
         ));
     }
-    let pubhex = rr3_pubkey_load(pub_arg)?.ok_or_else(|| {
-        rr3_err(
+    let Some(pubhex) = rr3_pubkey_load(pub_arg)? else {
+        return Err(rr3_err(
             RR3_INTEGRITY,
             "缺验签公钥",
             "传 --pubkey <hex|文件> 或设置 RR3_FLASH_PUBKEY",
-        )
-    })?;
+        ));
+    };
     rr3_sig_verify(m, &pubhex)?;
     Ok(Some(m.key_id.clone()))
 }

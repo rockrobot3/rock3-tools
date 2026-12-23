@@ -150,10 +150,9 @@ fn rr3_sim_hold_into(a: &mut Rr3SimArgs, v: String) -> Result<(), String> {
 
 /// 取值旗标的下一项：缺项/疑似开关即点名（脚本工具的第一错法是静默吃掉下一旗标）。
 fn rr3_sim_arg_value(args: &[String], i: usize, flag: &str) -> Result<String, String> {
-    let v = args
-        .get(i + 1)
-        .ok_or_else(|| format!("{flag} 缺参数"))?
-        .clone();
+    let Some(v) = args.get(i + 1).cloned() else {
+        return Err(format!("{flag} 缺参数"));
+    };
     if v.starts_with('-') {
         return Err(format!("{flag} 缺参数：收到疑似开关的 {v}"));
     }

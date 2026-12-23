@@ -292,9 +292,9 @@ fn rr3_steady_log_line(line: &str) -> Result<Option<(u64, u64)>, String> {
     let Some(v) = line.strip_prefix("log_write = max_us=") else {
         return Ok(None);
     };
-    let (max, slow) = v
-        .split_once(" slow=")
-        .ok_or_else(|| format!("log_write 行缺 slow（{line}）"))?;
+    let Some((max, slow)) = v.split_once(" slow=") else {
+        return Err(format!("log_write 行缺 slow（{line}）"));
+    };
     Ok(Some((
         rr3_steady_num(max, line, "log_sink_max_us")?,
         rr3_steady_num(slow, line, "log_sink_slow")?,

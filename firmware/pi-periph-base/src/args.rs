@@ -25,7 +25,8 @@ pub(crate) fn parse_axis(v: Option<&Value>) -> Result<Axis, String> {
 }
 
 pub(crate) fn parse_deg(v: Option<&str>) -> Result<u32, String> {
-    v.ok_or_else(|| "缺角度参数".to_string())?
-        .parse::<u32>()
-        .map_err(|_| format!("角度非法: {v:?}"))
+    let Some(raw) = v else {
+        return Err("缺角度参数".to_string());
+    };
+    raw.parse::<u32>().map_err(|_| format!("角度非法: {v:?}"))
 }

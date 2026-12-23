@@ -240,3 +240,116 @@ fn fleet_empty() {
     let e = rr3_dispatch(&rr3_fleet_args(&recs, &out)).unwrap_err();
     assert_eq!(e.code, "config");
 }
+
+fn rr3_fleet_doc(entries: serde_json::Value) -> String {
+    serde_json::json!({
+        "schema": "rock3.fleet.v1", "generated_unix": 1798001000u64, "entries": entries,
+    })
+    .to_string()
+}
+
+fn rr3_fleet_entry(sn: &str, batch: &str, sku: &str) -> serde_json::Value {
+    serde_json::json!({
+        "sn": sn, "sku": sku, "hw_rev": "revA", "firmware_version": "0.0.8",
+        "channel": "stable", "status": "active", "last_seen_unix": 1798000900u64,
+        "batch": batch, "work_order": "WO-001",
+    })
+}
+
+#[test]
+fn cohort_select_ok() {
+    let dir = rr3_tmp("cohort");
+    let fleet = dir.join("fleet.json");
+    let out = dir.join("cohort.json");
+    let entries = serde_json::json!([
+        rr3_fleet_entry("RK3A0002", "B1", "pi4b-solo"),
+        rr3_fleet_entry("RK3A0001", "B1", "pi4b-solo"),
+        rr3_fleet_entry("RK3A0003", "B2", "pi4b-solo"),
+    ]);
+    std::fs::write(&fleet, rr3_fleet_doc(entries)).unwrap();
+    let argv: Vec<String> = vec![
+        "cohort".into(),
+        "select".into(),
+        "--fleet".into(),
+        fleet.to_string_lossy().into_owned(),
+        "--out".into(),
+        out.to_string_lossy().into_owned(),
+        "--batch".into(),
+        "B1".into(),
+        "--limit".into(),
+        "1".into(),
+    ];
+    let text = rr3_dispatch(&argv).unwrap();
+    assert!(text.contains("cohort PASS"));
+    let v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
+    assert_eq!(v["schema"], "rock3.cohort.v1");
+    assert_eq!(v["total"], 1);
+    assert_eq!(v["selector"]["batch"], "B1");
+    assert_eq!(v["selector"]["limit"], 1);
+    assert_eq!(v["devices"][0]["sn"], "RK3A0001");
+}
+
+#[test]
+fn cohort_no_match() {
+    let dir = rr3_tmp("cmiss");
+    let fleet = dir.join("fleet.json");
+    let out = dir.join("cohort.json");
+    let entries = serde_json::json!([rr3_fleet_entry("RK3A0001", "B1", "pi4b-solo")]);
+    std::fs::write(&fleet, rr3_fleet_doc(entries)).unwrap();
+    let argv: Vec<String> = vec![
+        "cohort".into(),
+        "select".into(),
+        "--fleet".into(),
+        fleet.to_string_lossy().into_owned(),
+        "--out".into(),
+        out.to_string_lossy().into_owned(),
+        "--batch".into(),
+        "NOPE".into(),
+    ];
+    assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
+    assert!(!out.exists());
+}
+
+#[test]
+fn cohort_no_filter() {
+    let dir = rr3_tmp("cnof");
+    let fleet = dir.join("fleet.json");
+    let out = dir.join("cohort.json");
+    let entries = serde_json::json!([rr3_fleet_entry("RK3A0001", "B1", "pi4b-solo")]);
+    std::fs::write(&fleet, rr3_fleet_doc(entries)).unwrap();
+    let argv: Vec<String> = vec![
+        "cohort".into(),
+        "select".into(),
+        "--fleet".into(),
+        fleet.to_string_lossy().into_owned(),
+        "--out".into(),
+        out.to_string_lossy().into_owned(),
+    ];
+    assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "usage");
+    assert!(!out.exists());
+}
+
+#[test]
+fn cohort_bad_fleet() {
+    let dir = rr3_tmp("cbad");
+    let fleet = dir.join("fleet.json");
+    let out = dir.join("cohort.json");
+    let entries = serde_json::json!([
+        rr3_fleet_entry("RK3A0001", "B1", "pi4b-solo"),
+        rr3_fleet_entry("RK3A0001", "B1", "pi4b-solo"),
+    ]);
+    std::fs::write(&fleet, rr3_fleet_doc(entries)).unwrap();
+    let argv: Vec<String> = vec![
+        "cohort".into(),
+        "select".into(),
+        "--fleet".into(),
+        fleet.to_string_lossy().into_owned(),
+        "--out".into(),
+        out.to_string_lossy().into_owned(),
+        "--batch".into(),
+        "B1".into(),
+    ];
+    assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
+    assert!(!out.exists());
+}

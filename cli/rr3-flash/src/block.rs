@@ -305,9 +305,13 @@ fn rr3_block_span(
     let len = rr3_image_len(image)?;
     rr3_block_check(info, len, allow_fixed)?;
     rr3_align_gate(info, offset)?;
-    let end = offset
-        .checked_add(len)
-        .ok_or_else(|| rr3_err(RR3_TARGET, "偏移+长度溢出", "检查 offset 与镜像大小"))?;
+    let Some(end) = offset.checked_add(len) else {
+        return Err(rr3_err(
+            RR3_TARGET,
+            "偏移+长度溢出",
+            "检查 offset 与镜像大小",
+        ));
+    };
     if end > info.size {
         return Err(rr3_err(
             RR3_TARGET,
