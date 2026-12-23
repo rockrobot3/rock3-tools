@@ -59,7 +59,38 @@ fn rr3_stats_load(path: &str) -> Result<Vec<ScanEvent>, Rr3Err> {
     Ok(out)
 }
 
-fn rr3_stats_build(evs: &[ScanEvent]) -> Value {
+fn rr3_stats_target(rest: &[String]) -> Result<Option<u64>, Rr3Err> {
+    let raw = rr3_req(rest, "--target-per-hour");
+    let parsed = raw
+        .map(|s| {
+            s.parse::<u64>()
+                .map_err(|e| rr3_err("usage", format!("--target-per-hour 非法: {e}")))
+        })
+        .transpose()?;
+    let bad = parsed == Some(0);
+    (!bad)
+        .then_some(parsed)
+        .ok_or_else(|| rr3_err("usage", "--target-per-hour 须为正整数"))
+}
+
+fn rr3_cap_build(span_s: u64, total: u64, target: Option<u64>) -> Result<Option<Value>, Rr3Err> {
+    let Some(n) = target else {
+        return Ok(None);
+    };
+    let cycle_ms = span_s.saturating_mul(1000) / total;
+    let bad = cycle_ms == 0;
+    let need = n.saturating_mul(cycle_ms).saturating_add(3_599_999) / 3_600_000;
+    let cap = json!({
+        "target_per_hour": n,
+        "cycle_ms": cycle_ms,
+        "stations_needed": need.max(1),
+    });
+    (!bad)
+        .then_some(Some(cap))
+        .ok_or_else(|| rr3_err("config", "流水时间跨度为 0，无法推算产能"))
+}
+
+fn rr3_stats_build(evs: &[ScanEvent], target: Option<u64>) -> Result<Value, Rr3Err> {
     let mut by_action = BTreeMap::new();
     let mut by_station = BTreeMap::new();
     let mut by_sku = BTreeMap::new();
@@ -78,31 +109,47 @@ fn rr3_stats_build(evs: &[ScanEvent]) -> Value {
         .collect();
     let first = evs.iter().map(|e| e.ts).min().unwrap_or(0);
     let last = evs.iter().map(|e| e.ts).max().unwrap_or(0);
-    json!({
+    let span_s = last.saturating_sub(first);
+    let cap = rr3_cap_build(span_s, evs.len() as u64, target)?;
+    let mut doc = json!({
         "schema": "rock3.scan-stats.v1",
         "total": evs.len(),
         "first_unix": first,
         "last_unix": last,
-        "span_s": last.saturating_sub(first),
+        "span_s": span_s,
         "by_action": by_action,
         "by_station": by_station,
         "by_station_span_s": station_span,
         "by_sku": by_sku,
-    })
+    });
+    let _ = doc
+        .as_object_mut()
+        .and_then(|o| cap.map(|c| o.insert("capacity".into(), c)));
+    Ok(doc)
 }
 
-/// `stats --ledger <scan.jsonl> [--json]`（S48-4 产能/节拍汇总）
+/// `stats --ledger <scan.jsonl> [--target-per-hour <N>] [--json]`（S48-4 产能/节拍汇总）
 pub fn rr3_stats_cmd(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(ledger) = rr3_req(rest, "--ledger") else {
         return Err(rr3_err("usage", "缺少 --ledger"));
     };
+    let target = rr3_stats_target(rest)?;
     let evs = rr3_stats_load(ledger)?;
-    let doc = rr3_stats_build(&evs);
+    let doc = rr3_stats_build(&evs, target)?;
+    let cap_note = doc
+        .get("capacity")
+        .map(|c| {
+            format!(
+                " target={} cycle_ms={} stations_needed={}",
+                c["target_per_hour"], c["cycle_ms"], c["stations_needed"]
+            )
+        })
+        .unwrap_or_default();
     Ok(if rest.iter().any(|a| a == "--json") {
         doc.to_string()
     } else {
         format!(
-            "产能统计 PASS: total={} span_s={} first={} last={}",
+            "产能统计 PASS: total={} span_s={} first={} last={}{cap_note}",
             doc["total"], doc["span_s"], doc["first_unix"], doc["last_unix"]
         )
     })

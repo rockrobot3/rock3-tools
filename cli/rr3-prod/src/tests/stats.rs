@@ -73,6 +73,58 @@ fn stats_bad_fields() {
 }
 
 #[test]
+fn stats_capacity() {
+    let dir = rr3_tmp("statscap");
+    let ledger = dir.join("scan.jsonl");
+    std::fs::write(&ledger, LEDGER).unwrap();
+    let led_s = ledger.to_string_lossy().into_owned();
+    let argv: Vec<String> = vec![
+        "stats".into(),
+        "--ledger".into(),
+        led_s.clone(),
+        "--target-per-hour".into(),
+        "60".into(),
+        "--json".into(),
+    ];
+    let v: serde_json::Value = serde_json::from_str(&rr3_dispatch(&argv).unwrap()).unwrap();
+    assert_eq!(v["capacity"]["target_per_hour"], 60);
+    assert_eq!(v["capacity"]["cycle_ms"], 20000);
+    assert_eq!(v["capacity"]["stations_needed"], 1);
+    let txt: Vec<String> = argv[..argv.len() - 1].to_vec();
+    let out = rr3_dispatch(&txt).unwrap();
+    assert!(out.contains("target=60 cycle_ms=20000 stations_needed=1"));
+    let zero: Vec<String> = vec![
+        "stats".into(),
+        "--ledger".into(),
+        led_s.clone(),
+        "--target-per-hour".into(),
+        "0".into(),
+    ];
+    assert_eq!(rr3_dispatch(&zero).unwrap_err().code, "usage");
+    let bad: Vec<String> = vec![
+        "stats".into(),
+        "--ledger".into(),
+        led_s,
+        "--target-per-hour".into(),
+        "abc".into(),
+    ];
+    assert_eq!(rr3_dispatch(&bad).unwrap_err().code, "usage");
+    let flat = dir.join("flat.jsonl");
+    std::fs::write(&flat, LEDGER.lines().take(1).collect::<Vec<_>>().join("\n")).unwrap();
+    let flat_s = flat.to_string_lossy().into_owned();
+    let no_span: Vec<String> = vec![
+        "stats".into(),
+        "--ledger".into(),
+        flat_s,
+        "--target-per-hour".into(),
+        "60".into(),
+    ];
+    let err = rr3_dispatch(&no_span).unwrap_err();
+    assert_eq!(err.code, "config");
+    assert!(err.msg.contains("跨度为 0"));
+}
+
+#[test]
 fn stats_empty() {
     let dir = rr3_tmp("statsempty");
     let ledger = dir.join("scan.jsonl");

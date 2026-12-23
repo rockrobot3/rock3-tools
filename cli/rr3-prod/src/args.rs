@@ -202,7 +202,7 @@ pub fn rr3_dispatch(argv: &[String]) -> Result<String, Rr3Err> {
              rr3-prod batch retry --state <batch.json> --sn <SN> [--json] | \
              rr3-prod batch summary --state <batch.json> [--json] | \
              rr3-prod scan --config <工位配置.toml> --sn <SN> --action <动作> --ledger <jsonl> [--audit <audit.jsonl>] [--actor <id>] [--json] | \
-             rr3-prod stats --ledger <scan.jsonl> [--json] | \
+             rr3-prod stats --ledger <scan.jsonl> [--target-per-hour <N>] [--json] | \
              rr3-prod backup --source <ledger.jsonl> --out <backup.json> [--json] | \
              rr3-prod restore --backup <backup.json> --out <ledger.jsonl> [--json] | \
              rr3-prod unit check --file <unit.json> [--json] | \
