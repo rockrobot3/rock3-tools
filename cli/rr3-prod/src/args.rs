@@ -195,6 +195,7 @@ pub fn rr3_dispatch(argv: &[String]) -> Result<String, Rr3Err> {
              rr3-prod test yield --records <tests.jsonl> [--provisions <prov.jsonl>] [--json] | \
              rr3-prod aging check --file <aging.json> [--json] | \
              rr3-prod aging add --records <aging.jsonl> --file <aging.json> [--json] | \
+             rr3-prod aging report --records <aging.jsonl> [--json] | \
              rr3-prod batch init --plan <sn.txt> --state <batch.json> [--json] | \
              rr3-prod batch next --state <batch.json> [--json] | \
              rr3-prod batch finish --state <batch.json> --sn <SN> --status <passed|failed|quarantined> [--note <备注>] [--json] | \

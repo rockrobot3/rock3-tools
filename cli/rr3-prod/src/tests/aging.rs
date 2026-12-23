@@ -112,3 +112,53 @@ fn aging_add_ok() {
     assert_eq!(err.code, "config");
     assert!(err.msg.contains("第 1 行"));
 }
+
+#[test]
+fn aging_report_ok() {
+    let dir = rr3_tmp("agrep");
+    let ledger = dir.join("aging.jsonl");
+    let mut second: serde_json::Value = serde_json::from_str(AGING_VALID).unwrap();
+    second["sn"] = "RK3A0002".into();
+    second["overall"] = "fail".into();
+    second["samples"][0]["verdict"] = "fail".into();
+    second["samples"][1]["verdict"] = "skip".into();
+    second["samples"][1]["operator"] = "op-01".into();
+    second["samples"][1]["note"] = "人工确认跳过".into();
+    std::fs::write(&ledger, format!("{AGING_VALID}\n{second}\n")).unwrap();
+    let led_s = ledger.to_string_lossy().into_owned();
+    let argv: Vec<String> = vec![
+        "aging".into(),
+        "report".into(),
+        "--records".into(),
+        led_s.clone(),
+        "--json".into(),
+    ];
+    let v: serde_json::Value = serde_json::from_str(&rr3_dispatch(&argv).unwrap()).unwrap();
+    let r = &v["report"];
+    assert_eq!(r["total"], 2);
+    assert_eq!(r["pass"], 1);
+    assert_eq!(r["fail"], 1);
+    assert_eq!(r["quarantine"], 0);
+    assert_eq!(r["pass_bp"], 5000);
+    assert_eq!(r["cycles"], 4);
+    assert_eq!(r["samples"], 4);
+    assert_eq!(r["sample_fail"], 1);
+    assert_eq!(r["sample_skip"], 1);
+    assert_eq!(r["by_sku"]["pi4b-solo"], 2);
+    let txt: Vec<String> = argv[..argv.len() - 1].to_vec();
+    assert!(rr3_dispatch(&txt)
+        .unwrap()
+        .contains("老化汇总 PASS: total=2"));
+    std::fs::write(&ledger, format!("{AGING_VALID}\n{{bad\n")).unwrap();
+    let err = rr3_dispatch(&argv).unwrap_err();
+    assert_eq!(err.code, "config");
+    assert!(err.msg.contains("第 2 行解析失败"));
+    std::fs::write(&ledger, AGING_VALID.replace("\"cycles\":2", "\"cycles\":0")).unwrap();
+    let err = rr3_dispatch(&argv).unwrap_err();
+    assert_eq!(err.code, "config");
+    assert!(err.msg.contains("第 1 行字段/约束非法"));
+    std::fs::write(&ledger, "").unwrap();
+    assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
+    let miss: Vec<String> = vec!["aging".into(), "report".into()];
+    assert_eq!(rr3_dispatch(&miss).unwrap_err().code, "usage");
+}

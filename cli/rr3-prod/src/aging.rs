@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! 老化循环记录校验与登记：与 `prod/aging.schema.json` 同源（S47-5）。
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{json, Value};
 
 use crate::args::{rr3_err, rr3_req, Rr3Err};
 use crate::factory::{rr3_slug_ok, Overall};
@@ -172,16 +174,103 @@ fn rr3_aging_add(rest: &[String]) -> Result<String, Rr3Err> {
     })
 }
 
-/// `aging check/add`（S47-5 老化循环与监控）
+fn rr3_aging_read(path: &str) -> Result<Vec<AgingRec>, Rr3Err> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| rr3_err("io", format!("读取老化库失败 {path}: {e}")))?;
+    let parsed: Result<Vec<AgingRec>, Rr3Err> = text
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .enumerate()
+        .map(|(i, l)| {
+            serde_json::from_str::<AgingRec>(l)
+                .map_err(|_| rr3_err("config", format!("老化库第 {} 行解析失败", i + 1)))
+        })
+        .collect();
+    let recs = parsed?;
+    let Some(bad) = recs.iter().position(|r| !rr3_aging_ok(r)) else {
+        return (!recs.is_empty())
+            .then_some(recs)
+            .ok_or_else(|| rr3_err("config", "老化库为空，无法汇总"));
+    };
+    Err(rr3_err(
+        "config",
+        format!("老化库第 {} 行字段/约束非法", bad + 1),
+    ))
+}
+
+fn rr3_aging_report(recs: &[AgingRec]) -> Value {
+    let total = recs.len() as u64;
+    let tally = |o: Overall| recs.iter().filter(|r| r.overall == o).count() as u64;
+    let pass = tally(Overall::Pass);
+    let fail = tally(Overall::Fail);
+    let quar = tally(Overall::Quarantine);
+    let cycles: u64 = recs.iter().map(|r| r.cycles).sum();
+    let samples = recs.iter().flat_map(|r| r.samples.iter());
+    let sample_fail = samples
+        .clone()
+        .filter(|s| s.verdict == Verdict::Fail)
+        .count() as u64;
+    let sample_skip = samples
+        .clone()
+        .filter(|s| s.verdict == Verdict::Skip)
+        .count() as u64;
+    let mut by_sku: BTreeMap<&str, u64> = BTreeMap::new();
+    for r in recs {
+        *by_sku.entry(r.sku.as_str()).or_insert(0) += 1;
+    }
+    json!({
+        "schema": "rock3.aging-report.v1",
+        "total": total,
+        "pass": pass,
+        "fail": fail,
+        "quarantine": quar,
+        "pass_bp": pass.saturating_mul(10000) / total,
+        "cycles": cycles,
+        "samples": samples.count() as u64,
+        "sample_fail": sample_fail,
+        "sample_skip": sample_skip,
+        "by_sku": by_sku,
+    })
+}
+
+fn rr3_aging_report_cmd(rest: &[String]) -> Result<String, Rr3Err> {
+    let Some(records) = rr3_req(rest, "--records") else {
+        return Err(rr3_err("usage", "缺少 --records"));
+    };
+    let recs = rr3_aging_read(records)?;
+    let doc = rr3_aging_report(&recs);
+    Ok(if rest.iter().any(|a| a == "--json") {
+        json!({"ok": true, "command": "aging", "report": doc}).to_string()
+    } else {
+        format!(
+            "老化汇总 PASS: total={} pass={} fail={} quarantine={} pass_bp={} cycles={} samples={} sample_fail={} sample_skip={}",
+            doc["total"],
+            doc["pass"],
+            doc["fail"],
+            doc["quarantine"],
+            doc["pass_bp"],
+            doc["cycles"],
+            doc["samples"],
+            doc["sample_fail"],
+            doc["sample_skip"],
+        )
+    })
+}
+
+/// `aging check/add/report`（S47-5 老化循环与监控）
 type AgingCmd = fn(&[String]) -> Result<String, Rr3Err>;
 
 pub fn rr3_aging_cmd(argv: &[String]) -> Result<String, Rr3Err> {
-    let table: [(&str, AgingCmd); 2] = [("check", rr3_aging_check), ("add", rr3_aging_add)];
+    let table: [(&str, AgingCmd); 3] = [
+        ("check", rr3_aging_check),
+        ("add", rr3_aging_add),
+        ("report", rr3_aging_report_cmd),
+    ];
     let Some((_, run)) = table
         .iter()
         .find(|(name, _)| Some(*name) == argv.get(1).map(String::as_str))
     else {
-        return Err(rr3_err("usage", "aging 仅支持 check/add"));
+        return Err(rr3_err("usage", "aging 仅支持 check/add/report"));
     };
     run(&argv[2..])
 }
