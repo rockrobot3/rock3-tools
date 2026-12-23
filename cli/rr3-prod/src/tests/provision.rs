@@ -123,9 +123,21 @@ fn prov_add_show_ok() {
         "provision".into(),
         "show".into(),
         "--records".into(),
-        led_s,
+        led_s.clone(),
         "--sn".into(),
         "RK3A9999".into(),
     ];
     assert_eq!(rr3_dispatch(&miss).unwrap_err().code, "usage");
+    let dup = dir.join("dup.jsonl");
+    let line = std::fs::read_to_string(&led).unwrap();
+    std::fs::write(&dup, format!("{line}{line}")).unwrap();
+    let bad: Vec<String> = vec![
+        "provision".into(),
+        "show".into(),
+        "--records".into(),
+        dup.to_string_lossy().into_owned(),
+        "--sn".into(),
+        "RK3A0001".into(),
+    ];
+    assert_eq!(rr3_dispatch(&bad).unwrap_err().code, "config");
 }

@@ -203,12 +203,16 @@ fn rr3_prov_show(rest: &[String]) -> Result<String, Rr3Err> {
         return Err(rr3_err("io", format!("读取供给库失败 {records}")));
     };
     let mut found = None;
+    let mut seen = std::collections::HashSet::new();
     for line in text.lines().filter(|l| !l.trim().is_empty()) {
         let Ok(rec) = serde_json::from_str::<Prov>(line) else {
             return Err(rr3_err("config", "供给库行解析失败"));
         };
         if !rr3_prov_ok(&rec) {
             return Err(rr3_err("config", "供给库记录约束非法"));
+        }
+        if !seen.insert(rec.sn.clone()) {
+            return Err(rr3_err("config", "供给库存在重复 SN"));
         }
         if rec.sn == sn {
             found = Some(rec);

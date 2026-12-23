@@ -244,6 +244,18 @@ fn rma_list_ok() {
         "RK3A9999".into(),
     ];
     assert_eq!(rr3_dispatch(&miss).unwrap_err().code, "usage");
+    let dup = dir.join("dup.jsonl");
+    let line = std::fs::read_to_string(&records).unwrap();
+    std::fs::write(&dup, format!("{line}{line}")).unwrap();
+    let bad: Vec<String> = vec![
+        "rma".into(),
+        "list".into(),
+        "--records".into(),
+        dup.to_string_lossy().into_owned(),
+        "--sn".into(),
+        "RK3A0006".into(),
+    ];
+    assert_eq!(rr3_dispatch(&bad).unwrap_err().code, "config");
 }
 
 #[test]

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! 返修记录领域模型：与 `prod/rma.schema.json` 同源，强类型解析、约束复核与状态流转。
 
+use std::collections::HashSet;
+
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -125,12 +127,16 @@ pub(crate) fn rr3_rma_read(path: &str) -> Result<Vec<RmaRec>, Rr3Err> {
         return Err(rr3_err("io", format!("读取返修库失败 {path}")));
     };
     let mut out = Vec::new();
+    let mut seen = HashSet::new();
     for line in text.lines().filter(|l| !l.trim().is_empty()) {
         let Ok(rec) = serde_json::from_str::<RmaRec>(line) else {
             return Err(rr3_err("config", "返修库行解析失败"));
         };
         if !rr3_rma_ok(&rec) {
             return Err(rr3_err("config", "返修库记录约束非法"));
+        }
+        if !seen.insert(rec.rma_id.clone()) {
+            return Err(rr3_err("config", "返修库存在重复单号"));
         }
         out.push(rec);
     }
