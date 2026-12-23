@@ -1,0 +1,162 @@
+// SPDX-License-Identifier: Apache-2.0
+//! 工位配置校验与扫码缓存测试。
+
+use crate::args::rr3_dispatch;
+use crate::scan::rr3_scan_append;
+use crate::station::{rr3_station_parse, Station};
+
+const STATION_TOML: &str = r#"schema = "rock3.station.v1"
+station = "ft-01"
+sku = "pi4b-solo"
+channel = "factory"
+allowed_actions = ["test", "label"]
+test_limits_profile = "pi4b-full"
+network_policy = "lan"
+role = "test"
+"#;
+
+fn rr3_tmp(tag: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("rr3-prod-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn rr3_station() -> Station {
+    rr3_station_parse(STATION_TOML).unwrap()
+}
+
+#[test]
+fn station_parse_ok() {
+    let st = rr3_station();
+    assert_eq!(st.id, "ft-01");
+    assert_eq!(st.sku, "pi4b-solo");
+    assert_eq!(st.actions, vec!["test", "label"]);
+    assert_eq!(st.net, "lan");
+    assert_eq!(st.role, "test");
+}
+
+#[test]
+fn station_bad_key() {
+    let bad = format!("{STATION_TOML}token = \"secret\"\n");
+    assert_eq!(rr3_station_parse(&bad).unwrap_err().code, "config");
+}
+
+#[test]
+fn station_bad_sku() {
+    let bad = STATION_TOML.replace("pi4b-solo", "unknown-sku");
+    assert_eq!(rr3_station_parse(&bad).unwrap_err().code, "config");
+}
+
+#[test]
+fn station_no_actions() {
+    let bad = STATION_TOML.replace("[\"test\", \"label\"]", "[]");
+    assert_eq!(rr3_station_parse(&bad).unwrap_err().code, "config");
+}
+
+#[test]
+fn station_bad_net() {
+    let bad = STATION_TOML.replace("\"lan\"", "\"wan\"");
+    assert_eq!(rr3_station_parse(&bad).unwrap_err().code, "config");
+}
+
+#[test]
+fn station_bad_role() {
+    let bad = STATION_TOML.replace("\"test\"\n", "\"admin\"\n");
+    assert_eq!(rr3_station_parse(&bad).unwrap_err().code, "config");
+}
+
+#[test]
+fn station_bad_id() {
+    let bad = STATION_TOML.replace("ft-01", "FT_01");
+    assert_eq!(rr3_station_parse(&bad).unwrap_err().code, "config");
+}
+
+#[test]
+fn scan_appends_line() {
+    let dir = rr3_tmp("scan");
+    let ledger = dir.join("ledger/scans.jsonl");
+    let st = rr3_station();
+    let line = rr3_scan_append(&st, "RK3A0001", "test", ledger.to_str().unwrap()).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(v["sn"], "RK3A0001");
+    assert_eq!(v["station"], "ft-01");
+    assert_eq!(v["result"], "accepted");
+    let text = std::fs::read_to_string(&ledger).unwrap();
+    assert_eq!(text.lines().count(), 1);
+    assert!(text.ends_with('\n'));
+}
+
+#[test]
+fn scan_bad_sn() {
+    let dir = rr3_tmp("sn");
+    let ledger = dir.join("s.jsonl");
+    let st = rr3_station();
+    assert_eq!(
+        rr3_scan_append(&st, "rk3a0001", "test", ledger.to_str().unwrap())
+            .unwrap_err()
+            .code,
+        "usage"
+    );
+    assert!(!ledger.exists());
+}
+
+#[test]
+fn scan_bad_action() {
+    let dir = rr3_tmp("act");
+    let ledger = dir.join("s.jsonl");
+    let st = rr3_station();
+    assert_eq!(
+        rr3_scan_append(&st, "RK3A0001", "flash", ledger.to_str().unwrap())
+            .unwrap_err()
+            .code,
+        "usage"
+    );
+    assert!(!ledger.exists());
+}
+
+#[test]
+fn dispatch_station() {
+    let dir = rr3_tmp("dstat");
+    let cfg = dir.join("station.toml");
+    std::fs::write(&cfg, STATION_TOML).unwrap();
+    let argv: Vec<String> = vec![
+        "station".into(),
+        "check".into(),
+        "--config".into(),
+        cfg.to_string_lossy().into_owned(),
+        "--json".into(),
+    ];
+    let out = rr3_dispatch(&argv).unwrap();
+    assert!(out.contains("\"command\":\"station\""));
+}
+
+#[test]
+fn dispatch_scan() {
+    let dir = rr3_tmp("dscan");
+    let cfg = dir.join("station.toml");
+    let ledger = dir.join("scans.jsonl");
+    std::fs::write(&cfg, STATION_TOML).unwrap();
+    let argv: Vec<String> = vec![
+        "scan".into(),
+        "--config".into(),
+        cfg.to_string_lossy().into_owned(),
+        "--sn".into(),
+        "RK3A0002".into(),
+        "--action".into(),
+        "test".into(),
+        "--ledger".into(),
+        ledger.to_string_lossy().into_owned(),
+    ];
+    let out = rr3_dispatch(&argv).unwrap();
+    assert!(out.contains("扫码 PASS"));
+    assert_eq!(std::fs::read_to_string(&ledger).unwrap().lines().count(), 1);
+}
+
+#[test]
+fn dispatch_unknown() {
+    let argv: Vec<String> = vec!["nope".into()];
+    assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "usage");
+}
+
+mod prod;

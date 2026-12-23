@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! 单台设备履历解析与契约校验：与 `prod/unit-record.schema.json` 同源。
 
-use serde::Deserialize;
-use serde_json::Value;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 
 use crate::args::{rr3_err, Rr3Err};
 use crate::scan::rr3_sn_ok;
@@ -10,7 +10,7 @@ use crate::station::{RR3_CHANNELS, RR3_SKUS};
 
 pub(crate) const RR3_STATUS: [&str; 5] = ["active", "quarantine", "rework", "rma", "retired"];
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct UnitRec {
     pub schema: String,
@@ -116,4 +116,43 @@ pub fn rr3_unit_parse(line: &str) -> Result<UnitRec, Rr3Err> {
     rr3_check_pat(&raw)?;
     rr3_check_misc(&raw)?;
     Ok(raw)
+}
+
+fn rr3_unit_lookup(path: &str, sn: &str) -> Result<UnitRec, Rr3Err> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| rr3_err("io", format!("读取履历库失败 {path}: {e}")))?;
+    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+        let rec = rr3_unit_parse(line)?;
+        if rec.sn == sn {
+            return Ok(rec);
+        }
+    }
+    Err(rr3_err("config", format!("履历库未找到 SN {sn}")))
+}
+
+/// `unit lookup --records <jsonl> --sn <SN> [--json]`（S48-3 工位查履历）
+pub fn rr3_unit_cmd(argv: &[String]) -> Result<String, Rr3Err> {
+    if argv.get(1).map(String::as_str) != Some("lookup") {
+        return Err(rr3_err("usage", "unit 仅支持 lookup"));
+    }
+    let rest = &argv[2..];
+    let Some(records) = crate::args::rr3_req(rest, "--records") else {
+        return Err(rr3_err("usage", "缺少 --records"));
+    };
+    let Some(sn) = crate::args::rr3_req(rest, "--sn") else {
+        return Err(rr3_err("usage", "缺少 --sn"));
+    };
+    let rec = rr3_unit_lookup(records, sn)?;
+    Ok(if rest.iter().any(|a| a == "--json") {
+        json!({"ok": true, "command": "unit", "record": rec}).to_string()
+    } else {
+        format!(
+            "履历查询 PASS: sn={} sku={} status={} fw={} events={}",
+            rec.sn,
+            rec.sku,
+            rec.status,
+            rec.firmware_version,
+            rec.events.len()
+        )
+    })
 }

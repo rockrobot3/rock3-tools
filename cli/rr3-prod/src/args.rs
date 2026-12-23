@@ -90,6 +90,7 @@ fn rr3_scan_cmd(argv: &[String]) -> Result<String, Rr3Err> {
 pub fn rr3_dispatch(argv: &[String]) -> Result<String, Rr3Err> {
     match argv.first().map(String::as_str) {
         Some("station") => rr3_station_cmd(argv),
+        Some("unit") => crate::unit::rr3_unit_cmd(argv),
         Some("scan") => rr3_scan_cmd(&argv[1..]),
         Some("fleet") => crate::fleet::rr3_fleet_cmd(argv),
         Some("cohort") => crate::cohort::rr3_cohort_cmd(argv),
@@ -97,6 +98,7 @@ pub fn rr3_dispatch(argv: &[String]) -> Result<String, Rr3Err> {
             "usage",
             "用法: rr3-prod station check --config <工位配置.toml> [--json] | \
              rr3-prod scan --config <工位配置.toml> --sn <SN> --action <动作> --ledger <jsonl> [--json] | \
+             rr3-prod unit lookup --records <履历.jsonl> --sn <SN> [--json] | \
              rr3-prod fleet export --records <履历.jsonl> --out <车队.json> [--json] | \
              rr3-prod cohort select --fleet <车队.json> --out <cohort.json> [--batch/--sku/--channel/--status/--limit] [--json]",
         )),
