@@ -92,6 +92,11 @@ fn host_chain_drill() {
     .unwrap()
     .contains("审计登记 PASS"));
     assert!(rr3_dispatch(&rr3_arg(&[
+        "audit", "verify", "--ledger", &audits_s, "--json",
+    ]))
+    .unwrap()
+    .contains("\"total\":1"));
+    assert!(rr3_dispatch(&rr3_arg(&[
         "rma",
         "add",
         "--records",

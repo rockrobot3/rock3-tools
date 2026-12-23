@@ -233,6 +233,58 @@ fn rr3_role_allow(role: Role) -> &'static [Action] {
         .unwrap_or(&[])
 }
 
+fn rr3_audit_consistent(ev: &AuditEv) -> bool {
+    matches!(ev.result, Decision::Deny) | rr3_role_allow(ev.role).contains(&ev.action)
+}
+
+fn rr3_audit_line(line: &str) -> Result<AuditEv, Rr3Err> {
+    let Ok(ev) = serde_json::from_str::<AuditEv>(line) else {
+        return Err(rr3_err("config", "审计台账行解析失败"));
+    };
+    if rr3_audit_ok(&ev) {
+        Ok(ev)
+    } else {
+        Err(rr3_err("config", "审计台账事件约束非法"))
+    }
+}
+
+fn rr3_audit_verify(rest: &[String]) -> Result<String, Rr3Err> {
+    let Some(ledger) = rr3_req(rest, "--ledger") else {
+        return Err(rr3_err("usage", "缺少 --ledger"));
+    };
+    let Ok(text) = std::fs::read_to_string(ledger) else {
+        return Err(rr3_err("io", format!("读取审计台账失败 {ledger}")));
+    };
+    let mut total = 0u64;
+    let mut deny = 0u64;
+    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+        let ev = rr3_audit_line(line)?;
+        if !rr3_audit_consistent(&ev) {
+            return Err(rr3_err(
+                "config",
+                format!("审计台账与权限矩阵矛盾: {} {}", ev.actor, ev.target),
+            ));
+        }
+        total += 1;
+        deny += u64::from(matches!(ev.result, Decision::Deny));
+    }
+    let Some(()) = (total > 0).then_some(()) else {
+        return Err(rr3_err("config", "审计台账为空"));
+    };
+    Ok(if rest.iter().any(|a| a == "--json") {
+        json!({
+            "ok": true, "command": "audit",
+            "total": total, "allow": total - deny, "deny": deny,
+        })
+        .to_string()
+    } else {
+        format!(
+            "审计台账 PASS: total={total} allow={} deny={deny}",
+            total - deny
+        )
+    })
+}
+
 fn rr3_audit_permit(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(role_s) = rr3_req(rest, "--role") else {
         return Err(rr3_err("usage", "缺少 --role"));
@@ -260,16 +312,17 @@ fn rr3_audit_permit(rest: &[String]) -> Result<String, Rr3Err> {
 type AuditCmd = fn(&[String]) -> Result<String, Rr3Err>;
 
 pub fn rr3_audit_cmd(argv: &[String]) -> Result<String, Rr3Err> {
-    let table: [(&str, AuditCmd); 3] = [
+    let table: [(&str, AuditCmd); 4] = [
         ("check", rr3_audit_check),
         ("add", rr3_audit_add),
         ("permit", rr3_audit_permit),
+        ("verify", rr3_audit_verify),
     ];
     let Some((_, run)) = table
         .iter()
         .find(|(name, _)| Some(*name) == argv.get(1).map(String::as_str))
     else {
-        return Err(rr3_err("usage", "audit 仅支持 check/add/permit"));
+        return Err(rr3_err("usage", "audit 仅支持 check/add/permit/verify"));
     };
     run(&argv[2..])
 }

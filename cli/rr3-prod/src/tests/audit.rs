@@ -115,3 +115,64 @@ fn audit_permit_ok() {
     ];
     assert_eq!(rr3_dispatch(&bad).unwrap_err().code, "usage");
 }
+
+#[test]
+fn audit_verify_ok() {
+    let dir = rr3_tmp("audver");
+    let ledger = dir.join("audit.jsonl");
+    let led_s = ledger.to_string_lossy().into_owned();
+    let add = |role: &str, action: &str, result: &str| -> Vec<String> {
+        vec![
+            "audit".into(),
+            "add".into(),
+            "--ledger".into(),
+            led_s.clone(),
+            "--actor".into(),
+            "op-03".into(),
+            "--role".into(),
+            role.into(),
+            "--action".into(),
+            action.into(),
+            "--target".into(),
+            "RK3A0001".into(),
+            "--result".into(),
+            result.into(),
+        ]
+    };
+    rr3_dispatch(&add("test", "scan", "allow")).unwrap();
+    rr3_dispatch(&add("test", "flash", "deny")).unwrap();
+    let verify = vec![
+        "audit".into(),
+        "verify".into(),
+        "--ledger".into(),
+        led_s.clone(),
+        "--json".into(),
+    ];
+    let out = rr3_dispatch(&verify).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["total"], 2);
+    assert_eq!(v["allow"], 1);
+    assert_eq!(v["deny"], 1);
+    let tampered = dir.join("tampered.jsonl");
+    let line = serde_json::json!({
+        "schema": "rock3.audit.v1", "ts": 1798003000, "actor": "op-03",
+        "role": "test", "action": "flash", "target": "RK3A0001", "result": "allow",
+    });
+    std::fs::write(&tampered, format!("{line}\n")).unwrap();
+    let bad = vec![
+        "audit".into(),
+        "verify".into(),
+        "--ledger".into(),
+        tampered.to_string_lossy().into_owned(),
+    ];
+    assert_eq!(rr3_dispatch(&bad).unwrap_err().code, "config");
+    let empty = dir.join("empty.jsonl");
+    std::fs::write(&empty, "").unwrap();
+    let bad = vec![
+        "audit".into(),
+        "verify".into(),
+        "--ledger".into(),
+        empty.to_string_lossy().into_owned(),
+    ];
+    assert_eq!(rr3_dispatch(&bad).unwrap_err().code, "config");
+}
