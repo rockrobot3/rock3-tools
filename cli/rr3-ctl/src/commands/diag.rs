@@ -106,11 +106,14 @@ fn rr3_diag_units(dir: &Path) -> Value {
 /// 自检尾（S41-2d）：面板最近一次自检结果落盘于总线日志目录，缺失如实申报
 fn rr3_diag_selftest(dir: &Path) -> Value {
     let path = dir.join("selftest.json");
-    let Ok(text) = rr_ipc::read::rr3_text_read(&path, 64 * 1024) else {
-        return json!({ "available": false });
-    };
-    let Ok(v) = serde_json::from_str::<Value>(&text) else {
-        return json!({ "available": false });
+    let res = rr_ipc::read::rr3_text_read(&path, 64 * 1024)
+        .map_err(|e| format!("读自检尾失败: {e}"))
+        .and_then(|text| {
+            serde_json::from_str::<Value>(&text).map_err(|e| format!("自检尾解析失败: {e}"))
+        });
+    let v = match res {
+        Ok(v) => v,
+        Err(why) => return json!({ "available": false, "reason": why }),
     };
     rr3_diag_mask_json(&v)
 }
@@ -122,7 +125,7 @@ fn rr3_diag_audit(dir: &Path) -> Value {
         return json!({ "available": false, "lines": [] });
     }
     let lines = rr3_tail_lines(&path, 200, RR3_DIAG_TAIL_BYTES)
-        .unwrap_or_else(|_| vec!["读审计尾失败".to_string()]);
+        .unwrap_or_else(|e| vec![format!("读审计尾失败: {e}")]);
     json!({ "available": true, "lines": lines })
 }
 
@@ -141,7 +144,8 @@ fn rr3_diag_collect(bus: &str) -> Result<Vec<(&'static str, Value)>, String> {
 
 fn rr3_diag_json(v: &Value) -> Vec<u8> {
     let mut out = serde_json::to_vec_pretty(v)
-        .unwrap_or_else(|e| format!("{{\"error\":\"{e}\"}}").into_bytes());
+        .or_else(|e| serde_json::to_vec_pretty(&json!({ "error": e.to_string() })))
+        .unwrap_or_else(|_| b"{\"error\":\"serialize failed\"}".to_vec());
     out.push(b'\n');
     out
 }
@@ -241,6 +245,28 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let empty = rr3_diag_units(&dir.join("absent"));
         assert!(empty.as_object().unwrap().is_empty());
+    }
+
+    #[test]
+    fn diag_reports_reasons() {
+        let dir = std::env::temp_dir().join(format!("rr3-diag-reasons-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let missing = rr3_diag_selftest(&dir);
+        assert_eq!(missing["available"], json!(false));
+        assert!(missing["reason"].as_str().unwrap().contains("读自检尾失败"));
+        std::fs::write(dir.join("selftest.json"), "{bad").unwrap();
+        let corrupt = rr3_diag_selftest(&dir);
+        assert_eq!(corrupt["available"], json!(false));
+        assert!(corrupt["reason"]
+            .as_str()
+            .unwrap()
+            .contains("自检尾解析失败"));
+        std::fs::create_dir_all(dir.join("audit.jsonl")).unwrap();
+        let audit = rr3_diag_audit(&dir);
+        let lines = audit["lines"].as_array().unwrap();
+        assert!(lines[0].as_str().unwrap().contains("读审计尾失败"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
