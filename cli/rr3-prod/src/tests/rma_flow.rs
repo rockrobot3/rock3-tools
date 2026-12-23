@@ -140,3 +140,40 @@ fn rma_swap_ok() {
     assert_eq!(v["record"]["history"][1]["action"], "swapped");
     assert_eq!(rr3_dispatch(&swap).unwrap_err().code, "usage");
 }
+
+#[test]
+fn rma_bad_ledger_diag() {
+    let dir = rr3_tmp("rmabadled");
+    let led = dir.join("rma.jsonl");
+    std::fs::write(&led, "{bad\n").unwrap();
+    let led_s = led.to_string_lossy().into_owned();
+    let swap: Vec<String> = vec![
+        "rma".into(),
+        "swap".into(),
+        "--records".into(),
+        led_s.clone(),
+        "--rma-id".into(),
+        "RMA-2026-0001".into(),
+        "--new-sn".into(),
+        "RK3A0101".into(),
+        "--operator".into(),
+        "op-02".into(),
+    ];
+    let fault: Vec<String> = vec![
+        "rma".into(),
+        "fault".into(),
+        "--records".into(),
+        led_s,
+        "--rma-id".into(),
+        "RMA-2026-0001".into(),
+        "--code".into(),
+        "AUDIO_LOOP".into(),
+        "--operator".into(),
+        "op-02".into(),
+    ];
+    for argv in [swap, fault] {
+        let err = rr3_dispatch(&argv).unwrap_err();
+        assert_eq!(err.code, "config");
+        assert!(err.msg.contains("第 1 行"));
+    }
+}

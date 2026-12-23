@@ -179,17 +179,13 @@ fn rr3_rma_swap(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(op) = rr3_req(rest, "--operator") else {
         return Err(rr3_err("usage", "缺少 --operator"));
     };
-    let Ok(mut recs) = rr3_rma_read(records) else {
-        return Err(rr3_err("config", "返修库读取/校验失败"));
-    };
+    let mut recs = rr3_rma_read(records)?;
     let Some(rec) = recs.iter_mut().find(|r| r.rma_id == id) else {
         return Err(rr3_err("config", format!("返修库未找到单号 {id}")));
     };
     rr3_rma_swapped(rec, new_sn, op)?;
     let rec = rec.clone();
-    let Ok(()) = rr3_rma_save(records, &recs) else {
-        return Err(rr3_err("io", "返修库写入失败"));
-    };
+    rr3_rma_save(records, &recs)?;
     Ok(if rest.iter().any(|a| a == "--json") {
         json!({"ok": true, "command": "rma", "record": rec}).to_string()
     } else {
@@ -213,17 +209,13 @@ fn rr3_rma_fault_cmd(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(op) = rr3_req(rest, "--operator") else {
         return Err(rr3_err("usage", "缺少 --operator"));
     };
-    let Ok(mut recs) = rr3_rma_read(records) else {
-        return Err(rr3_err("config", "返修库读取/校验失败"));
-    };
+    let mut recs = rr3_rma_read(records)?;
     let Some(rec) = recs.iter_mut().find(|r| r.rma_id == id) else {
         return Err(rr3_err("config", format!("返修库未找到单号 {id}")));
     };
     rr3_rma_fault(rec, code, op)?;
     let rec = rec.clone();
-    let Ok(()) = rr3_rma_save(records, &recs) else {
-        return Err(rr3_err("io", "返修库写入失败"));
-    };
+    rr3_rma_save(records, &recs)?;
     Ok(if rest.iter().any(|a| a == "--json") {
         json!({"ok": true, "command": "rma", "record": rec}).to_string()
     } else {

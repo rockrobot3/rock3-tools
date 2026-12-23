@@ -22,22 +22,34 @@ struct ScanEvent {
     result: String,
 }
 
+fn rr3_ev_bad(ev: &ScanEvent) -> Option<&'static str> {
+    let checks: [(&'static str, bool); 6] = [
+        ("result", ev.result == "accepted"),
+        ("sn", rr3_sn_ok(&ev.sn)),
+        ("station", rr3_station_id_ok(&ev.station)),
+        ("sku", RR3_SKUS.contains(&ev.sku.as_str())),
+        ("channel", RR3_CHANNELS.contains(&ev.channel.as_str())),
+        ("action", RR3_ACTIONS.contains(&ev.action.as_str())),
+    ];
+    checks.iter().find(|(_, ok)| !ok).map(|(name, _)| *name)
+}
+
 fn rr3_stats_load(path: &str) -> Result<Vec<ScanEvent>, Rr3Err> {
     let text = std::fs::read_to_string(path)
         .map_err(|e| rr3_err("io", format!("读取扫码流水失败 {path}: {e}")))?;
     let mut out = Vec::new();
-    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+    for (i, line) in text.lines().filter(|l| !l.trim().is_empty()).enumerate() {
         let Ok(ev) = serde_json::from_str::<ScanEvent>(line) else {
-            return Err(rr3_err("config", "扫码流水行解析失败"));
+            return Err(rr3_err(
+                "config",
+                format!("扫码流水第 {} 行解析失败", i + 1),
+            ));
         };
-        let bad = (ev.result != "accepted")
-            | !rr3_sn_ok(&ev.sn)
-            | !rr3_station_id_ok(&ev.station)
-            | !RR3_SKUS.contains(&ev.sku.as_str())
-            | !RR3_CHANNELS.contains(&ev.channel.as_str())
-            | !RR3_ACTIONS.contains(&ev.action.as_str());
-        if bad {
-            return Err(rr3_err("config", "扫码流水记录字段非法"));
+        if let Some(field) = rr3_ev_bad(&ev) {
+            return Err(rr3_err(
+                "config",
+                format!("扫码流水第 {} 行字段非法: {field}", i + 1),
+            ));
         }
         out.push(ev);
     }
