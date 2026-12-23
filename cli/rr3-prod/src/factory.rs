@@ -93,7 +93,17 @@ fn rr3_item_ok(it: &TestItem) -> bool {
             .is_some_and(|o| !o.is_empty() && o.chars().count() <= 32);
     let err_ok = it.error_code.as_ref().is_none_or(|e| rr3_code_ok(e));
     let name_ok = rr3_slug_ok(&it.name);
-    [op_ok, err_ok, name_ok].into_iter().all(|x| x)
+    let skip_ok = (it.verdict != Verdict::Skip)
+        | (it.operator.as_ref().is_some_and(|o| !o.is_empty())
+            & it.note.as_ref().is_some_and(|n| !n.is_empty()));
+    let note_ok = it
+        .note
+        .as_ref()
+        .is_none_or(|n| !n.is_empty() && n.chars().count() <= 128);
+    let unit_ok = it.unit.as_ref().is_none_or(|u| u.chars().count() <= 16);
+    [op_ok, err_ok, name_ok, skip_ok, note_ok, unit_ok]
+        .into_iter()
+        .all(|x| x)
 }
 
 fn rr3_test_ok(rec: &TestRec) -> bool {

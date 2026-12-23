@@ -59,6 +59,30 @@ fn test_check_bad() {
 }
 
 #[test]
+fn test_skip_auth() {
+    let dir = rr3_tmp("ftskip");
+    let file = dir.join("skip.json");
+    let skip_no_auth = REC_VALID.replace(
+        "\"name\": \"audio.loopback\", \"kind\": \"auto\", \"verdict\": \"pass\"",
+        "\"name\": \"audio.loopback\", \"kind\": \"auto\", \"verdict\": \"skip\"",
+    );
+    std::fs::write(&file, &skip_no_auth).unwrap();
+    let argv: Vec<String> = vec![
+        "test".into(),
+        "check".into(),
+        "--file".into(),
+        file.to_string_lossy().into_owned(),
+    ];
+    assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
+    let skip_auth = skip_no_auth.replace(
+        "\"measured\": 0.021, \"unit\": \"rms\"",
+        "\"operator\": \"op-02\", \"note\": \"夹具缺失，工位长授权跳过\"",
+    );
+    std::fs::write(&file, &skip_auth).unwrap();
+    assert!(rr3_dispatch(&argv).unwrap().contains("产测记录校验 PASS"));
+}
+
+#[test]
 fn test_add_ok() {
     let dir = rr3_tmp("ftadd");
     let rec = dir.join("rec.json");
