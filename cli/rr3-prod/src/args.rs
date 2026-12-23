@@ -102,9 +102,10 @@ type Rr3Cmd = fn(&[String]) -> Result<String, Rr3Err>;
 
 /// 分派入口：`station check` / `scan` / `unit` / `rma` / `fleet` / `cohort`。
 pub fn rr3_dispatch(argv: &[String]) -> Result<String, Rr3Err> {
-    let table: [(&str, Rr3Cmd); 14] = [
+    let table: [(&str, Rr3Cmd); 15] = [
         ("station", rr3_station_cmd),
         ("provision", crate::provision::rr3_provision_cmd),
+        ("pack", crate::pack::rr3_pack_cmd),
         ("test", crate::factory::rr3_test_cmd),
         ("batch", crate::batch::rr3_batch_cmd),
         ("unit", crate::unit::rr3_unit_cmd),
@@ -128,6 +129,7 @@ pub fn rr3_dispatch(argv: &[String]) -> Result<String, Rr3Err> {
              rr3-prod provision check --file <provisioning.json> [--json] | \
              rr3-prod provision add --records <prov.jsonl> --file <provisioning.json> [--json] | \
              rr3-prod provision show --records <prov.jsonl> --sn <SN> [--json] | \
+             rr3-prod pack list --provisions <prov.jsonl> --tests <tests.jsonl> --out <packing.json> [--json] | \
              rr3-prod test check --file <factory-test.json> [--json] | \
              rr3-prod test add --records <tests.jsonl> --file <factory-test.json> [--json] | \
              rr3-prod test yield --records <tests.jsonl> [--json] | \

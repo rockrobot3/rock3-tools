@@ -205,6 +205,7 @@ mod backup;
 mod batch;
 mod drill;
 mod factory;
+mod pack;
 mod prod;
 mod provision;
 mod rma;

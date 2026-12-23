@@ -179,7 +179,7 @@ fn rr3_test_add(rest: &[String]) -> Result<String, Rr3Err> {
     })
 }
 
-fn rr3_tests_load(path: &str) -> Result<Vec<TestRec>, Rr3Err> {
+pub(crate) fn rr3_tests_load(path: &str) -> Result<Vec<TestRec>, Rr3Err> {
     let Ok(text) = std::fs::read_to_string(path) else {
         return Err(rr3_err("io", format!("读取产测库失败 {path}")));
     };

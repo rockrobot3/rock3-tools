@@ -192,18 +192,13 @@ fn rr3_prov_add(rest: &[String]) -> Result<String, Rr3Err> {
     })
 }
 
-fn rr3_prov_show(rest: &[String]) -> Result<String, Rr3Err> {
-    let Some(records) = rr3_req(rest, "--records") else {
-        return Err(rr3_err("usage", "缺少 --records"));
+pub(crate) fn rr3_prov_all(path: &str) -> Result<Vec<Prov>, Rr3Err> {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Err(rr3_err("io", format!("读取供给库失败 {path}")));
     };
-    let Some(sn) = rr3_req(rest, "--sn") else {
-        return Err(rr3_err("usage", "缺少 --sn"));
-    };
-    let Ok(text) = std::fs::read_to_string(records) else {
-        return Err(rr3_err("io", format!("读取供给库失败 {records}")));
-    };
-    let mut found = None;
+    let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
+    let mut macs = std::collections::HashSet::new();
     for line in text.lines().filter(|l| !l.trim().is_empty()) {
         let Ok(rec) = serde_json::from_str::<Prov>(line) else {
             return Err(rr3_err("config", "供给库行解析失败"));
@@ -211,14 +206,23 @@ fn rr3_prov_show(rest: &[String]) -> Result<String, Rr3Err> {
         if !rr3_prov_ok(&rec) {
             return Err(rr3_err("config", "供给库记录约束非法"));
         }
-        if !seen.insert(rec.sn.clone()) {
-            return Err(rr3_err("config", "供给库存在重复 SN"));
+        if !seen.insert(rec.sn.clone()) | !macs.insert(rec.wifi_mac.clone()) {
+            return Err(rr3_err("config", "供给库存在重复 SN 或 MAC"));
         }
-        if rec.sn == sn {
-            found = Some(rec);
-        }
+        out.push(rec);
     }
-    let Some(rec) = found else {
+    Ok(out)
+}
+
+fn rr3_prov_show(rest: &[String]) -> Result<String, Rr3Err> {
+    let Some(records) = rr3_req(rest, "--records") else {
+        return Err(rr3_err("usage", "缺少 --records"));
+    };
+    let Some(sn) = rr3_req(rest, "--sn") else {
+        return Err(rr3_err("usage", "缺少 --sn"));
+    };
+    let all = rr3_prov_all(records)?;
+    let Some(rec) = all.into_iter().find(|r| r.sn == sn) else {
         return Err(rr3_err("usage", "供给库无此 SN"));
     };
     Ok(if rest.iter().any(|a| a == "--json") {
