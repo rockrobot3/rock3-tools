@@ -65,10 +65,11 @@ fn rr3_check_ident(raw: &UnitRec) -> Result<(), Rr3Err> {
         ("channel", raw.channel.as_str(), &RR3_CHANNELS[..]),
         ("status", raw.status.as_str(), &RR3_STATUS[..]),
     ];
-    for (field, value, allowed) in enums {
-        if !allowed.contains(&value) {
-            return Err(rr3_err("config", format!("履历字段 {field} 非法: {value}")));
-        }
+    if let Some((field, value, _)) = enums
+        .iter()
+        .find(|(_, value, allowed)| !allowed.contains(value))
+    {
+        return Err(rr3_err("config", format!("履历字段 {field} 非法: {value}")));
     }
     Ok(())
 }

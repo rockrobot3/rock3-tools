@@ -206,7 +206,45 @@ fn rr3_rma_add(rest: &[String]) -> Result<String, Rr3Err> {
     })
 }
 
-/// `rma check --file <rma.json> [--json]` / `rma add ...`（S48-3 返修记录）
+fn rr3_rma_find(path: &str, id: &str) -> Result<RmaRec, Rr3Err> {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Err(rr3_err("io", format!("读取返修库失败 {path}")));
+    };
+    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+        let Ok(rec) = serde_json::from_str::<RmaRec>(line) else {
+            return Err(rr3_err("config", "返修库行解析失败"));
+        };
+        if rec.rma_id == id {
+            if !rr3_rma_ok(&rec) {
+                return Err(rr3_err("config", "返修库记录约束非法"));
+            }
+            return Ok(rec);
+        }
+    }
+    Err(rr3_err("config", format!("返修库未找到单号 {id}")))
+}
+
+fn rr3_rma_show(rest: &[String]) -> Result<String, Rr3Err> {
+    let Some(records) = rr3_req(rest, "--records") else {
+        return Err(rr3_err("usage", "缺少 --records"));
+    };
+    let Some(id) = rr3_req(rest, "--rma-id") else {
+        return Err(rr3_err("usage", "缺少 --rma-id"));
+    };
+    let rec = rr3_rma_find(records, id)?;
+    Ok(if rest.iter().any(|a| a == "--json") {
+        json!({"ok": true, "command": "rma", "record": rec}).to_string()
+    } else {
+        format!(
+            "返修查询 PASS: id={} sn={} history={}",
+            rec.rma_id,
+            rec.sn,
+            rec.history.len()
+        )
+    })
+}
+
+/// `rma check --file <rma.json> [--json]` / `rma add ...` / `rma show ...`（S48-3）
 pub fn rr3_rma_cmd(argv: &[String]) -> Result<String, Rr3Err> {
     if argv.get(1).map(String::as_str) == Some("check") {
         return rr3_rma_check_cmd(&argv[2..]);
@@ -214,5 +252,8 @@ pub fn rr3_rma_cmd(argv: &[String]) -> Result<String, Rr3Err> {
     if argv.get(1).map(String::as_str) == Some("add") {
         return rr3_rma_add(&argv[2..]);
     }
-    Err(rr3_err("usage", "rma 仅支持 check/add"))
+    if argv.get(1).map(String::as_str) == Some("show") {
+        return rr3_rma_show(&argv[2..]);
+    }
+    Err(rr3_err("usage", "rma 仅支持 check/add/show"))
 }

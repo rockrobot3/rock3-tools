@@ -58,10 +58,11 @@ fn rr3_entry_ok(e: &FleetEntry) -> bool {
         ("channel", e.channel.as_str(), &RR3_CHANNELS[..]),
         ("status", e.status.as_str(), &RR3_STATUS[..]),
     ];
-    for (_, value, allowed) in enums {
-        if !allowed.contains(&value) {
-            return false;
-        }
+    if !enums
+        .iter()
+        .all(|(_, value, allowed)| allowed.contains(value))
+    {
+        return false;
     }
     if !rr3_hw_ok(&e.hw_rev) || !rr3_ver_ok(&e.firmware_version) || !rr3_sn_ok(&e.sn) {
         return false;

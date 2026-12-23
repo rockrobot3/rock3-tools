@@ -102,6 +102,7 @@ pub fn rr3_dispatch(argv: &[String]) -> Result<String, Rr3Err> {
              rr3-prod unit lookup --records <履历.jsonl> --sn <SN> [--json] | \
              rr3-prod rma check --file <rma.json> [--json] | \
              rr3-prod rma add --records <rma.jsonl> --rma-id <ID> --sn <SN> --reason <原因> --operator <操作员> [--json] | \
+             rr3-prod rma show --records <rma.jsonl> --rma-id <ID> [--json] | \
              rr3-prod fleet export --records <履历.jsonl> --out <车队.json> [--json] | \
              rr3-prod cohort select --fleet <车队.json> --out <cohort.json> [--batch/--sku/--channel/--status/--limit] [--json]",
         )),

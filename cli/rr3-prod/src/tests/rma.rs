@@ -106,3 +106,46 @@ fn rma_add_bad() {
     assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "usage");
     assert!(!records.exists());
 }
+
+#[test]
+fn rma_show_ok() {
+    let dir = rr3_tmp("rmashow");
+    let records = dir.join("rma.jsonl");
+    let add: Vec<String> = vec![
+        "rma".into(),
+        "add".into(),
+        "--records".into(),
+        records.to_string_lossy().into_owned(),
+        "--rma-id".into(),
+        "RMA-2026-0004".into(),
+        "--sn".into(),
+        "RK3A0004".into(),
+        "--reason".into(),
+        "calibration".into(),
+        "--operator".into(),
+        "op-01".into(),
+    ];
+    rr3_dispatch(&add).unwrap();
+    let show: Vec<String> = vec![
+        "rma".into(),
+        "show".into(),
+        "--records".into(),
+        records.to_string_lossy().into_owned(),
+        "--rma-id".into(),
+        "RMA-2026-0004".into(),
+        "--json".into(),
+    ];
+    let out = rr3_dispatch(&show).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["record"]["sn"], "RK3A0004");
+    assert_eq!(v["record"]["status"], "open");
+    let miss: Vec<String> = vec![
+        "rma".into(),
+        "show".into(),
+        "--records".into(),
+        records.to_string_lossy().into_owned(),
+        "--rma-id".into(),
+        "RMA-2026-9999".into(),
+    ];
+    assert_eq!(rr3_dispatch(&miss).unwrap_err().code, "config");
+}

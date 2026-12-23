@@ -86,10 +86,9 @@ fn rr3_upstream_value(payload: &[u8]) -> Result<(Rr3PayloadType, Value), String>
 /// JSON-RPC 信封门：jsonrpc 版本 + id（无符号整数）；method/params 原样取出。
 fn rr3_upstream_rpc(v: &Value) -> Result<(u64, Option<String>, Value), String> {
     rr3_rpc_version_ok(v)?;
-    let id = v
-        .get("id")
-        .and_then(Value::as_u64)
-        .ok_or("缺 id（要求无符号整数）")?;
+    let Some(id) = v.get("id").and_then(Value::as_u64) else {
+        return Err("缺 id（要求无符号整数）".into());
+    };
     Ok((id, rr3_rpc_method(v), rr3_rpc_params(v)))
 }
 
