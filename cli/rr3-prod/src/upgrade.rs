@@ -185,14 +185,44 @@ fn rr3_step_parse(rest: &[String]) -> Result<(&str, Stage, StepStatus, u64), Rr3
     Ok((file, stage, status, failures))
 }
 
+const RR3_STAGES: [Stage; 3] = [Stage::Canary, Stage::Batch, Stage::Full];
+
+fn rr3_stage_pos(stage: Stage) -> usize {
+    RR3_STAGES.iter().position(|s| *s == stage).unwrap_or(0)
+}
+
+fn rr3_stage_ready(plan: &Plan, stage: Stage) -> bool {
+    let pos = rr3_stage_pos(stage);
+    plan.steps
+        .iter()
+        .filter(|s| rr3_stage_pos(s.stage) < pos)
+        .all(|s| s.status == StepStatus::Passed)
+}
+
+fn rr3_step_block(
+    plan: &Plan,
+    stage: Stage,
+    status: StepStatus,
+    failures: u64,
+) -> Option<&'static str> {
+    let adv = matches!(status, StepStatus::Running | StepStatus::Passed);
+    if adv & (failures > plan.rollback.max_failures) {
+        return Some("失败数超过回滚阈值，不得推进");
+    }
+    if adv & !rr3_stage_ready(plan, stage) {
+        return Some("前置阶段未全部 passed，禁止推进");
+    }
+    None
+}
+
 fn rr3_step_apply(
     plan: &mut Plan,
     stage: Stage,
     status: StepStatus,
     failures: u64,
 ) -> Result<(), Rr3Err> {
-    if status == StepStatus::Passed && failures > plan.rollback.max_failures {
-        return Err(rr3_err("config", "失败数超过回滚阈值，不得标记 passed"));
+    if let Some(msg) = rr3_step_block(plan, stage, status, failures) {
+        return Err(rr3_err("config", msg));
     }
     let Some(step) = plan.steps.iter_mut().find(|s| s.stage == stage) else {
         return Err(rr3_err("config", "升级计划缺少对应阶段步骤"));

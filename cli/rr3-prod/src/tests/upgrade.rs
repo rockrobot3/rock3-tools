@@ -103,3 +103,42 @@ fn upgrade_step_ok() {
     ];
     assert_eq!(rr3_dispatch(&over).unwrap_err().code, "config");
 }
+
+#[test]
+fn upgrade_stage_gate() {
+    let dir = rr3_tmp("upggate");
+    let file = dir.join("plan.json");
+    std::fs::write(&file, PLAN_VALID).unwrap();
+    let path = file.to_string_lossy().into_owned();
+    let over: Vec<String> = vec![
+        "upgrade".into(),
+        "step".into(),
+        "--plan".into(),
+        path.clone(),
+        "--stage".into(),
+        "full".into(),
+        "--status".into(),
+        "running".into(),
+        "--failures".into(),
+        "2".into(),
+    ];
+    assert_eq!(rr3_dispatch(&over).unwrap_err().code, "config");
+    let pending = PLAN_VALID.replace(
+        "\"stage\": \"canary\", \"devices\": 5, \"status\": \"passed\"",
+        "\"stage\": \"canary\", \"devices\": 5, \"status\": \"pending\"",
+    );
+    std::fs::write(&file, pending).unwrap();
+    let adv: Vec<String> = vec![
+        "upgrade".into(),
+        "step".into(),
+        "--plan".into(),
+        path,
+        "--stage".into(),
+        "full".into(),
+        "--status".into(),
+        "running".into(),
+        "--failures".into(),
+        "0".into(),
+    ];
+    assert_eq!(rr3_dispatch(&adv).unwrap_err().code, "config");
+}
