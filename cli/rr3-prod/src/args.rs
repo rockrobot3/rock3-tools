@@ -86,16 +86,23 @@ fn rr3_scan_cmd(argv: &[String]) -> Result<String, Rr3Err> {
     })
 }
 
-/// 分派入口：`station check` / `scan` / `fleet export`；其余一律用法错误。
+type Rr3Cmd = fn(&[String]) -> Result<String, Rr3Err>;
+
+/// 分派入口：`station check` / `scan` / `unit` / `rma` / `fleet` / `cohort`。
 pub fn rr3_dispatch(argv: &[String]) -> Result<String, Rr3Err> {
-    match argv.first().map(String::as_str) {
-        Some("station") => rr3_station_cmd(argv),
-        Some("unit") => crate::unit::rr3_unit_cmd(argv),
-        Some("rma") => crate::rma::rr3_rma_cmd(argv),
-        Some("scan") => rr3_scan_cmd(&argv[1..]),
-        Some("fleet") => crate::fleet::rr3_fleet_cmd(argv),
-        Some("cohort") => crate::cohort::rr3_cohort_cmd(argv),
-        _ => Err(rr3_err(
+    let table: [(&str, Rr3Cmd); 6] = [
+        ("station", rr3_station_cmd),
+        ("unit", crate::unit::rr3_unit_cmd),
+        ("rma", crate::rma::rr3_rma_cmd),
+        ("scan", rr3_scan_cmd),
+        ("fleet", crate::fleet::rr3_fleet_cmd),
+        ("cohort", crate::cohort::rr3_cohort_cmd),
+    ];
+    let Some((_, run)) = table
+        .iter()
+        .find(|(name, _)| Some(*name) == argv.first().map(String::as_str))
+    else {
+        return Err(rr3_err(
             "usage",
             "用法: rr3-prod station check --config <工位配置.toml> [--json] | \
              rr3-prod scan --config <工位配置.toml> --sn <SN> --action <动作> --ledger <jsonl> [--json] | \
@@ -103,8 +110,10 @@ pub fn rr3_dispatch(argv: &[String]) -> Result<String, Rr3Err> {
              rr3-prod rma check --file <rma.json> [--json] | \
              rr3-prod rma add --records <rma.jsonl> --rma-id <ID> --sn <SN> --reason <原因> --operator <操作员> [--json] | \
              rr3-prod rma show --records <rma.jsonl> --rma-id <ID> [--json] | \
+             rr3-prod rma close --records <rma.jsonl> --rma-id <ID> --operator <操作员> --status <closed|scrapped> [--json] | \
              rr3-prod fleet export --records <履历.jsonl> --out <车队.json> [--json] | \
              rr3-prod cohort select --fleet <车队.json> --out <cohort.json> [--batch/--sku/--channel/--status/--limit] [--json]",
-        )),
-    }
+        ));
+    };
+    run(argv)
 }

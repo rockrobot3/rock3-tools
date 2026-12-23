@@ -206,22 +206,107 @@ fn rr3_rma_add(rest: &[String]) -> Result<String, Rr3Err> {
     })
 }
 
-fn rr3_rma_find(path: &str, id: &str) -> Result<RmaRec, Rr3Err> {
+fn rr3_rma_read(path: &str) -> Result<Vec<RmaRec>, Rr3Err> {
     let Ok(text) = std::fs::read_to_string(path) else {
         return Err(rr3_err("io", format!("读取返修库失败 {path}")));
     };
+    let mut out = Vec::new();
     for line in text.lines().filter(|l| !l.trim().is_empty()) {
         let Ok(rec) = serde_json::from_str::<RmaRec>(line) else {
             return Err(rr3_err("config", "返修库行解析失败"));
         };
-        if rec.rma_id == id {
-            if !rr3_rma_ok(&rec) {
-                return Err(rr3_err("config", "返修库记录约束非法"));
-            }
-            return Ok(rec);
+        if !rr3_rma_ok(&rec) {
+            return Err(rr3_err("config", "返修库记录约束非法"));
         }
+        out.push(rec);
     }
-    Err(rr3_err("config", format!("返修库未找到单号 {id}")))
+    Ok(out)
+}
+
+fn rr3_rma_find(path: &str, id: &str) -> Result<RmaRec, Rr3Err> {
+    let recs = rr3_rma_read(path)?;
+    let Some(rec) = recs.into_iter().find(|r| r.rma_id == id) else {
+        return Err(rr3_err("config", format!("返修库未找到单号 {id}")));
+    };
+    Ok(rec)
+}
+
+fn rr3_rma_save(path: &str, recs: &[RmaRec]) -> Result<(), Rr3Err> {
+    let Ok(rows) = recs
+        .iter()
+        .map(serde_json::to_string)
+        .collect::<Result<Vec<_>, _>>()
+    else {
+        return Err(rr3_err("config", "返修库序列化失败"));
+    };
+    crate::fleet::rr3_write_atomic(path, &format!("{}\n", rows.join("\n")))
+}
+
+fn rr3_rma_mut(rec: &mut RmaRec, op: &str, status_s: &str) -> Result<(), Rr3Err> {
+    let Ok(st) = serde_json::from_value::<RmaStatus>(json!(status_s)) else {
+        return Err(rr3_err("usage", format!("未知返修状态: {status_s}")));
+    };
+    if !matches!(st, RmaStatus::Closed | RmaStatus::Scrapped) {
+        return Err(rr3_err("usage", "关闭状态仅支持 closed/scrapped"));
+    }
+    if matches!(rec.status, RmaStatus::Closed | RmaStatus::Scrapped) {
+        return Err(rr3_err("usage", "返修单已关闭，不得重复关闭"));
+    }
+    let Ok(dur) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) else {
+        return Err(rr3_err("io", "系统时间早于 UNIX 纪元"));
+    };
+    let ts = dur.as_secs();
+    let action = if matches!(st, RmaStatus::Closed) {
+        RmaAction::Closed
+    } else {
+        RmaAction::Scrapped
+    };
+    rec.status = st;
+    rec.updated_unix = ts;
+    rec.closed_unix = Some(ts);
+    rec.history.push(RmaHist {
+        ts,
+        action,
+        operator: op.into(),
+        result: RmaResult::Pass,
+        note: None,
+    });
+    if !rr3_rma_ok(rec) {
+        return Err(rr3_err("usage", "关闭后返修记录约束非法"));
+    }
+    Ok(())
+}
+
+fn rr3_rma_close(rest: &[String]) -> Result<String, Rr3Err> {
+    let Some(records) = rr3_req(rest, "--records") else {
+        return Err(rr3_err("usage", "缺少 --records"));
+    };
+    let Some(id) = rr3_req(rest, "--rma-id") else {
+        return Err(rr3_err("usage", "缺少 --rma-id"));
+    };
+    let Some(op) = rr3_req(rest, "--operator") else {
+        return Err(rr3_err("usage", "缺少 --operator"));
+    };
+    let Some(status_s) = rr3_req(rest, "--status") else {
+        return Err(rr3_err("usage", "缺少 --status"));
+    };
+    let mut recs = rr3_rma_read(records)?;
+    let Some(rec) = recs.iter_mut().find(|r| r.rma_id == id) else {
+        return Err(rr3_err("config", format!("返修库未找到单号 {id}")));
+    };
+    rr3_rma_mut(rec, op, status_s)?;
+    let rec = rec.clone();
+    rr3_rma_save(records, &recs)?;
+    Ok(if rest.iter().any(|a| a == "--json") {
+        json!({"ok": true, "command": "rma", "record": rec}).to_string()
+    } else {
+        format!(
+            "返修关闭 PASS: id={} sn={} history={}",
+            rec.rma_id,
+            rec.sn,
+            rec.history.len()
+        )
+    })
 }
 
 fn rr3_rma_show(rest: &[String]) -> Result<String, Rr3Err> {
@@ -244,16 +329,21 @@ fn rr3_rma_show(rest: &[String]) -> Result<String, Rr3Err> {
     })
 }
 
-/// `rma check --file <rma.json> [--json]` / `rma add ...` / `rma show ...`（S48-3）
+/// `rma check/add/show/close`（S48-3 返修记录）
+type RmaCmd = fn(&[String]) -> Result<String, Rr3Err>;
+
 pub fn rr3_rma_cmd(argv: &[String]) -> Result<String, Rr3Err> {
-    if argv.get(1).map(String::as_str) == Some("check") {
-        return rr3_rma_check_cmd(&argv[2..]);
-    }
-    if argv.get(1).map(String::as_str) == Some("add") {
-        return rr3_rma_add(&argv[2..]);
-    }
-    if argv.get(1).map(String::as_str) == Some("show") {
-        return rr3_rma_show(&argv[2..]);
-    }
-    Err(rr3_err("usage", "rma 仅支持 check/add/show"))
+    let table: [(&str, RmaCmd); 4] = [
+        ("check", rr3_rma_check_cmd),
+        ("add", rr3_rma_add),
+        ("show", rr3_rma_show),
+        ("close", rr3_rma_close),
+    ];
+    let Some((_, run)) = table
+        .iter()
+        .find(|(name, _)| Some(*name) == argv.get(1).map(String::as_str))
+    else {
+        return Err(rr3_err("usage", "rma 仅支持 check/add/show/close"));
+    };
+    run(&argv[2..])
 }

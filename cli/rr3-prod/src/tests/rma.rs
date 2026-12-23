@@ -149,3 +149,56 @@ fn rma_show_ok() {
     ];
     assert_eq!(rr3_dispatch(&miss).unwrap_err().code, "config");
 }
+
+#[test]
+fn rma_close_ok() {
+    let dir = rr3_tmp("rmaclose");
+    let records = dir.join("rma.jsonl");
+    let add: Vec<String> = vec![
+        "rma".into(),
+        "add".into(),
+        "--records".into(),
+        records.to_string_lossy().into_owned(),
+        "--rma-id".into(),
+        "RMA-2026-0005".into(),
+        "--sn".into(),
+        "RK3A0005".into(),
+        "--reason".into(),
+        "doa".into(),
+        "--operator".into(),
+        "op-01".into(),
+    ];
+    rr3_dispatch(&add).unwrap();
+    let close: Vec<String> = vec![
+        "rma".into(),
+        "close".into(),
+        "--records".into(),
+        records.to_string_lossy().into_owned(),
+        "--rma-id".into(),
+        "RMA-2026-0005".into(),
+        "--operator".into(),
+        "op-02".into(),
+        "--status".into(),
+        "closed".into(),
+        "--json".into(),
+    ];
+    let out = rr3_dispatch(&close).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["record"]["status"], "closed");
+    assert_eq!(v["record"]["history"].as_array().unwrap().len(), 2);
+    assert_eq!(v["record"]["history"][1]["action"], "closed");
+    assert_eq!(rr3_dispatch(&close).unwrap_err().code, "usage");
+    let bad_status: Vec<String> = vec![
+        "rma".into(),
+        "close".into(),
+        "--records".into(),
+        records.to_string_lossy().into_owned(),
+        "--rma-id".into(),
+        "RMA-2026-0005".into(),
+        "--operator".into(),
+        "op-02".into(),
+        "--status".into(),
+        "open".into(),
+    ];
+    assert_eq!(rr3_dispatch(&bad_status).unwrap_err().code, "usage");
+}
