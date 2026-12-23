@@ -63,10 +63,14 @@ fn upgrade_check_bad() {
         "--plan".into(),
         file.to_string_lossy().into_owned(),
     ];
-    assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
+    let err = rr3_dispatch(&argv).unwrap_err();
+    assert_eq!(err.code, "config");
+    assert!(err.msg.contains("预检"));
     let dup_stage = PLAN_VALID.replace("\"stage\": \"full\"", "\"stage\": \"canary\"");
     std::fs::write(&file, dup_stage).unwrap();
-    assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
+    let err = rr3_dispatch(&argv).unwrap_err();
+    assert_eq!(err.code, "config");
+    assert!(err.msg.contains("步骤"));
 }
 
 #[test]

@@ -143,16 +143,14 @@ fn rr3_upg_load(file: &str) -> Result<Plan, Rr3Err> {
         .map_err(|e| rr3_err("io", format!("读取升级计划失败 {file}: {e}")))?;
     let plan: Plan = serde_json::from_str(&text)
         .map_err(|e| rr3_err("config", format!("升级计划解析失败: {e}")))?;
-    let valid = [
-        rr3_plan_ok(&plan),
-        rr3_plan_pre(&plan),
-        rr3_plan_gate(&plan),
-        rr3_plan_steps(&plan),
-    ]
-    .into_iter()
-    .all(|ok| ok);
-    if !valid {
-        return Err(rr3_err("config", "升级计划字段/预检/健康门/步骤约束非法"));
+    let groups = [
+        (rr3_plan_ok(&plan), "字段/形制"),
+        (rr3_plan_pre(&plan), "预检"),
+        (rr3_plan_gate(&plan), "健康门/回滚"),
+        (rr3_plan_steps(&plan), "步骤"),
+    ];
+    if let Some((_, what)) = groups.iter().find(|(ok, _)| !*ok) {
+        return Err(rr3_err("config", format!("升级计划{what}约束非法")));
     }
     Ok(plan)
 }
