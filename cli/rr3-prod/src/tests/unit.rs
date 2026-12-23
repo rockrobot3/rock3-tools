@@ -68,6 +68,25 @@ fn unit_event_ok() {
         "info".into(),
     ];
     assert_eq!(rr3_dispatch(&bad).unwrap_err().code, "config");
+    let bad_ts: Vec<String> = vec![
+        "unit".into(),
+        "event".into(),
+        "--records".into(),
+        led.clone(),
+        "--sn".into(),
+        "RK3A0009".into(),
+        "--kind".into(),
+        "tested".into(),
+        "--station".into(),
+        "st-01".into(),
+        "--result".into(),
+        "pass".into(),
+        "--ts".into(),
+        "abc".into(),
+    ];
+    let err = rr3_dispatch(&bad_ts).unwrap_err();
+    assert_eq!(err.code, "usage");
+    assert!(err.msg.contains("--ts 非法"));
     let early: Vec<String> = vec![
         "unit".into(),
         "event".into(),

@@ -209,7 +209,9 @@ pub fn rr3_cohort_cmd(argv: &[String]) -> Result<String, Rr3Err> {
     let entries = rr3_cohort_select(&doc, &sel)?;
     let text = rr3_cohort_build(&sel, &entries);
     crate::fleet::rr3_write_atomic(out, &text)?;
-    let sel_json = serde_json::to_string(&sel).unwrap_or_default();
+    let Ok(sel_json) = serde_json::to_string(&sel) else {
+        return Err(rr3_err("config", "选择器序列化失败"));
+    };
     Ok(if rest.iter().any(|a| a == "--json") {
         json!({"ok": true, "command": "cohort", "out": out, "total": entries.len()}).to_string()
     } else {

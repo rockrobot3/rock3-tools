@@ -192,7 +192,11 @@ fn rr3_ev_build(rest: &[String]) -> Result<UnitEvent, Rr3Err> {
         return Err(rr3_err("usage", "缺少 --result"));
     };
     let ts = crate::args::rr3_req(rest, "--ts")
-        .and_then(|s| s.parse().ok())
+        .map(|s| {
+            s.parse::<u64>()
+                .map_err(|e| rr3_err("usage", format!("--ts 非法: {e}")))
+        })
+        .transpose()?
         .unwrap_or_else(crate::args::rr3_now);
     let ev = UnitEvent {
         ts,
