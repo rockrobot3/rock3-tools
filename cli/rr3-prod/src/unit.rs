@@ -108,23 +108,26 @@ fn rr3_check_ident(raw: &UnitRec) -> Result<(), Rr3Err> {
 }
 
 fn rr3_check_pat(raw: &UnitRec) -> Result<(), Rr3Err> {
-    if !rr3_hw_ok(&raw.hw_rev) {
-        return Err(rr3_err(
-            "config",
+    let checks = [
+        (
+            rr3_hw_ok(&raw.hw_rev),
             format!("履历 hw_rev 非法: {}", raw.hw_rev),
-        ));
-    }
-    if !rr3_ver_ok(&raw.firmware_version) {
-        return Err(rr3_err(
-            "config",
+        ),
+        (
+            rr3_ver_ok(&raw.firmware_version),
             format!("履历固件版本非法: {}", raw.firmware_version),
-        ));
-    }
-    if !rr3_sha_ok(&raw.manifest_digest) {
-        return Err(rr3_err("config", "履历 manifest_digest 非 sha256 摘要"));
-    }
-    if !rr3_sha_ok(&raw.provisioning_ref) {
-        return Err(rr3_err("config", "履历 provisioning_ref 非 sha256 摘要"));
+        ),
+        (
+            rr3_sha_ok(&raw.manifest_digest),
+            "履历 manifest_digest 非 sha256 摘要".to_string(),
+        ),
+        (
+            rr3_sha_ok(&raw.provisioning_ref),
+            "履历 provisioning_ref 非 sha256 摘要".to_string(),
+        ),
+    ];
+    if let Some((_, msg)) = checks.iter().find(|(ok, _)| !*ok) {
+        return Err(rr3_err("config", msg));
     }
     Ok(())
 }
@@ -248,15 +251,11 @@ fn rr3_unit_add(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(file) = crate::args::rr3_req(rest, "--file") else {
         return Err(rr3_err("usage", "缺少 --file"));
     };
-    let Ok(text) = std::fs::read_to_string(file) else {
-        return Err(rr3_err("io", format!("读取履历文件失败 {file}")));
-    };
-    let Ok(rec) = rr3_unit_parse(&text) else {
-        return Err(rr3_err("config", "履历记录解析/校验失败"));
-    };
-    let Ok(dup) = crate::scan::rr3_line_has(records, "sn", &rec.sn) else {
-        return Err(rr3_err("config", "履历库读取失败"));
-    };
+    let text = std::fs::read_to_string(file)
+        .map_err(|e| rr3_err("io", format!("读取履历文件失败 {file}: {e}")))?;
+    let rec = rr3_unit_parse(&text)?;
+    let dup = crate::scan::rr3_line_has(records, "sn", &rec.sn)
+        .map_err(|e| rr3_err("config", format!("履历库读取失败: {}", e.msg)))?;
     if dup {
         return Err(rr3_err("usage", format!("履历库已存在 SN: {}", rec.sn)));
     }
