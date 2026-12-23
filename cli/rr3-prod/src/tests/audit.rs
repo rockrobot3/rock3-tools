@@ -197,4 +197,21 @@ fn audit_verify_ok() {
         empty.to_string_lossy().into_owned(),
     ];
     assert_eq!(rr3_dispatch(&bad).unwrap_err().code, "config");
+    let corrupt = dir.join("corrupt.jsonl");
+    let ok_line = std::fs::read_to_string(&ledger)
+        .unwrap()
+        .lines()
+        .next()
+        .unwrap()
+        .to_string();
+    std::fs::write(&corrupt, format!("{ok_line}\n{{bad\n")).unwrap();
+    let bad = vec![
+        "audit".into(),
+        "verify".into(),
+        "--ledger".into(),
+        corrupt.to_string_lossy().into_owned(),
+    ];
+    let err = rr3_dispatch(&bad).unwrap_err();
+    assert_eq!(err.code, "config");
+    assert!(err.msg.contains("第 2 行"));
 }

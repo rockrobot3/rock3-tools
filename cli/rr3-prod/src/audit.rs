@@ -270,8 +270,9 @@ fn rr3_audit_verify(rest: &[String]) -> Result<String, Rr3Err> {
     };
     let mut total = 0u64;
     let mut deny = 0u64;
-    for line in text.lines().filter(|l| !l.trim().is_empty()) {
-        let ev = rr3_audit_line(line)?;
+    for (i, line) in text.lines().filter(|l| !l.trim().is_empty()).enumerate() {
+        let ev = rr3_audit_line(line)
+            .map_err(|e| rr3_err("config", format!("审计台账第 {} 行: {}", i + 1, e.msg)))?;
         if !rr3_audit_consistent(&ev) {
             return Err(rr3_err(
                 "config",
