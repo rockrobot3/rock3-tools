@@ -1,9 +1,9 @@
 # rock3-tools/cli/rr3-ctl —— `rr3-ctl` 总线侧运维 CLI
 
-八个**查询/控制**子命令经 UDS **真连 rrd 的事务面**（F3 / [ADR-0010](../../../rock3-docs/docs-closed/process/adr/ADR-0010-控制通道与查询面.md)；
-0.0.4 补 `counters`/`reboot`，续轮十五补 `wiring`/`contracts`——只读渲染；
+九个**查询/控制**子命令经 UDS **真连 rrd 的事务面**（F3 / [ADR-0010](../../../rock3-docs/docs-closed/process/adr/ADR-0010-控制通道与查询面.md)；
+0.0.4 补 `counters`/`reboot`，续轮十五补 `wiring`/`contracts`，S40-3f 补 `cfg`——只读渲染；
 CLI 与 ctl 白名单逐一同名对齐，`domain.set` 写口按安全链评审单列）：
-查在册模块、看健康状态、取日志、读运维计数、读装配快照与契约审计；`ota` 走**在线升级**
+查在册模块、看健康状态、取日志、读运维计数、读装配快照与契约审计、读配置三态；`ota` 走**在线升级**
 （显式参数 + `--confirm` 确认门，rrd 执行面委托 `rr3-ota-ctl online-upgrade`，轨道见
 [ADR-0007](../../../rock3-docs/docs-closed/process/adr/ADR-0007-控制面分层与模块级升级.md) 决策二的
 模块级更新轨道）；reboot 由 rrd 执行面双重门把守（cfg(linux) 且 env
@@ -11,7 +11,7 @@ CLI 与 ctl 白名单逐一同名对齐，`domain.set` 写口按安全链评审�
 第九个子命令 `tail` 语义不同：注册为在册观察者，持续收 Event（见下）；
 `logs --unit <name>` / `logs --file` 是直读落盘日志尾部的旁路，不发总线（见下）。
 
-    rr3-ctl [--bus-path <path>] <status|health|logs|ota|counters|reboot|wiring|contracts>
+    rr3-ctl [--bus-path <path>] <status|health|logs|ota|counters|reboot|wiring|contracts|cfg>
     rr3-ctl [--bus-path <path>] ota --url <基址> --platform <p> --board <b> --version <v> \
         (--pub <文件>|--pub-dir <目录>) --slot <rr_a|rr_b> \
         (--slot-dev <设备>|--dev-dir <目录>) --bootconf <路径> --env <路径> \
@@ -24,7 +24,7 @@ CLI 与 ctl 白名单逐一同名对齐，`domain.set` 写口按安全链评审�
 `/var/run/rock3-ipc.sock`。默认值与环境变量名都从 `rr-ipc` 引入，不在本文件重抄，
 所以契约改动时 CLI 不会留在旧值上。
 
-连接语义（ADR-0010 裁定 2/3）：八个查询/控制子命令（`logs --unit/--file` 落盘旁路除外）
+连接语义（ADR-0010 裁定 2/3）：九个查询/控制子命令（`logs --unit/--file` 落盘旁路除外）
 各是一次**一次性控制连接**——同一套接字、
 同一 ADR-0006 线格式，但**不注册、不进在册表、不受 watchdog 管**，一问一答即断。
 `status` 列在册模块（NAME/TASK/PHASE + 拒发布与广播丢帧计数 + 落盘状态
@@ -38,7 +38,8 @@ CLI 与 ctl 白名单逐一同名对齐，`domain.set` 写口按安全链评审�
 成 MODULE/KEY/VALUE 表，rrd 自有键如 `boots` 归 `rrd` 组，空表打"无计数"）、
 `wiring` 出装配快照六段（引脚 / 供电域 / 接线 / 轴 / 角色 / 交叉判据，空段打
 "（无）"，`available:false` 如实报不可得）、`contracts` 出四册账 / 真值集账 / 判果
-（sha256 全量供对账）、`ota` 空参/未知参数/重复参数在 CLI 层即拒（不猜默认值），
+（sha256 全量供对账）、`cfg` 出写口白名单键的三态聚合表（SAVED/ACTIVE/PENDING/SYNC：
+domain armed/severe_mv 与 axis current_ceil_ma；`available:false` 如实报不可得）、`ota` 空参/未知参数/重复参数在 CLI 层即拒（不猜默认值），
 语义校验与 `--confirm` 确认门由 rrd 执行面单点负责；`reboot` 由 rrd 回错误（文案点
 双重门）；两者被拒均回显文案并以非 0 退出——reboot 的解锁面在装机环境（rrd.service
 注入 `RR3_REBOOT_OK=1`）。
