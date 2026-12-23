@@ -156,12 +156,13 @@ type Rr3Cmd = fn(&[String]) -> Result<String, Rr3Err>;
 
 /// 分派入口：`station check` / `scan` / `unit` / `rma` / `fleet` / `cohort`。
 pub fn rr3_dispatch(argv: &[String]) -> Result<String, Rr3Err> {
-    let table: [(&str, Rr3Cmd); 16] = [
+    let table: [(&str, Rr3Cmd); 17] = [
         ("station", rr3_station_cmd),
         ("provision", crate::provision::rr3_provision_cmd),
         ("pack", crate::pack::rr3_pack_cmd),
         ("label", crate::label::rr3_label_cmd),
         ("test", crate::factory::rr3_test_cmd),
+        ("aging", crate::aging::rr3_aging_cmd),
         ("batch", crate::batch::rr3_batch_cmd),
         ("unit", crate::unit::rr3_unit_cmd),
         ("rma", crate::rma::rr3_rma_cmd),
@@ -192,6 +193,8 @@ pub fn rr3_dispatch(argv: &[String]) -> Result<String, Rr3Err> {
              rr3-prod test check --file <factory-test.json> [--json] | \
              rr3-prod test add --records <tests.jsonl> --file <factory-test.json> [--json] | \
              rr3-prod test yield --records <tests.jsonl> [--provisions <prov.jsonl>] [--json] | \
+             rr3-prod aging check --file <aging.json> [--json] | \
+             rr3-prod aging add --records <aging.jsonl> --file <aging.json> [--json] | \
              rr3-prod batch init --plan <sn.txt> --state <batch.json> [--json] | \
              rr3-prod batch next --state <batch.json> [--json] | \
              rr3-prod batch finish --state <batch.json> --sn <SN> --status <passed|failed|quarantined> [--note <备注>] [--json] | \

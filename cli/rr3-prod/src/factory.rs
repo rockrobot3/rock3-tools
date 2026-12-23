@@ -66,7 +66,7 @@ pub struct TestRec {
     pub items: Vec<TestItem>,
 }
 
-fn rr3_slug_ok(s: &str) -> bool {
+pub(crate) fn rr3_slug_ok(s: &str) -> bool {
     let b = s.as_bytes();
     let Some(&first) = b.first() else {
         return false;

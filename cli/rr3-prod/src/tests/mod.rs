@@ -278,6 +278,7 @@ fn scan_audit_ok() {
     assert_eq!(v["deny"], 1);
 }
 
+mod aging;
 mod audit;
 mod backup;
 mod batch;

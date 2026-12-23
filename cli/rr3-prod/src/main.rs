@@ -5,6 +5,7 @@
 //! 站点允许动作，再追加本地 JSONL 缓存（离线可用、逐行原子追加）。错误码
 //! 2 = 用法/契约拒绝，1 = 文件 IO 失败，0 = 成功。
 
+mod aging;
 mod args;
 mod audit;
 mod backup;
