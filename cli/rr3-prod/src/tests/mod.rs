@@ -185,6 +185,7 @@ mod batch;
 mod drill;
 mod factory;
 mod prod;
+mod provision;
 mod rma;
 mod stats;
 mod upgrade;

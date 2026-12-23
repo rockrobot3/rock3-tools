@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: Apache-2.0
+//! 供给与校准记录校验：与 `prod/provisioning.schema.json` 同源（S47-4）。
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+use crate::args::{rr3_err, rr3_req, Rr3Err};
+use crate::scan::rr3_sn_ok;
+use crate::station::{RR3_CHANNELS, RR3_SKUS};
+use crate::unit::{rr3_hw_ok, rr3_ver_ok};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MicBase {
+    pub rms: f64,
+    pub noise_floor: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RailAdc {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scale: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub offset: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thresholds: Option<Vec<f64>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Cal {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mic_baseline: Option<MicBase>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mic_geometry: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rail_adc: Option<RailAdc>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub servo_trim: Option<BTreeMap<String, f64>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub oled_contrast: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub locale: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timezone: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Prov {
+    pub schema: String,
+    pub sku: String,
+    pub hw_rev: String,
+    pub sn: String,
+    pub batch: String,
+    pub work_order: String,
+    pub station: String,
+    pub channel: String,
+    pub device_key_ref: String,
+    pub wifi_mac: String,
+    pub factory_profile: String,
+    pub test_limits_profile: String,
+    pub calibration_timestamp: u64,
+    pub calibration_version: String,
+    pub calibration: Cal,
+}
+
+fn rr3_clen(v: &str, max: usize) -> bool {
+    (1..=max).contains(&v.chars().count())
+}
+
+fn rr3_mac_ok(m: &str) -> bool {
+    m.len() == 17
+        && m.bytes().enumerate().all(|(i, b)| {
+            if i % 3 == 2 {
+                b == b':'
+            } else {
+                b.is_ascii_digit() || (b'A'..=b'F').contains(&b)
+            }
+        })
+}
+
+fn rr3_keyref_ok(k: &str) -> bool {
+    rr3_clen(k, 128)
+        & !k.contains("PRIVATE KEY")
+        & !k.contains("BEGIN ")
+        & !k.to_ascii_uppercase().contains("PASSWORD")
+}
+
+fn rr3_cal_ok(c: &Cal) -> bool {
+    let mic_ok = c
+        .mic_baseline
+        .as_ref()
+        .is_none_or(|m| m.rms >= 0.0 && m.noise_floor >= 0.0);
+    let geom_ok = c
+        .mic_geometry
+        .as_ref()
+        .is_none_or(|g| g.chars().count() <= 64);
+    let rail_ok = c
+        .rail_adc
+        .as_ref()
+        .is_none_or(|r| r.thresholds.as_ref().is_none_or(|t| t.len() <= 8));
+    let oled_ok = c.oled_contrast.as_ref().is_none_or(|v| *v <= 255);
+    let loc_ok = c.locale.as_ref().is_none_or(|l| l.chars().count() <= 32);
+    let tz_ok = c.timezone.as_ref().is_none_or(|t| t.chars().count() <= 64);
+    [mic_ok, geom_ok, rail_ok, oled_ok, loc_ok, tz_ok]
+        .into_iter()
+        .all(|x| x)
+}
+
+fn rr3_prov_ok(p: &Prov) -> bool {
+    let prof_ok = rr3_clen(&p.factory_profile, 64) & rr3_clen(&p.test_limits_profile, 64);
+    [
+        p.schema == "rock3.provisioning.v1",
+        RR3_SKUS.contains(&p.sku.as_str()),
+        RR3_CHANNELS.contains(&p.channel.as_str()),
+        rr3_hw_ok(&p.hw_rev),
+        rr3_sn_ok(&p.sn),
+        rr3_clen(&p.batch, 32),
+        rr3_clen(&p.work_order, 32),
+        rr3_clen(&p.station, 32),
+        rr3_keyref_ok(&p.device_key_ref),
+        rr3_mac_ok(&p.wifi_mac),
+        prof_ok,
+        rr3_ver_ok(&p.calibration_version),
+        rr3_cal_ok(&p.calibration),
+    ]
+    .into_iter()
+    .all(|x| x)
+}
+
+/// `provision check --file <provisioning.json> [--json]`（S47-4）
+pub fn rr3_provision_cmd(argv: &[String]) -> Result<String, Rr3Err> {
+    if argv.get(1).map(String::as_str) != Some("check") {
+        return Err(rr3_err("usage", "provision 仅支持 check"));
+    }
+    let rest = &argv[2..];
+    let Some(file) = rr3_req(rest, "--file") else {
+        return Err(rr3_err("usage", "缺少 --file"));
+    };
+    let text = std::fs::read_to_string(file)
+        .map_err(|e| rr3_err("io", format!("读取供给记录失败 {file}: {e}")))?;
+    let rec: Prov = serde_json::from_str(&text)
+        .map_err(|e| rr3_err("config", format!("供给记录解析失败: {e}")))?;
+    if !rr3_prov_ok(&rec) {
+        return Err(rr3_err("config", "供给记录字段/约束非法"));
+    }
+    Ok(if rest.iter().any(|a| a == "--json") {
+        json!({"ok": true, "command": "provision", "record": rec}).to_string()
+    } else {
+        format!(
+            "供给记录校验 PASS: sn={} sku={} channel={} mac={}",
+            rec.sn, rec.sku, rec.channel, rec.wifi_mac
+        )
+    })
+}
