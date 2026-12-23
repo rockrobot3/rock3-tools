@@ -19,6 +19,7 @@ rr-bus = { path = "../../../rock3-base/runtime/kernel/rr-bus" }
 rr-bus-api = { path = "../../../rock3-base/runtime/protocols/rr-bus-api" }
 rr-ipc = { path = "../../../rock3-base/runtime/protocols/rr-ipc" }
 serde_json = "1"
+sha2 = "0.10"
 
 # 生产稳定性：release 档也开算术溢出检查——静默回绕是最难定位的缺陷；
 # 代价是个位数百分比性能，换"溢出即 panic 可定位"。

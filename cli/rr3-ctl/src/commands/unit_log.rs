@@ -41,7 +41,7 @@ fn rr3_arg<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
 }
 
 /// 模块名规则（与 rrd 注册门 `^rr3-[a-z]+$` 同源）：拼路径前 fail-closed。
-fn rr3_unit_name_ok(name: &str) -> bool {
+pub(super) fn rr3_unit_name_ok(name: &str) -> bool {
     name.strip_prefix("rr3-")
         .is_some_and(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_lowercase()))
 }
@@ -50,16 +50,21 @@ fn rr3_unit_name_ok(name: &str) -> bool {
 /// （50 行 × 常见行长 ~80B 远小于此）；起点不在文件头时首行可能截断，丢弃。
 const RR3_LOG_TAIL_MAX: u64 = 64 * 1024;
 
-/// 读文件尾部 50 行：先定位尾块再读，不整读（per-unit 文件可跨重启存活）。
-fn rr3_tail_file(path: &std::path::Path) -> Result<String, String> {
+/// 读文件尾部 `max_lines` 行（有界尾块，起点不在文件头时丢残行）：统一脱敏，
+/// 供 `logs --unit/--file` 与诊断包共用同一尾读语义。
+pub(super) fn rr3_tail_lines(
+    path: &std::path::Path,
+    max_lines: usize,
+    max_bytes: u64,
+) -> Result<Vec<String>, String> {
     use std::io::{Read, Seek, SeekFrom};
     let mut f = std::fs::File::open(path).map_err(|e| rr3_tail_err(path, &e))?;
     let len = f.metadata().map_err(|e| rr3_tail_err(path, &e))?.len();
-    let start = len.saturating_sub(RR3_LOG_TAIL_MAX);
+    let start = len.saturating_sub(max_bytes);
     f.seek(SeekFrom::Start(start))
         .map_err(|e| rr3_tail_err(path, &e))?;
     let mut bytes = Vec::new();
-    f.take(RR3_LOG_TAIL_MAX)
+    f.take(max_bytes)
         .read_to_end(&mut bytes)
         .map_err(|e| rr3_tail_err(path, &e))?;
     let text = String::from_utf8_lossy(&bytes);
@@ -67,7 +72,17 @@ fn rr3_tail_file(path: &std::path::Path) -> Result<String, String> {
     if start > 0 && !all.is_empty() {
         all.remove(0);
     }
-    let tail = all[all.len().saturating_sub(50)..].join("\n");
+    let tail = &all[all.len().saturating_sub(max_lines)..];
+    Ok(tail
+        .iter()
+        .map(|line| rr_ipc::rr3_redact_secrets(line))
+        .collect())
+}
+
+/// 读文件尾部 50 行：先定位尾块再读，不整读（per-unit 文件可跨重启存活）。
+fn rr3_tail_file(path: &std::path::Path) -> Result<String, String> {
+    let lines = rr3_tail_lines(path, 50, RR3_LOG_TAIL_MAX)?;
+    let tail = lines.join("\n");
     // 来源行（批1210）：读的是**落盘**面还是内存环，输出的第一行必须自己说清——
     // 现场最常见的误解是"日志怎么少了前几行"（其实是环容量/重启），不标来源就得分不清。
     if tail.is_empty() {

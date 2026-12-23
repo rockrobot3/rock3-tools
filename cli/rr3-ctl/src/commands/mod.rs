@@ -15,6 +15,7 @@
 //! `tail` 是唯一的注册型子命令：rrd 只向在册连接广播 Event，一次性控制连接收不到业务帧，
 //! 故它走模块侧客户端（见 [`tail`]），与本文件的一次性查询分属两种连接语义。
 
+pub mod diag;
 pub mod panel;
 pub mod tail;
 mod unit_log;
