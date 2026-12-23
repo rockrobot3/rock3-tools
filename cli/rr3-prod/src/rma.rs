@@ -1,126 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
-//! 返修记录校验：与 `prod/rma.schema.json` 同源，强类型解析后复核约束。
+//! 返修记录命令：校验/登记/查询/关闭/换板（S48-3），领域规则见 `rma_rec`。
 
-use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::args::{rr3_err, rr3_req, Rr3Err};
-use crate::scan::{rr3_append_line, rr3_line_has, rr3_sn_ok};
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RmaReason {
-    Doa,
-    NoBoot,
-    PeriphFault,
-    Calibration,
-    Other,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RmaStatus {
-    Open,
-    Diagnosing,
-    Rework,
-    Replaced,
-    Closed,
-    Scrapped,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RmaAction {
-    Received,
-    Diagnosed,
-    Reworked,
-    Swapped,
-    Tested,
-    Closed,
-    Scrapped,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RmaResult {
-    Pass,
-    Fail,
-    Info,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct RmaSwap {
-    pub old_sn: String,
-    pub new_sn: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct RmaHist {
-    pub ts: u64,
-    pub action: RmaAction,
-    pub operator: String,
-    pub result: RmaResult,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub note: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct RmaRec {
-    pub schema: String,
-    pub rma_id: String,
-    pub sn: String,
-    pub reason: RmaReason,
-    pub status: RmaStatus,
-    pub received_unix: u64,
-    pub updated_unix: u64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub closed_unix: Option<u64>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub fault_codes: Vec<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub swap: Option<RmaSwap>,
-    pub history: Vec<RmaHist>,
-}
-
-pub(crate) fn rr3_id_ok(v: &str) -> bool {
-    (4..=32).contains(&v.len())
-        && v.bytes()
-            .all(|b| matches!(b, b'A'..=b'Z' | b'0'..=b'9' | b'-'))
-}
-
-fn rr3_code_ok(v: &str) -> bool {
-    (1..=32).contains(&v.len())
-        && v.bytes()
-            .all(|b| matches!(b, b'A'..=b'Z' | b'0'..=b'9' | b'_' | b'.' | b'-'))
-}
-
-fn rr3_hist_ok(h: &RmaHist) -> bool {
-    !h.operator.is_empty()
-        && h.operator.chars().count() <= 32
-        && h.note.as_ref().is_none_or(|n| n.chars().count() <= 128)
-}
-
-fn rr3_rma_sub(r: &RmaRec) -> bool {
-    r.swap
-        .as_ref()
-        .is_none_or(|s| s.old_sn != s.new_sn && rr3_sn_ok(&s.old_sn) && rr3_sn_ok(&s.new_sn))
-        && r.fault_codes.iter().all(|c| rr3_code_ok(c))
-        && !r.history.is_empty()
-        && r.history.iter().all(rr3_hist_ok)
-}
-
-fn rr3_rma_ok(r: &RmaRec) -> bool {
-    r.schema == "rock3.rma.v1"
-        && rr3_id_ok(&r.rma_id)
-        && rr3_sn_ok(&r.sn)
-        && r.received_unix <= r.updated_unix
-        && r.closed_unix.is_none_or(|c| c >= r.updated_unix)
-        && rr3_rma_sub(r)
-}
-
+use crate::rma_rec::{
+    rr3_rma_find, rr3_rma_mut, rr3_rma_ok, rr3_rma_read, rr3_rma_save, rr3_rma_swapped, RmaAction,
+    RmaHist, RmaReason, RmaRec, RmaResult, RmaStatus,
+};
+use crate::scan::{rr3_append_line, rr3_line_has};
 fn rr3_rma_check_cmd(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(file) = rr3_req(rest, "--file") else {
         return Err(rr3_err("usage", "缺少 --file"));
@@ -206,77 +94,6 @@ fn rr3_rma_add(rest: &[String]) -> Result<String, Rr3Err> {
     })
 }
 
-fn rr3_rma_read(path: &str) -> Result<Vec<RmaRec>, Rr3Err> {
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return Err(rr3_err("io", format!("读取返修库失败 {path}")));
-    };
-    let mut out = Vec::new();
-    for line in text.lines().filter(|l| !l.trim().is_empty()) {
-        let Ok(rec) = serde_json::from_str::<RmaRec>(line) else {
-            return Err(rr3_err("config", "返修库行解析失败"));
-        };
-        if !rr3_rma_ok(&rec) {
-            return Err(rr3_err("config", "返修库记录约束非法"));
-        }
-        out.push(rec);
-    }
-    Ok(out)
-}
-
-fn rr3_rma_find(path: &str, id: &str) -> Result<RmaRec, Rr3Err> {
-    let recs = rr3_rma_read(path)?;
-    let Some(rec) = recs.into_iter().find(|r| r.rma_id == id) else {
-        return Err(rr3_err("config", format!("返修库未找到单号 {id}")));
-    };
-    Ok(rec)
-}
-
-fn rr3_rma_save(path: &str, recs: &[RmaRec]) -> Result<(), Rr3Err> {
-    let Ok(rows) = recs
-        .iter()
-        .map(serde_json::to_string)
-        .collect::<Result<Vec<_>, _>>()
-    else {
-        return Err(rr3_err("config", "返修库序列化失败"));
-    };
-    crate::fleet::rr3_write_atomic(path, &format!("{}\n", rows.join("\n")))
-}
-
-fn rr3_rma_mut(rec: &mut RmaRec, op: &str, status_s: &str) -> Result<(), Rr3Err> {
-    let Ok(st) = serde_json::from_value::<RmaStatus>(json!(status_s)) else {
-        return Err(rr3_err("usage", format!("未知返修状态: {status_s}")));
-    };
-    if !matches!(st, RmaStatus::Closed | RmaStatus::Scrapped) {
-        return Err(rr3_err("usage", "关闭状态仅支持 closed/scrapped"));
-    }
-    if matches!(rec.status, RmaStatus::Closed | RmaStatus::Scrapped) {
-        return Err(rr3_err("usage", "返修单已关闭，不得重复关闭"));
-    }
-    let Ok(dur) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) else {
-        return Err(rr3_err("io", "系统时间早于 UNIX 纪元"));
-    };
-    let ts = dur.as_secs();
-    let action = if matches!(st, RmaStatus::Closed) {
-        RmaAction::Closed
-    } else {
-        RmaAction::Scrapped
-    };
-    rec.status = st;
-    rec.updated_unix = ts;
-    rec.closed_unix = Some(ts);
-    rec.history.push(RmaHist {
-        ts,
-        action,
-        operator: op.into(),
-        result: RmaResult::Pass,
-        note: None,
-    });
-    if !rr3_rma_ok(rec) {
-        return Err(rr3_err("usage", "关闭后返修记录约束非法"));
-    }
-    Ok(())
-}
-
 fn rr3_rma_close(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(records) = rr3_req(rest, "--records") else {
         return Err(rr3_err("usage", "缺少 --records"));
@@ -352,22 +169,60 @@ fn rr3_rma_list(rest: &[String]) -> Result<String, Rr3Err> {
     })
 }
 
-/// `rma check/add/show/close/list`（S48-3 返修记录）
+fn rr3_rma_swap(rest: &[String]) -> Result<String, Rr3Err> {
+    let Some(records) = rr3_req(rest, "--records") else {
+        return Err(rr3_err("usage", "缺少 --records"));
+    };
+    let Some(id) = rr3_req(rest, "--rma-id") else {
+        return Err(rr3_err("usage", "缺少 --rma-id"));
+    };
+    let Some(new_sn) = rr3_req(rest, "--new-sn") else {
+        return Err(rr3_err("usage", "缺少 --new-sn"));
+    };
+    let Some(op) = rr3_req(rest, "--operator") else {
+        return Err(rr3_err("usage", "缺少 --operator"));
+    };
+    let Ok(mut recs) = rr3_rma_read(records) else {
+        return Err(rr3_err("config", "返修库读取/校验失败"));
+    };
+    let Some(rec) = recs.iter_mut().find(|r| r.rma_id == id) else {
+        return Err(rr3_err("config", format!("返修库未找到单号 {id}")));
+    };
+    rr3_rma_swapped(rec, new_sn, op)?;
+    let rec = rec.clone();
+    let Ok(()) = rr3_rma_save(records, &recs) else {
+        return Err(rr3_err("io", "返修库写入失败"));
+    };
+    Ok(if rest.iter().any(|a| a == "--json") {
+        json!({"ok": true, "command": "rma", "record": rec}).to_string()
+    } else {
+        format!(
+            "返修换板 PASS: id={} old={} new={}",
+            rec.rma_id, rec.sn, new_sn
+        )
+    })
+}
+
+/// `rma check/add/show/close/list/swap`（S48-3 返修记录）
 type RmaCmd = fn(&[String]) -> Result<String, Rr3Err>;
 
 pub fn rr3_rma_cmd(argv: &[String]) -> Result<String, Rr3Err> {
-    let table: [(&str, RmaCmd); 5] = [
+    let table: [(&str, RmaCmd); 6] = [
         ("check", rr3_rma_check_cmd),
         ("add", rr3_rma_add),
         ("show", rr3_rma_show),
         ("close", rr3_rma_close),
         ("list", rr3_rma_list),
+        ("swap", rr3_rma_swap),
     ];
     let Some((_, run)) = table
         .iter()
         .find(|(name, _)| Some(*name) == argv.get(1).map(String::as_str))
     else {
-        return Err(rr3_err("usage", "rma 仅支持 check/add/show/close/list"));
+        return Err(rr3_err(
+            "usage",
+            "rma 仅支持 check/add/show/close/list/swap",
+        ));
     };
     run(&argv[2..])
 }

@@ -14,6 +14,7 @@ mod factory;
 mod fleet;
 mod provision;
 mod rma;
+mod rma_rec;
 mod scan;
 mod station;
 mod stats;

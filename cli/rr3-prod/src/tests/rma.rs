@@ -245,3 +245,56 @@ fn rma_list_ok() {
     ];
     assert_eq!(rr3_dispatch(&miss).unwrap_err().code, "usage");
 }
+
+#[test]
+fn rma_swap_ok() {
+    let dir = rr3_tmp("rmaswap");
+    let records = dir.join("rma.jsonl");
+    let rec_s = records.to_string_lossy().into_owned();
+    let add: Vec<String> = vec![
+        "rma".into(),
+        "add".into(),
+        "--records".into(),
+        rec_s.clone(),
+        "--rma-id".into(),
+        "RMA-2026-0007".into(),
+        "--sn".into(),
+        "RK3A0008".into(),
+        "--reason".into(),
+        "periph_fault".into(),
+        "--operator".into(),
+        "op-01".into(),
+    ];
+    rr3_dispatch(&add).unwrap();
+    let same: Vec<String> = vec![
+        "rma".into(),
+        "swap".into(),
+        "--records".into(),
+        rec_s.clone(),
+        "--rma-id".into(),
+        "RMA-2026-0007".into(),
+        "--new-sn".into(),
+        "rk3a0010".into(),
+        "--operator".into(),
+        "op-02".into(),
+    ];
+    assert_eq!(rr3_dispatch(&same).unwrap_err().code, "usage");
+    let swap: Vec<String> = vec![
+        "rma".into(),
+        "swap".into(),
+        "--records".into(),
+        rec_s.clone(),
+        "--rma-id".into(),
+        "RMA-2026-0007".into(),
+        "--new-sn".into(),
+        "RK3A0009".into(),
+        "--operator".into(),
+        "op-02".into(),
+        "--json".into(),
+    ];
+    let v: serde_json::Value = serde_json::from_str(&rr3_dispatch(&swap).unwrap()).unwrap();
+    assert_eq!(v["record"]["swap"]["old_sn"], "RK3A0008");
+    assert_eq!(v["record"]["swap"]["new_sn"], "RK3A0009");
+    assert_eq!(v["record"]["history"][1]["action"], "swapped");
+    assert_eq!(rr3_dispatch(&swap).unwrap_err().code, "usage");
+}

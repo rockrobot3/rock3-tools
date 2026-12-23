@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::args::{rr3_err, rr3_req, Rr3Err};
-use crate::rma::rr3_id_ok;
+use crate::rma_rec::rr3_id_ok;
 use crate::unit::{rr3_sha_ok, rr3_ver_ok};
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
