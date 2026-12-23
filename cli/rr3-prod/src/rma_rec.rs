@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::args::{rr3_err, Rr3Err};
+use crate::args::{rr3_err, rr3_ts, Rr3Err};
 use crate::scan::{rr3_code_ok, rr3_sn_ok};
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -164,16 +164,15 @@ pub(crate) fn rr3_rma_mut(rec: &mut RmaRec, op: &str, status_s: &str) -> Result<
     let Ok(st) = serde_json::from_value::<RmaStatus>(json!(status_s)) else {
         return Err(rr3_err("usage", format!("未知返修状态: {status_s}")));
     };
-    if !matches!(st, RmaStatus::Closed | RmaStatus::Scrapped) {
-        return Err(rr3_err("usage", "关闭状态仅支持 closed/scrapped"));
+    let bad_st = !matches!(st, RmaStatus::Closed | RmaStatus::Scrapped);
+    let closed = matches!(rec.status, RmaStatus::Closed | RmaStatus::Scrapped);
+    let msg = bad_st
+        .then_some("关闭状态仅支持 closed/scrapped")
+        .or(closed.then_some("返修单已关闭，不得重复关闭"));
+    if let Some(msg) = msg {
+        return Err(rr3_err("usage", msg));
     }
-    if matches!(rec.status, RmaStatus::Closed | RmaStatus::Scrapped) {
-        return Err(rr3_err("usage", "返修单已关闭，不得重复关闭"));
-    }
-    let Ok(dur) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) else {
-        return Err(rr3_err("io", "系统时间早于 UNIX 纪元"));
-    };
-    let ts = dur.as_secs();
+    let ts = rr3_ts()?;
     let action = if matches!(st, RmaStatus::Closed) {
         RmaAction::Closed
     } else {
@@ -201,10 +200,7 @@ pub(crate) fn rr3_rma_fault(rec: &mut RmaRec, code: &str, op: &str) -> Result<()
     if closed | !rr3_code_ok(code) | dup {
         return Err(rr3_err("usage", "返修单已关闭、故障码非法或重复"));
     }
-    let Ok(dur) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) else {
-        return Err(rr3_err("io", "系统时间早于 UNIX 纪元"));
-    };
-    let ts = dur.as_secs();
+    let ts = rr3_ts()?;
     rec.fault_codes.push(code.into());
     rec.updated_unix = ts;
     rec.history.push(RmaHist {
@@ -221,19 +217,17 @@ pub(crate) fn rr3_rma_fault(rec: &mut RmaRec, code: &str, op: &str) -> Result<()
 }
 
 pub(crate) fn rr3_rma_swapped(rec: &mut RmaRec, new_sn: &str, op: &str) -> Result<(), Rr3Err> {
-    if matches!(rec.status, RmaStatus::Closed | RmaStatus::Scrapped) {
-        return Err(rr3_err("usage", "返修单已关闭，不得换板"));
+    let closed = matches!(rec.status, RmaStatus::Closed | RmaStatus::Scrapped);
+    let dup = rec.swap.is_some();
+    let bad_sn = !rr3_sn_ok(new_sn) | (new_sn == rec.sn);
+    let msg = closed
+        .then_some("返修单已关闭，不得换板")
+        .or(dup.then_some("返修单已登记换板映射，不得重复"))
+        .or(bad_sn.then_some("新 SN 形制非法或与原 SN 相同"));
+    if let Some(msg) = msg {
+        return Err(rr3_err("usage", msg));
     }
-    if rec.swap.is_some() {
-        return Err(rr3_err("usage", "返修单已登记换板映射，不得重复"));
-    }
-    if !rr3_sn_ok(new_sn) || new_sn == rec.sn {
-        return Err(rr3_err("usage", "新 SN 形制非法或与原 SN 相同"));
-    }
-    let Ok(dur) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) else {
-        return Err(rr3_err("io", "系统时间早于 UNIX 纪元"));
-    };
-    let ts = dur.as_secs();
+    let ts = rr3_ts()?;
     rec.swap = Some(RmaSwap {
         old_sn: rec.sn.clone(),
         new_sn: new_sn.into(),

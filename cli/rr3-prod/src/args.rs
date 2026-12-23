@@ -27,6 +27,14 @@ pub(crate) fn rr3_now() -> u64 {
         .unwrap_or(0)
 }
 
+/// 严格当前 Unix 秒；系统时钟早于纪元时按 `io` 拒绝。
+pub(crate) fn rr3_ts() -> Result<u64, Rr3Err> {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .map_err(|_| rr3_err("io", "系统时间早于 UNIX 纪元"))
+}
+
 /// 取 `--flag` 后的值；缺值即用法错误。
 pub(crate) fn rr3_req<'a>(argv: &'a [String], flag: &str) -> Option<&'a str> {
     argv.iter()

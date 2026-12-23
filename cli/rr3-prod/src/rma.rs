@@ -3,7 +3,7 @@
 
 use serde_json::json;
 
-use crate::args::{rr3_err, rr3_req, Rr3Err};
+use crate::args::{rr3_err, rr3_req, rr3_ts, Rr3Err};
 use crate::rma_rec::{
     rr3_rma_fault, rr3_rma_find, rr3_rma_mut, rr3_rma_ok, rr3_rma_read, rr3_rma_save,
     rr3_rma_swapped, RmaAction, RmaHist, RmaReason, RmaRec, RmaResult, RmaStatus,
@@ -36,10 +36,7 @@ fn rr3_rma_new(id: &str, sn: &str, reason_s: &str, op: &str) -> Result<RmaRec, R
     let Ok(reason) = serde_json::from_value::<RmaReason>(json!(reason_s)) else {
         return Err(rr3_err("usage", format!("未知返修原因: {reason_s}")));
     };
-    let Ok(dur) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) else {
-        return Err(rr3_err("io", "系统时间早于 UNIX 纪元"));
-    };
-    let ts = dur.as_secs();
+    let ts = rr3_ts()?;
     Ok(RmaRec {
         schema: "rock3.rma.v1".into(),
         rma_id: id.into(),

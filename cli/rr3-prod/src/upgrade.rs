@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::args::{rr3_err, rr3_req, Rr3Err};
+use crate::args::{rr3_err, rr3_req, rr3_ts, Rr3Err};
 use crate::rma_rec::rr3_id_ok;
 use crate::unit::{rr3_sha_ok, rr3_ver_ok};
 
@@ -229,18 +229,13 @@ fn rr3_step_apply(
     let Some(step) = plan.steps.iter_mut().find(|s| s.stage == stage) else {
         return Err(rr3_err("config", "升级计划缺少对应阶段步骤"));
     };
-    let Ok(dur) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) else {
-        return Err(rr3_err("io", "系统时间早于 UNIX 纪元"));
-    };
-    let now = dur.as_secs();
+    let now = rr3_ts()?;
     step.status = status;
     step.failures = failures;
-    if matches!(status, StepStatus::Passed | StepStatus::RolledBack) {
-        step.ended_unix = Some(now);
-    }
-    if step.started_unix.is_none() && status != StepStatus::Pending {
-        step.started_unix = Some(now);
-    }
+    let ended = matches!(status, StepStatus::Passed | StepStatus::RolledBack);
+    step.ended_unix = ended.then_some(now).or(step.ended_unix);
+    let start = (status != StepStatus::Pending).then_some(now);
+    step.started_unix = step.started_unix.or(start);
     if !rr3_step_ok(step) {
         return Err(rr3_err("config", "升级步骤字段约束非法"));
     }

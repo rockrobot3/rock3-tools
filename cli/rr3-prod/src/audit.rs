@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::args::{rr3_err, rr3_req, Rr3Err};
+use crate::args::{rr3_err, rr3_req, rr3_ts, Rr3Err};
 use crate::scan::rr3_append_line;
 use crate::station::rr3_station_id_ok;
 use crate::unit::rr3_hw_ok;
@@ -112,12 +112,10 @@ fn rr3_audit_new(
     let Ok(result) = serde_json::from_value::<Decision>(json!(result_s)) else {
         return Err(rr3_err("usage", format!("未知审计结果: {result_s}")));
     };
-    let Ok(dur) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) else {
-        return Err(rr3_err("io", "系统时间早于 UNIX 纪元"));
-    };
+    let ts = rr3_ts()?;
     Ok(AuditEv {
         schema: "rock3.audit.v1".into(),
-        ts: dur.as_secs(),
+        ts,
         actor: actor.into(),
         role,
         action,
