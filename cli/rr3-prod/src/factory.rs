@@ -185,9 +185,9 @@ pub(crate) fn rr3_tests_load(path: &str) -> Result<Vec<TestRec>, Rr3Err> {
     };
     let mut out = Vec::new();
     let mut seen = HashSet::new();
-    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+    for (i, line) in text.lines().filter(|l| !l.trim().is_empty()).enumerate() {
         let Ok(rec) = serde_json::from_str::<TestRec>(line) else {
-            return Err(rr3_err("config", "产测库行解析失败"));
+            return Err(rr3_err("config", format!("产测库第 {} 行解析失败", i + 1)));
         };
         if !rr3_test_ok(&rec) {
             return Err(rr3_err("config", "产测库记录约束非法"));
@@ -240,9 +240,7 @@ fn rr3_test_yield(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(records) = rr3_req(rest, "--records") else {
         return Err(rr3_err("usage", "缺少 --records"));
     };
-    let Ok(recs) = rr3_tests_load(records) else {
-        return Err(rr3_err("config", "产测库读取/校验失败"));
-    };
+    let recs = rr3_tests_load(records)?;
     let doc = rr3_yield_build(&recs);
     Ok(if rest.iter().any(|a| a == "--json") {
         doc.to_string()

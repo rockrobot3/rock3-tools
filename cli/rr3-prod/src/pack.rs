@@ -71,12 +71,8 @@ fn rr3_pack_list(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(out) = rr3_req(rest, "--out") else {
         return Err(rr3_err("usage", "缺少 --out"));
     };
-    let Ok(prov_rows) = rr3_prov_all(provs) else {
-        return Err(rr3_err("config", "供给库读取/校验失败"));
-    };
-    let Ok(test_rows) = rr3_tests_load(tests) else {
-        return Err(rr3_err("config", "产测库读取/校验失败"));
-    };
+    let prov_rows = rr3_prov_all(provs)?;
+    let test_rows = rr3_tests_load(tests)?;
     let items = rr3_pack_build(&prov_rows, &test_rows)?;
     let doc = PackDoc {
         schema: "rock3.packing.v1".into(),

@@ -75,11 +75,9 @@ fn rr3_clen(v: &str, max: usize) -> bool {
 fn rr3_mac_ok(m: &str) -> bool {
     m.len() == 17
         && m.bytes().enumerate().all(|(i, b)| {
-            if i % 3 == 2 {
-                b == b':'
-            } else {
-                b.is_ascii_digit() || (b'A'..=b'F').contains(&b)
-            }
+            let sep = i % 3 == 2;
+            let hex = matches!(b, b'0'..=b'9' | b'A'..=b'F');
+            sep & (b == b':') | !sep & hex
         })
 }
 
@@ -199,9 +197,9 @@ pub(crate) fn rr3_prov_all(path: &str) -> Result<Vec<Prov>, Rr3Err> {
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
     let mut macs = std::collections::HashSet::new();
-    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+    for (i, line) in text.lines().filter(|l| !l.trim().is_empty()).enumerate() {
         let Ok(rec) = serde_json::from_str::<Prov>(line) else {
-            return Err(rr3_err("config", "供给库行解析失败"));
+            return Err(rr3_err("config", format!("供给库第 {} 行解析失败", i + 1)));
         };
         if !rr3_prov_ok(&rec) {
             return Err(rr3_err("config", "供给库记录约束非法"));

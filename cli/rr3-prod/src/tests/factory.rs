@@ -140,4 +140,15 @@ fn test_yield_ok() {
         dup.to_string_lossy().into_owned(),
     ];
     assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
+    let broken = dir.join("broken.jsonl");
+    std::fs::write(&broken, format!("{base}\n{{bad\n")).unwrap();
+    let argv: Vec<String> = vec![
+        "test".into(),
+        "yield".into(),
+        "--records".into(),
+        broken.to_string_lossy().into_owned(),
+    ];
+    let err = rr3_dispatch(&argv).unwrap_err();
+    assert_eq!(err.code, "config");
+    assert!(err.msg.contains("第 2 行"));
 }
