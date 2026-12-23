@@ -258,15 +258,18 @@ fn host_chain_drill() {
     ]))
     .unwrap()
     .contains("产测登记 PASS"));
-    assert!(rr3_dispatch(&rr3_arg(&[
+    let yield_out = rr3_dispatch(&rr3_arg(&[
         "test",
         "yield",
         "--records",
         &tests_s,
+        "--provisions",
+        &provs_s,
         "--json",
     ]))
-    .unwrap()
-    .contains("\"fpy_bp\":10000"));
+    .unwrap();
+    assert!(yield_out.contains("\"fpy_bp\":10000"));
+    assert!(yield_out.contains("\"versions\""));
     assert!(rr3_dispatch(&rr3_arg(&[
         "pack",
         "list",

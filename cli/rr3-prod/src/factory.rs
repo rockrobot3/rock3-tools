@@ -4,9 +4,10 @@
 use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use crate::args::{rr3_err, rr3_req, Rr3Err};
+use crate::provision::{rr3_prov_all, Cal, Prov};
 use crate::scan::{rr3_append_line, rr3_line_has, rr3_sn_ok};
 use crate::station::{rr3_station_id_ok, RR3_SKUS};
 
@@ -203,7 +204,63 @@ pub(crate) fn rr3_tests_load(path: &str) -> Result<Vec<TestRec>, Rr3Err> {
     Ok(out)
 }
 
-fn rr3_yield_build(recs: &[TestRec]) -> Value {
+fn rr3_pick_rms(c: &Cal) -> Option<f64> {
+    c.mic_baseline.as_ref().map(|m| m.rms)
+}
+
+fn rr3_pick_floor(c: &Cal) -> Option<f64> {
+    c.mic_baseline.as_ref().map(|m| m.noise_floor)
+}
+
+fn rr3_pick_scale(c: &Cal) -> Option<f64> {
+    c.rail_adc.as_ref().and_then(|r| r.scale)
+}
+
+fn rr3_pick_offset(c: &Cal) -> Option<f64> {
+    c.rail_adc.as_ref().and_then(|r| r.offset)
+}
+
+fn rr3_pick_oled(c: &Cal) -> Option<f64> {
+    c.oled_contrast.map(f64::from)
+}
+
+type CalPick = fn(&Cal) -> Option<f64>;
+
+const RR3_CAL_PICKS: [(&str, CalPick); 5] = [
+    ("mic_rms", rr3_pick_rms),
+    ("mic_floor", rr3_pick_floor),
+    ("rail_scale", rr3_pick_scale),
+    ("rail_offset", rr3_pick_offset),
+    ("oled_contrast", rr3_pick_oled),
+];
+
+fn rr3_cal_stat(vals: &[f64]) -> Option<Value> {
+    let min = vals.iter().copied().fold(f64::INFINITY, f64::min);
+    let max = vals.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let span = ((max - min) * 1e6).round() / 1e6;
+    (!vals.is_empty()).then(|| json!({"min": min, "max": max, "span": span}))
+}
+
+fn rr3_cal_dev(provs: &[Prov]) -> Map<String, Value> {
+    let mut dev = Map::new();
+    for (name, pick) in RR3_CAL_PICKS {
+        let vals: Vec<f64> = provs.iter().filter_map(|p| pick(&p.calibration)).collect();
+        if let Some(stat) = rr3_cal_stat(&vals) {
+            dev.insert(name.to_string(), stat);
+        }
+    }
+    dev
+}
+
+fn rr3_cal_report(provs: &[Prov]) -> Value {
+    let mut versions: BTreeMap<String, u64> = BTreeMap::new();
+    for p in provs {
+        *versions.entry(p.calibration_version.clone()).or_insert(0) += 1;
+    }
+    json!({"versions": versions, "deviation": rr3_cal_dev(provs)})
+}
+
+fn rr3_yield_build(recs: &[TestRec], cal: Option<Value>) -> Value {
     let mut pass = 0u64;
     let mut fail = 0u64;
     let mut quar = 0u64;
@@ -225,7 +282,7 @@ fn rr3_yield_build(recs: &[TestRec]) -> Value {
     let total = recs.len() as u64;
     let mut pairs: Vec<(String, u64)> = pareto.into_iter().collect();
     pairs.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    json!({
+    let mut doc = json!({
         "schema": "rock3.yield.v1",
         "total": total,
         "pass": pass,
@@ -233,7 +290,11 @@ fn rr3_yield_build(recs: &[TestRec]) -> Value {
         "quarantine": quar,
         "fpy_bp": pass.saturating_mul(10000) / total,
         "pareto": pairs,
-    })
+    });
+    if let Some(cal) = cal {
+        doc["calibration"] = cal;
+    }
+    doc
 }
 
 fn rr3_test_yield(rest: &[String]) -> Result<String, Rr3Err> {
@@ -241,7 +302,12 @@ fn rr3_test_yield(rest: &[String]) -> Result<String, Rr3Err> {
         return Err(rr3_err("usage", "缺少 --records"));
     };
     let recs = rr3_tests_load(records)?;
-    let doc = rr3_yield_build(&recs);
+    let cal = rr3_req(rest, "--provisions")
+        .map(rr3_prov_all)
+        .transpose()?
+        .as_deref()
+        .map(rr3_cal_report);
+    let doc = rr3_yield_build(&recs, cal);
     Ok(if rest.iter().any(|a| a == "--json") {
         doc.to_string()
     } else {

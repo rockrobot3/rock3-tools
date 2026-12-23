@@ -151,7 +151,7 @@ pub fn rr3_dispatch(argv: &[String]) -> Result<String, Rr3Err> {
              rr3-prod label export --records <履历.jsonl> --out <labels.json> [--batch <批次>] [--date YYYY-MM-DD] [--json] | \
              rr3-prod test check --file <factory-test.json> [--json] | \
              rr3-prod test add --records <tests.jsonl> --file <factory-test.json> [--json] | \
-             rr3-prod test yield --records <tests.jsonl> [--json] | \
+             rr3-prod test yield --records <tests.jsonl> [--provisions <prov.jsonl>] [--json] | \
              rr3-prod batch init --plan <sn.txt> --state <batch.json> [--json] | \
              rr3-prod batch next --state <batch.json> [--json] | \
              rr3-prod batch finish --state <batch.json> --sn <SN> --status <passed|failed|quarantined> [--note <备注>] [--json] | \

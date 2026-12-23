@@ -152,3 +152,49 @@ fn test_yield_ok() {
     assert_eq!(err.code, "config");
     assert!(err.msg.contains("第 2 行"));
 }
+
+const PROV_CAL: &str = r#"{"schema":"rock3.provisioning.v1","sku":"pi4b-solo","hw_rev":"revA","sn":"RK3A0001","batch":"B2612","work_order":"WO-001","station":"st-01","channel":"factory","device_key_ref":"sha256:0011223344556677","wifi_mac":"AA:BB:CC:DD:EE:01","factory_profile":"pi-periph-base","test_limits_profile":"pi4b-full","calibration_timestamp":1798000000,"calibration_version":"1.0.0","calibration":{"mic_baseline":{"rms":0.012,"noise_floor":0.004},"rail_adc":{"scale":1.02,"offset":-3.0},"oled_contrast":128}}"#;
+
+#[test]
+fn test_yield_cal() {
+    let dir = rr3_tmp("ftycal");
+    let ledger = dir.join("tests.jsonl");
+    let provs = dir.join("prov.jsonl");
+    let rec: serde_json::Value = serde_json::from_str(REC_VALID).unwrap();
+    std::fs::write(&ledger, format!("{rec}\n")).unwrap();
+    let mut second: serde_json::Value = serde_json::from_str(PROV_CAL).unwrap();
+    second["sn"] = "RK3A0002".into();
+    second["wifi_mac"] = "AA:BB:CC:DD:EE:02".into();
+    second["calibration_version"] = "1.1.0".into();
+    second["calibration"]["oled_contrast"] = 132.into();
+    second["calibration"]["mic_baseline"]["rms"] = 0.014.into();
+    std::fs::write(&provs, format!("{PROV_CAL}\n{second}\n")).unwrap();
+    let argv: Vec<String> = vec![
+        "test".into(),
+        "yield".into(),
+        "--records".into(),
+        ledger.to_string_lossy().into_owned(),
+        "--provisions".into(),
+        provs.to_string_lossy().into_owned(),
+        "--json".into(),
+    ];
+    let out = rr3_dispatch(&argv).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["calibration"]["versions"]["1.0.0"], 1);
+    assert_eq!(v["calibration"]["versions"]["1.1.0"], 1);
+    assert_eq!(v["calibration"]["deviation"]["oled_contrast"]["min"], 128.0);
+    assert_eq!(v["calibration"]["deviation"]["oled_contrast"]["span"], 4.0);
+    assert_eq!(v["calibration"]["deviation"]["mic_rms"]["span"], 0.002);
+    assert_eq!(v["calibration"]["deviation"]["rail_offset"]["span"], 0.0);
+    assert!(v["calibration"]["deviation"].get("mic_floor").is_some());
+    let missing = dir.join("nope.jsonl");
+    let bad: Vec<String> = vec![
+        "test".into(),
+        "yield".into(),
+        "--records".into(),
+        ledger.to_string_lossy().into_owned(),
+        "--provisions".into(),
+        missing.to_string_lossy().into_owned(),
+    ];
+    assert_eq!(rr3_dispatch(&bad).unwrap_err().code, "io");
+}
