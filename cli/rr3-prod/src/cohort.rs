@@ -115,6 +115,20 @@ fn rr3_sel_any(sel: &Selector) -> bool {
     .any(|v| *v)
 }
 
+fn rr3_sel_ok(sel: &Selector) -> bool {
+    let sku_ok = sel.sku.as_deref().is_none_or(|v| RR3_SKUS.contains(&v));
+    let chan_ok = sel
+        .channel
+        .as_deref()
+        .is_none_or(|v| RR3_CHANNELS.contains(&v));
+    let stat_ok = sel
+        .status
+        .as_deref()
+        .is_none_or(|v| RR3_STATUS.contains(&v));
+    let batch_ok = sel.batch.as_deref().is_none_or(rr3_len_ok);
+    sku_ok & chan_ok & stat_ok & batch_ok
+}
+
 fn rr3_sel_parse(argv: &[String]) -> Result<Selector, Rr3Err> {
     let batch = rr3_req(argv, "--batch").map(str::to_string);
     let sku = rr3_req(argv, "--sku").map(str::to_string);
@@ -135,6 +149,9 @@ fn rr3_sel_parse(argv: &[String]) -> Result<Selector, Rr3Err> {
     };
     if sel.limit == Some(0) || !rr3_sel_any(&sel) {
         return Err(rr3_err("usage", "至少指定一个筛选条件或 --limit（>0）"));
+    }
+    if !rr3_sel_ok(&sel) {
+        return Err(rr3_err("usage", "筛选条件的 SKU/渠道/状态/批次非法"));
     }
     Ok(sel)
 }

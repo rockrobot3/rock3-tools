@@ -201,6 +201,35 @@ fn cohort_no_filter() {
 }
 
 #[test]
+fn cohort_bad_sel() {
+    let dir = rr3_tmp("cbadsel");
+    let fleet = dir.join("fleet.json");
+    let out = dir.join("cohort.json");
+    let entries = serde_json::json!([rr3_fleet_entry("RK3A0001", "B1", "pi4b-solo")]);
+    std::fs::write(&fleet, rr3_fleet_doc(entries)).unwrap();
+    let fleet_s = fleet.to_string_lossy().into_owned();
+    let out_s = out.to_string_lossy().into_owned();
+    for (flag, value) in [
+        ("--channel", "canary"),
+        ("--sku", "unknown-sku"),
+        ("--status", "lost"),
+    ] {
+        let argv: Vec<String> = vec![
+            "cohort".into(),
+            "select".into(),
+            "--fleet".into(),
+            fleet_s.clone(),
+            "--out".into(),
+            out_s.clone(),
+            flag.into(),
+            value.into(),
+        ];
+        assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "usage");
+    }
+    assert!(!out.exists());
+}
+
+#[test]
 fn cohort_bad_fleet() {
     let dir = rr3_tmp("cbad");
     let fleet = dir.join("fleet.json");
