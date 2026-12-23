@@ -41,7 +41,7 @@ pub(crate) fn rr3_ver_ok(v: &str) -> bool {
             .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
 }
 
-fn rr3_sha_ok(v: &str) -> bool {
+pub(crate) fn rr3_sha_ok(v: &str) -> bool {
     v.strip_prefix("sha256:")
         .is_some_and(|h| h.len() == 64 && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
 }

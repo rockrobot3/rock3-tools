@@ -90,10 +90,11 @@ type Rr3Cmd = fn(&[String]) -> Result<String, Rr3Err>;
 
 /// 分派入口：`station check` / `scan` / `unit` / `rma` / `fleet` / `cohort`。
 pub fn rr3_dispatch(argv: &[String]) -> Result<String, Rr3Err> {
-    let table: [(&str, Rr3Cmd); 6] = [
+    let table: [(&str, Rr3Cmd); 7] = [
         ("station", rr3_station_cmd),
         ("unit", crate::unit::rr3_unit_cmd),
         ("rma", crate::rma::rr3_rma_cmd),
+        ("upgrade", crate::upgrade::rr3_upgrade_cmd),
         ("scan", rr3_scan_cmd),
         ("fleet", crate::fleet::rr3_fleet_cmd),
         ("cohort", crate::cohort::rr3_cohort_cmd),
@@ -111,6 +112,7 @@ pub fn rr3_dispatch(argv: &[String]) -> Result<String, Rr3Err> {
              rr3-prod rma add --records <rma.jsonl> --rma-id <ID> --sn <SN> --reason <原因> --operator <操作员> [--json] | \
              rr3-prod rma show --records <rma.jsonl> --rma-id <ID> [--json] | \
              rr3-prod rma close --records <rma.jsonl> --rma-id <ID> --operator <操作员> --status <closed|scrapped> [--json] | \
+             rr3-prod upgrade check --plan <upgrade.json> [--json] | \
              rr3-prod fleet export --records <履历.jsonl> --out <车队.json> [--json] | \
              rr3-prod cohort select --fleet <车队.json> --out <cohort.json> [--batch/--sku/--channel/--status/--limit] [--json]",
         ));

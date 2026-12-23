@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: Apache-2.0
+//! 升级计划校验测试。
+
+use super::rr3_tmp;
+use crate::args::rr3_dispatch;
+
+const PLAN_VALID: &str = r#"{
+  "schema": "rock3.upgrade.v1",
+  "plan_id": "UPG-2026-0001",
+  "cohort_digest": "sha256:00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+  "target_version": "0.0.8",
+  "manifest_digest": "sha256:ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100",
+  "signature_ref": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "preflight": {
+    "backup_config": true,
+    "backup_calibration": true,
+    "verify_manifest": true,
+    "verify_signature": true,
+    "min_free_bytes": 536870912,
+    "power_ok": true
+  },
+  "health_gate": {
+    "boot_timeout_s": 60,
+    "service_ok": true,
+    "error_budget": 0,
+    "self_check": true,
+    "smoke": true
+  },
+  "rollback": {"auto_pause": true, "auto_rollback": true, "max_failures": 1},
+  "steps": [
+    {"stage": "canary", "devices": 5, "status": "passed", "failures": 0},
+    {"stage": "full", "devices": 500, "status": "pending", "failures": 0}
+  ]
+}"#;
+
+#[test]
+fn upgrade_check_ok() {
+    let dir = rr3_tmp("upgok");
+    let file = dir.join("plan.json");
+    std::fs::write(&file, PLAN_VALID).unwrap();
+    let argv: Vec<String> = vec![
+        "upgrade".into(),
+        "check".into(),
+        "--plan".into(),
+        file.to_string_lossy().into_owned(),
+        "--json".into(),
+    ];
+    let out = rr3_dispatch(&argv).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["plan"]["plan_id"], "UPG-2026-0001");
+    assert_eq!(v["plan"]["steps"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn upgrade_check_bad() {
+    let dir = rr3_tmp("upgbad");
+    let file = dir.join("plan.json");
+    let bad = PLAN_VALID.replace("\"power_ok\": true", "\"power_ok\": false");
+    std::fs::write(&file, bad).unwrap();
+    let argv: Vec<String> = vec![
+        "upgrade".into(),
+        "check".into(),
+        "--plan".into(),
+        file.to_string_lossy().into_owned(),
+    ];
+    assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
+}

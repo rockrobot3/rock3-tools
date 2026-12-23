@@ -85,7 +85,7 @@ pub struct RmaRec {
     pub history: Vec<RmaHist>,
 }
 
-fn rr3_id_ok(v: &str) -> bool {
+pub(crate) fn rr3_id_ok(v: &str) -> bool {
     (4..=32).contains(&v.len())
         && v.bytes()
             .all(|b| matches!(b, b'A'..=b'Z' | b'0'..=b'9' | b'-'))

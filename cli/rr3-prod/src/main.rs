@@ -12,6 +12,7 @@ mod rma;
 mod scan;
 mod station;
 mod unit;
+mod upgrade;
 
 #[cfg(test)]
 mod tests;
