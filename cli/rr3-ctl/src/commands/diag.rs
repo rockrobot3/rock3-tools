@@ -115,6 +115,17 @@ fn rr3_diag_selftest(dir: &Path) -> Value {
     rr3_diag_mask_json(&v)
 }
 
+/// 审计尾（S37/S41-2）：控制写操作与授权拒绝的最近 200 行，缺失如实申报
+fn rr3_diag_audit(dir: &Path) -> Value {
+    let path = dir.join("audit.jsonl");
+    if !path.exists() {
+        return json!({ "available": false, "lines": [] });
+    }
+    let lines = rr3_tail_lines(&path, 200, RR3_DIAG_TAIL_BYTES)
+        .unwrap_or_else(|_| vec!["读审计尾失败".to_string()]);
+    json!({ "available": true, "lines": lines })
+}
+
 fn rr3_diag_collect(bus: &str) -> Result<Vec<(&'static str, Value)>, String> {
     let mut out = Vec::new();
     for (file, cmd, tail) in RR3_DIAG_CTL {
@@ -124,6 +135,7 @@ fn rr3_diag_collect(bus: &str) -> Result<Vec<(&'static str, Value)>, String> {
     let dir = PathBuf::from(format!("{bus}.log"));
     out.push(("unit_logs.json", rr3_diag_units(&dir)));
     out.push(("selftest.json", rr3_diag_selftest(&dir)));
+    out.push(("audit.json", rr3_diag_audit(&dir)));
     Ok(out)
 }
 
@@ -301,7 +313,7 @@ mod tests {
             serde_json::from_str(&std::fs::read_to_string(out.join("manifest.json")).unwrap())
                 .unwrap();
         assert_eq!(man["schema_version"], 1);
-        assert_eq!(man["files"].as_array().unwrap().len(), 8);
+        assert_eq!(man["files"].as_array().unwrap().len(), 9);
         let logs = std::fs::read_to_string(out.join("logs.json")).unwrap();
         assert!(logs.contains("token=***") && !logs.contains("token=abc"));
         assert!(out.join("unit_logs.json").exists());
@@ -309,7 +321,28 @@ mod tests {
             serde_json::from_str(&std::fs::read_to_string(out.join("selftest.json")).unwrap())
                 .unwrap();
         assert_eq!(st["available"], false, "无自检落盘如实申报缺失");
+        let au: Value =
+            serde_json::from_str(&std::fs::read_to_string(out.join("audit.json")).unwrap())
+                .unwrap();
+        assert_eq!(au["available"], false, "无审计尾如实申报缺失");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn diag_audit_reads_masked() {
+        let dir = std::env::temp_dir().join(format!("rr3-diag-au-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("audit.jsonl"),
+            "{\"method\":\"rr3.ctl.ota\",\"detail\":\"token=abc\"}\n",
+        )
+        .unwrap();
+        let v = rr3_diag_audit(&dir);
+        assert_eq!(v["available"], true);
+        let line = v["lines"][0].as_str().unwrap();
+        assert!(line.contains("token=***") && !line.contains("token=abc"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
