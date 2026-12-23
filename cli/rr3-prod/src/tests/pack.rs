@@ -70,7 +70,31 @@ fn pack_gate_blocks() {
     .unwrap();
     assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
     std::fs::write(&tests, format!("{TEST}\n")).unwrap();
+    std::fs::write(
+        &tests,
+        format!(
+            "{}\n",
+            TEST.replace("\"sku\":\"pi4b-solo\"", "\"sku\":\"zero3w-solo\"")
+        ),
+    )
+    .unwrap();
+    assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
+    std::fs::write(
+        &tests,
+        format!(
+            "{}\n",
+            TEST.replace(
+                "\"test_limits_profile\":\"pi4b-full\"",
+                "\"test_limits_profile\":\"pi4b-basic\""
+            )
+        ),
+    )
+    .unwrap();
+    assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
+    std::fs::write(&tests, format!("{TEST}\n")).unwrap();
     std::fs::write(&provs, format!("{PROV}\n{PROV}\n")).unwrap();
+    assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
+    std::fs::write(&provs, "").unwrap();
     assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
     assert!(!out.exists());
 }

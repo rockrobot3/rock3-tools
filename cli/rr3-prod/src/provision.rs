@@ -211,6 +211,9 @@ pub(crate) fn rr3_prov_all(path: &str) -> Result<Vec<Prov>, Rr3Err> {
         }
         out.push(rec);
     }
+    if out.is_empty() {
+        return Err(rr3_err("config", "供给库为空"));
+    }
     Ok(out)
 }
 

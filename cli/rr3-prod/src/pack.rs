@@ -43,6 +43,12 @@ fn rr3_pack_build(provs: &[Prov], tests: &[TestRec]) -> Result<Vec<PackItem>, Rr
         if t.overall != Overall::Pass {
             return Err(rr3_err("config", format!("产测未通过，禁止装箱: {}", p.sn)));
         }
+        if (t.sku != p.sku) | (t.test_limits_profile != p.test_limits_profile) {
+            return Err(rr3_err(
+                "config",
+                format!("产测与供给不一致，禁止装箱: {}", p.sn),
+            ));
+        }
         items.push(PackItem {
             sn: p.sn.clone(),
             sku: p.sku.clone(),
