@@ -160,17 +160,17 @@ pub fn rr3_servo_release(pwm: &mut impl Rr3PwmPort) {
 /// （0–255）不合即点名拒收。真值单点：esp32 与 pi 两侧板档共用，解析产物
 /// 直接可喂 [`crate::oled_codec::rr3_frame_pages`]。
 pub fn rr3_frame_of(v: &Value) -> Result<[u8; 8], String> {
-    let arr = v
-        .as_array()
-        .ok_or_else(|| format!("frame 非法: {v}（须 8 字节数组）"))?;
+    let Some(arr) = v.as_array() else {
+        return Err(format!("frame 非法: {v}（须 8 字节数组）"));
+    };
     if arr.len() != 8 {
         return Err(format!("frame 长度非法: {}（须 8）", arr.len()));
     }
     let mut f = [0u8; 8];
     for (i, item) in arr.iter().enumerate() {
-        let b = item
-            .as_u64()
-            .ok_or_else(|| format!("frame[{i}] 非法: {item}"))?;
+        let Some(b) = item.as_u64() else {
+            return Err(format!("frame[{i}] 非法: {item}"));
+        };
         if b > 255 {
             return Err(format!("frame[{i}] 超 u8: {b}"));
         }

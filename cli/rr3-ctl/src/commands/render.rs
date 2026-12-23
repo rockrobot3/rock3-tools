@@ -73,9 +73,9 @@ pub(super) fn cell_bool(v: &Value, key: &str) -> String {
 
 /// `ctl.ota` 成功回执：message 全文人读（在线下载/验签/写槽/上膛/切引导四步）。
 pub(super) fn format_ota(envelope: &Value) -> Result<String, String> {
-    let result = envelope
-        .get("result")
-        .ok_or_else(|| "ota: 应答缺 result".to_string())?;
+    let Some(result) = envelope.get("result") else {
+        return Err("ota: 应答缺 result".to_string());
+    };
     let msg = result.get("message").and_then(Value::as_str).unwrap_or("");
     if msg.is_empty() {
         return Err("ota: 应答缺 message".to_string());
@@ -96,17 +96,16 @@ fn cell_val(v: &Value) -> String {
 
 /// `ctl.cfg` 三态聚合读面：saved/active/pending 逐键成表，漂移条数单列。
 pub(super) fn format_cfg(envelope: &Value) -> Result<String, String> {
-    let result = envelope
-        .get("result")
-        .ok_or_else(|| "cfg: 应答缺 result".to_string())?;
+    let Some(result) = envelope.get("result") else {
+        return Err("cfg: 应答缺 result".to_string());
+    };
     if result.get("available").and_then(Value::as_bool) != Some(true) {
         let reason = result.get("reason").and_then(Value::as_str).unwrap_or("?");
         return Ok(format!("不可得：{reason}\n"));
     }
-    let entries = result
-        .get("entries")
-        .and_then(Value::as_array)
-        .ok_or_else(|| "cfg: 应答缺 result.entries 数组".to_string())?;
+    let Some(entries) = result.get("entries").and_then(Value::as_array) else {
+        return Err("cfg: 应答缺 result.entries 数组".to_string());
+    };
     let rows: Vec<Vec<String>> = entries
         .iter()
         .map(|e| {
@@ -350,9 +349,9 @@ fn rr3_counter_rows(counters: &serde_json::Map<String, Value>) -> Result<Vec<Vec
 
 /// 单条计数：值必须 u64；键按首个 `/` 拆模块前缀，无前缀归 `rrd` 组。
 fn rr3_counter_row(k: &str, v: &Value) -> Result<(String, String, u64), String> {
-    let n = v
-        .as_u64()
-        .ok_or_else(|| format!("计数 {k} 的值不是 u64: {v}"))?;
+    let Some(n) = v.as_u64() else {
+        return Err(format!("计数 {k} 的值不是 u64: {v}"));
+    };
     let (module, key) = match k.split_once('/') {
         Some((m, rest)) => (m.to_string(), rest.to_string()),
         None => ("rrd".to_string(), k.to_string()),

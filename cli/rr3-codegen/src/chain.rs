@@ -146,20 +146,28 @@ struct Rr3ChainStages {
 }
 
 fn rr3_stage_parts(st: &Value, errors: &[String]) -> Result<(String, u64, u8, bool, u8), String> {
-    let name = rr3_str(st, "name").ok_or("stage 缺 name")?;
-    let timeout = rr3_u64(st, "timeout_ms").ok_or_else(|| format!("stage {name} 缺 timeout_ms"))?;
-    let attempts = st
+    let Some(name) = rr3_str(st, "name") else {
+        return Err("stage 缺 name".into());
+    };
+    let Some(timeout) = rr3_u64(st, "timeout_ms") else {
+        return Err(format!("stage {name} 缺 timeout_ms"));
+    };
+    let Some(attempts) = st
         .get("max_attempts")
         .and_then(Value::as_integer)
         .and_then(|i| u8::try_from(i).ok())
-        .ok_or_else(|| format!("stage {name} max_attempts 非 u8"))?;
-    let retry = rr3_bool(st, "retryable").ok_or_else(|| format!("stage {name} 缺 retryable"))?;
-    let code =
-        rr3_str(st, "timeout_code").ok_or_else(|| format!("stage {name} 缺 timeout_code"))?;
-    let idx = errors
-        .iter()
-        .position(|c| *c == code)
-        .ok_or_else(|| format!("stage {name} timeout_code 未定义: {code}"))?;
+    else {
+        return Err(format!("stage {name} max_attempts 非 u8"));
+    };
+    let Some(retry) = rr3_bool(st, "retryable") else {
+        return Err(format!("stage {name} 缺 retryable"));
+    };
+    let Some(code) = rr3_str(st, "timeout_code") else {
+        return Err(format!("stage {name} 缺 timeout_code"));
+    };
+    let Some(idx) = errors.iter().position(|c| *c == code) else {
+        return Err(format!("stage {name} timeout_code 未定义: {code}"));
+    };
     Ok((name, timeout, attempts, retry, idx as u8))
 }
 

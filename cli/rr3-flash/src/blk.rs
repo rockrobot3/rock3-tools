@@ -85,12 +85,14 @@ fn rr3_blk_len(p: &Path) -> Result<u64, Rr3Err> {
 }
 
 fn rr3_blk_pick(m: &Rr3Manifest) -> Result<(PathBuf, u64), Rr3Err> {
-    let a = m
+    let Some(a) = m
         .artifacts
         .iter()
         .find(|a| a.kind == "merged")
         .or_else(|| m.artifacts.first())
-        .ok_or_else(|| rr3_err(RR3_MANIFEST, "清单无烧录制品", "检查 artifacts"))?;
+    else {
+        return Err(rr3_err(RR3_MANIFEST, "清单无烧录制品", "检查 artifacts"));
+    };
     let p = rr3_art_path(m, a);
     if !p.is_file() {
         return Err(rr3_err(

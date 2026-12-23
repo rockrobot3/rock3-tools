@@ -115,12 +115,18 @@ pub fn rr3_rk_pick(view: &RkUsbView) -> Result<Rr3RkDev, Rr3Err> {
 
 fn rr3_rk_art(m: &Rr3Manifest) -> Result<(PathBuf, Option<PathBuf>), Rr3Err> {
     let loader = m.artifacts.iter().find(|a| a.kind == "loader");
-    let image = m
+    let Some(image) = m
         .artifacts
         .iter()
         .find(|a| a.kind == "merged")
         .or_else(|| m.artifacts.iter().find(|a| a.kind != "loader"))
-        .ok_or_else(|| rr3_err(RR3_MANIFEST, "清单无 RK 烧录镜像", "检查 artifacts"))?;
+    else {
+        return Err(rr3_err(
+            RR3_MANIFEST,
+            "清单无 RK 烧录镜像",
+            "检查 artifacts",
+        ));
+    };
     let img = rr3_art_path(m, image);
     if !img.is_file() {
         return Err(rr3_err(RR3_MANIFEST, "RK 镜像缺失", "重新拉取制品"));

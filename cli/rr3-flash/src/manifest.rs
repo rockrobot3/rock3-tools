@@ -87,11 +87,17 @@ fn rr3_sha_ok(s: &str) -> bool {
 
 fn rr3_req_check(doc: &Value) -> Result<(), Rr3Err> {
     let contract = rr3_contract_doc()?;
-    let req = contract
+    let Some(req) = contract
         .get("fields")
         .and_then(|f| f.get("required"))
         .and_then(Value::as_array)
-        .ok_or_else(|| rr3_err(RR3_MANIFEST, "契约缺 fields.required", "检查清单契约"))?;
+    else {
+        return Err(rr3_err(
+            RR3_MANIFEST,
+            "契约缺 fields.required",
+            "检查清单契约",
+        ));
+    };
     for item in req {
         let key = item.as_str().unwrap_or("");
         if doc.get(key).is_none() {
@@ -159,10 +165,9 @@ fn rr3_artifacts(doc: &Value) -> Result<Vec<Rr3Artifact>, Rr3Err> {
 }
 
 fn rr3_sign_parse(doc: &Value) -> Result<(String, String, String), Rr3Err> {
-    let s = doc
-        .get("signing")
-        .and_then(Value::as_table)
-        .ok_or_else(|| rr3_err(RR3_MANIFEST, "清单缺 [signing]", "补齐 signing 段"))?;
+    let Some(s) = doc.get("signing").and_then(Value::as_table) else {
+        return Err(rr3_err(RR3_MANIFEST, "清单缺 [signing]", "补齐 signing 段"));
+    };
     let sv = Value::Table(s.clone());
     Ok((
         rr3_str(&sv, "algorithm", "signing")?,
