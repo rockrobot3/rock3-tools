@@ -8,6 +8,7 @@
 mod args;
 mod cohort;
 mod fleet;
+mod rma;
 mod scan;
 mod station;
 mod unit;

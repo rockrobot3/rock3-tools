@@ -169,18 +169,22 @@ fn rr3_ctl_modules(envelope: &Value) -> Result<(&Value, &[Value]), String> {
 
 /// `result.modules` 数组切片（缺件点名）。
 fn rr3_modules_of(result: &Value) -> Result<&[Value], String> {
-    result
+    let Some(modules) = result
         .get("modules")
         .and_then(Value::as_array)
         .map(Vec::as_slice)
-        .ok_or_else(|| "应答缺 result.modules".to_string())
+    else {
+        return Err("应答缺 result.modules".to_string());
+    };
+    Ok(modules)
 }
 
 /// 应答 `result`（缺件点名）。
 pub(super) fn rr3_ctl_result(envelope: &Value) -> Result<&Value, String> {
-    envelope
-        .get("result")
-        .ok_or_else(|| "应答缺 result".to_string())
+    let Some(result) = envelope.get("result") else {
+        return Err("应答缺 result".to_string());
+    };
+    Ok(result)
 }
 
 /// 计数字段附加行（`denied_publish` / `fan_dropped`；缺字段不渲染）。
@@ -328,11 +332,14 @@ pub(super) fn format_counters(envelope: &Value) -> Result<String, String> {
 
 /// `result.counters` 对象（缺件点名）。
 fn rr3_counters_of(envelope: &Value) -> Result<&serde_json::Map<String, Value>, String> {
-    envelope
+    let Some(counters) = envelope
         .get("result")
         .and_then(|r| r.get("counters"))
         .and_then(Value::as_object)
-        .ok_or_else(|| "应答缺 result.counters".to_string())
+    else {
+        return Err("应答缺 result.counters".to_string());
+    };
+    Ok(counters)
 }
 
 /// 全表键拆成 `(模块, 键, 计数)` 并按模块/键序定渲染序。

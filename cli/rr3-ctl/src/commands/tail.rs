@@ -242,9 +242,13 @@ mod imp {
 
     /// 总超时死线：超出可表示时界即点名拒，不在运行期 panic。
     fn rr3_tail_deadline(timeout: Duration) -> Result<Instant, String> {
-        Instant::now()
-            .checked_add(timeout)
-            .ok_or_else(|| format!("--secs 过大（超出可表示时界）: {}s", timeout.as_secs()))
+        let Some(deadline) = Instant::now().checked_add(timeout) else {
+            return Err(format!(
+                "--secs 过大（超出可表示时界）: {}s",
+                timeout.as_secs()
+            ));
+        };
+        Ok(deadline)
     }
 
     /// 剩余时长；耗尽即超时报错（带已收条数，现场一眼看出卡在哪）。

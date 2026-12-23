@@ -37,11 +37,13 @@ fn rr3_scan_seen(path: &str, sn: &str, action: &str) -> Result<bool, Rr3Err> {
     if !Path::new(path).exists() {
         return Ok(false);
     }
-    let text = std::fs::read_to_string(path)
-        .map_err(|e| rr3_err("io", format!("读取扫码缓存失败 {path}: {e}")))?;
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Err(rr3_err("io", format!("读取扫码缓存失败 {path}")));
+    };
     for line in text.lines().filter(|l| !l.trim().is_empty()) {
-        let v: Value = serde_json::from_str(line)
-            .map_err(|e| rr3_err("config", format!("扫码缓存行损坏: {e}")))?;
+        let Ok(v) = serde_json::from_str::<Value>(line) else {
+            return Err(rr3_err("config", "扫码缓存行损坏"));
+        };
         if v["sn"] == sn && v["action"] == action {
             return Ok(true);
         }

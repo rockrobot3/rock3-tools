@@ -72,10 +72,13 @@ fn audio_chunk_fields(v: &Value) -> Result<AudioChunk, String> {
     if v.get("format").and_then(Value::as_str) != Some("s16le") {
         return Err("format 非 s16le".into());
     }
+    let Some(ms) = v.get("ms").and_then(Value::as_u64) else {
+        return Err("缺 ms".into());
+    };
     Ok(AudioChunk {
         seq: rr3_u32_field(v, "seq")?,
         rate: rr3_u32_field(v, "rate")?,
-        ms: v.get("ms").and_then(Value::as_u64).ok_or("缺 ms")?,
+        ms,
         samples: rr3_pcm_samples(v)?,
     })
 }

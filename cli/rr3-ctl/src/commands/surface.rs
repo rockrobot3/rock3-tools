@@ -20,11 +20,10 @@ fn rr3_available(result: &Value) -> bool {
 
 /// 取 `result.<key>` 的对象数组（缺键/非数组即形状错，fail-closed）。
 fn rr3_entries<'a>(result: &'a Value, key: &str) -> Result<&'a [Value], String> {
-    result
-        .get(key)
-        .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .ok_or_else(|| format!("应答缺 result.{key} 数组"))
+    let Some(entries) = result.get(key).and_then(Value::as_array).map(Vec::as_slice) else {
+        return Err(format!("应答缺 result.{key} 数组"));
+    };
+    Ok(entries)
 }
 
 /// 一段表：标题带条数；空段只打 `（无）`，不输出只有表头的噪声。

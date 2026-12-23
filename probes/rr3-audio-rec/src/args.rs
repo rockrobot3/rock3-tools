@@ -38,9 +38,10 @@ impl Default for ArgsDraft {
 
 /// flag 后的值参数（缺＝点名错误；原文案逐字保留）。
 fn arg_val<'a, T: AsRef<OsStr>>(argv: &'a [T], i: usize, miss: &str) -> Result<&'a OsStr, String> {
-    argv.get(i)
-        .map(AsRef::as_ref)
-        .ok_or_else(|| miss.to_string())
+    let Some(val) = argv.get(i).map(AsRef::as_ref) else {
+        return Err(miss.to_string());
+    };
+    Ok(val)
 }
 
 /// `--secs` 值域（≥1；解析失败点名原值）。
@@ -54,9 +55,12 @@ fn parse_secs(v: &str) -> Result<u64, String> {
 
 /// `--secs` → 收兵死线（超出可表示时界即点名拒，不在运行期 panic）。
 pub(crate) fn rr3_deadline(secs: u64) -> Result<std::time::Instant, String> {
-    std::time::Instant::now()
-        .checked_add(std::time::Duration::from_secs(secs))
-        .ok_or_else(|| format!("--secs 过大（超出可表示时界）: {secs}"))
+    let Some(deadline) =
+        std::time::Instant::now().checked_add(std::time::Duration::from_secs(secs))
+    else {
+        return Err(format!("--secs 过大（超出可表示时界）: {secs}"));
+    };
+    Ok(deadline)
 }
 
 /// `--baud` 值域（解析失败点名原值；档位表校验在 [`parse_args`] 收尾段）。
@@ -110,7 +114,9 @@ fn arg_out<T: AsRef<OsStr>>(d: &mut ArgsDraft, argv: &[T], i: &mut usize) -> Res
 fn arg_secs<T: AsRef<OsStr>>(d: &mut ArgsDraft, argv: &[T], i: &mut usize) -> Result<(), String> {
     *i += 1;
     let v = arg_val(argv, *i, "--secs 缺秒数参数")?;
-    let s = v.to_str().ok_or("--secs 值非 UTF-8")?;
+    let Some(s) = v.to_str() else {
+        return Err("--secs 值非 UTF-8".into());
+    };
     d.secs = parse_secs(s)?;
     Ok(())
 }
@@ -119,7 +125,9 @@ fn arg_secs<T: AsRef<OsStr>>(d: &mut ArgsDraft, argv: &[T], i: &mut usize) -> Re
 fn arg_baud<T: AsRef<OsStr>>(d: &mut ArgsDraft, argv: &[T], i: &mut usize) -> Result<(), String> {
     *i += 1;
     let v = arg_val(argv, *i, "--baud 缺波特率参数")?;
-    let s = v.to_str().ok_or("--baud 值非 UTF-8")?;
+    let Some(s) = v.to_str() else {
+        return Err("--baud 值非 UTF-8".into());
+    };
     d.baud = parse_baud(s)?;
     Ok(())
 }

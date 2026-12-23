@@ -12,10 +12,9 @@ use module::*;
 /// 不写 DEBIAN/systemd、不调 dpkg-deb。与 deb 轨共用同一套 entry 改写、模块
 /// 完整性门与真值集清单（两轨不互抄装配）。
 pub fn rr3_install_tree(cfg: &Rr3PackConfig) -> Result<PathBuf, String> {
-    let target = cfg
-        .install_root
-        .clone()
-        .ok_or("内部错误：install_root 未给出")?;
+    let Some(target) = cfg.install_root.clone() else {
+        return Err("内部错误：install_root 未给出".to_string());
+    };
     let (names, _profile, _machine, truth) = rr3_stage_check(cfg)?;
     rr3_install_dirs(&target)?;
     rr3_stage_bins(cfg, &target)?;

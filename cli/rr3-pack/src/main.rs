@@ -147,8 +147,9 @@ fn main() {
 /// 这份清单，CI 不再手抄六件——加模块只改装配单，两处自动跟随。`rr3-brain` 也在
 /// 清单里，构建侧按工具链分档（musl / glibc）由调用方分流，读口不掺构建策略。
 fn rr3_print_slots(args: &[String]) -> Result<String, String> {
-    let repo =
-        rr3_slot_arg(args, "--repo").ok_or("--print-slots 需要 --repo <仓根>".to_string())?;
+    let Some(repo) = rr3_slot_arg(args, "--repo") else {
+        return Err("--print-slots 需要 --repo <仓根>".to_string());
+    };
     let profile = rr3_slot_arg(args, "--profile")
         .unwrap_or_else(|| "rock3-profiles/variants/distro.toml".to_string());
     rr3_profile_ok(&profile)?;
