@@ -12,6 +12,7 @@ mod batch;
 mod cohort;
 mod factory;
 mod fleet;
+mod label;
 mod pack;
 mod provision;
 mod rma;

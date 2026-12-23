@@ -216,6 +216,7 @@ mod backup;
 mod batch;
 mod drill;
 mod factory;
+mod label;
 mod pack;
 mod prod;
 mod provision;

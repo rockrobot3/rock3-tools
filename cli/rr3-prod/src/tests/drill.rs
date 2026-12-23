@@ -279,6 +279,18 @@ fn host_chain_drill() {
     ]))
     .unwrap()
     .contains("装箱清单 PASS: count=1"));
+    let labels = dir.join("labels.json");
+    let labels_s = labels.to_string_lossy().into_owned();
+    assert!(rr3_dispatch(&rr3_arg(&[
+        "label",
+        "export",
+        "--records",
+        &recs_s,
+        "--out",
+        &labels_s,
+    ]))
+    .unwrap()
+    .contains("标签导出 PASS: count=1"));
     let bak = dir.join("backup.json");
     let restored = dir.join("restored.jsonl");
     let bak_s = bak.to_string_lossy().into_owned();
