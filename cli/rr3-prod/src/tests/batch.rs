@@ -128,6 +128,27 @@ fn batch_summary_ok() {
 }
 
 #[test]
+fn batch_lock_busy() {
+    let dir = rr3_tmp("batchlock");
+    let plan = dir.join("plan.txt");
+    let state = dir.join("batch.json");
+    std::fs::write(&plan, "RK3A0001\n").unwrap();
+    let plan_s = plan.to_string_lossy().into_owned();
+    let state_s = state.to_string_lossy().into_owned();
+    rr3_dispatch(&rr3_args(&[
+        "batch", "init", "--plan", &plan_s, "--state", &state_s,
+    ]))
+    .unwrap();
+    let lock = format!("{state_s}.lock");
+    std::fs::write(&lock, "busy").unwrap();
+    let next = rr3_args(&["batch", "next", "--state", &state_s]);
+    assert_eq!(rr3_dispatch(&next).unwrap_err().code, "io");
+    std::fs::remove_file(&lock).unwrap();
+    assert!(rr3_dispatch(&next).unwrap().contains("批量领取 PASS"));
+    assert!(!std::path::Path::new(&lock).exists());
+}
+
+#[test]
 fn batch_bad_plan() {
     let dir = rr3_tmp("batchbad");
     let plan = dir.join("plan.txt");
