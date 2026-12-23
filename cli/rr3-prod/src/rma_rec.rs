@@ -94,8 +94,8 @@ pub(crate) fn rr3_id_ok(v: &str) -> bool {
 
 fn rr3_hist_ok(h: &RmaHist) -> bool {
     !h.operator.is_empty()
-        && h.operator.chars().count() <= 32
-        && h.note.as_ref().is_none_or(|n| n.chars().count() <= 128)
+        & (h.operator.chars().count() <= 32)
+        & h.note.as_ref().is_none_or(|n| n.chars().count() <= 128)
 }
 
 fn rr3_rma_sub(r: &RmaRec) -> bool {
@@ -117,16 +117,19 @@ pub(crate) fn rr3_rma_ok(r: &RmaRec) -> bool {
         && rr3_rma_sub(r)
 }
 
+fn rr3_rma_line(line: &str, no: usize) -> Result<RmaRec, Rr3Err> {
+    serde_json::from_str::<RmaRec>(line)
+        .map_err(|e| rr3_err("config", format!("返修库第 {no} 行解析失败: {e}")))
+}
+
 pub(crate) fn rr3_rma_read(path: &str) -> Result<Vec<RmaRec>, Rr3Err> {
     let Ok(text) = std::fs::read_to_string(path) else {
         return Err(rr3_err("io", format!("读取返修库失败 {path}")));
     };
     let mut out = Vec::new();
     let mut seen = HashSet::new();
-    for line in text.lines().filter(|l| !l.trim().is_empty()) {
-        let Ok(rec) = serde_json::from_str::<RmaRec>(line) else {
-            return Err(rr3_err("config", "返修库行解析失败"));
-        };
+    for (i, line) in text.lines().filter(|l| !l.trim().is_empty()).enumerate() {
+        let rec = rr3_rma_line(line, i + 1)?;
         if !rr3_rma_ok(&rec) {
             return Err(rr3_err("config", "返修库记录约束非法"));
         }

@@ -263,4 +263,17 @@ fn rma_list_ok() {
         "RK3A0006".into(),
     ];
     assert_eq!(rr3_dispatch(&bad).unwrap_err().code, "config");
+    let broken = dir.join("broken.jsonl");
+    std::fs::write(&broken, format!("{line}{{bad\n")).unwrap();
+    let bad_line: Vec<String> = vec![
+        "rma".into(),
+        "list".into(),
+        "--records".into(),
+        broken.to_string_lossy().into_owned(),
+        "--sn".into(),
+        "RK3A0006".into(),
+    ];
+    let err = rr3_dispatch(&bad_line).unwrap_err();
+    assert_eq!(err.code, "config");
+    assert!(err.msg.contains("第 2 行"));
 }
