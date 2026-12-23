@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 
 use crate::args::{rr3_err, rr3_req, Rr3Err};
 use crate::scan::rr3_sn_ok;
+use crate::station::{rr3_station_id_ok, RR3_ACTIONS, RR3_CHANNELS, RR3_SKUS};
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -29,7 +30,13 @@ fn rr3_stats_load(path: &str) -> Result<Vec<ScanEvent>, Rr3Err> {
         let Ok(ev) = serde_json::from_str::<ScanEvent>(line) else {
             return Err(rr3_err("config", "扫码流水行解析失败"));
         };
-        if ev.result != "accepted" || !rr3_sn_ok(&ev.sn) || ev.channel.is_empty() {
+        let bad = (ev.result != "accepted")
+            | !rr3_sn_ok(&ev.sn)
+            | !rr3_station_id_ok(&ev.station)
+            | !RR3_SKUS.contains(&ev.sku.as_str())
+            | !RR3_CHANNELS.contains(&ev.channel.as_str())
+            | !RR3_ACTIONS.contains(&ev.action.as_str());
+        if bad {
             return Err(rr3_err("config", "扫码流水记录字段非法"));
         }
         out.push(ev);

@@ -30,6 +30,25 @@ fn stats_ok() {
 }
 
 #[test]
+fn stats_bad_fields() {
+    let dir = rr3_tmp("statsbad");
+    let ledger = dir.join("scan.jsonl");
+    let led_s = ledger.to_string_lossy().into_owned();
+    let argv: Vec<String> = vec!["stats".into(), "--ledger".into(), led_s];
+    let cases = [
+        LEDGER.replace("\"channel\":\"factory\"", "\"channel\":\"canary\""),
+        LEDGER.replace("\"sku\":\"pi4b-solo\"", "\"sku\":\"unknown-sku\""),
+        LEDGER.replace("\"station\":\"ft-01\"", "\"station\":\"FT_01\""),
+        LEDGER.replace("\"action\":\"test\"", "\"action\":\"delete\""),
+        LEDGER.replace("\"result\":\"accepted\"", "\"result\":\"rejected\""),
+    ];
+    for bad in cases {
+        std::fs::write(&ledger, bad).unwrap();
+        assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
+    }
+}
+
+#[test]
 fn stats_empty() {
     let dir = rr3_tmp("statsempty");
     let ledger = dir.join("scan.jsonl");

@@ -16,7 +16,7 @@ pub const RR3_SKUS: [&str; 6] = [
     "spacemit-k3",
 ];
 pub(crate) const RR3_CHANNELS: [&str; 3] = ["factory", "stable", "beta"];
-const RR3_ACTIONS: [&str; 6] = ["provision", "flash", "test", "rework", "rma", "label"];
+pub(crate) const RR3_ACTIONS: [&str; 6] = ["provision", "flash", "test", "rework", "rma", "label"];
 const RR3_NETS: [&str; 3] = ["offline", "lan", "online"];
 const RR3_ROLES: [&str; 6] = ["provision", "flash", "test", "rework", "rma", "pack"];
 
