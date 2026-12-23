@@ -2,6 +2,8 @@
 //! 车队清单导出（S48-1）：履历库 JSONL → `prod/fleet.schema.json` 清单。
 
 use std::collections::HashSet;
+use std::io::Write;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
@@ -9,19 +11,23 @@ use serde_json::{json, Value};
 use crate::args::{rr3_err, Rr3Err};
 use crate::unit::{self, UnitRec};
 
+static RR3_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
 pub(crate) fn rr3_write_atomic(path: &str, doc: &str) -> Result<(), Rr3Err> {
     let p = std::path::Path::new(path);
     if let Some(parent) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent)
             .map_err(|e| rr3_err("io", format!("创建清单目录失败 {path}: {e}")))?;
     }
-    let tmp = format!("{path}.tmp");
-    std::fs::write(&tmp, doc)
-        .and_then(|_| std::fs::rename(&tmp, path))
-        .map_err(|e| {
-            let _ = std::fs::remove_file(&tmp);
-            rr3_err("io", format!("写车队清单失败 {path}: {e}"))
-        })
+    let seq = RR3_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = format!("{path}.{}.{seq}.tmp", std::process::id());
+    let res = std::fs::File::create(&tmp)
+        .and_then(|mut f| f.write_all(doc.as_bytes()).and_then(|_| f.sync_all()))
+        .and_then(|_| std::fs::rename(&tmp, path));
+    res.map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        rr3_err("io", format!("原子写入失败 {path}: {e}"))
+    })
 }
 
 fn rr3_fleet_entries(text: &str) -> Result<Vec<UnitRec>, Rr3Err> {

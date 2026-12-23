@@ -166,6 +166,27 @@ fn dispatch_unknown() {
 }
 
 #[test]
+fn write_atomic_ok() {
+    let dir = rr3_tmp("atom");
+    let out = dir.join("a.json");
+    let p = out.to_string_lossy().into_owned();
+    crate::fleet::rr3_write_atomic(&p, "{\"a\":1}\n").unwrap();
+    crate::fleet::rr3_write_atomic(&p, "{\"a\":2}\n").unwrap();
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), "{\"a\":2}\n");
+    let tmp_left = std::fs::read_dir(&dir)
+        .unwrap()
+        .filter(|e| {
+            e.as_ref()
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .ends_with(".tmp")
+        })
+        .count();
+    assert_eq!(tmp_left, 0);
+}
+
+#[test]
 fn scan_dup_rejected() {
     let dir = rr3_tmp("dup");
     let ledger = dir.join("scans.jsonl");
