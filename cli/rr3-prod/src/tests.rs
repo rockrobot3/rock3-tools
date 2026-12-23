@@ -158,3 +158,85 @@ fn dispatch_unknown() {
     let argv: Vec<String> = vec!["nope".into()];
     assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "usage");
 }
+
+fn rr3_unit_json(sn: &str, sku: &str, status: &str) -> String {
+    serde_json::json!({
+        "schema": "rock3.unit-record.v1",
+        "sn": sn, "sku": sku, "hw_rev": "revA", "batch": "B2612",
+        "work_order": "WO-001", "channel": "factory", "status": status,
+        "firmware_version": "0.0.8",
+        "manifest_digest": format!("sha256:{}", "ab".repeat(32)),
+        "provisioning_ref": format!("sha256:{}", "cd".repeat(32)),
+        "created_unix": 1798000000u64, "updated_unix": 1798000400u64,
+        "events": [{"ts": 1798000000u64, "kind": "provisioned", "station": "st-01", "result": "pass"}],
+    })
+    .to_string()
+}
+
+fn rr3_fleet_args(records: &std::path::Path, out: &std::path::Path) -> Vec<String> {
+    vec![
+        "fleet".into(),
+        "export".into(),
+        "--records".into(),
+        records.to_string_lossy().into_owned(),
+        "--out".into(),
+        out.to_string_lossy().into_owned(),
+    ]
+}
+
+#[test]
+fn fleet_export_ok() {
+    let dir = rr3_tmp("fleet");
+    let recs = dir.join("records.jsonl");
+    let out = dir.join("fleet.json");
+    let body = format!(
+        "{}\n{}\n",
+        rr3_unit_json("RK3A0002", "pi4b-solo", "rework"),
+        rr3_unit_json("RK3A0001", "pi4b-solo", "active")
+    );
+    std::fs::write(&recs, body).unwrap();
+    let text = rr3_dispatch(&rr3_fleet_args(&recs, &out)).unwrap();
+    assert!(text.contains("车队清单 PASS"));
+    let v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
+    assert_eq!(v["schema"], "rock3.fleet.v1");
+    let entries = v["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0]["sn"], "RK3A0001");
+    assert_eq!(entries[1]["sn"], "RK3A0002");
+    assert_eq!(entries[0]["last_seen_unix"], 1798000400);
+}
+
+#[test]
+fn fleet_dup_sn() {
+    let dir = rr3_tmp("fdup");
+    let recs = dir.join("records.jsonl");
+    let out = dir.join("fleet.json");
+    let one = rr3_unit_json("RK3A0001", "pi4b-solo", "active");
+    std::fs::write(&recs, format!("{one}\n{one}\n")).unwrap();
+    let e = rr3_dispatch(&rr3_fleet_args(&recs, &out)).unwrap_err();
+    assert_eq!(e.code, "config");
+    assert!(!out.exists());
+}
+
+#[test]
+fn fleet_bad_rec() {
+    let dir = rr3_tmp("fbad");
+    let recs = dir.join("records.jsonl");
+    let out = dir.join("fleet.json");
+    let bad = rr3_unit_json("RK3A0001", "unknown-sku", "active");
+    std::fs::write(&recs, format!("{bad}\n")).unwrap();
+    let e = rr3_dispatch(&rr3_fleet_args(&recs, &out)).unwrap_err();
+    assert_eq!(e.code, "config");
+    assert!(!out.exists());
+}
+
+#[test]
+fn fleet_empty() {
+    let dir = rr3_tmp("fempty");
+    let recs = dir.join("records.jsonl");
+    let out = dir.join("fleet.json");
+    std::fs::write(&recs, "\n\n").unwrap();
+    let e = rr3_dispatch(&rr3_fleet_args(&recs, &out)).unwrap_err();
+    assert_eq!(e.code, "config");
+}

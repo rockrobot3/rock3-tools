@@ -6,8 +6,10 @@
 //! 2 = 用法/契约拒绝，1 = 文件 IO 失败，0 = 成功。
 
 mod args;
+mod fleet;
 mod scan;
 mod station;
+mod unit;
 
 #[cfg(test)]
 mod tests;

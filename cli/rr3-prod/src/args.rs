@@ -20,7 +20,7 @@ pub fn rr3_err(code: &'static str, msg: impl Into<String>) -> Rr3Err {
 }
 
 /// 取 `--flag` 后的值；缺值即用法错误。
-fn rr3_req<'a>(argv: &'a [String], flag: &str) -> Option<&'a str> {
+pub(crate) fn rr3_req<'a>(argv: &'a [String], flag: &str) -> Option<&'a str> {
     argv.iter()
         .position(|a| a == flag)
         .and_then(|i| argv.get(i + 1))
@@ -37,8 +37,12 @@ fn rr3_load(argv: &[String]) -> Result<Station, Rr3Err> {
 }
 
 fn rr3_station_cmd(argv: &[String]) -> Result<String, Rr3Err> {
-    let st = rr3_load(argv)?;
-    Ok(if argv.iter().any(|a| a == "--json") {
+    if argv.get(1).map(String::as_str) != Some("check") {
+        return Err(rr3_err("usage", "station 仅支持 check"));
+    }
+    let rest = &argv[2..];
+    let st = rr3_load(rest)?;
+    Ok(if rest.iter().any(|a| a == "--json") {
         json!({
             "ok": true, "command": "station", "schema": "rock3.station.v1",
             "station": st.id, "sku": st.sku, "channel": st.channel,
@@ -82,17 +86,17 @@ fn rr3_scan_cmd(argv: &[String]) -> Result<String, Rr3Err> {
     })
 }
 
-/// 分派入口：`station check` 与 `scan` 两条命令；其余一律用法错误。
+/// 分派入口：`station check` / `scan` / `fleet export`；其余一律用法错误。
 pub fn rr3_dispatch(argv: &[String]) -> Result<String, Rr3Err> {
     match argv.first().map(String::as_str) {
-        Some("station") if argv.get(1).map(String::as_str) == Some("check") => {
-            rr3_station_cmd(&argv[2..])
-        }
+        Some("station") => rr3_station_cmd(argv),
         Some("scan") => rr3_scan_cmd(&argv[1..]),
+        Some("fleet") => crate::fleet::rr3_fleet_cmd(argv),
         _ => Err(rr3_err(
             "usage",
             "用法: rr3-prod station check --config <工位配置.toml> [--json] | \
-             rr3-prod scan --config <工位配置.toml> --sn <SN> --action <动作> --ledger <jsonl> [--json]",
+             rr3-prod scan --config <工位配置.toml> --sn <SN> --action <动作> --ledger <jsonl> [--json] | \
+             rr3-prod fleet export --records <履历.jsonl> --out <车队.json> [--json]",
         )),
     }
 }

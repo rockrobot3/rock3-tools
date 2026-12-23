@@ -10,7 +10,7 @@ use serde_json::json;
 use crate::args::{rr3_err, Rr3Err};
 use crate::station::Station;
 
-fn rr3_sn_ok(sn: &str) -> bool {
+pub(crate) fn rr3_sn_ok(sn: &str) -> bool {
     (4..=32).contains(&sn.len()) && sn.bytes().all(|b| matches!(b, b'A'..=b'Z' | b'0'..=b'9'))
 }
 

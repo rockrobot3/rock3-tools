@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: Apache-2.0
+//! 单台设备履历解析与契约校验：与 `prod/unit-record.schema.json` 同源。
+
+use serde::Deserialize;
+use serde_json::Value;
+
+use crate::args::{rr3_err, Rr3Err};
+use crate::scan::rr3_sn_ok;
+use crate::station::{RR3_CHANNELS, RR3_SKUS};
+
+const RR3_STATUS: [&str; 5] = ["active", "quarantine", "rework", "rma", "retired"];
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UnitRec {
+    pub schema: String,
+    pub sn: String,
+    pub sku: String,
+    pub hw_rev: String,
+    pub batch: String,
+    pub work_order: String,
+    pub channel: String,
+    pub status: String,
+    pub firmware_version: String,
+    pub manifest_digest: String,
+    pub provisioning_ref: String,
+    pub created_unix: u64,
+    pub updated_unix: u64,
+    pub events: Vec<Value>,
+}
+
+fn rr3_hw_ok(v: &str) -> bool {
+    (1..=32).contains(&v.len())
+        && v.bytes()
+            .all(|b| matches!(b, b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'.' | b'_' | b'-'))
+}
+
+fn rr3_ver_ok(v: &str) -> bool {
+    v.split('.').count() == 3
+        && v.split('.')
+            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn rr3_sha_ok(v: &str) -> bool {
+    v.strip_prefix("sha256:")
+        .is_some_and(|h| h.len() == 64 && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+}
+
+fn rr3_len_ok(v: &str) -> bool {
+    (1..=32).contains(&v.len())
+}
+
+fn rr3_check_ident(raw: &UnitRec) -> Result<(), Rr3Err> {
+    if raw.schema != "rock3.unit-record.v1" {
+        return Err(rr3_err(
+            "config",
+            format!("履历 schema 不符: {}", raw.schema),
+        ));
+    }
+    if !rr3_sn_ok(&raw.sn) {
+        return Err(rr3_err("config", format!("履历 SN 形制非法: {}", raw.sn)));
+    }
+    let enums = [
+        ("sku", raw.sku.as_str(), &RR3_SKUS[..]),
+        ("channel", raw.channel.as_str(), &RR3_CHANNELS[..]),
+        ("status", raw.status.as_str(), &RR3_STATUS[..]),
+    ];
+    for (field, value, allowed) in enums {
+        if !allowed.contains(&value) {
+            return Err(rr3_err("config", format!("履历字段 {field} 非法: {value}")));
+        }
+    }
+    Ok(())
+}
+
+fn rr3_check_pat(raw: &UnitRec) -> Result<(), Rr3Err> {
+    if !rr3_hw_ok(&raw.hw_rev) {
+        return Err(rr3_err(
+            "config",
+            format!("履历 hw_rev 非法: {}", raw.hw_rev),
+        ));
+    }
+    if !rr3_ver_ok(&raw.firmware_version) {
+        return Err(rr3_err(
+            "config",
+            format!("履历固件版本非法: {}", raw.firmware_version),
+        ));
+    }
+    if !rr3_sha_ok(&raw.manifest_digest) {
+        return Err(rr3_err("config", "履历 manifest_digest 非 sha256 摘要"));
+    }
+    if !rr3_sha_ok(&raw.provisioning_ref) {
+        return Err(rr3_err("config", "履历 provisioning_ref 非 sha256 摘要"));
+    }
+    Ok(())
+}
+
+fn rr3_check_misc(raw: &UnitRec) -> Result<(), Rr3Err> {
+    if !rr3_len_ok(&raw.batch) || !rr3_len_ok(&raw.work_order) {
+        return Err(rr3_err("config", "履历 batch/work_order 长度越界"));
+    }
+    if raw.events.is_empty() {
+        return Err(rr3_err("config", "履历 events 不得为空"));
+    }
+    if raw.created_unix > raw.updated_unix {
+        return Err(rr3_err("config", "履历时间戳倒挂（created > updated）"));
+    }
+    Ok(())
+}
+
+/// 解析并校验一条履历 JSON；未知字段/缺字段/类型错由 serde 拒绝。
+pub fn rr3_unit_parse(line: &str) -> Result<UnitRec, Rr3Err> {
+    let raw: UnitRec = serde_json::from_str(line)
+        .map_err(|e| rr3_err("config", format!("履历 JSON 解析失败: {e}")))?;
+    rr3_check_ident(&raw)?;
+    rr3_check_pat(&raw)?;
+    rr3_check_misc(&raw)?;
+    Ok(raw)
+}
