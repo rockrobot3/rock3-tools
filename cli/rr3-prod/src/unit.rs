@@ -196,6 +196,43 @@ fn rr3_unit_check(rest: &[String]) -> Result<String, Rr3Err> {
     })
 }
 
+fn rr3_unit_add(rest: &[String]) -> Result<String, Rr3Err> {
+    let Some(records) = crate::args::rr3_req(rest, "--records") else {
+        return Err(rr3_err("usage", "缺少 --records"));
+    };
+    let Some(file) = crate::args::rr3_req(rest, "--file") else {
+        return Err(rr3_err("usage", "缺少 --file"));
+    };
+    let Ok(text) = std::fs::read_to_string(file) else {
+        return Err(rr3_err("io", format!("读取履历文件失败 {file}")));
+    };
+    let Ok(rec) = rr3_unit_parse(&text) else {
+        return Err(rr3_err("config", "履历记录解析/校验失败"));
+    };
+    let Ok(dup) = crate::scan::rr3_line_has(records, "sn", &rec.sn) else {
+        return Err(rr3_err("config", "履历库读取失败"));
+    };
+    if dup {
+        return Err(rr3_err("usage", format!("履历库已存在 SN: {}", rec.sn)));
+    }
+    let Ok(line) = serde_json::to_string(&rec) else {
+        return Err(rr3_err("config", "履历记录序列化失败"));
+    };
+    let Ok(()) = crate::scan::rr3_append_line(records, &line) else {
+        return Err(rr3_err("io", "履历库写入失败"));
+    };
+    Ok(if rest.iter().any(|a| a == "--json") {
+        json!({"ok": true, "command": "unit", "record": rec}).to_string()
+    } else {
+        format!(
+            "履历登记 PASS: sn={} status={} events={}",
+            rec.sn,
+            rec.status,
+            rec.events.len()
+        )
+    })
+}
+
 fn rr3_unit_lookup_cmd(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(records) = crate::args::rr3_req(rest, "--records") else {
         return Err(rr3_err("usage", "缺少 --records"));
@@ -218,16 +255,20 @@ fn rr3_unit_lookup_cmd(rest: &[String]) -> Result<String, Rr3Err> {
     })
 }
 
-/// `unit check --file <unit.json> [--json]` / `unit lookup --records <jsonl> --sn <SN>`（S47-2/S48-3）
+/// `unit check/add/lookup`（S47-2/S47-6/S48-3）
 type UnitCmd = fn(&[String]) -> Result<String, Rr3Err>;
 
 pub fn rr3_unit_cmd(argv: &[String]) -> Result<String, Rr3Err> {
-    let table: [(&str, UnitCmd); 2] = [("check", rr3_unit_check), ("lookup", rr3_unit_lookup_cmd)];
+    let table: [(&str, UnitCmd); 3] = [
+        ("check", rr3_unit_check),
+        ("add", rr3_unit_add),
+        ("lookup", rr3_unit_lookup_cmd),
+    ];
     let Some((_, run)) = table
         .iter()
         .find(|(name, _)| Some(*name) == argv.get(1).map(String::as_str))
     else {
-        return Err(rr3_err("usage", "unit 仅支持 check/lookup"));
+        return Err(rr3_err("usage", "unit 仅支持 check/add/lookup"));
     };
     run(&argv[2..])
 }

@@ -143,6 +143,7 @@ pub fn rr3_dispatch(argv: &[String]) -> Result<String, Rr3Err> {
              rr3-prod backup --source <ledger.jsonl> --out <backup.json> [--json] | \
              rr3-prod restore --backup <backup.json> --out <ledger.jsonl> [--json] | \
              rr3-prod unit check --file <unit.json> [--json] | \
+             rr3-prod unit add --records <履历.jsonl> --file <unit.json> [--json] | \
              rr3-prod unit lookup --records <履历.jsonl> --sn <SN> [--json] | \
              rr3-prod rma check --file <rma.json> [--json] | \
              rr3-prod rma add --records <rma.jsonl> --rma-id <ID> --sn <SN> --reason <原因> --operator <操作员> [--json] | \

@@ -272,6 +272,37 @@ fn cohort_bad_fleet() {
 }
 
 #[test]
+fn unit_add_ok() {
+    let dir = rr3_tmp("uadd");
+    let recs = dir.join("records.jsonl");
+    let file = dir.join("unit.json");
+    let body = rr3_unit_json("RK3A0003", "pi4b-solo", "active");
+    std::fs::write(&file, &body).unwrap();
+    let recs_s = recs.to_string_lossy().into_owned();
+    let file_s = file.to_string_lossy().into_owned();
+    let argv: Vec<String> = vec![
+        "unit".into(),
+        "add".into(),
+        "--records".into(),
+        recs_s.clone(),
+        "--file".into(),
+        file_s.clone(),
+    ];
+    assert!(rr3_dispatch(&argv).unwrap().contains("履历登记 PASS"));
+    assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "usage");
+    std::fs::write(&file, body.replace("rock3.unit-record.v1", "rock3.unit.v0")).unwrap();
+    let bad: Vec<String> = vec![
+        "unit".into(),
+        "add".into(),
+        "--records".into(),
+        recs_s,
+        "--file".into(),
+        file_s,
+    ];
+    assert_eq!(rr3_dispatch(&bad).unwrap_err().code, "config");
+}
+
+#[test]
 fn unit_lookup_ok() {
     let dir = rr3_tmp("ulook");
     let recs = dir.join("records.jsonl");
