@@ -175,4 +175,5 @@ fn scan_dup_rejected() {
 
 mod prod;
 mod rma;
+mod stats;
 mod upgrade;

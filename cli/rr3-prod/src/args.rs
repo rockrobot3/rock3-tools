@@ -64,6 +64,10 @@ fn rr3_station_cmd(argv: &[String]) -> Result<String, Rr3Err> {
     })
 }
 
+fn rr3_stats_cmd(argv: &[String]) -> Result<String, Rr3Err> {
+    crate::stats::rr3_stats_cmd(&argv[1..])
+}
+
 fn rr3_scan_cmd(argv: &[String]) -> Result<String, Rr3Err> {
     let st = rr3_load(argv)?;
     let Some(sn) = rr3_req(argv, "--sn") else {
@@ -90,12 +94,13 @@ type Rr3Cmd = fn(&[String]) -> Result<String, Rr3Err>;
 
 /// 分派入口：`station check` / `scan` / `unit` / `rma` / `fleet` / `cohort`。
 pub fn rr3_dispatch(argv: &[String]) -> Result<String, Rr3Err> {
-    let table: [(&str, Rr3Cmd); 7] = [
+    let table: [(&str, Rr3Cmd); 8] = [
         ("station", rr3_station_cmd),
         ("unit", crate::unit::rr3_unit_cmd),
         ("rma", crate::rma::rr3_rma_cmd),
         ("upgrade", crate::upgrade::rr3_upgrade_cmd),
         ("scan", rr3_scan_cmd),
+        ("stats", rr3_stats_cmd),
         ("fleet", crate::fleet::rr3_fleet_cmd),
         ("cohort", crate::cohort::rr3_cohort_cmd),
     ];
@@ -107,6 +112,7 @@ pub fn rr3_dispatch(argv: &[String]) -> Result<String, Rr3Err> {
             "usage",
             "用法: rr3-prod station check --config <工位配置.toml> [--json] | \
              rr3-prod scan --config <工位配置.toml> --sn <SN> --action <动作> --ledger <jsonl> [--json] | \
+             rr3-prod stats --ledger <scan.jsonl> [--json] | \
              rr3-prod unit lookup --records <履历.jsonl> --sn <SN> [--json] | \
              rr3-prod rma check --file <rma.json> [--json] | \
              rr3-prod rma add --records <rma.jsonl> --rma-id <ID> --sn <SN> --reason <原因> --operator <操作员> [--json] | \

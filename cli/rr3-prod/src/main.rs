@@ -11,6 +11,7 @@ mod fleet;
 mod rma;
 mod scan;
 mod station;
+mod stats;
 mod unit;
 mod upgrade;
 
