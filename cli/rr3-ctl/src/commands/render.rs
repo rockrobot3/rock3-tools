@@ -83,6 +83,59 @@ pub(super) fn format_ota(envelope: &Value) -> Result<String, String> {
     Ok(msg.to_string())
 }
 
+/// 三态值单元格：null 显式 `-`（未落盘/缺档），布尔 yes/no，数字原样。
+fn cell_val(v: &Value) -> String {
+    match v {
+        Value::Null => "-".to_string(),
+        Value::Bool(b) => if *b { "yes" } else { "no" }.to_string(),
+        Value::Number(n) => n.to_string(),
+        Value::String(s) => s.clone(),
+        _ => "?".to_string(),
+    }
+}
+
+/// `ctl.cfg` 三态聚合读面：saved/active/pending 逐键成表，漂移条数单列。
+pub(super) fn format_cfg(envelope: &Value) -> Result<String, String> {
+    let result = envelope
+        .get("result")
+        .ok_or_else(|| "cfg: 应答缺 result".to_string())?;
+    if result.get("available").and_then(Value::as_bool) != Some(true) {
+        let reason = result.get("reason").and_then(Value::as_str).unwrap_or("?");
+        return Ok(format!("不可得：{reason}\n"));
+    }
+    let entries = result
+        .get("entries")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "cfg: 应答缺 result.entries 数组".to_string())?;
+    let rows: Vec<Vec<String>> = entries
+        .iter()
+        .map(|e| {
+            vec![
+                cell(e, "target"),
+                cell(e, "name"),
+                cell(e, "key"),
+                cell_val(&e["saved"]),
+                cell_val(&e["active"]),
+                cell_val(&e["pending"]),
+                cell_bool(e, "in_sync"),
+            ]
+        })
+        .collect();
+    let mut out = render_table(
+        &[
+            "TARGET", "NAME", "KEY", "SAVED", "ACTIVE", "PENDING", "SYNC",
+        ],
+        &rows,
+    );
+    let drift = result.get("drift").and_then(Value::as_u64).unwrap_or(0);
+    out.push_str(&format!(
+        "三态汇总：profile={} 条目={} 漂移={drift}\n",
+        cell(result, "profile"),
+        rows.len()
+    ));
+    Ok(out)
+}
+
 pub(super) fn format_status(envelope: &Value) -> Result<String, String> {
     let (result, modules) = rr3_ctl_modules(envelope)?;
     let rows: Vec<Vec<String>> = modules

@@ -52,7 +52,8 @@ fn command_whitelist() {
             "counters",
             "reboot",
             "wiring",
-            "contracts"
+            "contracts",
+            "cfg"
         ]
     );
 }

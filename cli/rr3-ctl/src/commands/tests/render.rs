@@ -4,7 +4,7 @@
 //! 与同目录 `mod.rs`（派发面 + UDS 真往返）分居两册：本册只碰纯函数，进程外无依赖。
 
 use super::super::render::{
-    format_counters, format_health, format_logs, format_reboot, format_status,
+    format_cfg, format_counters, format_health, format_logs, format_reboot, format_status,
 };
 use super::*;
 
@@ -338,4 +338,27 @@ fn contracts_set_checks() {
     ] {
         assert!(out.contains(seen), "contracts 输出缺 {seen}: {out}");
     }
+}
+
+#[test]
+fn cfg_tristate_rows() {
+    let env = json!({"result": {
+        "available": true,
+        "profile": "esp32-mini",
+        "count": 2,
+        "drift": 1,
+        "entries": [
+            {"target": "domain", "name": "rail5v", "key": "armed",
+             "saved": false, "active": false, "pending": false, "in_sync": true},
+            {"target": "axis", "name": "pan", "key": "current_ceil_ma",
+             "saved": 750, "active": 700, "pending": 750, "in_sync": false}
+        ]
+    }});
+    let out = format_cfg(&env).unwrap();
+    for seen in ["TARGET", "rail5v", "no", "pan", "750", "700", "漂移=1"] {
+        assert!(out.contains(seen), "cfg 输出缺 {seen}: {out}");
+    }
+    let unavail = json!({"result": {"available": false, "reason": "快照未在册"}});
+    assert!(format_cfg(&unavail).unwrap().contains("不可得：快照未在册"));
+    assert!(format_cfg(&json!({"result": {"available": true}})).is_err());
 }

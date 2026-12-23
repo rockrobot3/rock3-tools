@@ -26,7 +26,7 @@ use serde_json::{json, Value};
 
 /// 命令面与 rrd 的 ctl 白名单逐一同名对齐（`rr3.ctl.<cmd>`）；`domain.set` 是
 /// 写口，按安全链评审单列，不在本 CLI 面
-pub const COMMANDS: [&str; 8] = [
+pub const COMMANDS: [&str; 9] = [
     "status",
     "health",
     "logs",
@@ -35,6 +35,7 @@ pub const COMMANDS: [&str; 8] = [
     "reboot",
     "wiring",
     "contracts",
+    "cfg",
 ];
 
 /// 一次查询的读超时：rrd 不回就报错退出，不挂死运维的 shell
@@ -101,7 +102,7 @@ fn rr3_ctl_ensure(cmd: &str, envelope: &Value) -> Result<(), String> {
 type Renderer = fn(&Value) -> Result<String, String>;
 
 /// 命令 → 渲染器（表驱动，与 COMMANDS 白名单同名）。
-const RENDERERS: [(&str, Renderer); 8] = [
+const RENDERERS: [(&str, Renderer); 9] = [
     ("status", format_status),
     ("health", format_health),
     ("logs", format_logs),
@@ -110,6 +111,7 @@ const RENDERERS: [(&str, Renderer); 8] = [
     ("reboot", format_reboot),
     ("wiring", format_wiring),
     ("contracts", format_contracts),
+    ("cfg", format_cfg),
 ];
 
 /// 成功信封按命令分派到各自的渲染器。
@@ -202,7 +204,8 @@ pub use ota::rr3_ota_run;
 
 mod render;
 use render::{
-    format_counters, format_health, format_logs, format_ota, format_reboot, format_status,
+    format_cfg, format_counters, format_health, format_logs, format_ota, format_reboot,
+    format_status,
 };
 
 mod surface;
