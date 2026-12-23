@@ -176,6 +176,7 @@ fn scan_dup_rejected() {
 mod audit;
 mod backup;
 mod drill;
+mod factory;
 mod prod;
 mod rma;
 mod stats;

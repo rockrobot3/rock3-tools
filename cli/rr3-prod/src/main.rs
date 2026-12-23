@@ -9,6 +9,7 @@ mod args;
 mod audit;
 mod backup;
 mod cohort;
+mod factory;
 mod fleet;
 mod rma;
 mod scan;

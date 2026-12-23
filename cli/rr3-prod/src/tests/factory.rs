@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: Apache-2.0
+//! 产测记录校验测试。
+
+use super::rr3_tmp;
+use crate::args::rr3_dispatch;
+
+const REC_VALID: &str = r#"{
+  "schema": "rock3.factory-tests.v1",
+  "sku": "pi4b-solo",
+  "sn": "RK3A0001",
+  "station": "ft-01",
+  "test_limits_profile": "pi4b-full",
+  "started_unix": 1798000000,
+  "finished_unix": 1798000042,
+  "overall": "pass",
+  "items": [
+    {"name": "audio.loopback", "kind": "auto", "verdict": "pass", "measured": 0.021, "unit": "rms"},
+    {"name": "case.appearance", "kind": "manual", "verdict": "pass", "operator": "op-01", "note": "外观无划伤"}
+  ]
+}"#;
+
+#[test]
+fn test_check_ok() {
+    let dir = rr3_tmp("ftok");
+    let file = dir.join("rec.json");
+    std::fs::write(&file, REC_VALID).unwrap();
+    let argv: Vec<String> = vec![
+        "test".into(),
+        "check".into(),
+        "--file".into(),
+        file.to_string_lossy().into_owned(),
+        "--json".into(),
+    ];
+    let out = rr3_dispatch(&argv).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["record"]["overall"], "pass");
+    assert_eq!(v["record"]["items"][1]["operator"], "op-01");
+}
+
+#[test]
+fn test_check_bad() {
+    let dir = rr3_tmp("ftbad");
+    let manual_missing = REC_VALID.replace("\"operator\": \"op-01\"", "\"operator\": \"\"");
+    let file = dir.join("bad.json");
+    std::fs::write(&file, manual_missing).unwrap();
+    let argv: Vec<String> = vec![
+        "test".into(),
+        "check".into(),
+        "--file".into(),
+        file.to_string_lossy().into_owned(),
+    ];
+    assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
+    let fail_pass = REC_VALID.replace(
+        "\"verdict\": \"pass\", \"measured\"",
+        "\"verdict\": \"fail\", \"measured\"",
+    );
+    std::fs::write(&file, fail_pass).unwrap();
+    assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
+}
