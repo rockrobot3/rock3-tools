@@ -65,3 +65,41 @@ fn upgrade_check_bad() {
     ];
     assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
 }
+
+#[test]
+fn upgrade_step_ok() {
+    let dir = rr3_tmp("upgstep");
+    let file = dir.join("plan.json");
+    std::fs::write(&file, PLAN_VALID).unwrap();
+    let path = file.to_string_lossy().into_owned();
+    let step: Vec<String> = vec![
+        "upgrade".into(),
+        "step".into(),
+        "--plan".into(),
+        path.clone(),
+        "--stage".into(),
+        "full".into(),
+        "--status".into(),
+        "passed".into(),
+        "--failures".into(),
+        "0".into(),
+        "--json".into(),
+    ];
+    let out = rr3_dispatch(&step).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["plan"]["steps"][1]["status"], "passed");
+    assert!(v["plan"]["steps"][1]["ended_unix"].is_u64());
+    let over: Vec<String> = vec![
+        "upgrade".into(),
+        "step".into(),
+        "--plan".into(),
+        path,
+        "--stage".into(),
+        "canary".into(),
+        "--status".into(),
+        "passed".into(),
+        "--failures".into(),
+        "2".into(),
+    ];
+    assert_eq!(rr3_dispatch(&over).unwrap_err().code, "config");
+}

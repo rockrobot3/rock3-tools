@@ -37,7 +37,7 @@ pub struct Rollback {
     pub max_failures: u64,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Stage {
     Canary,
@@ -45,7 +45,7 @@ pub enum Stage {
     Full,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StepStatus {
     Pending,
@@ -134,15 +134,7 @@ fn rr3_plan_steps(p: &Plan) -> bool {
     !p.steps.is_empty() && p.steps.iter().all(rr3_step_ok)
 }
 
-/// `upgrade check --plan <upgrade.json> [--json]`（S48-2 升级前预检门）
-pub fn rr3_upgrade_cmd(argv: &[String]) -> Result<String, Rr3Err> {
-    if argv.get(1).map(String::as_str) != Some("check") {
-        return Err(rr3_err("usage", "upgrade 仅支持 check"));
-    }
-    let rest = &argv[2..];
-    let Some(file) = rr3_req(rest, "--plan") else {
-        return Err(rr3_err("usage", "缺少 --plan"));
-    };
+fn rr3_upg_load(file: &str) -> Result<Plan, Rr3Err> {
     let text = std::fs::read_to_string(file)
         .map_err(|e| rr3_err("io", format!("读取升级计划失败 {file}: {e}")))?;
     let plan: Plan = serde_json::from_str(&text)
@@ -158,6 +150,76 @@ pub fn rr3_upgrade_cmd(argv: &[String]) -> Result<String, Rr3Err> {
     if !valid {
         return Err(rr3_err("config", "升级计划字段/预检/健康门/步骤约束非法"));
     }
+    Ok(plan)
+}
+
+fn rr3_upg_save(file: &str, plan: &Plan) -> Result<(), Rr3Err> {
+    let Ok(body) = serde_json::to_string_pretty(plan) else {
+        return Err(rr3_err("config", "升级计划序列化失败"));
+    };
+    crate::fleet::rr3_write_atomic(file, &body)
+}
+
+fn rr3_step_parse(rest: &[String]) -> Result<(&str, Stage, StepStatus, u64), Rr3Err> {
+    let Some(file) = rr3_req(rest, "--plan") else {
+        return Err(rr3_err("usage", "缺少 --plan"));
+    };
+    let Some(stage_s) = rr3_req(rest, "--stage") else {
+        return Err(rr3_err("usage", "缺少 --stage"));
+    };
+    let Some(status_s) = rr3_req(rest, "--status") else {
+        return Err(rr3_err("usage", "缺少 --status"));
+    };
+    let Some(fail_s) = rr3_req(rest, "--failures") else {
+        return Err(rr3_err("usage", "缺少 --failures"));
+    };
+    let Ok(failures) = fail_s.parse::<u64>() else {
+        return Err(rr3_err("usage", format!("--failures 非法: {fail_s}")));
+    };
+    let Ok(stage) = serde_json::from_value::<Stage>(json!(stage_s)) else {
+        return Err(rr3_err("usage", format!("未知升级阶段: {stage_s}")));
+    };
+    let Ok(status) = serde_json::from_value::<StepStatus>(json!(status_s)) else {
+        return Err(rr3_err("usage", format!("未知步骤状态: {status_s}")));
+    };
+    Ok((file, stage, status, failures))
+}
+
+fn rr3_step_apply(
+    plan: &mut Plan,
+    stage: Stage,
+    status: StepStatus,
+    failures: u64,
+) -> Result<(), Rr3Err> {
+    if status == StepStatus::Passed && failures > plan.rollback.max_failures {
+        return Err(rr3_err("config", "失败数超过回滚阈值，不得标记 passed"));
+    }
+    let Some(step) = plan.steps.iter_mut().find(|s| s.stage == stage) else {
+        return Err(rr3_err("config", "升级计划缺少对应阶段步骤"));
+    };
+    let Ok(dur) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) else {
+        return Err(rr3_err("io", "系统时间早于 UNIX 纪元"));
+    };
+    let now = dur.as_secs();
+    step.status = status;
+    step.failures = failures;
+    if matches!(status, StepStatus::Passed | StepStatus::RolledBack) {
+        step.ended_unix = Some(now);
+    }
+    if step.started_unix.is_none() && status != StepStatus::Pending {
+        step.started_unix = Some(now);
+    }
+    if !rr3_step_ok(step) {
+        return Err(rr3_err("config", "升级步骤字段约束非法"));
+    }
+    Ok(())
+}
+
+fn rr3_upg_check(rest: &[String]) -> Result<String, Rr3Err> {
+    let Some(file) = rr3_req(rest, "--plan") else {
+        return Err(rr3_err("usage", "缺少 --plan"));
+    };
+    let plan = rr3_upg_load(file)?;
     Ok(if rest.iter().any(|a| a == "--json") {
         json!({"ok": true, "command": "upgrade", "plan": plan}).to_string()
     } else {
@@ -168,4 +230,34 @@ pub fn rr3_upgrade_cmd(argv: &[String]) -> Result<String, Rr3Err> {
             plan.steps.len()
         )
     })
+}
+
+fn rr3_upg_step(rest: &[String]) -> Result<String, Rr3Err> {
+    let (file, stage, status, failures) = rr3_step_parse(rest)?;
+    let mut plan = rr3_upg_load(file)?;
+    rr3_step_apply(&mut plan, stage, status, failures)?;
+    rr3_upg_save(file, &plan)?;
+    Ok(if rest.iter().any(|a| a == "--json") {
+        json!({"ok": true, "command": "upgrade", "plan": plan}).to_string()
+    } else {
+        format!(
+            "升级步骤 PASS: id={} steps={}",
+            plan.plan_id,
+            plan.steps.len()
+        )
+    })
+}
+
+/// `upgrade check --plan <upgrade.json> [--json]` / `upgrade step ...`（S48-2）
+type UpgCmd = fn(&[String]) -> Result<String, Rr3Err>;
+
+pub fn rr3_upgrade_cmd(argv: &[String]) -> Result<String, Rr3Err> {
+    let table: [(&str, UpgCmd); 2] = [("check", rr3_upg_check), ("step", rr3_upg_step)];
+    let Some((_, run)) = table
+        .iter()
+        .find(|(name, _)| Some(*name) == argv.get(1).map(String::as_str))
+    else {
+        return Err(rr3_err("usage", "upgrade 仅支持 check/step"));
+    };
+    run(&argv[2..])
 }
