@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-//! host 端全链路演练：工位→扫码→统计→履历→车队→cohort→升级→审计→RMA。
+//! host 端全链路演练：工位→扫码→统计→履历→车队→cohort→升级→审计→RMA→批量→供给→产测→装箱。
+
+const PROV_JSON: &str = r#"{"schema":"rock3.provisioning.v1","sku":"pi4b-solo","hw_rev":"revA","sn":"RK3A0001","batch":"B2612","work_order":"WO-001","station":"st-01","channel":"factory","device_key_ref":"sha256:0011223344556677","wifi_mac":"AA:BB:CC:DD:EE:01","factory_profile":"pi-periph-base","test_limits_profile":"pi4b-full","calibration_timestamp":1798000000,"calibration_version":"1.0.0","calibration":{"oled_contrast":128}}"#;
+
+const TEST_JSON: &str = r#"{"schema":"rock3.factory-tests.v1","sku":"pi4b-solo","sn":"RK3A0001","station":"ft-01","test_limits_profile":"pi4b-full","started_unix":1798000000,"finished_unix":1798000042,"overall":"pass","items":[{"name":"audio.loopback","kind":"auto","verdict":"pass","measured":0.021,"unit":"rms"}]}"#;
 
 use super::prod::rr3_unit_json;
 use super::rr3_tmp;
@@ -187,4 +191,62 @@ fn host_chain_drill() {
     ]))
     .unwrap()
     .contains("\"passed\":1"));
+    let prov = dir.join("prov.json");
+    let provs = dir.join("prov.jsonl");
+    let ft = dir.join("ft.json");
+    let tests = dir.join("tests.jsonl");
+    let packing = dir.join("packing.json");
+    std::fs::write(&prov, PROV_JSON).unwrap();
+    std::fs::write(&ft, TEST_JSON).unwrap();
+    let prov_s = prov.to_string_lossy().into_owned();
+    let provs_s = provs.to_string_lossy().into_owned();
+    let ft_s = ft.to_string_lossy().into_owned();
+    let tests_s = tests.to_string_lossy().into_owned();
+    let packing_s = packing.to_string_lossy().into_owned();
+    assert!(
+        rr3_dispatch(&rr3_arg(&["provision", "check", "--file", &prov_s,]))
+            .unwrap()
+            .contains("供给记录校验 PASS")
+    );
+    assert!(rr3_dispatch(&rr3_arg(&[
+        "provision",
+        "add",
+        "--records",
+        &provs_s,
+        "--file",
+        &prov_s,
+    ]))
+    .unwrap()
+    .contains("供给登记 PASS"));
+    assert!(rr3_dispatch(&rr3_arg(&[
+        "test",
+        "add",
+        "--records",
+        &tests_s,
+        "--file",
+        &ft_s,
+    ]))
+    .unwrap()
+    .contains("产测登记 PASS"));
+    assert!(rr3_dispatch(&rr3_arg(&[
+        "test",
+        "yield",
+        "--records",
+        &tests_s,
+        "--json",
+    ]))
+    .unwrap()
+    .contains("\"fpy_bp\":10000"));
+    assert!(rr3_dispatch(&rr3_arg(&[
+        "pack",
+        "list",
+        "--provisions",
+        &provs_s,
+        "--tests",
+        &tests_s,
+        "--out",
+        &packing_s,
+    ]))
+    .unwrap()
+    .contains("装箱清单 PASS: count=1"));
 }
