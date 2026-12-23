@@ -295,6 +295,18 @@ fn unit_lookup_ok() {
     assert_eq!(v["record"]["sn"], "RK3A0002");
     assert_eq!(v["record"]["status"], "quarantine");
     assert_eq!(v["record"]["events"].as_array().unwrap().len(), 1);
+    let dup = dir.join("dup.jsonl");
+    let one = rr3_unit_json("RK3A0001", "pi4b-solo", "active");
+    std::fs::write(&dup, format!("{one}\n{one}\n")).unwrap();
+    let bad: Vec<String> = vec![
+        "unit".into(),
+        "lookup".into(),
+        "--records".into(),
+        dup.to_string_lossy().into_owned(),
+        "--sn".into(),
+        "RK3A0001".into(),
+    ];
+    assert_eq!(rr3_dispatch(&bad).unwrap_err().code, "config");
 }
 
 #[test]

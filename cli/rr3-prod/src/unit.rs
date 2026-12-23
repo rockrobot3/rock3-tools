@@ -158,13 +158,21 @@ pub fn rr3_unit_parse(line: &str) -> Result<UnitRec, Rr3Err> {
 fn rr3_unit_lookup(path: &str, sn: &str) -> Result<UnitRec, Rr3Err> {
     let text = std::fs::read_to_string(path)
         .map_err(|e| rr3_err("io", format!("读取履历库失败 {path}: {e}")))?;
+    let mut found = None;
+    let mut seen = std::collections::HashSet::new();
     for line in text.lines().filter(|l| !l.trim().is_empty()) {
         let rec = rr3_unit_parse(line)?;
+        if !seen.insert(rec.sn.clone()) {
+            return Err(rr3_err("config", "履历库存在重复 SN"));
+        }
         if rec.sn == sn {
-            return Ok(rec);
+            found = Some(rec);
         }
     }
-    Err(rr3_err("config", format!("履历库未找到 SN {sn}")))
+    let Some(rec) = found else {
+        return Err(rr3_err("config", format!("履历库未找到 SN {sn}")));
+    };
+    Ok(rec)
 }
 
 fn rr3_unit_check(rest: &[String]) -> Result<String, Rr3Err> {
