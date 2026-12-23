@@ -210,4 +210,5 @@ mod prod;
 mod provision;
 mod rma;
 mod stats;
+mod unit;
 mod upgrade;

@@ -19,6 +19,14 @@ pub fn rr3_err(code: &'static str, msg: impl Into<String>) -> Rr3Err {
     }
 }
 
+/// 当前 Unix 秒；时钟异常时回退 0（调用方按契约判非法）。
+pub(crate) fn rr3_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
 /// 取 `--flag` 后的值；缺值即用法错误。
 pub(crate) fn rr3_req<'a>(argv: &'a [String], flag: &str) -> Option<&'a str> {
     argv.iter()
@@ -144,6 +152,7 @@ pub fn rr3_dispatch(argv: &[String]) -> Result<String, Rr3Err> {
              rr3-prod restore --backup <backup.json> --out <ledger.jsonl> [--json] | \
              rr3-prod unit check --file <unit.json> [--json] | \
              rr3-prod unit add --records <履历.jsonl> --file <unit.json> [--json] | \
+             rr3-prod unit event --records <履历.jsonl> --sn <SN> --kind <kind> --station <id> --result <pass|fail|info> [--code <C>] [--note <N>] [--status <st>] [--ts <unix>] [--json] | \
              rr3-prod unit lookup --records <履历.jsonl> --sn <SN> [--json] | \
              rr3-prod rma check --file <rma.json> [--json] | \
              rr3-prod rma add --records <rma.jsonl> --rma-id <ID> --sn <SN> --reason <原因> --operator <操作员> [--json] | \

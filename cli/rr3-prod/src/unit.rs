@@ -155,24 +155,68 @@ pub fn rr3_unit_parse(line: &str) -> Result<UnitRec, Rr3Err> {
     Ok(raw)
 }
 
-fn rr3_unit_lookup(path: &str, sn: &str) -> Result<UnitRec, Rr3Err> {
+fn rr3_unit_load(path: &str) -> Result<Vec<UnitRec>, Rr3Err> {
     let text = std::fs::read_to_string(path)
         .map_err(|e| rr3_err("io", format!("读取履历库失败 {path}: {e}")))?;
-    let mut found = None;
+    let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for line in text.lines().filter(|l| !l.trim().is_empty()) {
         let rec = rr3_unit_parse(line)?;
         if !seen.insert(rec.sn.clone()) {
             return Err(rr3_err("config", "履历库存在重复 SN"));
         }
-        if rec.sn == sn {
-            found = Some(rec);
-        }
+        out.push(rec);
     }
-    let Some(rec) = found else {
-        return Err(rr3_err("config", format!("履历库未找到 SN {sn}")));
+    Ok(out)
+}
+
+fn rr3_unit_lookup(path: &str, sn: &str) -> Result<UnitRec, Rr3Err> {
+    let recs = rr3_unit_load(path)?;
+    recs.into_iter()
+        .find(|r| r.sn == sn)
+        .ok_or_else(|| rr3_err("config", format!("履历库未找到 SN {sn}")))
+}
+
+fn rr3_ev_build(rest: &[String]) -> Result<UnitEvent, Rr3Err> {
+    let Some(kind) = crate::args::rr3_req(rest, "--kind") else {
+        return Err(rr3_err("usage", "缺少 --kind"));
     };
-    Ok(rec)
+    let Some(station) = crate::args::rr3_req(rest, "--station") else {
+        return Err(rr3_err("usage", "缺少 --station"));
+    };
+    let Some(result) = crate::args::rr3_req(rest, "--result") else {
+        return Err(rr3_err("usage", "缺少 --result"));
+    };
+    let ts = crate::args::rr3_req(rest, "--ts")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or_else(crate::args::rr3_now);
+    let ev = UnitEvent {
+        ts,
+        kind: kind.to_string(),
+        station: station.to_string(),
+        result: result.to_string(),
+        error_code: crate::args::rr3_req(rest, "--code").map(str::to_string),
+        note: crate::args::rr3_req(rest, "--note").map(str::to_string),
+    };
+    if !rr3_ev_ok(&ev) {
+        return Err(rr3_err("config", "履历事件字段/约束非法"));
+    }
+    Ok(ev)
+}
+
+fn rr3_ev_apply(rec: &mut UnitRec, rest: &[String], ev: UnitEvent) -> Result<(), Rr3Err> {
+    if ev.ts < rec.created_unix {
+        return Err(rr3_err("config", "事件时间早于履历创建时间"));
+    }
+    if let Some(st) = crate::args::rr3_req(rest, "--status") {
+        if !RR3_STATUS.contains(&st) {
+            return Err(rr3_err("config", format!("履历状态非法: {st}")));
+        }
+        rec.status = st.to_string();
+    }
+    rec.updated_unix = rec.updated_unix.max(ev.ts);
+    rec.events.push(ev);
+    Ok(())
 }
 
 fn rr3_unit_check(rest: &[String]) -> Result<String, Rr3Err> {
@@ -233,6 +277,43 @@ fn rr3_unit_add(rest: &[String]) -> Result<String, Rr3Err> {
     })
 }
 
+fn rr3_unit_event(rest: &[String]) -> Result<String, Rr3Err> {
+    let Some(records) = crate::args::rr3_req(rest, "--records") else {
+        return Err(rr3_err("usage", "缺少 --records"));
+    };
+    let Some(sn) = crate::args::rr3_req(rest, "--sn") else {
+        return Err(rr3_err("usage", "缺少 --sn"));
+    };
+    let ev = rr3_ev_build(rest)?;
+    let Ok(mut recs) = rr3_unit_load(records) else {
+        return Err(rr3_err("config", "履历库读取/校验失败"));
+    };
+    let Some(rec) = recs.iter_mut().find(|r| r.sn == sn) else {
+        return Err(rr3_err("config", format!("履历库未找到 SN {sn}")));
+    };
+    let kind = ev.kind.clone();
+    rr3_ev_apply(rec, rest, ev)?;
+    let updated = rec.clone();
+    let rows: Result<Vec<String>, _> = recs.iter().map(serde_json::to_string).collect();
+    let Ok(rows) = rows else {
+        return Err(rr3_err("config", "履历记录序列化失败"));
+    };
+    let Ok(()) = crate::fleet::rr3_write_atomic(records, &format!("{}\n", rows.join("\n"))) else {
+        return Err(rr3_err("io", "履历库写入失败"));
+    };
+    Ok(if rest.iter().any(|a| a == "--json") {
+        json!({"ok": true, "command": "unit", "record": updated}).to_string()
+    } else {
+        format!(
+            "履历事件 PASS: sn={} kind={} status={} events={}",
+            updated.sn,
+            kind,
+            updated.status,
+            updated.events.len()
+        )
+    })
+}
+
 fn rr3_unit_lookup_cmd(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(records) = crate::args::rr3_req(rest, "--records") else {
         return Err(rr3_err("usage", "缺少 --records"));
@@ -255,20 +336,21 @@ fn rr3_unit_lookup_cmd(rest: &[String]) -> Result<String, Rr3Err> {
     })
 }
 
-/// `unit check/add/lookup`（S47-2/S47-6/S48-3）
+/// `unit check/add/event/lookup`（S47-2/S47-6/S48-3）
 type UnitCmd = fn(&[String]) -> Result<String, Rr3Err>;
 
 pub fn rr3_unit_cmd(argv: &[String]) -> Result<String, Rr3Err> {
-    let table: [(&str, UnitCmd); 3] = [
+    let table: [(&str, UnitCmd); 4] = [
         ("check", rr3_unit_check),
         ("add", rr3_unit_add),
+        ("event", rr3_unit_event),
         ("lookup", rr3_unit_lookup_cmd),
     ];
     let Some((_, run)) = table
         .iter()
         .find(|(name, _)| Some(*name) == argv.get(1).map(String::as_str))
     else {
-        return Err(rr3_err("usage", "unit 仅支持 check/add/lookup"));
+        return Err(rr3_err("usage", "unit 仅支持 check/add/event/lookup"));
     };
     run(&argv[2..])
 }
