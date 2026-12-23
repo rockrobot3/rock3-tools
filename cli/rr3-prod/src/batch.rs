@@ -57,9 +57,8 @@ fn rr3_batch_ok(doc: &BatchDoc) -> bool {
 }
 
 fn rr3_batch_load(path: &str) -> Result<BatchDoc, Rr3Err> {
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return Err(rr3_err("io", format!("读取批量状态失败 {path}")));
-    };
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| rr3_err("io", format!("读取批量状态失败 {path}: {e}")))?;
     let doc: BatchDoc = serde_json::from_str(&text)
         .map_err(|e| rr3_err("config", format!("批量状态解析失败: {e}")))?;
     if !rr3_batch_ok(&doc) {
@@ -72,10 +71,11 @@ fn rr3_batch_save(path: &str, doc: &BatchDoc) -> Result<(), Rr3Err> {
     let Ok(text) = serde_json::to_string_pretty(doc) else {
         return Err(rr3_err("config", "批量状态序列化失败"));
     };
-    let Ok(()) = rr3_write_atomic(path, &format!("{text}\n")) else {
-        return Err(rr3_err("io", format!("写批量状态失败 {path}")));
-    };
-    Ok(())
+    rr3_write_atomic(path, &format!("{text}\n"))
+}
+
+fn rr3_batch_lock_err() -> Rr3Err {
+    rr3_err("io", "批量状态被占用（锁未释放）")
 }
 
 fn rr3_batch_lock(state: &str) -> Result<BatchLock, Rr3Err> {
@@ -88,12 +88,14 @@ fn rr3_batch_lock(state: &str) -> Result<BatchLock, Rr3Err> {
             .write(true)
             .create_new(true)
             .open(&path);
-        if opened.is_ok() {
-            return Ok(BatchLock(PathBuf::from(path)));
-        }
-        std::thread::sleep(Duration::from_millis(10));
+        let Ok(f) = opened else {
+            std::thread::sleep(Duration::from_millis(10));
+            continue;
+        };
+        drop(f);
+        return Ok(BatchLock(PathBuf::from(path)));
     }
-    Err(rr3_err("io", "批量状态被占用（锁未释放）"))
+    Err(rr3_batch_lock_err())
 }
 
 fn rr3_batch_reply(rest: &[String], doc: &BatchDoc, label: &str) -> String {
@@ -116,23 +118,23 @@ fn rr3_batch_init(rest: &[String]) -> Result<String, Rr3Err> {
         return Err(rr3_err("usage", "缺少 --state"));
     };
     let Ok(_lock) = rr3_batch_lock(state) else {
-        return Err(rr3_err("io", "批量状态被占用（锁未释放）"));
+        return Err(rr3_batch_lock_err());
     };
-    if Path::new(state).exists() {
+    let Some(()) = (!Path::new(state).exists()).then_some(()) else {
         return Err(rr3_err("usage", "批量状态已存在，拒绝覆盖"));
-    }
+    };
     let Ok(text) = std::fs::read_to_string(plan) else {
         return Err(rr3_err("io", format!("读取批量计划失败 {plan}")));
     };
     let mut items = Vec::new();
     let mut seen = HashSet::new();
     for sn in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
-        if !rr3_sn_ok(sn) {
+        let Some(()) = rr3_sn_ok(sn).then_some(()) else {
             return Err(rr3_err("config", "批量计划含非法 SN"));
-        }
-        if !seen.insert(sn.to_string()) {
+        };
+        let Some(()) = seen.insert(sn.to_string()).then_some(()) else {
             return Err(rr3_err("config", "批量计划含重复 SN"));
-        }
+        };
         items.push(BatchItem {
             sn: sn.to_string(),
             status: ItemStatus::Pending,
@@ -147,9 +149,7 @@ fn rr3_batch_init(rest: &[String]) -> Result<String, Rr3Err> {
         schema: "rock3.batch.v1".into(),
         items,
     };
-    let Ok(()) = rr3_batch_save(state, &doc) else {
-        return Err(rr3_err("io", format!("写批量状态失败 {state}")));
-    };
+    rr3_batch_save(state, &doc)?;
     Ok(rr3_batch_reply(rest, &doc, "批量初始化 PASS"))
 }
 
@@ -158,7 +158,7 @@ fn rr3_batch_next(rest: &[String]) -> Result<String, Rr3Err> {
         return Err(rr3_err("usage", "缺少 --state"));
     };
     let Ok(_lock) = rr3_batch_lock(state) else {
-        return Err(rr3_err("io", "批量状态被占用（锁未释放）"));
+        return Err(rr3_batch_lock_err());
     };
     let mut doc = rr3_batch_load(state)?;
     let Some(it) = doc
@@ -176,9 +176,7 @@ fn rr3_batch_next(rest: &[String]) -> Result<String, Rr3Err> {
     it.attempts = it.attempts.saturating_add(1);
     let sn = it.sn.clone();
     let attempts = it.attempts;
-    let Ok(()) = rr3_batch_save(state, &doc) else {
-        return Err(rr3_err("io", format!("写批量状态失败 {state}")));
-    };
+    rr3_batch_save(state, &doc)?;
     Ok(if rest.iter().any(|a| a == "--json") {
         json!({"ok": true, "command": "batch", "sn": sn, "attempts": attempts}).to_string()
     } else {
@@ -208,20 +206,18 @@ fn rr3_batch_fin(rest: &[String]) -> Result<String, Rr3Err> {
         ));
     };
     let Ok(_lock) = rr3_batch_lock(state) else {
-        return Err(rr3_err("io", "批量状态被占用（锁未释放）"));
+        return Err(rr3_batch_lock_err());
     };
     let mut doc = rr3_batch_load(state)?;
     let Some(it) = doc.items.iter_mut().find(|i| i.sn == sn) else {
         return Err(rr3_err("usage", "批量状态无此 SN"));
     };
-    if it.status != ItemStatus::Running {
+    let Some(()) = (it.status == ItemStatus::Running).then_some(()) else {
         return Err(rr3_err("usage", "仅允许回写运行中的条目"));
-    }
+    };
     it.status = status;
     it.note = rr3_req(rest, "--note").map(str::to_string);
-    let Ok(()) = rr3_batch_save(state, &doc) else {
-        return Err(rr3_err("io", format!("写批量状态失败 {state}")));
-    };
+    rr3_batch_save(state, &doc)?;
     Ok(rr3_batch_reply(rest, &doc, "批量回写 PASS"))
 }
 
@@ -233,24 +229,22 @@ fn rr3_batch_retry(rest: &[String]) -> Result<String, Rr3Err> {
         return Err(rr3_err("usage", "缺少 --sn"));
     };
     let Ok(_lock) = rr3_batch_lock(state) else {
-        return Err(rr3_err("io", "批量状态被占用（锁未释放）"));
+        return Err(rr3_batch_lock_err());
     };
     let mut doc = rr3_batch_load(state)?;
     let Some(it) = doc.items.iter_mut().find(|i| i.sn == sn) else {
         return Err(rr3_err("usage", "批量状态无此 SN"));
     };
     let ok = (it.status == ItemStatus::Failed) & (it.attempts < 3);
-    if !ok {
+    let Some(()) = ok.then_some(()) else {
         return Err(rr3_err(
             "usage",
             "仅失败且尝试次数小于 3 的条目可重试（隔离条目须返修复测）",
         ));
-    }
+    };
     it.status = ItemStatus::Pending;
     it.note = None;
-    let Ok(()) = rr3_batch_save(state, &doc) else {
-        return Err(rr3_err("io", format!("写批量状态失败 {state}")));
-    };
+    rr3_batch_save(state, &doc)?;
     Ok(rr3_batch_reply(rest, &doc, "批量重试 PASS"))
 }
 

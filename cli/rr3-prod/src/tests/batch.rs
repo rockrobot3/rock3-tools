@@ -124,7 +124,10 @@ fn batch_summary_ok() {
     assert_eq!(v["done"], 2);
     assert_eq!(v["retried"], 0);
     let missing = rr3_args(&["batch", "summary", "--state", &format!("{state_s}.nope")]);
-    assert_eq!(rr3_dispatch(&missing).unwrap_err().code, "io");
+    let err = rr3_dispatch(&missing).unwrap_err();
+    assert_eq!(err.code, "io");
+    assert!(err.msg.contains("读取批量状态失败"));
+    assert!(err.msg.contains(".nope"));
     let tampered = dir.join("tampered.json");
     let doc = serde_json::json!({
         "schema": "rock3.batch.v1",
