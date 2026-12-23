@@ -131,12 +131,28 @@ fn rr3_unit_lookup(path: &str, sn: &str) -> Result<UnitRec, Rr3Err> {
     Err(rr3_err("config", format!("履历库未找到 SN {sn}")))
 }
 
-/// `unit lookup --records <jsonl> --sn <SN> [--json]`（S48-3 工位查履历）
-pub fn rr3_unit_cmd(argv: &[String]) -> Result<String, Rr3Err> {
-    if argv.get(1).map(String::as_str) != Some("lookup") {
-        return Err(rr3_err("usage", "unit 仅支持 lookup"));
-    }
-    let rest = &argv[2..];
+fn rr3_unit_check(rest: &[String]) -> Result<String, Rr3Err> {
+    let Some(file) = crate::args::rr3_req(rest, "--file") else {
+        return Err(rr3_err("usage", "缺少 --file"));
+    };
+    let text = std::fs::read_to_string(file)
+        .map_err(|e| rr3_err("io", format!("读取履历文件失败 {file}: {e}")))?;
+    let rec = rr3_unit_parse(&text)?;
+    Ok(if rest.iter().any(|a| a == "--json") {
+        json!({"ok": true, "command": "unit", "record": rec}).to_string()
+    } else {
+        format!(
+            "履历校验 PASS: sn={} sku={} status={} fw={} events={}",
+            rec.sn,
+            rec.sku,
+            rec.status,
+            rec.firmware_version,
+            rec.events.len()
+        )
+    })
+}
+
+fn rr3_unit_lookup_cmd(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(records) = crate::args::rr3_req(rest, "--records") else {
         return Err(rr3_err("usage", "缺少 --records"));
     };
@@ -156,4 +172,18 @@ pub fn rr3_unit_cmd(argv: &[String]) -> Result<String, Rr3Err> {
             rec.events.len()
         )
     })
+}
+
+/// `unit check --file <unit.json> [--json]` / `unit lookup --records <jsonl> --sn <SN>`（S47-2/S48-3）
+type UnitCmd = fn(&[String]) -> Result<String, Rr3Err>;
+
+pub fn rr3_unit_cmd(argv: &[String]) -> Result<String, Rr3Err> {
+    let table: [(&str, UnitCmd); 2] = [("check", rr3_unit_check), ("lookup", rr3_unit_lookup_cmd)];
+    let Some((_, run)) = table
+        .iter()
+        .find(|(name, _)| Some(*name) == argv.get(1).map(String::as_str))
+    else {
+        return Err(rr3_err("usage", "unit 仅支持 check/lookup"));
+    };
+    run(&argv[2..])
 }

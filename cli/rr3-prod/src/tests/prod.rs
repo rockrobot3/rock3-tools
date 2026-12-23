@@ -29,6 +29,32 @@ fn rr3_fleet_args(records: &std::path::Path, out: &std::path::Path) -> Vec<Strin
 }
 
 #[test]
+fn unit_check_ok() {
+    let dir = rr3_tmp("unitcheck");
+    let file = dir.join("unit.json");
+    std::fs::write(&file, rr3_unit_json("RK3A0001", "pi4b-solo", "active")).unwrap();
+    let argv: Vec<String> = vec![
+        "unit".into(),
+        "check".into(),
+        "--file".into(),
+        file.to_string_lossy().into_owned(),
+        "--json".into(),
+    ];
+    let out = rr3_dispatch(&argv).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["record"]["sn"], "RK3A0001");
+    let bad = dir.join("bad.json");
+    std::fs::write(&bad, rr3_unit_json("RK3A0001", "unknown-sku", "active")).unwrap();
+    let argv: Vec<String> = vec![
+        "unit".into(),
+        "check".into(),
+        "--file".into(),
+        bad.to_string_lossy().into_owned(),
+    ];
+    assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
+}
+
+#[test]
 fn fleet_export_ok() {
     let dir = rr3_tmp("fleet");
     let recs = dir.join("records.jsonl");

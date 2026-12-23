@@ -114,6 +114,7 @@ pub fn rr3_dispatch(argv: &[String]) -> Result<String, Rr3Err> {
             "用法: rr3-prod station check --config <工位配置.toml> [--json] | \
              rr3-prod scan --config <工位配置.toml> --sn <SN> --action <动作> --ledger <jsonl> [--json] | \
              rr3-prod stats --ledger <scan.jsonl> [--json] | \
+             rr3-prod unit check --file <unit.json> [--json] | \
              rr3-prod unit lookup --records <履历.jsonl> --sn <SN> [--json] | \
              rr3-prod rma check --file <rma.json> [--json] | \
              rr3-prod rma add --records <rma.jsonl> --rma-id <ID> --sn <SN> --reason <原因> --operator <操作员> [--json] | \
