@@ -148,9 +148,9 @@ pub(crate) fn parse_args<T: AsRef<OsStr>>(argv: &[T]) -> Result<Args, String> {
 
 /// 收尾：device 必给 → 档位过表 → 缺省输出名补齐。
 fn rr3_args_finish(d: ArgsDraft) -> Result<Args, String> {
-    let device = d
-        .device
-        .ok_or("缺 <device> 参数（如 /dev/cu.usbserial-0001）")?;
+    let Some(device) = d.device else {
+        return Err("缺 <device> 参数（如 /dev/cu.usbserial-0001）".into());
+    };
     rr3_baud_gate(d.baud)?;
     Ok(Args {
         device,

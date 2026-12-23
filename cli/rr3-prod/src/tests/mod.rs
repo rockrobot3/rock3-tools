@@ -159,4 +159,18 @@ fn dispatch_unknown() {
     assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "usage");
 }
 
+#[test]
+fn scan_dup_rejected() {
+    let dir = rr3_tmp("dup");
+    let ledger = dir.join("scans.jsonl");
+    let st = rr3_station();
+    let p = ledger.to_str().unwrap();
+    rr3_scan_append(&st, "RK3A0001", "test", p).unwrap();
+    let e = rr3_scan_append(&st, "RK3A0001", "test", p).unwrap_err();
+    assert_eq!(e.code, "usage");
+    assert_eq!(std::fs::read_to_string(&ledger).unwrap().lines().count(), 1);
+    rr3_scan_append(&st, "RK3A0001", "label", p).unwrap();
+    assert_eq!(std::fs::read_to_string(&ledger).unwrap().lines().count(), 2);
+}
+
 mod prod;

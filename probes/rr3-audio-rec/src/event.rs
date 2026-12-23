@@ -90,9 +90,8 @@ fn rr3_u32_field(v: &Value, key: &str) -> Result<u32, String> {
 
 /// `pcm_b64` → s16le 字节（缺字段/解码失败点名原文案）。
 fn rr3_pcm_samples(v: &Value) -> Result<Vec<u8>, String> {
-    let b64 = v
-        .get("pcm_b64")
-        .and_then(Value::as_str)
-        .ok_or("缺 pcm_b64")?;
+    let Some(b64) = v.get("pcm_b64").and_then(Value::as_str) else {
+        return Err("缺 pcm_b64".into());
+    };
     rr3_base64_decode(b64).map_err(|e| format!("pcm_b64 解码失败: {e:?}"))
 }

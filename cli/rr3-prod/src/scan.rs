@@ -5,7 +5,7 @@ use std::io::Write;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use serde_json::json;
+use serde_json::{json, Value};
 
 use crate::args::{rr3_err, Rr3Err};
 use crate::station::Station;
@@ -33,7 +33,23 @@ fn rr3_append_line(path: &str, line: &str) -> Result<(), Rr3Err> {
         .map_err(|e| rr3_err("io", format!("写记录失败 {path}: {e}")))
 }
 
-/// 追加一条扫码事件；SN 形制与工位允许动作任一不符即拒写。
+fn rr3_scan_seen(path: &str, sn: &str, action: &str) -> Result<bool, Rr3Err> {
+    if !Path::new(path).exists() {
+        return Ok(false);
+    }
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| rr3_err("io", format!("读取扫码缓存失败 {path}: {e}")))?;
+    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+        let v: Value = serde_json::from_str(line)
+            .map_err(|e| rr3_err("config", format!("扫码缓存行损坏: {e}")))?;
+        if v["sn"] == sn && v["action"] == action {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// 追加一条扫码事件；SN 形制、工位允许动作与防重任一不符即拒写。
 pub fn rr3_scan_append(
     st: &Station,
     sn: &str,
@@ -47,6 +63,12 @@ pub fn rr3_scan_append(
         return Err(rr3_err(
             "usage",
             format!("工位 {} 不允许动作 {action}", st.id),
+        ));
+    }
+    if rr3_scan_seen(ledger, sn, action)? {
+        return Err(rr3_err(
+            "usage",
+            format!("重复扫码: sn={sn} action={action}"),
         ));
     }
     let ts = SystemTime::now()

@@ -236,10 +236,19 @@ fn rr3_steady_scan(status: &str) -> Result<Rr3SteadyTail, String> {
             &mut br,
         )?;
     }
+    let Some(fan_dropped) = fd else {
+        return Err("status 缺 fan_dropped 行".into());
+    };
+    let Some(fan_wr_timeout) = wr else {
+        return Err("status 缺 fan_write_timeout 行".into());
+    };
+    let Some(log_slow) = slow else {
+        return Err("status 缺 log_write 行".into());
+    };
     Ok(Rr3SteadyTail {
-        fan_dropped: fd.ok_or("status 缺 fan_dropped 行")?,
-        fan_wr_timeout: wr.ok_or("status 缺 fan_write_timeout 行")?,
-        log_slow: slow.ok_or("status 缺 log_write 行")?,
+        fan_dropped,
+        fan_wr_timeout,
+        log_slow,
         log_max_us: max_us,
         beat_rejected: br,
     })

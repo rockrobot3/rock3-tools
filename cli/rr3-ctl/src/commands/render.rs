@@ -279,11 +279,13 @@ pub(super) fn format_health(envelope: &Value) -> Result<String, String> {
 }
 
 pub(super) fn format_logs(envelope: &Value) -> Result<String, String> {
-    let lines = envelope
+    let Some(lines) = envelope
         .get("result")
         .and_then(|r| r.get("lines"))
         .and_then(Value::as_array)
-        .ok_or("应答缺 result.lines")?;
+    else {
+        return Err("应答缺 result.lines".to_string());
+    };
     // 来源行（批1210）：这一路读的是 rrd **内存环**（容量见装配单，重启后早期行不在），
     // 与 `logs --file/--unit` 的落盘面是两种东西。不标来源时，读的人分不清"日志被环
     // 截断"与"本来就没有这几行"——第一行就把口径说清。
