@@ -87,6 +87,12 @@ fn rr3_check_actions(raw: &RawStation) -> Result<(), Rr3Err> {
         if !RR3_ACTIONS.contains(&action.as_str()) {
             return Err(rr3_err("config", format!("未知允许动作 {action}")));
         }
+        if !crate::audit::rr3_role_permits(&raw.role, action) {
+            return Err(rr3_err(
+                "config",
+                format!("角色 {} 无权动作 {action}", raw.role),
+            ));
+        }
         if !seen.insert(action.as_str()) {
             return Err(rr3_err("config", format!("允许动作重复 {action}")));
         }

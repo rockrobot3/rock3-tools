@@ -105,6 +105,28 @@ fn audit_permit_ok() {
     let out = rr3_dispatch(&deny).unwrap();
     let v: serde_json::Value = serde_json::from_str(&out).unwrap();
     assert_eq!(v["allowed"], false);
+    let label: Vec<String> = vec![
+        "audit".into(),
+        "permit".into(),
+        "--role".into(),
+        "pack".into(),
+        "--action".into(),
+        "label".into(),
+        "--json".into(),
+    ];
+    let v: serde_json::Value = serde_json::from_str(&rr3_dispatch(&label).unwrap()).unwrap();
+    assert_eq!(v["allowed"], true);
+    let flash_label: Vec<String> = vec![
+        "audit".into(),
+        "permit".into(),
+        "--role".into(),
+        "flash".into(),
+        "--action".into(),
+        "label".into(),
+        "--json".into(),
+    ];
+    let v: serde_json::Value = serde_json::from_str(&rr3_dispatch(&flash_label).unwrap()).unwrap();
+    assert_eq!(v["allowed"], false);
     let bad: Vec<String> = vec![
         "audit".into(),
         "permit".into(),

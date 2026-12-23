@@ -73,6 +73,12 @@ fn station_bad_id() {
 }
 
 #[test]
+fn station_role_denied() {
+    let bad = STATION_TOML.replace("role = \"test\"", "role = \"flash\"");
+    assert_eq!(rr3_station_parse(&bad).unwrap_err().code, "config");
+}
+
+#[test]
 fn scan_appends_line() {
     let dir = rr3_tmp("scan");
     let ledger = dir.join("ledger/scans.jsonl");

@@ -34,6 +34,7 @@ pub enum Action {
     Upgrade,
     Export,
     Config,
+    Label,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -190,6 +191,7 @@ const ROLE_ALLOWS: [(Role, &[Action]); 6] = [
             Action::Test,
             Action::Scan,
             Action::Export,
+            Action::Label,
         ],
     ),
     (
@@ -221,9 +223,20 @@ const ROLE_ALLOWS: [(Role, &[Action]); 6] = [
             Action::StationCheck,
             Action::Export,
             Action::Upgrade,
+            Action::Label,
         ],
     ),
 ];
+
+pub(crate) fn rr3_role_permits(role: &str, action: &str) -> bool {
+    let Ok(role) = serde_json::from_value::<Role>(json!(role)) else {
+        return false;
+    };
+    let Ok(action) = serde_json::from_value::<Action>(json!(action)) else {
+        return false;
+    };
+    rr3_role_allow(role).contains(&action)
+}
 
 fn rr3_role_allow(role: Role) -> &'static [Action] {
     ROLE_ALLOWS
