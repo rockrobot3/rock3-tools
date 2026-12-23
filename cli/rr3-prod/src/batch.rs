@@ -261,21 +261,58 @@ fn rr3_batch_retry(rest: &[String]) -> Result<String, Rr3Err> {
     Ok(rr3_batch_reply(rest, &doc, "批量重试 PASS"))
 }
 
+fn rr3_batch_summary(rest: &[String]) -> Result<String, Rr3Err> {
+    let Some(state) = rr3_req(rest, "--state") else {
+        return Err(rr3_err("usage", "缺少 --state"));
+    };
+    let Ok(doc) = rr3_batch_load(state) else {
+        return Err(rr3_err("config", "批量状态读取/校验失败"));
+    };
+    let count = |st: ItemStatus| doc.items.iter().filter(|i| i.status == st).count() as u64;
+    let total = doc.items.len() as u64;
+    let pending = count(ItemStatus::Pending);
+    let running = count(ItemStatus::Running);
+    let passed = count(ItemStatus::Passed);
+    let failed = count(ItemStatus::Failed);
+    let quar = count(ItemStatus::Quarantined);
+    let done = passed + failed + quar;
+    let retried = doc.items.iter().filter(|i| i.attempts > 1).count() as u64;
+    let retry_bp = retried * 10000 / total;
+    let quar_bp = quar * 10000 / total;
+    Ok(if rest.iter().any(|a| a == "--json") {
+        json!({
+            "ok": true, "command": "batch", "total": total,
+            "pending": pending, "running": running, "passed": passed,
+            "failed": failed, "quarantined": quar, "done": done,
+            "retried": retried, "retry_rate_bp": retry_bp, "quarantine_rate_bp": quar_bp,
+        })
+        .to_string()
+    } else {
+        format!(
+            "批量汇总 PASS: total={total} pending={pending} running={running} passed={passed} failed={failed} quarantined={quar} retried={retried} retry_rate_bp={retry_bp} quarantine_rate_bp={quar_bp}"
+        )
+    })
+}
+
 type BatchCmd = fn(&[String]) -> Result<String, Rr3Err>;
 
-/// `batch init/next/finish/retry`（S47-2 批量与续做）
+/// `batch init/next/finish/retry/summary`（S47-2 批量与续做）
 pub fn rr3_batch_cmd(argv: &[String]) -> Result<String, Rr3Err> {
-    let table: [(&str, BatchCmd); 4] = [
+    let table: [(&str, BatchCmd); 5] = [
         ("init", rr3_batch_init),
         ("next", rr3_batch_next),
         ("finish", rr3_batch_fin),
         ("retry", rr3_batch_retry),
+        ("summary", rr3_batch_summary),
     ];
     let Some((_, run)) = table
         .iter()
         .find(|(name, _)| Some(*name) == argv.get(1).map(String::as_str))
     else {
-        return Err(rr3_err("usage", "batch 仅支持 init/next/finish/retry"));
+        return Err(rr3_err(
+            "usage",
+            "batch 仅支持 init/next/finish/retry/summary",
+        ));
     };
     run(&argv[2..])
 }

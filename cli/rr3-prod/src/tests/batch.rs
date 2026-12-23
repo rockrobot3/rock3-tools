@@ -93,6 +93,41 @@ fn batch_retry_ok() {
 }
 
 #[test]
+fn batch_summary_ok() {
+    let dir = rr3_tmp("batchsum");
+    let plan = dir.join("plan.txt");
+    let state = dir.join("batch.json");
+    std::fs::write(&plan, "RK3A0001\nRK3A0002\n").unwrap();
+    let plan_s = plan.to_string_lossy().into_owned();
+    let state_s = state.to_string_lossy().into_owned();
+    rr3_dispatch(&rr3_args(&[
+        "batch", "init", "--plan", &plan_s, "--state", &state_s,
+    ]))
+    .unwrap();
+    let next = rr3_args(&["batch", "next", "--state", &state_s]);
+    rr3_dispatch(&next).unwrap();
+    rr3_dispatch(&rr3_args(&[
+        "batch", "finish", "--state", &state_s, "--sn", "RK3A0001", "--status", "passed",
+    ]))
+    .unwrap();
+    rr3_dispatch(&next).unwrap();
+    rr3_dispatch(&rr3_args(&[
+        "batch", "finish", "--state", &state_s, "--sn", "RK3A0002", "--status", "failed",
+    ]))
+    .unwrap();
+    let sum = rr3_args(&["batch", "summary", "--state", &state_s, "--json"]);
+    let v: serde_json::Value = serde_json::from_str(&rr3_dispatch(&sum).unwrap()).unwrap();
+    assert_eq!(v["total"], 2);
+    assert_eq!(v["passed"], 1);
+    assert_eq!(v["failed"], 1);
+    assert_eq!(v["quarantined"], 0);
+    assert_eq!(v["done"], 2);
+    assert_eq!(v["retried"], 0);
+    let missing = rr3_args(&["batch", "summary", "--state", &format!("{state_s}.nope")]);
+    assert_eq!(rr3_dispatch(&missing).unwrap_err().code, "config");
+}
+
+#[test]
 fn batch_bad_plan() {
     let dir = rr3_tmp("batchbad");
     let plan = dir.join("plan.txt");

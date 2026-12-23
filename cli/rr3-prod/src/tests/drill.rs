@@ -137,4 +137,29 @@ fn host_chain_drill() {
     ]))
     .unwrap()
     .contains("\"status\":\"closed\""));
+    let bplan = dir.join("batch-plan.txt");
+    let bstate = dir.join("batch.json");
+    std::fs::write(&bplan, "RK3A0001\n").unwrap();
+    let bplan_s = bplan.to_string_lossy().into_owned();
+    let bstate_s = bstate.to_string_lossy().into_owned();
+    assert!(rr3_dispatch(&rr3_arg(&[
+        "batch", "init", "--plan", &bplan_s, "--state", &bstate_s,
+    ]))
+    .unwrap()
+    .contains("items=1"));
+    assert!(
+        rr3_dispatch(&rr3_arg(&["batch", "next", "--state", &bstate_s]))
+            .unwrap()
+            .contains("批量领取 PASS")
+    );
+    assert!(rr3_dispatch(&rr3_arg(&[
+        "batch", "finish", "--state", &bstate_s, "--sn", "RK3A0001", "--status", "passed",
+    ]))
+    .unwrap()
+    .contains("批量回写 PASS"));
+    assert!(rr3_dispatch(&rr3_arg(&[
+        "batch", "summary", "--state", &bstate_s, "--json",
+    ]))
+    .unwrap()
+    .contains("\"passed\":1"));
 }
