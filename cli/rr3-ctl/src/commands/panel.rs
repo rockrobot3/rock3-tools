@@ -78,28 +78,32 @@ fn rr3_panel_write(path: &Path, token: &str) -> Result<(), String> {
     std::fs::rename(&tmp, path).map_err(|e| format!("替换 {} 失败: {e}", path.display()))
 }
 
-/// `rr3-ctl panel token <action>`：解析动作与文件路径后执行。
+type PanelAct = fn(&Path) -> Result<String, String>;
+
+/// `rr3-ctl panel token <action>`：表驱动解析动作与文件路径后执行。
 pub fn rr3_panel_run(rest: &[String]) -> Result<String, String> {
     let Some(sub) = rest.first().map(String::as_str) else {
         return Err("用法: rr3-ctl panel token --path|--show|--rotate [--file <path>]".to_string());
     };
-    if sub != "token" {
+    let Some(("token", tail)) = rest.split_first().map(|(a, b)| (a.as_str(), b)) else {
         return Err(format!("未知 panel 子命令 {sub}（可用 token）"));
-    }
-    let Some(action) = rest.get(1).map(String::as_str) else {
+    };
+    let Some((act, flags)) = tail.split_first() else {
         return Err("缺动作：--path|--show|--rotate".to_string());
     };
-    let path = rr3_panel_path(&rest[2..])?;
-    if action == "--path" {
-        return Ok(path.display().to_string());
-    }
-    if action == "--show" {
-        return rr3_panel_show(&path);
-    }
-    if action == "--rotate" {
-        return rr3_panel_rotate(&path);
-    }
-    Err(format!("未知动作 {action}（可用 --path|--show|--rotate）"))
+    let table: [(&str, PanelAct); 3] = [
+        ("--path", rr3_panel_act_path),
+        ("--show", rr3_panel_show),
+        ("--rotate", rr3_panel_rotate),
+    ];
+    let Some((_, run)) = table.iter().find(|(n, _)| *n == act.as_str()) else {
+        return Err(format!("未知动作 {act}（可用 --path|--show|--rotate）"));
+    };
+    run(&rr3_panel_path(flags)?)
+}
+
+fn rr3_panel_act_path(path: &Path) -> Result<String, String> {
+    Ok(path.display().to_string())
 }
 
 fn rr3_panel_show(path: &Path) -> Result<String, String> {
@@ -162,5 +166,16 @@ mod tests {
         let meta = std::fs::metadata(&p).unwrap();
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+        let bad_sub = vec!["bad".to_string()];
+        assert!(rr3_panel_run(&bad_sub)
+            .unwrap_err()
+            .contains("未知 panel 子命令 bad"));
+        let bad_act = vec!["token".to_string(), "--bad".to_string()];
+        assert!(rr3_panel_run(&bad_act)
+            .unwrap_err()
+            .contains("未知动作 --bad"));
+        let no_act = vec!["token".to_string()];
+        assert!(rr3_panel_run(&no_act).unwrap_err().contains("缺动作"));
+        assert!(rr3_panel_run(&[]).unwrap_err().contains("用法"));
     }
 }
