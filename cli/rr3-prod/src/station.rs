@@ -44,7 +44,7 @@ struct RawStation {
     role: String,
 }
 
-fn rr3_station_id_ok(id: &str) -> bool {
+pub(crate) fn rr3_station_id_ok(id: &str) -> bool {
     let mut bytes = id.bytes();
     let ok_first = bytes
         .next()

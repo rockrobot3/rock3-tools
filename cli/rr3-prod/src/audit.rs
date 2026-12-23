@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: Apache-2.0
+//! 权限审计事件校验与登记：与 `prod/audit.schema.json` 同源（S48-5）。
+
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+use crate::args::{rr3_err, rr3_req, Rr3Err};
+use crate::scan::rr3_append_line;
+use crate::station::rr3_station_id_ok;
+use crate::unit::rr3_hw_ok;
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    Provision,
+    Flash,
+    Test,
+    Rework,
+    Rma,
+    Pack,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Action {
+    Login,
+    Scan,
+    StationCheck,
+    Provision,
+    Flash,
+    Test,
+    Rework,
+    Rma,
+    Upgrade,
+    Export,
+    Config,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Decision {
+    Allow,
+    Deny,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AuditEv {
+    pub schema: String,
+    pub ts: u64,
+    pub actor: String,
+    pub role: Role,
+    pub action: Action,
+    pub target: String,
+    pub result: Decision,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub station: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+fn rr3_audit_ok(e: &AuditEv) -> bool {
+    let station_ok = e.station.as_ref().is_none_or(|s| rr3_station_id_ok(s));
+    let reason_ok = e.reason.as_ref().is_none_or(|r| r.chars().count() <= 128);
+    [
+        e.schema == "rock3.audit.v1",
+        rr3_hw_ok(&e.actor),
+        !e.target.is_empty() && e.target.chars().count() <= 64,
+        station_ok,
+        reason_ok,
+    ]
+    .into_iter()
+    .all(|ok| ok)
+}
+
+fn rr3_audit_check(rest: &[String]) -> Result<String, Rr3Err> {
+    let Some(file) = rr3_req(rest, "--file") else {
+        return Err(rr3_err("usage", "缺少 --file"));
+    };
+    let text = std::fs::read_to_string(file)
+        .map_err(|e| rr3_err("io", format!("读取审计事件失败 {file}: {e}")))?;
+    let ev: AuditEv = serde_json::from_str(&text)
+        .map_err(|e| rr3_err("config", format!("审计事件解析失败: {e}")))?;
+    if !rr3_audit_ok(&ev) {
+        return Err(rr3_err("config", "审计事件字段/约束非法"));
+    }
+    Ok(if rest.iter().any(|a| a == "--json") {
+        json!({"ok": true, "command": "audit", "event": ev}).to_string()
+    } else {
+        format!(
+            "审计事件 PASS: actor={} target={} ts={}",
+            ev.actor, ev.target, ev.ts
+        )
+    })
+}
+
+fn rr3_audit_new(
+    actor: &str,
+    role_s: &str,
+    action_s: &str,
+    target: &str,
+    result_s: &str,
+    rest: &[String],
+) -> Result<AuditEv, Rr3Err> {
+    let Ok(role) = serde_json::from_value::<Role>(json!(role_s)) else {
+        return Err(rr3_err("usage", format!("未知审计角色: {role_s}")));
+    };
+    let Ok(action) = serde_json::from_value::<Action>(json!(action_s)) else {
+        return Err(rr3_err("usage", format!("未知审计动作: {action_s}")));
+    };
+    let Ok(result) = serde_json::from_value::<Decision>(json!(result_s)) else {
+        return Err(rr3_err("usage", format!("未知审计结果: {result_s}")));
+    };
+    let Ok(dur) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) else {
+        return Err(rr3_err("io", "系统时间早于 UNIX 纪元"));
+    };
+    Ok(AuditEv {
+        schema: "rock3.audit.v1".into(),
+        ts: dur.as_secs(),
+        actor: actor.into(),
+        role,
+        action,
+        target: target.into(),
+        result,
+        station: rr3_req(rest, "--station").map(str::to_string),
+        reason: rr3_req(rest, "--reason").map(str::to_string),
+    })
+}
+
+fn rr3_audit_add(rest: &[String]) -> Result<String, Rr3Err> {
+    let Some(ledger) = rr3_req(rest, "--ledger") else {
+        return Err(rr3_err("usage", "缺少 --ledger"));
+    };
+    let Some(actor) = rr3_req(rest, "--actor") else {
+        return Err(rr3_err("usage", "缺少 --actor"));
+    };
+    let Some(role_s) = rr3_req(rest, "--role") else {
+        return Err(rr3_err("usage", "缺少 --role"));
+    };
+    let Some(action_s) = rr3_req(rest, "--action") else {
+        return Err(rr3_err("usage", "缺少 --action"));
+    };
+    let Some(target) = rr3_req(rest, "--target") else {
+        return Err(rr3_err("usage", "缺少 --target"));
+    };
+    let Some(result_s) = rr3_req(rest, "--result") else {
+        return Err(rr3_err("usage", "缺少 --result"));
+    };
+    let ev = rr3_audit_new(actor, role_s, action_s, target, result_s, rest)?;
+    if !rr3_audit_ok(&ev) {
+        return Err(rr3_err("usage", "审计事件字段/约束非法"));
+    }
+    let line = serde_json::to_string(&ev)
+        .map_err(|e| rr3_err("config", format!("审计事件序列化失败: {e}")))?;
+    rr3_append_line(ledger, &line)?;
+    Ok(if rest.iter().any(|a| a == "--json") {
+        json!({"ok": true, "command": "audit", "event": ev}).to_string()
+    } else {
+        format!("审计登记 PASS: actor={} target={}", ev.actor, ev.target)
+    })
+}
+
+/// `audit check --file <event.json> [--json]` / `audit add ...`（S48-5）
+type AuditCmd = fn(&[String]) -> Result<String, Rr3Err>;
+
+pub fn rr3_audit_cmd(argv: &[String]) -> Result<String, Rr3Err> {
+    let table: [(&str, AuditCmd); 2] = [("check", rr3_audit_check), ("add", rr3_audit_add)];
+    let Some((_, run)) = table
+        .iter()
+        .find(|(name, _)| Some(*name) == argv.get(1).map(String::as_str))
+    else {
+        return Err(rr3_err("usage", "audit 仅支持 check/add"));
+    };
+    run(&argv[2..])
+}

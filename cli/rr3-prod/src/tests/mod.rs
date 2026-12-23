@@ -173,6 +173,7 @@ fn scan_dup_rejected() {
     assert_eq!(std::fs::read_to_string(&ledger).unwrap().lines().count(), 2);
 }
 
+mod audit;
 mod prod;
 mod rma;
 mod stats;
