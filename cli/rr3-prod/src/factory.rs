@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! 产测记录校验：与 `prod/factory-tests.schema.json` 同源（S47-2）。
 
+use std::collections::{BTreeMap, HashSet};
+
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{json, Value};
 
 use crate::args::{rr3_err, rr3_req, Rr3Err};
 use crate::scan::{rr3_append_line, rr3_line_has, rr3_sn_ok};
@@ -95,9 +97,9 @@ fn rr3_item_ok(it: &TestItem) -> bool {
 }
 
 fn rr3_test_ok(rec: &TestRec) -> bool {
-    let items_ok = !rec.items.is_empty() && rec.items.iter().all(rr3_item_ok);
+    let items_ok = rec.items.iter().all(rr3_item_ok) & !rec.items.is_empty();
     let fail_ok =
-        !(rec.overall == Overall::Pass && rec.items.iter().any(|i| i.verdict == Verdict::Fail));
+        !((rec.overall == Overall::Pass) & rec.items.iter().any(|i| i.verdict == Verdict::Fail));
     [
         rec.schema == "rock3.factory-tests.v1",
         RR3_SKUS.contains(&rec.sku.as_str()),
@@ -128,12 +130,7 @@ fn rr3_test_check(rest: &[String]) -> Result<String, Rr3Err> {
     Ok(if rest.iter().any(|a| a == "--json") {
         json!({"ok": true, "command": "test", "record": rec}).to_string()
     } else {
-        format!(
-            "产测记录校验 PASS: sn={} overall={:?} items={}",
-            rec.sn,
-            rec.overall,
-            rec.items.len()
-        )
+        format!("产测记录校验 PASS: sn={} items={}", rec.sn, rec.items.len())
     })
 }
 
@@ -168,25 +165,99 @@ fn rr3_test_add(rest: &[String]) -> Result<String, Rr3Err> {
     Ok(if rest.iter().any(|a| a == "--json") {
         json!({"ok": true, "command": "test", "record": rec}).to_string()
     } else {
+        format!("产测登记 PASS: sn={} items={}", rec.sn, rec.items.len())
+    })
+}
+
+fn rr3_tests_load(path: &str) -> Result<Vec<TestRec>, Rr3Err> {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Err(rr3_err("io", format!("读取产测库失败 {path}")));
+    };
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+        let Ok(rec) = serde_json::from_str::<TestRec>(line) else {
+            return Err(rr3_err("config", "产测库行解析失败"));
+        };
+        if !rr3_test_ok(&rec) {
+            return Err(rr3_err("config", "产测库记录约束非法"));
+        }
+        if !seen.insert(rec.sn.clone()) {
+            return Err(rr3_err("config", "产测库存在重复 SN"));
+        }
+        out.push(rec);
+    }
+    let Some(()) = (!out.is_empty()).then_some(()) else {
+        return Err(rr3_err("config", "产测库为空，无法统计良率"));
+    };
+    Ok(out)
+}
+
+fn rr3_yield_build(recs: &[TestRec]) -> Value {
+    let mut pass = 0u64;
+    let mut fail = 0u64;
+    let mut quar = 0u64;
+    let mut pareto: BTreeMap<String, u64> = BTreeMap::new();
+    for r in recs {
+        pass += u64::from(r.overall == Overall::Pass);
+        fail += u64::from(r.overall == Overall::Fail);
+        quar += u64::from(r.overall == Overall::Quarantine);
+        for it in &r.items {
+            let hit = it
+                .error_code
+                .as_ref()
+                .filter(|_| it.verdict == Verdict::Fail);
+            if let Some(code) = hit {
+                *pareto.entry(code.clone()).or_insert(0) += 1;
+            }
+        }
+    }
+    let total = recs.len() as u64;
+    let mut pairs: Vec<(String, u64)> = pareto.into_iter().collect();
+    pairs.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    json!({
+        "schema": "rock3.yield.v1",
+        "total": total,
+        "pass": pass,
+        "fail": fail,
+        "quarantine": quar,
+        "fpy_bp": pass.saturating_mul(10000) / total,
+        "pareto": pairs,
+    })
+}
+
+fn rr3_test_yield(rest: &[String]) -> Result<String, Rr3Err> {
+    let Some(records) = rr3_req(rest, "--records") else {
+        return Err(rr3_err("usage", "缺少 --records"));
+    };
+    let Ok(recs) = rr3_tests_load(records) else {
+        return Err(rr3_err("config", "产测库读取/校验失败"));
+    };
+    let doc = rr3_yield_build(&recs);
+    Ok(if rest.iter().any(|a| a == "--json") {
+        doc.to_string()
+    } else {
         format!(
-            "产测登记 PASS: sn={} overall={:?} items={}",
-            rec.sn,
-            rec.overall,
-            rec.items.len()
+            "良率统计 PASS: total={} pass={} fail={} quarantine={} fpy_bp={}",
+            doc["total"], doc["pass"], doc["fail"], doc["quarantine"], doc["fpy_bp"]
         )
     })
 }
 
-/// `test check --file <factory-test.json> [--json]` / `test add ...`（S47-2）
+/// `test check/add/yield`（S47-2/S48-4）
 type TestCmd = fn(&[String]) -> Result<String, Rr3Err>;
 
 pub fn rr3_test_cmd(argv: &[String]) -> Result<String, Rr3Err> {
-    let table: [(&str, TestCmd); 2] = [("check", rr3_test_check), ("add", rr3_test_add)];
+    let table: [(&str, TestCmd); 3] = [
+        ("check", rr3_test_check),
+        ("add", rr3_test_add),
+        ("yield", rr3_test_yield),
+    ];
     let Some((_, run)) = table
         .iter()
         .find(|(name, _)| Some(*name) == argv.get(1).map(String::as_str))
     else {
-        return Err(rr3_err("usage", "test 仅支持 check/add"));
+        return Err(rr3_err("usage", "test 仅支持 check/add/yield"));
     };
     run(&argv[2..])
 }

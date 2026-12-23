@@ -81,3 +81,39 @@ fn test_add_ok() {
     assert_eq!(std::fs::read_to_string(&ledger).unwrap().lines().count(), 1);
     assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "usage");
 }
+
+#[test]
+fn test_yield_ok() {
+    let dir = rr3_tmp("ftyield");
+    let ledger = dir.join("tests.jsonl");
+    let base: serde_json::Value = serde_json::from_str(REC_VALID).unwrap();
+    let mut fail_rec = base.clone();
+    fail_rec["sn"] = "RK3A0002".into();
+    fail_rec["overall"] = "quarantine".into();
+    fail_rec["items"][0]["verdict"] = "fail".into();
+    fail_rec["items"][0]["error_code"] = "AUDIO_LOOP".into();
+    std::fs::write(&ledger, format!("{base}\n{fail_rec}\n")).unwrap();
+    let argv: Vec<String> = vec![
+        "test".into(),
+        "yield".into(),
+        "--records".into(),
+        ledger.to_string_lossy().into_owned(),
+        "--json".into(),
+    ];
+    let out = rr3_dispatch(&argv).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["total"], 2);
+    assert_eq!(v["pass"], 1);
+    assert_eq!(v["quarantine"], 1);
+    assert_eq!(v["fpy_bp"], 5000);
+    assert_eq!(v["pareto"][0][0], "AUDIO_LOOP");
+    let dup = dir.join("dup.jsonl");
+    std::fs::write(&dup, format!("{base}\n{base}\n")).unwrap();
+    let argv: Vec<String> = vec![
+        "test".into(),
+        "yield".into(),
+        "--records".into(),
+        dup.to_string_lossy().into_owned(),
+    ];
+    assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
+}
