@@ -52,7 +52,7 @@ fn rr3_batch_ok(doc: &BatchDoc) -> bool {
     let items_ok = doc
         .items
         .iter()
-        .all(|it| rr3_sn_ok(&it.sn) & seen.insert(it.sn.as_str()));
+        .all(|it| rr3_sn_ok(&it.sn) & seen.insert(it.sn.as_str()) & (it.attempts <= 3));
     (doc.schema == "rock3.batch.v1") & items_ok & !doc.items.is_empty()
 }
 
@@ -116,6 +116,9 @@ fn rr3_batch_init(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(state) = rr3_req(rest, "--state") else {
         return Err(rr3_err("usage", "缺少 --state"));
     };
+    let Ok(_lock) = rr3_batch_lock(state) else {
+        return Err(rr3_err("io", "批量状态被占用（锁未释放）"));
+    };
     if Path::new(state).exists() {
         return Err(rr3_err("usage", "批量状态已存在，拒绝覆盖"));
     }
@@ -144,9 +147,6 @@ fn rr3_batch_init(rest: &[String]) -> Result<String, Rr3Err> {
     let doc = BatchDoc {
         schema: "rock3.batch.v1".into(),
         items,
-    };
-    let Ok(_lock) = rr3_batch_lock(state) else {
-        return Err(rr3_err("io", "批量状态被占用（锁未释放）"));
     };
     let Ok(()) = rr3_batch_save(state, &doc) else {
         return Err(rr3_err("io", format!("写批量状态失败 {state}")));
