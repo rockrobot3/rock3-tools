@@ -26,13 +26,15 @@ fn host_chain_drill() {
     let plan = dir.join("plan.json");
     let rmas = dir.join("rma.jsonl");
     let audits = dir.join("audit.jsonl");
+    let unit = dir.join("unit.json");
     std::fs::write(&cfg, STATION_TOML).unwrap();
-    std::fs::write(&recs, rr3_unit_json("RK3A0001", "pi4b-solo", "active")).unwrap();
+    std::fs::write(&unit, rr3_unit_json("RK3A0001", "pi4b-solo", "active")).unwrap();
     std::fs::write(&plan, PLAN_VALID).unwrap();
 
     let cfg_s = cfg.to_string_lossy().into_owned();
     let scans_s = scans.to_string_lossy().into_owned();
     let recs_s = recs.to_string_lossy().into_owned();
+    let unit_s = unit.to_string_lossy().into_owned();
     let fleet_s = fleet.to_string_lossy().into_owned();
     let cohort_s = cohort.to_string_lossy().into_owned();
     let plan_s = plan.to_string_lossy().into_owned();
@@ -44,6 +46,34 @@ fn host_chain_drill() {
             .unwrap()
             .contains("工位 PASS")
     );
+    assert!(rr3_dispatch(&rr3_arg(&[
+        "unit",
+        "add",
+        "--records",
+        &recs_s,
+        "--file",
+        &unit_s,
+    ]))
+    .unwrap()
+    .contains("履历登记 PASS"));
+    assert!(rr3_dispatch(&rr3_arg(&[
+        "unit",
+        "event",
+        "--records",
+        &recs_s,
+        "--sn",
+        "RK3A0001",
+        "--kind",
+        "tested",
+        "--station",
+        "st-01",
+        "--result",
+        "pass",
+        "--ts",
+        "1798000050",
+    ]))
+    .unwrap()
+    .contains("履历事件 PASS"));
     let scan = rr3_arg(&[
         "scan", "--config", &cfg_s, "--sn", "RK3A0001", "--action", "test", "--ledger", &scans_s,
     ]);
