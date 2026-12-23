@@ -23,9 +23,9 @@ pub fn rr3_chain_judge(obs: &Rr3ChainObs) -> Result<String, String> {
 
 /// 判向档判定：落注入值的 ±2° 容差且分左档。
 fn rr3_chain_doa_ok(obs: &Rr3ChainObs) -> Result<i64, String> {
-    let deg = obs
-        .doa_deg
-        .ok_or("判向档缺失：onset 没携 doa（注入没生效或链路没走通）")?;
+    let Some(deg) = obs.doa_deg else {
+        return Err("判向档缺失：onset 没携 doa（注入没生效或链路没走通）".into());
+    };
     rr3_chain_deg_ok(deg)?;
     rr3_chain_left(obs.doa_bin.as_deref())?;
     Ok(deg)
@@ -51,9 +51,9 @@ fn rr3_chain_left(bin: Option<&str>) -> Result<(), String> {
 
 /// 转向落角判定：必须是词表左档角。
 fn rr3_chain_servo_ok(obs: &Rr3ChainObs) -> Result<i64, String> {
-    let angle = obs
-        .servo_angle
-        .ok_or("转向落角缺失：intent 动作没落到 servo/state（词表映射或 act 链路断）")?;
+    let Some(angle) = obs.servo_angle else {
+        return Err("转向落角缺失：intent 动作没落到 servo/state（词表映射或 act 链路断）".into());
+    };
     if angle != RR3_CHAIN_LEFT_ANGLE {
         return Err(format!("词表左档必须落 {RR3_CHAIN_LEFT_ANGLE}°: {angle}°"));
     }

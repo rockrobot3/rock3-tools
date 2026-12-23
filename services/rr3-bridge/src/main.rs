@@ -106,8 +106,12 @@ fn rr3_bridge_config(
     socket: Option<PathBuf>,
     baud: u32,
 ) -> Result<link::BridgeConfig, String> {
-    let uart = uart.ok_or("缺 --uart（UART 设备路径）")?;
-    let socket = socket.ok_or("缺 --socket（rrd 套接字路径）")?;
+    let Some(uart) = uart else {
+        return Err("缺 --uart（UART 设备路径）".to_string());
+    };
+    let Some(socket) = socket else {
+        return Err("缺 --socket（rrd 套接字路径）".to_string());
+    };
     rr3_bridge_baud(baud)?;
     Ok(link::BridgeConfig { uart, baud, socket })
 }

@@ -285,13 +285,13 @@ fn rr3_part_full(
     csv: Option<&Vec<Rr3Part>>,
 ) -> Result<(), Rr3Err> {
     let tab = rr3_part_img(&m.dir.join(&art.path))?;
-    let want = csv.ok_or_else(|| {
-        rr3_err(
+    let Some(want) = csv else {
+        return Err(rr3_err(
             RR3_MANIFEST,
             "整片镜像清单未声明 partition_table（需 path 与 sha256）",
             "生成清单时传 --partition-table 并完成签名",
-        )
-    })?;
+        ));
+    };
     rr3_part_eq(&tab, want)
 }
 

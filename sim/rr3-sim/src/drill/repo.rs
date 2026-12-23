@@ -103,11 +103,16 @@ pub(crate) const RR3_BIN_HINTS: &[(&str, &str)] = &[
 /// 件名查提示（未登记即内部错：新件必须先在 [`RR3_BIN_HINTS`] 登记，否则报错
 /// 无指引——宁可当场红，也不要让人对着 ENOENT 猜）。
 fn rr3_bin_hint(name: &str) -> Result<&'static str, String> {
-    RR3_BIN_HINTS
+    let Some(hint) = RR3_BIN_HINTS
         .iter()
         .find(|(n, _)| *n == name)
         .map(|(_, hint)| *hint)
-        .ok_or_else(|| format!("内部错误：件名 {name} 未在 RR3_BIN_HINTS 登记（drill/repo.rs）"))
+    else {
+        return Err(format!(
+            "内部错误：件名 {name} 未在 RR3_BIN_HINTS 登记（drill/repo.rs）"
+        ));
+    };
+    Ok(hint)
 }
 
 /// 二进制就位检查（调用方只列"我要哪些件"）：`(路径, 件名)`，件名查

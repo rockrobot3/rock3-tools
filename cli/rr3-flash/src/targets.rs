@@ -55,13 +55,13 @@ pub fn rr3_contract_doc() -> Result<Value, Rr3Err> {
 }
 
 fn rr3_target_one(v: &Value) -> Result<Rr3Target, Rr3Err> {
-    let id = rr3_str(v, "id").ok_or_else(|| {
-        rr3_err(
+    let Some(id) = rr3_str(v, "id") else {
+        return Err(rr3_err(
             RR3_MANIFEST,
             "契约 target 缺 id",
             "检查 image-manifest.toml [[target]]",
-        )
-    })?;
+        ));
+    };
     Ok(Rr3Target {
         id,
         family: rr3_str(v, "family").unwrap_or_default(),
@@ -75,13 +75,13 @@ fn rr3_target_one(v: &Value) -> Result<Rr3Target, Rr3Err> {
 
 pub fn rr3_targets() -> Result<Vec<Rr3Target>, Rr3Err> {
     let doc = rr3_contract_doc()?;
-    let arr = doc.get("target").and_then(Value::as_array).ok_or_else(|| {
-        rr3_err(
+    let Some(arr) = doc.get("target").and_then(Value::as_array) else {
+        return Err(rr3_err(
             RR3_MANIFEST,
             "契约缺 [[target]]",
             "检查 image-manifest.toml",
-        )
-    })?;
+        ));
+    };
     let mut out = Vec::new();
     for v in arr {
         out.push(rr3_target_one(v)?);
@@ -102,12 +102,12 @@ pub fn rr3_target_find(id: &str) -> Result<Rr3Target, Rr3Err> {
 
 pub fn rr3_tools_req() -> Result<(Vec<String>, Vec<String>), Rr3Err> {
     let doc = rr3_contract_doc()?;
-    let tc = doc.get("toolchain").ok_or_else(|| {
-        rr3_err(
+    let Some(tc) = doc.get("toolchain") else {
+        return Err(rr3_err(
             RR3_MANIFEST,
             "契约缺 [toolchain]",
             "检查 image-manifest.toml",
-        )
-    })?;
+        ));
+    };
     Ok((rr3_strs(tc, "required"), rr3_strs(tc, "optional")))
 }

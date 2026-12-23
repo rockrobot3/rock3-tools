@@ -110,18 +110,18 @@ fn rr3_is_system(dev: &Path, mounts: &Path) -> bool {
 }
 
 pub fn rr3_block_probe(dev: &Path, view: &Rr3SysView<'_>) -> Result<Rr3BlockInfo, Rr3Err> {
-    let name = dev
+    let Some(name) = dev
         .file_name()
         .and_then(|s| s.to_str())
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| {
-            rr3_err(
-                RR3_TARGET,
-                "设备路径非法",
-                "传 --device /dev/sdX 或块设备路径",
-            )
-        })?
-        .to_string();
+        .map(str::to_string)
+    else {
+        return Err(rr3_err(
+            RR3_TARGET,
+            "设备路径非法",
+            "传 --device /dev/sdX 或块设备路径",
+        ));
+    };
     if !dev.is_file() {
         return Err(rr3_err(
             RR3_TARGET,

@@ -4,8 +4,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::args::{rr3_err, Rr3Err};
-use crate::scan::rr3_sn_ok;
+use crate::args::{rr3_err, rr3_req, Rr3Err};
+use crate::scan::{rr3_append_line, rr3_line_has, rr3_sn_ok};
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -121,13 +121,8 @@ fn rr3_rma_ok(r: &RmaRec) -> bool {
         && rr3_rma_sub(r)
 }
 
-/// `rma check --file <rma.json> [--json]`（S48-3 返修记录校验）
-pub fn rr3_rma_cmd(argv: &[String]) -> Result<String, Rr3Err> {
-    if argv.get(1).map(String::as_str) != Some("check") {
-        return Err(rr3_err("usage", "rma 仅支持 check"));
-    }
-    let rest = &argv[2..];
-    let Some(file) = crate::args::rr3_req(rest, "--file") else {
+fn rr3_rma_check_cmd(rest: &[String]) -> Result<String, Rr3Err> {
+    let Some(file) = rr3_req(rest, "--file") else {
         return Err(rr3_err("usage", "缺少 --file"));
     };
     let text = std::fs::read_to_string(file)
@@ -147,4 +142,77 @@ pub fn rr3_rma_cmd(argv: &[String]) -> Result<String, Rr3Err> {
             rec.history.len()
         )
     })
+}
+
+fn rr3_rma_new(id: &str, sn: &str, reason_s: &str, op: &str) -> Result<RmaRec, Rr3Err> {
+    let Ok(reason) = serde_json::from_value::<RmaReason>(json!(reason_s)) else {
+        return Err(rr3_err("usage", format!("未知返修原因: {reason_s}")));
+    };
+    let Ok(dur) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) else {
+        return Err(rr3_err("io", "系统时间早于 UNIX 纪元"));
+    };
+    let ts = dur.as_secs();
+    Ok(RmaRec {
+        schema: "rock3.rma.v1".into(),
+        rma_id: id.into(),
+        sn: sn.into(),
+        reason,
+        status: RmaStatus::Open,
+        received_unix: ts,
+        updated_unix: ts,
+        closed_unix: None,
+        fault_codes: Vec::new(),
+        swap: None,
+        history: vec![RmaHist {
+            ts,
+            action: RmaAction::Received,
+            operator: op.into(),
+            result: RmaResult::Info,
+            note: None,
+        }],
+    })
+}
+
+fn rr3_rma_add(rest: &[String]) -> Result<String, Rr3Err> {
+    let Some(records) = rr3_req(rest, "--records") else {
+        return Err(rr3_err("usage", "缺少 --records"));
+    };
+    let Some(id) = rr3_req(rest, "--rma-id") else {
+        return Err(rr3_err("usage", "缺少 --rma-id"));
+    };
+    let Some(sn) = rr3_req(rest, "--sn") else {
+        return Err(rr3_err("usage", "缺少 --sn"));
+    };
+    let Some(reason_s) = rr3_req(rest, "--reason") else {
+        return Err(rr3_err("usage", "缺少 --reason"));
+    };
+    let Some(op) = rr3_req(rest, "--operator") else {
+        return Err(rr3_err("usage", "缺少 --operator"));
+    };
+    if rr3_line_has(records, "rma_id", id)? {
+        return Err(rr3_err("usage", format!("返修单重复: {id}")));
+    }
+    let rec = rr3_rma_new(id, sn, reason_s, op)?;
+    if !rr3_rma_ok(&rec) {
+        return Err(rr3_err("usage", "返修记录字段/约束非法"));
+    }
+    let line = serde_json::to_string(&rec)
+        .map_err(|e| rr3_err("config", format!("返修记录序列化失败: {e}")))?;
+    rr3_append_line(records, &line)?;
+    Ok(if rest.iter().any(|a| a == "--json") {
+        json!({"ok": true, "command": "rma", "record": rec}).to_string()
+    } else {
+        format!("返修登记 PASS: id={} sn={} status=open", rec.rma_id, rec.sn)
+    })
+}
+
+/// `rma check --file <rma.json> [--json]` / `rma add ...`（S48-3 返修记录）
+pub fn rr3_rma_cmd(argv: &[String]) -> Result<String, Rr3Err> {
+    if argv.get(1).map(String::as_str) == Some("check") {
+        return rr3_rma_check_cmd(&argv[2..]);
+    }
+    if argv.get(1).map(String::as_str) == Some("add") {
+        return rr3_rma_add(&argv[2..]);
+    }
+    Err(rr3_err("usage", "rma 仅支持 check/add"))
 }

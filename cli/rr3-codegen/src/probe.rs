@@ -106,9 +106,13 @@ fn row_of(v: &Value) -> Result<Row, String> {
 
 /// JSON 无符号整数 → u32（负数/浮点/超界/缺键同一句点名）。
 fn u32_of(v: Option<&Value>, what: &str) -> Result<u32, String> {
-    v.and_then(Value::as_u64)
+    let Some(n) = v
+        .and_then(Value::as_u64)
         .and_then(|n| u32::try_from(n).ok())
-        .ok_or_else(|| format!("{what} 非 u32 无符号整数（{v:?}）"))
+    else {
+        return Err(format!("{what} 非 u32 无符号整数（{v:?}）"));
+    };
+    Ok(n)
 }
 
 /// magic 行：先取行并钉位（offset=0/length=4），再自证线上字节。

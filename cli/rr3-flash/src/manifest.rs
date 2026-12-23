@@ -146,17 +146,17 @@ fn rr3_art_one(v: &Value, idx: usize) -> Result<Rr3Artifact, Rr3Err> {
 }
 
 fn rr3_artifacts(doc: &Value) -> Result<Vec<Rr3Artifact>, Rr3Err> {
-    let arr = doc
+    let Some(arr) = doc
         .get("artifacts")
         .and_then(Value::as_array)
         .filter(|a| !a.is_empty())
-        .ok_or_else(|| {
-            rr3_err(
-                RR3_MANIFEST,
-                "清单 artifacts 缺失或为空",
-                "至少声明一个制品",
-            )
-        })?;
+    else {
+        return Err(rr3_err(
+            RR3_MANIFEST,
+            "清单 artifacts 缺失或为空",
+            "至少声明一个制品",
+        ));
+    };
     let mut out = Vec::with_capacity(arr.len());
     for (i, v) in arr.iter().enumerate() {
         out.push(rr3_art_one(v, i)?);

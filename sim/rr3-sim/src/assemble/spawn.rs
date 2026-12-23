@@ -92,10 +92,9 @@ pub fn rr3_assemble_drill(a: &Rr3SimArgs) -> Result<String, String> {
 
 /// 定位：仓根、rrd/rrctl 产物与装配单源路径（缺 --profile 即内部错）。
 fn rr3_asm_locate(a: &Rr3SimArgs) -> Result<(PathBuf, PathBuf, PathBuf, PathBuf), String> {
-    let profile_src = a
-        .profile
-        .clone()
-        .ok_or("内部错误：装配演练缺 --profile（main 路由保证）")?;
+    let Some(profile_src) = a.profile.clone() else {
+        return Err("内部错误：装配演练缺 --profile（main 路由保证）".into());
+    };
     let repo = crate::drill::rr3_repo_locate(a)?;
     let (d_rrd, _peer, d_rrctl) = rr3_default_bins(&repo);
     let rrd = a.rrd.clone().unwrap_or(d_rrd);

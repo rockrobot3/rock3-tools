@@ -14,7 +14,25 @@ pub(crate) fn rr3_sn_ok(sn: &str) -> bool {
     (4..=32).contains(&sn.len()) && sn.bytes().all(|b| matches!(b, b'A'..=b'Z' | b'0'..=b'9'))
 }
 
-fn rr3_append_line(path: &str, line: &str) -> Result<(), Rr3Err> {
+pub(crate) fn rr3_line_has(path: &str, key: &str, val: &str) -> Result<bool, Rr3Err> {
+    if !Path::new(path).exists() {
+        return Ok(false);
+    }
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Err(rr3_err("io", format!("读取记录失败 {path}")));
+    };
+    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+        let Ok(v) = serde_json::from_str::<Value>(line) else {
+            return Err(rr3_err("config", "记录行损坏"));
+        };
+        if v[key] == val {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+pub(crate) fn rr3_append_line(path: &str, line: &str) -> Result<(), Rr3Err> {
     let p = Path::new(path);
     if let Some(parent) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent)

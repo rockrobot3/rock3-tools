@@ -53,3 +53,56 @@ fn rma_check_bad() {
     ];
     assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
 }
+
+#[test]
+fn rma_add_ok() {
+    let dir = rr3_tmp("rmaadd");
+    let records = dir.join("rma.jsonl");
+    let argv: Vec<String> = vec![
+        "rma".into(),
+        "add".into(),
+        "--records".into(),
+        records.to_string_lossy().into_owned(),
+        "--rma-id".into(),
+        "RMA-2026-0002".into(),
+        "--sn".into(),
+        "RK3A0002".into(),
+        "--reason".into(),
+        "no_boot".into(),
+        "--operator".into(),
+        "op-01".into(),
+        "--json".into(),
+    ];
+    let out = rr3_dispatch(&argv).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["record"]["status"], "open");
+    assert_eq!(v["record"]["history"][0]["action"], "received");
+    let again = rr3_dispatch(&argv).unwrap_err();
+    assert_eq!(again.code, "usage");
+    assert_eq!(
+        std::fs::read_to_string(&records).unwrap().lines().count(),
+        1
+    );
+}
+
+#[test]
+fn rma_add_bad() {
+    let dir = rr3_tmp("rmabadadd");
+    let records = dir.join("rma.jsonl");
+    let argv: Vec<String> = vec![
+        "rma".into(),
+        "add".into(),
+        "--records".into(),
+        records.to_string_lossy().into_owned(),
+        "--rma-id".into(),
+        "RMA-2026-0003".into(),
+        "--sn".into(),
+        "bad sn".into(),
+        "--reason".into(),
+        "doa".into(),
+        "--operator".into(),
+        "op-01".into(),
+    ];
+    assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "usage");
+    assert!(!records.exists());
+}
