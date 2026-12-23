@@ -2,12 +2,11 @@
 //! 分阶段升级 cohort 筛选（S48-2）：车队清单 → `prod/cohort.schema.json` 计划。
 
 use std::collections::HashSet;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::args::{rr3_err, rr3_req, Rr3Err};
+use crate::args::{rr3_err, rr3_now, rr3_req, Rr3Err};
 use crate::scan::rr3_sn_ok;
 use crate::station::{RR3_CHANNELS, RR3_SKUS};
 use crate::unit::{rr3_hw_ok, rr3_len_ok, rr3_ver_ok, RR3_STATUS};
@@ -185,10 +184,7 @@ fn rr3_cohort_select(doc: &FleetDoc, sel: &Selector) -> Result<Vec<FleetEntry>, 
 }
 
 fn rr3_cohort_build(sel: &Selector, entries: &[FleetEntry]) -> String {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+    let now = rr3_now();
     json!({
         "schema": "rock3.cohort.v1", "generated_unix": now,
         "selector": sel, "total": entries.len(), "devices": entries,

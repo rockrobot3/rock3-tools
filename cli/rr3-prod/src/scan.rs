@@ -3,11 +3,10 @@
 
 use std::io::Write;
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
-use crate::args::{rr3_err, Rr3Err};
+use crate::args::{rr3_err, rr3_now, Rr3Err};
 use crate::station::Station;
 
 pub(crate) fn rr3_sn_ok(sn: &str) -> bool {
@@ -27,9 +26,9 @@ pub(crate) fn rr3_line_has(path: &str, key: &str, val: &str) -> Result<bool, Rr3
     let Ok(text) = std::fs::read_to_string(path) else {
         return Err(rr3_err("io", format!("读取记录失败 {path}")));
     };
-    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+    for (i, line) in text.lines().filter(|l| !l.trim().is_empty()).enumerate() {
         let Ok(v) = serde_json::from_str::<Value>(line) else {
-            return Err(rr3_err("config", "记录行损坏"));
+            return Err(rr3_err("config", format!("记录第 {} 行损坏", i + 1)));
         };
         if v[key] == val {
             return Ok(true);
@@ -64,9 +63,9 @@ fn rr3_scan_seen(path: &str, sn: &str, action: &str) -> Result<bool, Rr3Err> {
     let Ok(text) = std::fs::read_to_string(path) else {
         return Err(rr3_err("io", format!("读取扫码缓存失败 {path}")));
     };
-    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+    for (i, line) in text.lines().filter(|l| !l.trim().is_empty()).enumerate() {
         let Ok(v) = serde_json::from_str::<Value>(line) else {
-            return Err(rr3_err("config", "扫码缓存行损坏"));
+            return Err(rr3_err("config", format!("扫码缓存第 {} 行损坏", i + 1)));
         };
         if v["sn"] == sn && v["action"] == action {
             return Ok(true);
@@ -97,10 +96,7 @@ pub fn rr3_scan_append(
             format!("重复扫码: sn={sn} action={action}"),
         ));
     }
-    let ts = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+    let ts = rr3_now();
     let line = json!({
         "ts": ts, "station": st.id, "sku": st.sku, "channel": st.channel,
         "sn": sn, "action": action, "result": "accepted",

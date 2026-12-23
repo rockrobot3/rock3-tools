@@ -3,11 +3,10 @@
 
 use std::io::Write;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
-use crate::args::{rr3_err, Rr3Err};
+use crate::args::{rr3_err, rr3_now, Rr3Err};
 use crate::unit::{self, UnitRec};
 
 static RR3_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
@@ -50,10 +49,7 @@ fn rr3_fleet_build(records: &[UnitRec]) -> String {
             })
         })
         .collect();
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+    let now = rr3_now();
     json!({
         "schema": "rock3.fleet.v1", "generated_unix": now, "entries": entries,
     })

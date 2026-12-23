@@ -200,6 +200,17 @@ fn scan_dup_rejected() {
     assert_eq!(std::fs::read_to_string(&ledger).unwrap().lines().count(), 2);
 }
 
+#[test]
+fn scan_corrupt_ledger() {
+    let dir = rr3_tmp("scanbad");
+    let ledger = dir.join("scans.jsonl");
+    std::fs::write(&ledger, "{\"sn\":\"RK3A0001\"}\n{bad\n").unwrap();
+    let st = rr3_station();
+    let err = rr3_scan_append(&st, "RK3A0002", "test", ledger.to_str().unwrap()).unwrap_err();
+    assert_eq!(err.code, "config");
+    assert!(err.msg.contains("第 2 行"));
+}
+
 mod audit;
 mod backup;
 mod batch;
