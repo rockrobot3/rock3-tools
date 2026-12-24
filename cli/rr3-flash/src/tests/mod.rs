@@ -119,6 +119,12 @@ fn args_reject_bad() {
     let e = rr3_run(&["flash", "--yes", "--yes"]).unwrap_err();
     assert!(e.msg.contains("--yes 重复"), "{e:?}");
     assert_eq!(rr3_run(&["unknown-cmd"]).unwrap_err().code, RR3_USAGE);
+    let e = rr3_run(&["doctor", "extra"]).unwrap_err();
+    assert_eq!(e.code, RR3_USAGE);
+    assert!(
+        e.msg.contains("多余的位置参数"),
+        "多余位置参不得静默忽略: {e:?}"
+    );
 }
 
 #[test]

@@ -74,6 +74,13 @@ const RR3_CMDS: [(&str, Rr3CmdFn); 11] = [
 ];
 
 fn rr3_dispatch(a: &Rr3Args) -> Result<String, Rr3Err> {
+    if !a.rest.is_empty() {
+        return Err(rr3_err(
+            RR3_USAGE,
+            format!("多余的位置参数：{}", a.rest.join(" ")),
+            "参数须带 -- 开关；运行 `rr3-flash --help` 查看用法",
+        ));
+    }
     let cmd = a.cmd.as_deref().unwrap_or("");
     for (name, f) in RR3_CMDS {
         if cmd == name {
