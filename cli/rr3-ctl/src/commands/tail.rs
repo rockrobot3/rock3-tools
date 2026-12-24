@@ -75,8 +75,8 @@ mod imp {
     /// 余参解析：`<topic> [--count N] [--secs S]`（开关次序任意）。
     fn rr3_tail_opts(rest: &[String]) -> Result<Rr3TailOpts, String> {
         let mut topic = None;
-        let mut count = RR3_TAIL_COUNT;
-        let mut secs = RR3_TAIL_SECS;
+        let mut count: Option<usize> = None;
+        let mut secs: Option<u64> = None;
         let mut i = 0;
         while i < rest.len() {
             i += rr3_tail_arg(rest, i, &mut topic, &mut count, &mut secs)?;
@@ -84,6 +84,8 @@ mod imp {
         let Some(topic) = topic else {
             return Err("缺少主题（形如 rr3-sense/audio/vad_start）".to_string());
         };
+        let count = count.unwrap_or(RR3_TAIL_COUNT);
+        let secs = secs.unwrap_or(RR3_TAIL_SECS);
         rr3_tail_check(&topic, count, secs)?;
         Ok(Rr3TailOpts {
             topic,
@@ -97,16 +99,22 @@ mod imp {
         rest: &[String],
         i: usize,
         topic: &mut Option<String>,
-        count: &mut usize,
-        secs: &mut u64,
+        count: &mut Option<usize>,
+        secs: &mut Option<u64>,
     ) -> Result<usize, String> {
         match rest[i].as_str() {
             "--count" => {
-                *count = rr3_tail_num(rest.get(i + 1), "--count")?;
+                if count.is_some() {
+                    return Err("--count 重复".to_string());
+                }
+                *count = Some(rr3_tail_num(rest.get(i + 1), "--count")?);
                 Ok(2)
             }
             "--secs" => {
-                *secs = rr3_tail_num(rest.get(i + 1), "--secs")?;
+                if secs.is_some() {
+                    return Err("--secs 重复".to_string());
+                }
+                *secs = Some(rr3_tail_num(rest.get(i + 1), "--secs")?);
                 Ok(2)
             }
             arg => rr3_tail_pos(arg, topic),
@@ -127,7 +135,7 @@ mod imp {
 
     /// 开关值：缺值 / 非整数都点名（不在下游拿 0 冒充）。
     fn rr3_tail_num<T: std::str::FromStr>(v: Option<&String>, flag: &str) -> Result<T, String> {
-        let Some(raw) = v else {
+        let Some(raw) = v.filter(|s| !s.starts_with('-')) else {
             return Err(format!("{flag} 缺值"));
         };
         raw.parse()
@@ -338,6 +346,8 @@ mod imp {
             );
             assert!(rr3_tail_opts(&v(&["t", "--count", "0"])).is_err(), "零条");
             assert!(rr3_tail_opts(&v(&["t", "--secs", "0"])).is_err(), "零秒");
+            assert!(rr3_tail_opts(&v(&["t", "--count", "3", "--count", "5"])).is_err());
+            assert!(rr3_tail_opts(&v(&["t", "--count", "--secs", "5"])).is_err());
             assert!(
                 rr3_tail_opts(&v(&["rr3-sense/audio/vad_start\"\nx"])).is_err(),
                 "引号/换行不得进 manifest"
