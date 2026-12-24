@@ -23,7 +23,7 @@ pub(crate) fn rr3_line_has(path: &str, key: &str, val: &str) -> Result<bool, Rr3
     if !Path::new(path).exists() {
         return Ok(false);
     }
-    let Ok(text) = std::fs::read_to_string(path) else {
+    let Ok(text) = crate::args::rr3_read_text(path) else {
         return Err(rr3_err("io", format!("读取记录失败 {path}")));
     };
     for (i, line) in text.lines().filter(|l| !l.trim().is_empty()).enumerate() {
@@ -60,7 +60,7 @@ fn rr3_scan_seen(path: &str, sn: &str, action: &str) -> Result<bool, Rr3Err> {
     if !Path::new(path).exists() {
         return Ok(false);
     }
-    let Ok(text) = std::fs::read_to_string(path) else {
+    let Ok(text) = crate::args::rr3_read_text(path) else {
         return Err(rr3_err("io", format!("读取扫码缓存失败 {path}")));
     };
     for (i, line) in text.lines().filter(|l| !l.trim().is_empty()).enumerate() {

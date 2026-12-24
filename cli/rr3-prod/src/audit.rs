@@ -78,7 +78,7 @@ fn rr3_audit_check(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(file) = rr3_req(rest, "--file") else {
         return Err(rr3_err("usage", "缺少 --file"));
     };
-    let text = std::fs::read_to_string(file)
+    let text = crate::args::rr3_read_text(file)
         .map_err(|e| rr3_err("io", format!("读取审计事件失败 {file}: {e}")))?;
     let ev: AuditEv = serde_json::from_str(&text)
         .map_err(|e| rr3_err("config", format!("审计事件解析失败: {e}")))?;
@@ -300,7 +300,7 @@ fn rr3_audit_verify(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(ledger) = rr3_req(rest, "--ledger") else {
         return Err(rr3_err("usage", "缺少 --ledger"));
     };
-    let Ok(text) = std::fs::read_to_string(ledger) else {
+    let Ok(text) = crate::args::rr3_read_text(ledger) else {
         return Err(rr3_err("io", format!("读取审计台账失败 {ledger}")));
     };
     let mut total = 0u64;

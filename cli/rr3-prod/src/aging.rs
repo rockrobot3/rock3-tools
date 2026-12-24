@@ -115,7 +115,7 @@ fn rr3_aging_ok(rec: &AgingRec) -> bool {
 }
 
 fn rr3_aging_load(file: &str) -> Result<AgingRec, Rr3Err> {
-    let text = std::fs::read_to_string(file)
+    let text = crate::args::rr3_read_text(file)
         .map_err(|e| rr3_err("io", format!("读取老化记录失败 {file}: {e}")))?;
     let rec: AgingRec = serde_json::from_str(&text)
         .map_err(|e| rr3_err("config", format!("老化记录解析失败: {e}")))?;
@@ -175,7 +175,7 @@ fn rr3_aging_add(rest: &[String]) -> Result<String, Rr3Err> {
 }
 
 fn rr3_aging_read(path: &str) -> Result<Vec<AgingRec>, Rr3Err> {
-    let text = std::fs::read_to_string(path)
+    let text = crate::args::rr3_read_text(path)
         .map_err(|e| rr3_err("io", format!("读取老化库失败 {path}: {e}")))?;
     let parsed: Result<Vec<AgingRec>, Rr3Err> = text
         .lines()

@@ -49,9 +49,23 @@ fn rr3_load(argv: &[String]) -> Result<Station, Rr3Err> {
     let Some(path) = rr3_req(argv, "--config") else {
         return Err(rr3_err("usage", "缺少 --config"));
     };
-    let text = std::fs::read_to_string(path)
-        .map_err(|e| rr3_err("io", format!("读取工位配置失败 {path}: {e}")))?;
+    let text =
+        rr3_read_text(path).map_err(|e| rr3_err("io", format!("读取工位配置失败 {path}: {e}")))?;
     station::rr3_station_parse(&text)
+}
+
+/// 读文本前只接受普通文件：FIFO/设备在 open 即阻塞，工位工具读面须当场拒。
+pub(crate) fn rr3_read_text(path: &str) -> Result<String, std::io::Error> {
+    std::fs::metadata(path)
+        .and_then(|meta| {
+            meta.is_file().then_some(()).ok_or_else(|| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "不是普通文件（拒绝打开，防 FIFO/设备阻塞）",
+                )
+            })
+        })
+        .and_then(|_| std::fs::read_to_string(path))
 }
 
 fn rr3_station_cmd(argv: &[String]) -> Result<String, Rr3Err> {

@@ -159,7 +159,7 @@ pub fn rr3_unit_parse(line: &str) -> Result<UnitRec, Rr3Err> {
 }
 
 pub(crate) fn rr3_unit_load(path: &str) -> Result<Vec<UnitRec>, Rr3Err> {
-    let text = std::fs::read_to_string(path)
+    let text = crate::args::rr3_read_text(path)
         .map_err(|e| rr3_err("io", format!("读取履历库失败 {path}: {e}")))?;
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
@@ -231,7 +231,7 @@ fn rr3_unit_check(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(file) = crate::args::rr3_req(rest, "--file") else {
         return Err(rr3_err("usage", "缺少 --file"));
     };
-    let text = std::fs::read_to_string(file)
+    let text = crate::args::rr3_read_text(file)
         .map_err(|e| rr3_err("io", format!("读取履历文件失败 {file}: {e}")))?;
     let rec = rr3_unit_parse(&text)?;
     Ok(if rest.iter().any(|a| a == "--json") {
@@ -255,7 +255,7 @@ fn rr3_unit_add(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(file) = crate::args::rr3_req(rest, "--file") else {
         return Err(rr3_err("usage", "缺少 --file"));
     };
-    let text = std::fs::read_to_string(file)
+    let text = crate::args::rr3_read_text(file)
         .map_err(|e| rr3_err("io", format!("读取履历文件失败 {file}: {e}")))?;
     let rec = rr3_unit_parse(&text)?;
     let dup = crate::scan::rr3_line_has(records, "sn", &rec.sn)

@@ -129,7 +129,7 @@ fn rr3_test_check(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(file) = rr3_req(rest, "--file") else {
         return Err(rr3_err("usage", "缺少 --file"));
     };
-    let Ok(text) = std::fs::read_to_string(file) else {
+    let Ok(text) = crate::args::rr3_read_text(file) else {
         return Err(rr3_err("io", format!("读取产测记录失败 {file}")));
     };
     let Ok(rec) = serde_json::from_str::<TestRec>(&text) else {
@@ -152,7 +152,7 @@ fn rr3_test_add(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(file) = rr3_req(rest, "--file") else {
         return Err(rr3_err("usage", "缺少 --file"));
     };
-    let Ok(text) = std::fs::read_to_string(file) else {
+    let Ok(text) = crate::args::rr3_read_text(file) else {
         return Err(rr3_err("io", format!("读取产测记录失败 {file}")));
     };
     let Ok(rec) = serde_json::from_str::<TestRec>(&text) else {
@@ -181,7 +181,7 @@ fn rr3_test_add(rest: &[String]) -> Result<String, Rr3Err> {
 }
 
 pub(crate) fn rr3_tests_load(path: &str) -> Result<Vec<TestRec>, Rr3Err> {
-    let Ok(text) = std::fs::read_to_string(path) else {
+    let Ok(text) = crate::args::rr3_read_text(path) else {
         return Err(rr3_err("io", format!("读取产测库失败 {path}")));
     };
     let mut out = Vec::new();

@@ -13,7 +13,7 @@ fn rr3_rma_check_cmd(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(file) = rr3_req(rest, "--file") else {
         return Err(rr3_err("usage", "缺少 --file"));
     };
-    let text = std::fs::read_to_string(file)
+    let text = crate::args::rr3_read_text(file)
         .map_err(|e| rr3_err("io", format!("读取 RMA 记录失败 {file}: {e}")))?;
     let rec: RmaRec = serde_json::from_str(&text)
         .map_err(|e| rr3_err("config", format!("RMA 记录解析失败: {e}")))?;

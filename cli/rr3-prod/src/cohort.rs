@@ -94,7 +94,7 @@ fn rr3_fleet_check(doc: &FleetDoc) -> Result<(), Rr3Err> {
 }
 
 fn rr3_fleet_load(path: &str) -> Result<FleetDoc, Rr3Err> {
-    let text = std::fs::read_to_string(path)
+    let text = crate::args::rr3_read_text(path)
         .map_err(|e| rr3_err("io", format!("读取车队清单失败 {path}: {e}")))?;
     let doc: FleetDoc = serde_json::from_str(&text)
         .map_err(|e| rr3_err("config", format!("车队清单 JSON 解析失败: {e}")))?;

@@ -293,3 +293,35 @@ mod rma_flow;
 mod stats;
 mod unit;
 mod upgrade;
+
+/// 配置路径为非普通文件（FIFO）须立即拒，不得阻塞工位工具读面。
+#[cfg(unix)]
+#[test]
+fn fifo_config_rejected() {
+    let dir = rr3_tmp("fifocfg");
+    let p = dir.join("station.toml");
+    let ok = std::process::Command::new("mkfifo")
+        .arg(&p)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if !ok {
+        return;
+    }
+    let argv: Vec<String> = vec![
+        "station".into(),
+        "check".into(),
+        "--config".into(),
+        p.to_string_lossy().into_owned(),
+    ];
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(rr3_dispatch(&argv));
+    });
+    let got = rx
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .expect("FIFO 配置不得阻塞读取");
+    let e = got.expect_err("FIFO 必须拒读");
+    assert_eq!(e.code, "io", "{e:?}");
+    assert!(e.msg.contains("不是普通文件"), "{e:?}");
+}

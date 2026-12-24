@@ -131,7 +131,7 @@ fn rr3_prov_ok(p: &Prov) -> bool {
 }
 
 fn rr3_prov_load(file: &str) -> Result<Prov, Rr3Err> {
-    let text = std::fs::read_to_string(file)
+    let text = crate::args::rr3_read_text(file)
         .map_err(|e| rr3_err("io", format!("读取供给记录失败 {file}: {e}")))?;
     let rec: Prov = serde_json::from_str(&text)
         .map_err(|e| rr3_err("config", format!("供给记录解析失败: {e}")))?;
@@ -191,7 +191,7 @@ fn rr3_prov_add(rest: &[String]) -> Result<String, Rr3Err> {
 }
 
 pub(crate) fn rr3_prov_all(path: &str) -> Result<Vec<Prov>, Rr3Err> {
-    let Ok(text) = std::fs::read_to_string(path) else {
+    let Ok(text) = crate::args::rr3_read_text(path) else {
         return Err(rr3_err("io", format!("读取供给库失败 {path}")));
     };
     let mut out = Vec::new();

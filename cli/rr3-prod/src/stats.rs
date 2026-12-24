@@ -35,7 +35,7 @@ fn rr3_ev_bad(ev: &ScanEvent) -> Option<&'static str> {
 }
 
 fn rr3_stats_load(path: &str) -> Result<Vec<ScanEvent>, Rr3Err> {
-    let text = std::fs::read_to_string(path)
+    let text = crate::args::rr3_read_text(path)
         .map_err(|e| rr3_err("io", format!("读取扫码流水失败 {path}: {e}")))?;
     let mut out = Vec::new();
     for (i, line) in text.lines().filter(|l| !l.trim().is_empty()).enumerate() {

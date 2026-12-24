@@ -123,7 +123,7 @@ fn rr3_rma_line(line: &str, no: usize) -> Result<RmaRec, Rr3Err> {
 }
 
 pub(crate) fn rr3_rma_read(path: &str) -> Result<Vec<RmaRec>, Rr3Err> {
-    let Ok(text) = std::fs::read_to_string(path) else {
+    let Ok(text) = crate::args::rr3_read_text(path) else {
         return Err(rr3_err("io", format!("读取返修库失败 {path}")));
     };
     let mut out = Vec::new();

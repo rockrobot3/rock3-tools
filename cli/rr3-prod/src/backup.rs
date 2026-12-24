@@ -15,7 +15,7 @@ struct BackupDoc {
 }
 
 fn rr3_lines_load(path: &str) -> Result<Vec<String>, Rr3Err> {
-    let Ok(text) = std::fs::read_to_string(path) else {
+    let Ok(text) = crate::args::rr3_read_text(path) else {
         return Err(rr3_err("io", format!("读取记录失败 {path}")));
     };
     let lines: Vec<String> = text
@@ -86,7 +86,7 @@ pub fn rr3_restore_cmd(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(out) = rr3_req(rest, "--out") else {
         return Err(rr3_err("usage", "缺少 --out"));
     };
-    let Ok(text) = std::fs::read_to_string(backup) else {
+    let Ok(text) = crate::args::rr3_read_text(backup) else {
         return Err(rr3_err("io", format!("读取备份失败 {backup}")));
     };
     let doc = rr3_bak_doc(&text)?;

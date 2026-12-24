@@ -93,7 +93,7 @@ fn rr3_pack_list(rest: &[String]) -> Result<String, Rr3Err> {
 }
 
 fn rr3_pack_load(path: &str) -> Result<PackDoc, Rr3Err> {
-    let text = std::fs::read_to_string(path)
+    let text = crate::args::rr3_read_text(path)
         .map_err(|e| rr3_err("io", format!("读取装箱清单失败 {path}: {e}")))?;
     let doc: PackDoc = serde_json::from_str(&text)
         .map_err(|e| rr3_err("config", format!("装箱清单解析失败: {e}")))?;

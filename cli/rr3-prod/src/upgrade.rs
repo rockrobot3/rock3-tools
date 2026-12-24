@@ -139,7 +139,7 @@ fn rr3_plan_steps(p: &Plan) -> bool {
 }
 
 fn rr3_upg_load(file: &str) -> Result<Plan, Rr3Err> {
-    let text = std::fs::read_to_string(file)
+    let text = crate::args::rr3_read_text(file)
         .map_err(|e| rr3_err("io", format!("读取升级计划失败 {file}: {e}")))?;
     let plan: Plan = serde_json::from_str(&text)
         .map_err(|e| rr3_err("config", format!("升级计划解析失败: {e}")))?;

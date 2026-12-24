@@ -57,7 +57,7 @@ fn rr3_batch_ok(doc: &BatchDoc) -> bool {
 }
 
 fn rr3_batch_load(path: &str) -> Result<BatchDoc, Rr3Err> {
-    let text = std::fs::read_to_string(path)
+    let text = crate::args::rr3_read_text(path)
         .map_err(|e| rr3_err("io", format!("读取批量状态失败 {path}: {e}")))?;
     let doc: BatchDoc = serde_json::from_str(&text)
         .map_err(|e| rr3_err("config", format!("批量状态解析失败: {e}")))?;
@@ -133,7 +133,7 @@ fn rr3_batch_init(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(()) = (!Path::new(state).exists()).then_some(()) else {
         return Err(rr3_err("usage", "批量状态已存在，拒绝覆盖"));
     };
-    let Ok(text) = std::fs::read_to_string(plan) else {
+    let Ok(text) = crate::args::rr3_read_text(plan) else {
         return Err(rr3_err("io", format!("读取批量计划失败 {plan}")));
     };
     let mut items = Vec::new();
