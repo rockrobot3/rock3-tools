@@ -370,3 +370,24 @@ fn flag_value_not_swallowed() {
     assert_eq!(e.code, "usage", "{e:?}");
     assert!(e.msg.contains("缺少 --config"), "{e:?}");
 }
+
+/// 配置路径为符号链接须立即拒：不读穿到链接目标（与条目1083/1084 同口径）。
+#[cfg(unix)]
+#[test]
+fn symlink_config_rejected() {
+    let dir = rr3_tmp("linkcfg");
+    let target = dir.join("real.toml");
+    let link = dir.join("station.toml");
+    std::fs::write(&target, "id = \"s1\"\n").unwrap();
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    let argv: Vec<String> = vec![
+        "station".into(),
+        "check".into(),
+        "--config".into(),
+        link.to_string_lossy().into_owned(),
+    ];
+    let e = rr3_dispatch(&argv).expect_err("符号链接必须拒读");
+    assert_eq!(e.code, "io", "{e:?}");
+    assert!(e.msg.contains("不是普通文件"), "{e:?}");
+    assert!(e.msg.contains("符号链接"), "{e:?}");
+}

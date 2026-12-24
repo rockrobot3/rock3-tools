@@ -54,14 +54,15 @@ fn rr3_load(argv: &[String]) -> Result<Station, Rr3Err> {
     station::rr3_station_parse(&text)
 }
 
-/// 读文本前只接受普通文件：FIFO/设备在 open 即阻塞，工位工具读面须当场拒。
+/// 读文本前只接受普通文件：FIFO/设备在 open 即阻塞、符号链接会读穿到目标，
+/// 工位工具读面须在 open 前拒（`symlink_metadata` 不跟随链接）。
 pub(crate) fn rr3_read_text(path: &str) -> Result<String, std::io::Error> {
-    std::fs::metadata(path)
+    std::fs::symlink_metadata(path)
         .and_then(|meta| {
             meta.is_file().then_some(()).ok_or_else(|| {
                 std::io::Error::new(
                     std::io::ErrorKind::InvalidData,
-                    "不是普通文件（拒绝打开，防 FIFO/设备阻塞）",
+                    "不是普通文件或为符号链接（拒绝打开，防读穿/FIFO/设备阻塞）",
                 )
             })
         })
