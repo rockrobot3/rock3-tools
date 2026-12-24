@@ -37,8 +37,29 @@ pub struct Rr3Manifest {
     pub signature: String,
 }
 
+/// 带帽文本读：unix 侧 `O_NOFOLLOW|O_NONBLOCK` 单次 open（符号链接 open 即
+/// ELOOP、FIFO 不阻塞），随后用同一句柄 `fstat` 判普通文件——形制校验与读取
+/// 共用一个 fd，无「先 symlink_metadata 再按路径 open」的 TOCTOU 窗（条目1107
+/// 同族；清单/公钥/引导配置读面被换链即读穿）。
 pub(crate) fn rr3_read_cap(path: &Path, cap: u64) -> Result<String, String> {
-    let md = std::fs::symlink_metadata(path)
+    #[cfg(unix)]
+    let opened = {
+        use std::os::unix::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path)
+    };
+    #[cfg(not(unix))]
+    let opened = std::fs::File::open(path);
+    let f = opened.map_err(|e| {
+        format!(
+            "打开 {} 失败: {e}（不是普通文件或为符号链接均拒，防读穿/FIFO/设备阻塞）",
+            path.display()
+        )
+    })?;
+    let md = f
+        .metadata()
         .map_err(|e| format!("打开 {} 失败: {e}", path.display()))?;
     if !md.is_file() {
         return Err(format!(
@@ -46,7 +67,6 @@ pub(crate) fn rr3_read_cap(path: &Path, cap: u64) -> Result<String, String> {
             path.display()
         ));
     }
-    let f = std::fs::File::open(path).map_err(|e| format!("打开 {} 失败: {e}", path.display()))?;
     let mut buf = Vec::new();
     f.take(cap.saturating_add(1))
         .read_to_end(&mut buf)
