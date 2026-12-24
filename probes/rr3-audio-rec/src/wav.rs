@@ -42,8 +42,27 @@ pub(crate) fn rr3_recover_head(watch: &WatchState) -> [u8; 44] {
     wav_header(data_len, 2, rate, 16)
 }
 
+/// 落盘路径形制门：只放行普通文件或尚不存在的路径（符号链接/非普通文件点名拒，
+/// 防建档/补头写穿到别处）。形态不可判（如父目录不可读）交建档报错点名。
+pub(crate) fn rr3_out_form(path: &std::path::Path) -> bool {
+    let ok = std::fs::symlink_metadata(path).map_or(true, |m| m.file_type().is_file());
+    if !ok {
+        eprintln!(
+            "rr3-audio-rec: 落盘路径不是普通文件或为符号链接（拒绝跟随/拒绝打开）: {}",
+            path.display()
+        );
+    }
+    ok
+}
+
 /// 恢复头位置写（不动游标，与写线程 payload 写无交叠）。
 pub(crate) fn rr3_head_patch(out: &std::path::Path, head: &[u8; 44]) -> std::io::Result<()> {
+    if !rr3_out_form(out) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "落盘路径形制拒",
+        ));
+    }
     OpenOptions::new()
         .write(true)
         .open(out)
@@ -52,18 +71,18 @@ pub(crate) fn rr3_head_patch(out: &std::path::Path, head: &[u8; 44]) -> std::io:
 
 /// 占位头改写为实测真头（写失败即整进程退）。
 pub(crate) fn rr3_head_write(out_path: &std::path::Path, data_len: u32, measured: u32) {
-    OpenOptions::new()
-        .write(true)
-        .open(out_path)
-        .and_then(|f| f.write_all_at(&wav_header(data_len, 2, measured, 16), 0))
-        .unwrap_or_else(|e| {
-            eprintln!("rr3-audio-rec: wav 补头失败 {}: {e}", out_path.display());
-            std::process::exit(1)
-        });
+    let head = wav_header(data_len, 2, measured, 16);
+    if let Err(e) = rr3_head_patch(out_path, &head) {
+        eprintln!("rr3-audio-rec: wav 补头失败 {}: {e}", out_path.display());
+        std::process::exit(1);
+    }
 }
 
 /// wav 建档（失败即退 1，文案逐字保留）。
 pub(crate) fn rr3_wav_create(out_path: &std::path::Path) -> File {
+    if !rr3_out_form(out_path) {
+        std::process::exit(1);
+    }
     File::create(out_path).unwrap_or_else(|e| {
         eprintln!("rr3-audio-rec: wav 建档失败 {}: {e}", out_path.display());
         std::process::exit(1);

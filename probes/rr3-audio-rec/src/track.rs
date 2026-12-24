@@ -100,7 +100,7 @@ impl DoaTracker {
 
     /// active 窗的 ILD 与方位角（静默窗 None，不出角也不进账）。
     fn rr3_doa_az(&mut self, l_rms: f64, r_rms: f64) -> Option<(f64, f64)> {
-        if self.peak > DOA_ACTIVE_PEAK && l_rms > 0.0 && r_rms > 0.0 {
+        if (self.peak > DOA_ACTIVE_PEAK) & (l_rms > 0.0) & (r_rms > 0.0) {
             let ild = 20.0 * (l_rms / r_rms).log10();
             let az = (ild * AZ_PER_DB).clamp(-90.0, 90.0);
             self.azs.push((self.win, az));
@@ -211,7 +211,7 @@ pub(crate) fn rate_progress(
 
 /// 断档/重启/首片重锚（空洞不摊进分母）。
 fn rr3_rate_anchor(anchor: &mut Option<(Instant, u64)>, broke: bool, now: Instant, frames: u64) {
-    if broke || anchor.is_none() {
+    if broke | anchor.is_none() {
         *anchor = Some((now, frames));
     }
 }

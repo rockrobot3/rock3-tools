@@ -8,7 +8,7 @@ use rr_ipc::{
 use crate::args::{parse_args, Args};
 use crate::event::parse_audio_event;
 use crate::track::{DoaTracker, SeqTracker, DOA_WIN_FRAMES};
-use crate::wav::wav_header;
+use crate::wav::{rr3_head_patch, rr3_out_form, wav_header};
 use crate::{NOMINAL_RATE_FALLBACK_HZ, RR3_AUDIO_TOPIC, RR3_HOST_TASK, RR3_PERIPH_TASK};
 
 /// 构造一条与板面 mic.rs 同形的 Event 帧（seal/还原链路与收流端同源 rr-ipc）。
@@ -32,6 +32,31 @@ fn board_like_frame(seq: u32, pcm: &[u8], dst: u64) -> Rr3Frame {
         header: hdr,
         payload,
     }
+}
+
+/// 落盘形制门：符号链接路径拒且链接目标不被补头写穿；普通文件/缺席路径放行。
+#[test]
+fn out_form_symlink_rej() {
+    let dir = std::env::temp_dir().join(format!("rr3-rec-form-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let victim = dir.join("victim");
+    std::fs::write(&victim, vec![0u8; 64]).unwrap();
+    let link = dir.join("out.wav");
+    std::os::unix::fs::symlink(&victim, &link).unwrap();
+    assert!(!rr3_out_form(&link), "符号链接路径必须拒");
+    assert!(
+        rr3_head_patch(&link, &[7u8; 44]).is_err(),
+        "补头不得写穿链接目标"
+    );
+    assert_eq!(
+        std::fs::read(&victim).unwrap(),
+        vec![0u8; 64],
+        "链接目标内容不变"
+    );
+    assert!(rr3_out_form(&victim), "普通文件放行");
+    assert!(rr3_out_form(&dir.join("missing.wav")), "缺席路径放行");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
