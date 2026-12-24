@@ -5,8 +5,15 @@
 
 use super::super::render::{
     cell, format_cfg, format_counters, format_health, format_logs, format_reboot, format_status,
+    render_table,
 };
 use super::*;
+
+#[test]
+fn table_ragged() {
+    let out = render_table(&["a", "b"], &[vec!["1".into(), "2".into(), "3".into()]]);
+    assert!(out.contains('3'), "多余单元格不得 panic 且须渲染: {out}");
+}
 
 #[test]
 fn status_denied_pub() {

@@ -15,7 +15,7 @@ pub(super) fn render_table(header: &[&str], rows: &[Vec<String>]) -> String {
         cells
             .iter()
             .enumerate()
-            .map(|(i, c)| format!("{c:<width$}", width = widths[i]))
+            .map(|(i, c)| format!("{c:<width$}", width = widths.get(i).copied().unwrap_or(0)))
             .collect::<Vec<_>>()
             .join("  ")
             // 末列对齐补出的尾随空格不进输出：对齐是列间的，行尾留着只有噪声
@@ -42,8 +42,8 @@ fn rr3_table_widths(header: &[&str], rows: &[Vec<String>]) -> Vec<usize> {
 
 /// 一行的列宽推进（同列取最大）。
 fn rr3_width_row(widths: &mut [usize], r: &[String]) {
-    for (i, cell) in r.iter().enumerate() {
-        widths[i] = widths[i].max(cell.chars().count());
+    for (w, cell) in widths.iter_mut().zip(r) {
+        *w = (*w).max(cell.chars().count());
     }
 }
 
