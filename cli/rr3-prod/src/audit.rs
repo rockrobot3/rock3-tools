@@ -69,6 +69,7 @@ fn rr3_audit_ok(e: &AuditEv) -> bool {
         !e.target.is_empty() && e.target.chars().count() <= 64,
         station_ok,
         reason_ok,
+        rr3_audit_consistent(e),
     ]
     .into_iter()
     .all(|ok| ok)
@@ -289,6 +290,9 @@ fn rr3_audit_line(line: &str) -> Result<AuditEv, Rr3Err> {
     let Ok(ev) = serde_json::from_str::<AuditEv>(line) else {
         return Err(rr3_err("config", "审计台账行解析失败"));
     };
+    if !rr3_audit_consistent(&ev) {
+        return Err(rr3_err("config", "审计台账与权限矩阵矛盾"));
+    }
     if rr3_audit_ok(&ev) {
         Ok(ev)
     } else {
@@ -308,12 +312,6 @@ fn rr3_audit_verify(rest: &[String]) -> Result<String, Rr3Err> {
     for (i, line) in text.lines().filter(|l| !l.trim().is_empty()).enumerate() {
         let ev = rr3_audit_line(line)
             .map_err(|e| rr3_err("config", format!("审计台账第 {} 行: {}", i + 1, e.msg)))?;
-        if !rr3_audit_consistent(&ev) {
-            return Err(rr3_err(
-                "config",
-                format!("审计台账与权限矩阵矛盾: {} {}", ev.actor, ev.target),
-            ));
-        }
         total += 1;
         deny += u64::from(matches!(ev.result, Decision::Deny));
     }

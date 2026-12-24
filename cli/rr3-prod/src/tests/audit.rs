@@ -77,6 +77,32 @@ fn audit_add_ok() {
         "allow".into(),
     ];
     assert_eq!(rr3_dispatch(&bad).unwrap_err().code, "usage");
+    let bad_allow: Vec<String> = vec![
+        "audit".into(),
+        "add".into(),
+        "--ledger".into(),
+        ledger.to_string_lossy().into_owned(),
+        "--actor".into(),
+        "op-02".into(),
+        "--role".into(),
+        "test".into(),
+        "--action".into(),
+        "flash".into(),
+        "--target".into(),
+        "RK3A0001".into(),
+        "--result".into(),
+        "allow".into(),
+    ];
+    assert_eq!(
+        rr3_dispatch(&bad_allow).unwrap_err().code,
+        "usage",
+        "越权 allow 不得登记（否则台账自身无法通过 verify）"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&ledger).unwrap().lines().count(),
+        1,
+        "拒收不得追加行"
+    );
 }
 
 #[test]
