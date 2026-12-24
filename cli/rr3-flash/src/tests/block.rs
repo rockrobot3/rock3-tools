@@ -146,3 +146,10 @@ fn block_symlink_img_rejected() {
     assert!(e.msg.contains("符号链接"), "{e:?}");
     assert_eq!(std::fs::read(&dev).unwrap(), vec![0xAAu8; 4096]);
 }
+
+/// 默认挂载表取 procfs 真文件路径（`/proc/mounts` 是符号链接，不走拒链门）。
+#[test]
+fn default_mounts_regular() {
+    let md = std::fs::symlink_metadata(Rr3SysView::default().mounts).unwrap();
+    assert!(md.file_type().is_file(), "默认挂载表须为普通文件");
+}

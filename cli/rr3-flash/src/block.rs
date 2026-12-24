@@ -25,7 +25,7 @@ impl Default for Rr3SysView<'_> {
     fn default() -> Self {
         Self {
             sys_root: Path::new("/sys/class/block"),
-            mounts: Path::new("/proc/mounts"),
+            mounts: Path::new("/proc/self/mounts"),
         }
     }
 }

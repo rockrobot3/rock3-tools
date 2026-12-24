@@ -373,3 +373,18 @@ fn read_cap_fifo_rejected() {
     assert!(e.contains("不是普通文件"), "{e}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// 清单/公钥等读面为符号链接须拒：不跟链读穿目标文件（与条目1089 同口径）。
+#[cfg(unix)]
+#[test]
+fn read_cap_link_rejected() {
+    let dir = rr3_tmp("linkcap");
+    let victim = dir.join("victim.toml");
+    let link = dir.join("manifest.toml");
+    std::fs::write(&victim, "x = 1\n").unwrap();
+    std::os::unix::fs::symlink(&victim, &link).unwrap();
+    let e = crate::manifest::rr3_read_cap(&link, 4096).unwrap_err();
+    assert!(e.contains("不是普通文件"), "{e}");
+    assert!(e.contains("符号链接"), "{e}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

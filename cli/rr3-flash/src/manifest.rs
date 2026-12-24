@@ -38,10 +38,11 @@ pub struct Rr3Manifest {
 }
 
 pub(crate) fn rr3_read_cap(path: &Path, cap: u64) -> Result<String, String> {
-    let md = std::fs::metadata(path).map_err(|e| format!("打开 {} 失败: {e}", path.display()))?;
+    let md = std::fs::symlink_metadata(path)
+        .map_err(|e| format!("打开 {} 失败: {e}", path.display()))?;
     if !md.is_file() {
         return Err(format!(
-            "{} 不是普通文件（拒绝打开，防 FIFO/设备阻塞）",
+            "{} 不是普通文件或为符号链接（拒绝打开，防读穿/FIFO/设备阻塞）",
             path.display()
         ));
     }
