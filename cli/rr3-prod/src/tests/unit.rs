@@ -19,6 +19,16 @@ fn rr3_rec() -> String {
 }
 
 #[test]
+fn unit_event_time_bounds() {
+    let mut doc: serde_json::Value = serde_json::from_str(&rr3_rec()).unwrap();
+    doc["events"][0]["ts"] = serde_json::json!(1798009999u64);
+    let e = crate::unit::rr3_unit_parse(&doc.to_string()).unwrap_err();
+    assert!(e.msg.contains("时间戳越出"), "{e:?}");
+    doc["events"][0]["ts"] = serde_json::json!(100u64);
+    assert!(crate::unit::rr3_unit_parse(&doc.to_string()).is_err());
+}
+
+#[test]
 fn unit_event_ok() {
     let dir = rr3_tmp("uevt");
     let ledger = dir.join("records.jsonl");

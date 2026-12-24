@@ -142,6 +142,16 @@ fn rr3_check_misc(raw: &UnitRec) -> Result<(), Rr3Err> {
     if !raw.events.iter().all(rr3_ev_ok) {
         return Err(rr3_err("config", "履历事件字段/约束非法"));
     }
+    if !raw
+        .events
+        .iter()
+        .all(|e| (raw.created_unix..=raw.updated_unix).contains(&e.ts))
+    {
+        return Err(rr3_err(
+            "config",
+            "履历事件时间戳越出 created..updated 区间",
+        ));
+    }
     if raw.created_unix > raw.updated_unix {
         return Err(rr3_err("config", "履历时间戳倒挂（created > updated）"));
     }
