@@ -61,7 +61,10 @@ fn rr3_ota_put(obj: &mut Map<String, Value>, flag: &str, val: Value) -> Result<(
 
 /// 是否是 ota 已知参数（值参数或布尔开关）：用于缺值判定。
 fn rr3_ota_flag(raw: &str) -> bool {
-    RR3_OTA_VALUE_FLAGS.contains(&raw) || RR3_OTA_BOOL_FLAGS.contains(&raw)
+    RR3_OTA_VALUE_FLAGS
+        .iter()
+        .chain(RR3_OTA_BOOL_FLAGS.iter())
+        .any(|f| *f == raw)
 }
 
 /// 解析单步参数：返回 (flag, 值, 前进格数)。

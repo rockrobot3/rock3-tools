@@ -110,6 +110,42 @@ fn serial_verify_reads_before_timeout() {
 }
 
 #[test]
+fn boot_bad_timeout_and_port() {
+    let dir = rr3_tmp("espbootbad");
+    let (mp, _) = rr3_fixture(&dir, "esp32-s3", false);
+    let a = rr3_args(&[
+        "plan",
+        "--target",
+        "esp32-s3",
+        "--artifact",
+        mp.to_str().unwrap(),
+        "--insecure-skip-verify",
+    ]);
+    let p = rr3_plan_make(&a).unwrap();
+    for bad in ["abc", "0", "-5"] {
+        let vb = rr3_args(&["verify-boot", "--port", "x", "--timeout", bad]);
+        let e = rr3_esp_vboot(&p, &vb).unwrap_err();
+        assert_eq!(e.code, RR3_USAGE, "--timeout {bad} 应拒");
+    }
+    let missing = dir.join("nope-tty");
+    let vb = rr3_args(&[
+        "verify-boot",
+        "--port",
+        missing.to_str().unwrap(),
+        "--timeout",
+        "5",
+    ]);
+    let e = rr3_esp_vboot(&p, &vb).unwrap_err();
+    assert_eq!(e.code, RR3_VERIFY_BOOT);
+    assert!(
+        e.msg.contains("打开") && e.msg.contains("失败"),
+        "缺串口应点名打开失败而非超时: {}",
+        e.msg
+    );
+    assert!(!e.msg.contains("未返回"), "{}", e.msg);
+}
+
+#[test]
 fn boot_markers_empty_fail_closed() {
     let dir = rr3_tmp("espbootempty");
     let (mp, _) = rr3_fixture(&dir, "esp32-s3", false);

@@ -119,7 +119,7 @@ fn rr3_esp_pick(cands: &[&str], exists: impl Fn(&str) -> bool) -> Result<String,
 }
 
 pub(crate) fn rr3_esp_port(a: &Rr3Args) -> Result<String, Rr3Err> {
-    if let Some(p) = a.val("--port").filter(|p| !p.is_empty() && *p != "auto") {
+    if let Some(p) = a.val("--port").filter(|p| !matches!(*p, "" | "auto")) {
         return Ok(p.to_string());
     }
     let cands = ["/dev/ttyUSB0", "/dev/ttyACM0", "/dev/ttyUSB1"];

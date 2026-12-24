@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use crate::args::Rr3Args;
 use crate::cmds::Rr3Plan;
-use crate::err::{rr3_err, Rr3Err, RR3_MANIFEST, RR3_VERIFY_BOOT};
+use crate::err::{rr3_err, Rr3Err, RR3_MANIFEST, RR3_USAGE, RR3_VERIFY_BOOT};
 use crate::manifest::rr3_read_cap;
 
 fn rr3_boot_list(v: Option<&toml::value::Table>, key: &str) -> Vec<String> {
@@ -59,23 +59,32 @@ fn rr3_read_port(port: &str, timeout_s: u64) -> Result<String, Rr3Err> {
         });
     }
     let buf = Arc::new(Mutex::new(Vec::<u8>::new()));
-    let (tx, rx) = mpsc::channel::<()>();
+    let (tx, rx) = mpsc::channel::<Result<(), String>>();
     let (p, b) = (path.to_path_buf(), Arc::clone(&buf));
     std::thread::spawn(move || {
-        let mut f = std::fs::File::open(&p).ok();
+        let opened = std::fs::File::open(&p);
+        if let Err(e) = &opened {
+            let _ = tx.send(Err(e.to_string()));
+            return;
+        }
+        let Ok(mut f) = opened else {
+            return;
+        };
         let mut chunk = [0u8; 4096];
-        while let Some(n) = f
-            .as_mut()
-            .and_then(|f| f.read(&mut chunk).ok())
-            .filter(|n| *n > 0)
-        {
+        while let Some(n) = f.read(&mut chunk).ok().filter(|n| *n > 0) {
             let mut g = b.lock().unwrap_or_else(|e| e.into_inner());
             let room = 1_048_576usize.saturating_sub(g.len());
             g.extend_from_slice(&chunk[..n.min(room)]);
         }
-        let _ = tx.send(());
+        let _ = tx.send(Ok(()));
     });
-    let _ = rx.recv_timeout(Duration::from_secs(timeout_s.max(1)));
+    if let Ok(Err(e)) = rx.recv_timeout(Duration::from_secs(timeout_s.max(1))) {
+        return Err(rr3_err(
+            RR3_VERIFY_BOOT,
+            format!("串口 {port} 打开失败: {e}"),
+            "检查 --port 设备路径/权限/接线；保留串口现场后重试",
+        ));
+    }
     let g = buf.lock().unwrap_or_else(|e| e.into_inner());
     let text = String::from_utf8_lossy(&g).into_owned();
     if text.is_empty() {
@@ -173,11 +182,22 @@ fn rr3_boot_reply(a: &Rr3Args, p: &Rr3Plan, port: &str, rep: &Value, markers: us
     }
 }
 
+/// 超时参数：缺省 90s；在场须 ≥1 整数（坏值不得静默回缺省）。
+fn rr3_boot_timeout(a: &Rr3Args) -> Result<u64, Rr3Err> {
+    let Some(raw) = a.val("--timeout") else {
+        return Ok(90);
+    };
+    raw.parse::<u64>().ok().filter(|n| *n >= 1).ok_or_else(|| {
+        rr3_err(
+            RR3_USAGE,
+            format!("--timeout 须为 ≥1 的整数（收到 {raw}）"),
+            "按秒给超时，如 --timeout 90",
+        )
+    })
+}
+
 pub fn rr3_esp_vboot(p: &Rr3Plan, a: &Rr3Args) -> Result<String, Rr3Err> {
-    let timeout = a
-        .val("--timeout")
-        .and_then(|s| s.parse::<u64>().ok())
-        .unwrap_or(90);
+    let timeout = rr3_boot_timeout(a)?;
     let (port, text) = rr3_boot_src(a, timeout)?;
     let (pos, neg) = rr3_boot_doc(&p.manifest.raw)?;
     if !rr3_boot_ok(&text, &pos, &neg) {
