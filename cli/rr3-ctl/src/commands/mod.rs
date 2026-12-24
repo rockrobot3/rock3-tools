@@ -84,15 +84,16 @@ fn rr3_ctl_answer(cmd: &str, envelope: &Value) -> Result<String, String> {
     rr3_ctl_render(cmd, envelope)
 }
 
-/// 读文本前只接受普通文件：FIFO/设备在 open 即阻塞，CLI 读面须当场拒。
-/// 元数据失败带路径（缺文件时现场一眼看出找的是哪个路径）。
+/// 读文本前只接受普通文件：FIFO/设备在 open 即阻塞，符号链接会读穿到链接目标，
+/// 均须当场拒（`symlink_metadata` 不跟随链接）。元数据失败带路径（缺文件时现场
+/// 一眼看出找的是哪个路径）。
 pub(super) fn rr3_file_regular(path: &std::path::Path) -> Result<(), String> {
-    std::fs::metadata(path)
+    std::fs::symlink_metadata(path)
         .map_err(|e| format!("读 {} 失败: {e}", path.display()))
         .and_then(|meta| {
             meta.is_file().then_some(()).ok_or_else(|| {
                 format!(
-                    "{} 不是普通文件（拒绝打开，防 FIFO/设备阻塞）",
+                    "{} 不是普通文件或为符号链接（拒绝打开，防读穿/FIFO/设备阻塞）",
                     path.display()
                 )
             })

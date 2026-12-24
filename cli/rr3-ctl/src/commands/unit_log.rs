@@ -336,4 +336,20 @@ mod tests {
         assert!(e.contains("不是普通文件"), "{e}");
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    /// 日志/令牌路径为符号链接时须拒：不得读穿到链接目标（令牌面尤其敏感）。
+    #[cfg(unix)]
+    #[test]
+    fn symlink_log_rejected() {
+        let dir = std::env::temp_dir().join(format!("rr3-ctl-linklog-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("victim.txt");
+        std::fs::write(&target, "secret\n").unwrap();
+        let link = dir.join("rrd.log");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let e = rr3_tail_lines(&link, 50, RR3_LOG_TAIL_MAX).expect_err("符号链接必须拒读");
+        assert!(e.contains("不是普通文件"), "{e}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
