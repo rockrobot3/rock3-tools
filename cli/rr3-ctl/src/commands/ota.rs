@@ -59,6 +59,11 @@ fn rr3_ota_put(obj: &mut Map<String, Value>, flag: &str, val: Value) -> Result<(
         .ok_or_else(|| format!("ota 重复参数 {flag}"))
 }
 
+/// 是否是 ota 已知参数（值参数或布尔开关）：用于缺值判定。
+fn rr3_ota_flag(raw: &str) -> bool {
+    RR3_OTA_VALUE_FLAGS.contains(&raw) || RR3_OTA_BOOL_FLAGS.contains(&raw)
+}
+
 /// 解析单步参数：返回 (flag, 值, 前进格数)。
 fn rr3_ota_parse_one(args: &[String], i: usize) -> Result<(String, Value, usize), String> {
     let flag = args[i].as_str();
@@ -72,7 +77,7 @@ fn rr3_ota_parse_one(args: &[String], i: usize) -> Result<(String, Value, usize)
             RR3_OTA_BOOL_FLAGS.join(" ")
         ));
     }
-    let Some(raw) = args.get(i + 1) else {
+    let Some(raw) = args.get(i + 1).filter(|raw| !rr3_ota_flag(raw.as_str())) else {
         return Err(format!("ota 参数 {flag} 缺参数值"));
     };
     Ok((flag.to_string(), rr3_ota_val(flag, raw)?, 2))
@@ -165,5 +170,13 @@ mod tests {
         assert!(e.contains("无符号整数"), "{e}");
         let e = rr3_ota_params(&v(&["--slot", "rr_a", "--slot", "rr_b"])).unwrap_err();
         assert!(e.contains("重复参数"), "{e}");
+    }
+
+    #[test]
+    fn missing_value_before_flag_rejected() {
+        let e = rr3_ota_params(&v(&["--confirm", "--altcmd", "--limit", "3"])).unwrap_err();
+        assert!(e.contains("--altcmd") && e.contains("缺参数值"), "{e}");
+        let e = rr3_ota_params(&v(&["--url", "--confirm"])).unwrap_err();
+        assert!(e.contains("--url") && e.contains("缺参数值"), "{e}");
     }
 }
