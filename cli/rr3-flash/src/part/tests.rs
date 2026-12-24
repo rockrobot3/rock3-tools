@@ -190,3 +190,22 @@ fn placeholder_skip() {
     );
     rr3_esp_part_check(&m, "app-only").unwrap();
 }
+
+#[test]
+fn cover_overflow_rej() {
+    let dir = rr3_tmp("part-ovf");
+    let sha = rr3_csv_sha(&dir);
+    let m = rr3_man(
+        &dir,
+        vec![rr3_art("app.bin", "flash-bin", 0x100, Some(u64::MAX - 8))],
+        Some("partitions.csv"),
+        Some(&sha),
+    );
+    let e = rr3_esp_part_check(&m, "app-only").unwrap_err();
+    assert_eq!(e.code, RR3_INTEGRITY);
+    assert!(
+        e.msg.contains("溢出"),
+        "offset+size 溢出须点名拒，不得饱和后误判落在分区内: {}",
+        e.msg
+    );
+}

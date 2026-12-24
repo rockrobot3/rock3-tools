@@ -255,7 +255,13 @@ fn rr3_part_cover(parts: &[Rr3Part], art: &Rr3Artifact) -> Result<(), Rr3Err> {
             "在清单 artifacts 中声明 offset 并重新签名",
         ));
     };
-    let end = off.saturating_add(art.size);
+    let Some(end) = off.checked_add(art.size) else {
+        return Err(rr3_err(
+            RR3_INTEGRITY,
+            format!("制品 {} 写入区间溢出: 0x{off:x}+0x{:x}", art.name, art.size),
+            "核对清单 offset/size 与 partitions.csv",
+        ));
+    };
     let inside = parts
         .iter()
         .any(|p| off >= p.offset && end <= p.offset.saturating_add(p.size));
