@@ -15,14 +15,20 @@ fn rr3_panel_path(rest: &[String]) -> Result<PathBuf, String> {
     let mut file: Option<String> = None;
     let mut i = 0;
     while i < rest.len() {
-        if rest[i] == "--file" {
+        let a = rest[i].as_str();
+        if a == "--file" {
             let Some(v) = rest.get(i + 1) else {
                 return Err("--file 缺路径".to_string());
             };
+            if file.is_some() {
+                return Err("--file 重复".to_string());
+            }
             file = Some(v.clone());
             i += 2;
         } else {
-            i += 1;
+            return Err(format!(
+                "未知参数 {a}（panel token 支持 --path|--show|--rotate [--file <path>]）"
+            ));
         }
     }
     if let Some(f) = file {
@@ -174,5 +180,26 @@ mod tests {
         let no_act = vec!["token".to_string()];
         assert!(rr3_panel_run(&no_act).unwrap_err().contains("缺动作"));
         assert!(rr3_panel_run(&[]).unwrap_err().contains("用法"));
+        let typo = vec![
+            "token".to_string(),
+            "--rotate".to_string(),
+            "--files".to_string(),
+            s.clone(),
+        ];
+        assert!(
+            rr3_panel_run(&typo)
+                .unwrap_err()
+                .contains("未知参数 --files"),
+            "拼错开关不得静默落到缺省令牌文件去轮换"
+        );
+        let dup = vec![
+            "token".to_string(),
+            "--path".to_string(),
+            "--file".to_string(),
+            s.clone(),
+            "--file".to_string(),
+            s.clone(),
+        ];
+        assert!(rr3_panel_run(&dup).unwrap_err().contains("--file 重复"));
     }
 }
