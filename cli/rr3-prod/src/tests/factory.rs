@@ -56,6 +56,10 @@ fn test_check_bad() {
     );
     std::fs::write(&file, fail_pass).unwrap();
     assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
+    let auto_empty_op =
+        REC_VALID.replace("\"unit\": \"rms\"", "\"unit\": \"rms\", \"operator\": \"\"");
+    std::fs::write(&file, auto_empty_op).unwrap();
+    assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
 }
 
 #[test]

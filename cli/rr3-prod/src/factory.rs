@@ -87,11 +87,11 @@ fn rr3_code_ok(s: &str) -> bool {
 }
 
 fn rr3_item_ok(it: &TestItem) -> bool {
-    let op_ok = it.kind == Kind::Auto
-        || it
-            .operator
-            .as_ref()
-            .is_some_and(|o| !o.is_empty() && o.chars().count() <= 32);
+    let op_shape = it
+        .operator
+        .as_ref()
+        .is_none_or(|o| !o.is_empty() && o.chars().count() <= 32);
+    let op_ok = op_shape & ((it.kind == Kind::Auto) | it.operator.is_some());
     let err_ok = it.error_code.as_ref().is_none_or(|e| rr3_code_ok(e));
     let name_ok = rr3_slug_ok(&it.name);
     let skip_ok = (it.verdict != Verdict::Skip)
