@@ -52,6 +52,7 @@ pub(super) fn rr3_tail_lines(
     max_bytes: u64,
 ) -> Result<Vec<String>, String> {
     use std::io::{Read, Seek, SeekFrom};
+    super::rr3_file_regular(path)?;
     let mut f = std::fs::File::open(path).map_err(|e| rr3_tail_err(path, &e))?;
     let len = f.metadata().map_err(|e| rr3_tail_err(path, &e))?.len();
     let start = len.saturating_sub(max_bytes);
@@ -63,7 +64,7 @@ pub(super) fn rr3_tail_lines(
         .map_err(|e| rr3_tail_err(path, &e))?;
     let text = String::from_utf8_lossy(&bytes);
     let mut all: Vec<&str> = text.lines().collect();
-    if start > 0 && !all.is_empty() {
+    if matches!((start > 0, all.is_empty()), (true, false)) {
         all.remove(0);
     }
     let tail = &all[all.len().saturating_sub(max_lines)..];
@@ -280,5 +281,34 @@ mod tests {
         assert_eq!(body[0], "line10", "最旧 10 行被截掉");
         assert_eq!(body[49], "line59");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 日志路径为非普通文件（FIFO）时须立即拒，不得阻塞 CLI/diag。
+    #[cfg(unix)]
+    #[test]
+    fn fifo_log_rejected() {
+        let dir = std::env::temp_dir().join(format!("rr3-ctl-fifolog-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("rrd.log");
+        let ok = std::process::Command::new("mkfifo")
+            .arg(&p)
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if !ok {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let path = p.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(rr3_tail_lines(&path, 50, RR3_LOG_TAIL_MAX));
+        });
+        let got = rx
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .expect("FIFO 日志不得阻塞读取");
+        let e = got.expect_err("FIFO 必须拒读");
+        assert!(e.contains("不是普通文件"), "{e}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

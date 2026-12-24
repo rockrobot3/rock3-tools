@@ -84,6 +84,20 @@ fn rr3_ctl_answer(cmd: &str, envelope: &Value) -> Result<String, String> {
     rr3_ctl_render(cmd, envelope)
 }
 
+/// 读文本前只接受普通文件：FIFO/设备在 open 即阻塞，CLI 读面须当场拒。
+pub(super) fn rr3_file_regular(path: &std::path::Path) -> Result<(), String> {
+    std::fs::metadata(path)
+        .map_err(|e| e.to_string())
+        .and_then(|meta| {
+            meta.is_file().then_some(()).ok_or_else(|| {
+                format!(
+                    "{} 不是普通文件（拒绝打开，防 FIFO/设备阻塞）",
+                    path.display()
+                )
+            })
+        })
+}
+
 /// 命令必须在白名单（未知命令点名可用项）。
 fn rr3_cmd_known(cmd: &str) -> Result<(), String> {
     if !COMMANDS.contains(&cmd) {

@@ -59,6 +59,7 @@ fn rr3_panel_hex(n: usize) -> Result<String, String> {
 }
 
 fn rr3_panel_read(path: &Path) -> Result<String, String> {
+    super::rr3_file_regular(path)?;
     let mut f = std::fs::File::open(path).map_err(|e| e.to_string())?;
     let mut buf = Vec::new();
     f.by_ref()
@@ -214,5 +215,39 @@ mod tests {
             rr3_panel_run(&sw).unwrap_err().contains("--file 缺路径"),
             "缺值吞动作开关不得被当路径去轮换"
         );
+    }
+
+    /// 令牌路径为非普通文件（FIFO）时 --show 须立即拒，不得阻塞。
+    #[cfg(unix)]
+    #[test]
+    fn panel_fifo_show_rejected() {
+        let dir = std::env::temp_dir().join(format!("rr3-panel-fifo-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("panel-token");
+        let ok = std::process::Command::new("mkfifo")
+            .arg(&p)
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if !ok {
+            return;
+        }
+        let args = vec![
+            "token".to_string(),
+            "--show".to_string(),
+            "--file".to_string(),
+            p.display().to_string(),
+        ];
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(rr3_panel_run(&args));
+        });
+        let got = rx
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .expect("FIFO 令牌路径不得阻塞 --show");
+        let e = got.expect_err("FIFO 必须拒读");
+        assert!(e.contains("不是普通文件"), "{e}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
