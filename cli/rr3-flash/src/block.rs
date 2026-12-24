@@ -9,7 +9,7 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use crate::err::{rr3_err, Rr3Err, RR3_FLASH, RR3_PERMISSION, RR3_TARGET};
-use crate::manifest::{rr3_art_len, rr3_read_cap};
+use crate::manifest::{rr3_art_len, rr3_open_art, rr3_read_cap};
 
 mod erase;
 pub use erase::rr3_block_erase;
@@ -258,8 +258,7 @@ fn rr3_open_back(
     image: &Path,
     offset: u64,
 ) -> Result<(std::fs::File, std::fs::File), Rr3Err> {
-    let img = std::fs::File::open(image)
-        .map_err(|e| rr3_err(RR3_FLASH, format!("读回校验打开镜像失败: {e}"), "检查镜像"))?;
+    let img = rr3_open_art(image, RR3_FLASH, "读回校验镜像", "检查镜像")?;
     let mut out = std::fs::File::open(dev).map_err(|e| {
         rr3_err(
             RR3_FLASH,
@@ -342,8 +341,7 @@ fn rr3_block_open(
     info: &Rr3BlockInfo,
     image: &Path,
 ) -> Result<(std::fs::File, std::fs::File), Rr3Err> {
-    let src = std::fs::File::open(image)
-        .map_err(|e| rr3_err(RR3_FLASH, format!("打开镜像失败: {e}"), "检查镜像"))?;
+    let src = rr3_open_art(image, RR3_FLASH, "镜像", "检查镜像")?;
     let dst = std::fs::OpenOptions::new()
         .write(true)
         .open(&info.path)

@@ -77,6 +77,49 @@ pub(crate) fn rr3_read_cap(path: &Path, cap: u64) -> Result<String, String> {
     String::from_utf8(buf).map_err(|e| format!("{} 非 UTF-8: {e}", path.display()))
 }
 
+/// 制品/镜像打开面（单 fd 形制门）：unix 侧 `O_NOFOLLOW|O_NONBLOCK` 单次 open
+/// （符号链接 open 即 ELOOP、FIFO 不阻塞）＋同句柄 `fstat` 判普通文件——形制
+/// 校验与后续读取/烧录/读回共用一个 fd，无「先 symlink_metadata 再按路径 open」
+/// 的 TOCTOU 窗（条目1117 同族；烧录面被换链即把非清单镜像写进块设备）。
+pub(crate) fn rr3_open_art(
+    p: &Path,
+    code: i32,
+    what: &str,
+    hint: &str,
+) -> Result<std::fs::File, Rr3Err> {
+    #[cfg(unix)]
+    let opened = {
+        use std::os::unix::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(p)
+    };
+    #[cfg(not(unix))]
+    let opened = std::fs::File::open(p);
+    let f = opened.map_err(|e| {
+        rr3_err(
+            code,
+            format!(
+                "{what} {} 不可读: {e}（不是普通文件或为符号链接均拒，防读穿/FIFO/设备阻塞）",
+                p.display()
+            ),
+            hint,
+        )
+    })?;
+    if !f.metadata().is_ok_and(|m| m.is_file()) {
+        return Err(rr3_err(
+            code,
+            format!(
+                "{what} {} 不是普通文件或为符号链接（拒绝打开，防读穿/FIFO/设备阻塞）",
+                p.display()
+            ),
+            hint,
+        ));
+    }
+    Ok(f)
+}
+
 /// 制品/镜像读面形制门：`symlink_metadata` 判普通文件（拒符号链接/FIFO/设备），
 /// 返回字节数；`what` 为调用方语义名（镜像/制品），失败文案点名路径。
 pub(crate) fn rr3_art_len(p: &Path, code: i32, what: &str, hint: &str) -> Result<u64, Rr3Err> {
