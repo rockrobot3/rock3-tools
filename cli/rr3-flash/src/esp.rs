@@ -67,10 +67,9 @@ fn rr3_esp_app(mode: &str) -> bool {
 }
 
 fn rr3_esp_list<'a>(m: &'a Rr3Manifest, mode: &str) -> Vec<&'a Rr3Artifact> {
-    if mode == "full" {
-        if let Some(a) = m.artifacts.iter().find(|a| a.kind == "merged") {
-            return vec![a];
-        }
+    let merged = m.artifacts.iter().find(|a| a.kind == "merged");
+    if let Some(a) = merged.filter(|_| mode == "full") {
+        return vec![a];
     }
     let app_only = rr3_esp_app(mode);
     m.artifacts
@@ -96,22 +95,35 @@ fn rr3_esp_pairs(m: &Rr3Manifest, mode: &str) -> Result<Vec<(u64, PathBuf)>, Rr3
     list.into_iter().map(|a| rr3_esp_pair(m, a)).collect()
 }
 
+fn rr3_esp_pick(cands: &[&str], exists: impl Fn(&str) -> bool) -> Result<String, Rr3Err> {
+    let hit: Vec<&str> = cands.iter().copied().filter(|c| exists(c)).collect();
+    if hit.len() == 1 {
+        return Ok(hit[0].to_string());
+    }
+    if hit.is_empty() {
+        return Err(rr3_err(
+            RR3_TARGET,
+            "未探测到 ESP 串口设备",
+            "连接开发板或显式传 --port <dev>",
+        ));
+    }
+    Err(rr3_err(
+        RR3_TARGET,
+        format!(
+            "发现 {} 个候选串口（{}），拒绝猜测写盘",
+            hit.len(),
+            hit.join("/")
+        ),
+        "拔掉无关串口设备，或显式传 --port <dev> 指定目标",
+    ))
+}
+
 pub(crate) fn rr3_esp_port(a: &Rr3Args) -> Result<String, Rr3Err> {
     if let Some(p) = a.val("--port").filter(|p| !p.is_empty() && *p != "auto") {
         return Ok(p.to_string());
     }
     let cands = ["/dev/ttyUSB0", "/dev/ttyACM0", "/dev/ttyUSB1"];
-    cands
-        .iter()
-        .find(|c| Path::new(c).exists())
-        .map(|c| c.to_string())
-        .ok_or_else(|| {
-            rr3_err(
-                RR3_TARGET,
-                "未探测到 ESP 串口设备",
-                "连接开发板或显式传 --port <dev>",
-            )
-        })
+    rr3_esp_pick(&cands, |c| Path::new(c).exists())
 }
 
 fn rr3_esp_action(mode: &str) -> &'static str {

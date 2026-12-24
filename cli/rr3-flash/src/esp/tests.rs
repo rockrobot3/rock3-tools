@@ -91,3 +91,19 @@ fn esp_flash_requires_yes() {
     let e = rr3_esp_flash_with("esptool", &p, &a).unwrap_err();
     assert_eq!(e.code, RR3_USAGE);
 }
+
+#[test]
+fn esp_port_pick_fail_closed() {
+    let one = rr3_esp_pick(&["/dev/a", "/dev/b"], |c| c == "/dev/a").unwrap();
+    assert_eq!(one, "/dev/a");
+    let e = rr3_esp_pick(&["/dev/a", "/dev/b"], |_| false).unwrap_err();
+    assert!(e.msg.contains("未探测"), "{}", e.msg);
+    let e = rr3_esp_pick(&["/dev/a", "/dev/b"], |_| true).unwrap_err();
+    assert!(
+        e.msg.contains("2 个候选串口") && e.msg.contains("拒绝猜测"),
+        "{}",
+        e.msg
+    );
+    let a = rr3_args(&["flash", "--port", "/dev/fake", "--yes"]);
+    assert_eq!(rr3_esp_port(&a).unwrap(), "/dev/fake");
+}
