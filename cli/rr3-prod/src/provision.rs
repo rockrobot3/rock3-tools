@@ -11,14 +11,14 @@ use crate::scan::rr3_sn_ok;
 use crate::station::{RR3_CHANNELS, RR3_SKUS};
 use crate::unit::{rr3_hw_ok, rr3_ver_ok};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MicBase {
     pub rms: f64,
     pub noise_floor: f64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RailAdc {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -29,7 +29,7 @@ pub struct RailAdc {
     pub thresholds: Option<Vec<f64>>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Cal {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -299,9 +299,11 @@ fn rr3_prov_restore(rest: &[String]) -> Result<String, Rr3Err> {
     rr3_prov_store(records, &recs)?;
     let back = rr3_prov_all(records)?;
     let got = rr3_prov_find(&back, sn)?;
-    let same = (got.calibration_version == updated.calibration_version)
+    let same = (got.calibration == updated.calibration)
+        & (got.calibration_version == updated.calibration_version)
         & (got.calibration_timestamp == updated.calibration_timestamp)
-        & (got.calibration.oled_contrast == updated.calibration.oled_contrast);
+        & (got.factory_profile == updated.factory_profile)
+        & (got.test_limits_profile == updated.test_limits_profile);
     if !same {
         return Err(rr3_err("config", "校准恢复回读不一致"));
     }

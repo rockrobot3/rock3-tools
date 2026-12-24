@@ -204,6 +204,20 @@ fn write_atomic_no_symlink_follow() {
     );
 }
 
+/// 追加写口拒符号链接：不跟链写穿目标文件。
+#[cfg(unix)]
+#[test]
+fn append_symlink_rejected() {
+    let dir = rr3_tmp("applink");
+    let victim = dir.join("victim.txt");
+    std::fs::write(&victim, "untouched").unwrap();
+    let link = dir.join("ledger.jsonl");
+    std::os::unix::fs::symlink(&victim, &link).unwrap();
+    let e = crate::scan::rr3_append_line(link.to_str().unwrap(), "{}").unwrap_err();
+    assert!(e.msg.contains("符号链接"), "{e:?}");
+    assert_eq!(std::fs::read_to_string(&victim).unwrap(), "untouched");
+}
+
 #[cfg(unix)]
 #[test]
 fn append_fifo_not_blocking() {

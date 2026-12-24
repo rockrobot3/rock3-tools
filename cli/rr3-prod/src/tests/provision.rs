@@ -213,6 +213,12 @@ fn prov_export_restore_ok() {
     assert_eq!(v["record"]["calibration_version"], "1.0.0");
     assert_eq!(v["record"]["calibration"]["oled_contrast"], 128);
     assert_eq!(v["source_sn"], "RK3A0001");
+    let bak_v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&cal).unwrap()).unwrap();
+    assert_eq!(
+        v["record"]["calibration"], bak_v["calibration"],
+        "校准恢复须整份对齐备份（回读校验同范围）"
+    );
     let res_txt: Vec<String> = res[..res.len() - 1].to_vec();
     assert!(rr3_dispatch(&res_txt).unwrap().contains("校准恢复 PASS"));
     let saved: serde_json::Value = serde_json::from_str(
