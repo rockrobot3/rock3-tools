@@ -111,6 +111,7 @@ dependencies = [
 name = "rr-registry"
 version = "0.0.8"
 dependencies = [
+ "libc",
  "toml",
 ]
 
