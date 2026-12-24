@@ -51,6 +51,25 @@ fn batch_flow_ok() {
 }
 
 #[test]
+fn batch_running_not_done() {
+    let dir = rr3_tmp("batchrun");
+    let plan = dir.join("plan.txt");
+    let state = dir.join("batch.json");
+    std::fs::write(&plan, "RK3A0001\n").unwrap();
+    let plan_s = plan.to_string_lossy().into_owned();
+    let state_s = state.to_string_lossy().into_owned();
+    rr3_dispatch(&rr3_args(&[
+        "batch", "init", "--plan", &plan_s, "--state", &state_s,
+    ]))
+    .unwrap();
+    let next = rr3_args(&["batch", "next", "--state", &state_s]);
+    assert!(rr3_dispatch(&next).unwrap().contains("RK3A0001"));
+    let e = rr3_dispatch(&next).unwrap_err();
+    assert_eq!(e.code, "usage");
+    assert!(e.msg.contains("运行中"), "{e:?}");
+}
+
+#[test]
 fn batch_retry_ok() {
     let dir = rr3_tmp("batchretry");
     let plan = dir.join("plan.txt");

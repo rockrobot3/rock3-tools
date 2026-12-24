@@ -174,6 +174,17 @@ fn rr3_batch_next(rest: &[String]) -> Result<String, Rr3Err> {
         .iter_mut()
         .find(|i| i.status == ItemStatus::Pending)
     else {
+        let running = doc
+            .items
+            .iter()
+            .filter(|i| i.status == ItemStatus::Running)
+            .count();
+        if running > 0 {
+            return Err(rr3_err(
+                "usage",
+                format!("批量存在 {running} 条运行中条目，须先 finish 回写（不得视为已完成）"),
+            ));
+        }
         return Ok(if rest.iter().any(|a| a == "--json") {
             json!({"ok": true, "command": "batch", "done": true}).to_string()
         } else {
