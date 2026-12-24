@@ -80,8 +80,16 @@ fn rr3_ota_parse_one(args: &[String], i: usize) -> Result<(String, Value, usize)
             RR3_OTA_BOOL_FLAGS.join(" ")
         ));
     }
-    let Some(raw) = args.get(i + 1).filter(|raw| !rr3_ota_flag(raw.as_str())) else {
-        return Err(format!("ota 参数 {flag} 缺参数值"));
+    let Some(raw) = args
+        .get(i + 1)
+        .filter(|raw| !raw.is_empty() & !raw.starts_with("--"))
+    else {
+        let saw = args
+            .get(i + 1)
+            .filter(|r| rr3_ota_flag(r.as_str()))
+            .map(|s| format!("（后跟开关 {s}）"))
+            .unwrap_or_default();
+        return Err(format!("ota 参数 {flag} 缺参数值{saw}"));
     };
     Ok((flag.to_string(), rr3_ota_val(flag, raw)?, 2))
 }
@@ -180,6 +188,13 @@ mod tests {
         let e = rr3_ota_params(&v(&["--confirm", "--altcmd", "--limit", "3"])).unwrap_err();
         assert!(e.contains("--altcmd") && e.contains("缺参数值"), "{e}");
         let e = rr3_ota_params(&v(&["--url", "--confirm"])).unwrap_err();
+        assert!(e.contains("--url") && e.contains("缺参数值"), "{e}");
+        let e = rr3_ota_params(&v(&["--url", "--bogus", "--confirm"])).unwrap_err();
+        assert!(
+            e.contains("--url") && e.contains("缺参数值"),
+            "拼错的长开关不得被吞成参数值: {e}"
+        );
+        let e = rr3_ota_params(&v(&["--url", "", "--confirm"])).unwrap_err();
         assert!(e.contains("--url") && e.contains("缺参数值"), "{e}");
     }
 }
