@@ -157,6 +157,14 @@ fn aging_report_ok() {
     let err = rr3_dispatch(&argv).unwrap_err();
     assert_eq!(err.code, "config");
     assert!(err.msg.contains("第 1 行字段/约束非法"));
+    std::fs::write(&ledger, format!("{AGING_VALID}\n{AGING_VALID}\n")).unwrap();
+    let err = rr3_dispatch(&argv).unwrap_err();
+    assert_eq!(err.code, "config");
+    assert!(
+        err.msg.contains("重复 SN") && err.msg.contains("RK3A0001"),
+        "重复 SN 不得重复计账: {}",
+        err.msg
+    );
     std::fs::write(&ledger, "").unwrap();
     assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
     let miss: Vec<String> = vec!["aging".into(), "report".into()];

@@ -187,6 +187,13 @@ fn rr3_aging_read(path: &str) -> Result<Vec<AgingRec>, Rr3Err> {
         })
         .collect();
     let recs = parsed?;
+    let mut seen = std::collections::HashSet::new();
+    if let Some(r) = recs.iter().find(|r| !seen.insert(r.sn.as_str())) {
+        return Err(rr3_err(
+            "config",
+            format!("老化库存在重复 SN: {}（同 SN 只许一条）", r.sn),
+        ));
+    }
     let Some(bad) = recs.iter().position(|r| !rr3_aging_ok(r)) else {
         return (!recs.is_empty())
             .then_some(recs)
