@@ -185,3 +185,46 @@ fn print_slots_dangling_profile_rejected() {
         );
     }
 }
+
+/// `--arch` 须为 Debian 架构名形制：换行/空白/大写等一律点名拒，防 control
+/// 字段注入与畸形包。
+#[test]
+fn arch_bad_shape_rejected() {
+    let v = |items: &[&str]| items.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let e = crate::rr3_pack_parse(&v(&[
+        "--payload",
+        "p",
+        "--repo",
+        "r",
+        "--out",
+        "o.deb",
+        "--arch",
+        "arm64\nDepends: x",
+    ]))
+    .unwrap_err();
+    assert!(e.contains("--arch 形制非法"), "架构名不得夹换行: {e}");
+    let e = crate::rr3_pack_parse(&v(&[
+        "--payload",
+        "p",
+        "--repo",
+        "r",
+        "--out",
+        "o.deb",
+        "--arch",
+        "ARM64",
+    ]))
+    .unwrap_err();
+    assert!(e.contains("--arch 形制非法"), "架构名须小写: {e}");
+    let cfg = crate::rr3_pack_parse(&v(&[
+        "--payload",
+        "p",
+        "--repo",
+        "r",
+        "--out",
+        "o.deb",
+        "--arch",
+        "riscv64",
+    ]))
+    .unwrap();
+    assert_eq!(cfg.arch, "riscv64");
+}

@@ -180,7 +180,7 @@ fn rr3_profile_arg(args: &[String]) -> Result<String, String> {
     };
     let Some(v) = args
         .get(i + 1)
-        .filter(|v| !v.is_empty() && !v.starts_with("--"))
+        .filter(|v| !v.is_empty() & !v.starts_with("--"))
     else {
         return Err("--profile 缺参数值（须给 rock3-profiles/... 路径）".to_string());
     };

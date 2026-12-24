@@ -108,6 +108,7 @@ fn rr3_pack_finish(cfg: Rr3PackConfig) -> Result<Rr3PackConfig, String> {
 /// 必给项在场门：payload/repo 恒必给；出包出口 `--out` 与 `--install-root` 二选一
 /// （同给是歧义，fail-closed 拒收，不猜调用方意图）。
 fn rr3_pack_required(cfg: &Rr3PackConfig) -> Result<(), String> {
+    rr3_arch_ok(&cfg.arch)?;
     if let Err(e) = rr3_profile_ok(&cfg.profile) {
         return Err(format!("{e}\n{}", usage()));
     }
@@ -126,6 +127,20 @@ fn rr3_pack_required(cfg: &Rr3PackConfig) -> Result<(), String> {
         )),
         _ => Ok(()),
     }
+}
+
+/// `--arch` 形制门：Debian 架构名（小写字母/数字/-），拒换行与空白防 control 字段注入。
+fn rr3_arch_ok(arch: &str) -> Result<(), String> {
+    let ok = !arch.is_empty()
+        & arch
+            .bytes()
+            .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-'));
+    if !ok {
+        return Err(format!(
+            "--arch 形制非法「{arch}」（须 Debian 架构名：小写字母/数字/-）"
+        ));
+    }
+    Ok(())
 }
 
 /// `--profile` 形制门：仓根相对装配单路径（rock3-profiles/...）且无 `.`/`..`/空段
