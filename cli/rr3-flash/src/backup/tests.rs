@@ -14,7 +14,7 @@ fn rr3_args(xs: &[&str]) -> Rr3Args {
 fn rr3_fake(dir: &Path, log: &Path) -> String {
     let p = dir.join("fake-esptool");
     let body = format!(
-        "#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" > '{}'\nfor a in \"$@\"; do case \"$a\" in read_flash) prev=read;; esac; done\nlast=\"${{@: -1}}\"\nif [[ \"$*\" == *read_flash* ]]; then printf 'BACKUP-DATA' > \"$last\"; fi\nexit 0\n",
+        "#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" > '{}'\nlast=\"${{@: -1}}\"\nif [[ \"$*\" == *read_flash* ]]; then printf '%4096s' '' | tr ' ' 'A' > \"$last\"; fi\nexit 0\n",
         log.display()
     );
     std::fs::write(&p, body).unwrap();
@@ -45,9 +45,40 @@ fn esp_backup_and_recover() {
     ]);
     let r = rr3_esp_backup_with(&tool, &t, &a).unwrap();
     assert_eq!(r.action, "read_flash");
-    assert_eq!(r.size, 11);
+    assert_eq!(r.size, 4096);
     let logged = std::fs::read_to_string(&log).unwrap();
     assert!(logged.contains("read_flash 0x0 0x1000"));
+    let short = rr3_args(&[
+        "backup",
+        "--target",
+        "esp32-s3",
+        "--port",
+        "/dev/fake-esp",
+        "--size",
+        "0x2000",
+        "--out",
+        out.to_str().unwrap(),
+    ]);
+    assert_eq!(
+        rr3_esp_backup_with(&tool, &t, &short).unwrap_err().code,
+        RR3_INTEGRITY,
+        "实得长度不足请求容量不得判备份 PASS"
+    );
+    let zero = rr3_args(&[
+        "backup",
+        "--target",
+        "esp32-s3",
+        "--port",
+        "/dev/fake-esp",
+        "--size",
+        "0",
+        "--out",
+        out.to_str().unwrap(),
+    ]);
+    assert_eq!(
+        rr3_esp_backup_with(&tool, &t, &zero).unwrap_err().code,
+        RR3_USAGE
+    );
     let rec = rr3_args(&[
         "recover",
         "--target",

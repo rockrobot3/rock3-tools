@@ -27,20 +27,23 @@ fn rr3_bk_size(text: &str) -> Result<u64, Rr3Err> {
     let hex = text.strip_prefix("0x");
     let digits = hex.unwrap_or(text);
     let radix = if hex.is_some() { 16 } else { 10 };
-    u64::from_str_radix(digits, radix).map_err(|e| {
-        rr3_err(
-            RR3_USAGE,
-            format!("--size 非整数: {e}"),
-            "传字节数或 0x 十六进制容量",
-        )
-    })
+    u64::from_str_radix(digits, radix)
+        .ok()
+        .filter(|n| *n > 0)
+        .ok_or_else(|| {
+            rr3_err(
+                RR3_USAGE,
+                format!("--size 须为正整数（字节或 0x 十六进制）: {text}"),
+                "传 flash 容量，如 0x400000",
+            )
+        })
 }
 
 fn rr3_bk_hex(bs: &[u8]) -> String {
     bs.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn rr3_bk_digest(path: &Path) -> Result<(String, u64), Rr3Err> {
+fn rr3_bk_digest(path: &Path, want: Option<u64>) -> Result<(String, u64), Rr3Err> {
     let (sha, n) = rr_ota::sign::rr3_image_digest(path).map_err(|e| {
         rr3_err(
             RR3_INTEGRITY,
@@ -48,6 +51,17 @@ fn rr3_bk_digest(path: &Path) -> Result<(String, u64), Rr3Err> {
             "确认输出文件可读且未中断",
         )
     })?;
+    if want.is_some_and(|w| w != n) {
+        return Err(rr3_err(
+            RR3_INTEGRITY,
+            format!(
+                "备份长度不符: 请求 {}B，实得 {n}B（{}）",
+                want.unwrap_or(0),
+                path.display()
+            ),
+            "检查串口/供电与 flash 容量；残缺备份不得用于恢复",
+        ));
+    }
     Ok((rr3_bk_hex(&sha[..]), n))
 }
 
@@ -97,7 +111,7 @@ pub fn rr3_esp_backup_with(
     let size = rr3_bk_size(a.req("--size")?)?;
     let args = rr3_bk_args_read(chip, &port, size, out);
     rr3_esp_run(tool, &args)?;
-    let (sha, n) = rr3_bk_digest(Path::new(out))?;
+    let (sha, n) = rr3_bk_digest(Path::new(out), Some(size))?;
     Ok(rr3_bk_out(
         "read_flash",
         &target.id,
@@ -133,7 +147,7 @@ pub fn rr3_esp_recover_with(
     }
     let args = rr3_bk_args_write(chip, &port, src);
     rr3_esp_run(tool, &args)?;
-    let (sha, n) = rr3_bk_digest(Path::new(src))?;
+    let (sha, n) = rr3_bk_digest(Path::new(src), None)?;
     Ok(rr3_bk_out(
         "write_flash",
         &target.id,
