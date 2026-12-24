@@ -7,7 +7,7 @@
 use std::fs;
 
 use super::{cfg_of, fixture, DISTRO_PROFILE, ESP32_MINI_PROFILE};
-use crate::rr3_stage;
+use crate::{rr3_print_slots, rr3_stage};
 
 // 指定机型装配单及其随装件的仓储侧铺料（--profile 正例前置）
 fn seed_named_profile(repo: &std::path::Path) {
@@ -163,5 +163,25 @@ fn s3_truth_members_exist() {
     }
     for rel in &t.dirs {
         assert!(repo.join(rel).is_dir(), "真值集目录不在树: {rel}");
+    }
+}
+
+/// `--profile` 悬空（给了开关没给值/后跟开关）须点名拒，不得静默回落缺省
+/// distro 装配单读出另一份槽位清单。
+#[test]
+fn print_slots_dangling_profile_rejected() {
+    let (_payload, repo) = fixture();
+    for tail in [vec!["--profile"], vec!["--profile", ""]] {
+        let mut args = vec![
+            "--print-slots".to_string(),
+            "--repo".to_string(),
+            repo.display().to_string(),
+        ];
+        args.extend(tail.iter().map(|s| s.to_string()));
+        let e = rr3_print_slots(&args).unwrap_err();
+        assert!(
+            e.contains("--profile 缺参数值"),
+            "悬空 --profile 不得回落 distro: {e}"
+        );
     }
 }

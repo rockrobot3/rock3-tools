@@ -150,8 +150,7 @@ fn rr3_print_slots(args: &[String]) -> Result<String, String> {
     let Some(repo) = rr3_slot_arg(args, "--repo") else {
         return Err("--print-slots 需要 --repo <仓根>".to_string());
     };
-    let profile = rr3_slot_arg(args, "--profile")
-        .unwrap_or_else(|| "rock3-profiles/variants/distro.toml".to_string());
+    let profile = rr3_profile_arg(args)?;
     rr3_profile_ok(&profile)?;
     let path = Path::new(&repo).join(&profile);
     // 批831：装配单读取走 rrd 的带帽入口（打包器不另写第二份读逻辑）。
@@ -171,6 +170,21 @@ fn rr3_print_slots(args: &[String]) -> Result<String, String> {
         out.push('\n');
     }
     Ok(out)
+}
+
+/// `--profile` 取数：缺席回落缺省 distro 装配单；在场但缺值/吞下一开关即点名拒，
+/// 不静默回落到 distro（否则拼漏的 `--profile` 会读出另一份装配单的槽位清单）。
+fn rr3_profile_arg(args: &[String]) -> Result<String, String> {
+    let Some(i) = args.iter().position(|a| a.as_str() == "--profile") else {
+        return Ok("rock3-profiles/variants/distro.toml".to_string());
+    };
+    let Some(v) = args
+        .get(i + 1)
+        .filter(|v| !v.is_empty() && !v.starts_with("--"))
+    else {
+        return Err("--profile 缺参数值（须给 rock3-profiles/... 路径）".to_string());
+    };
+    Ok(v.clone())
 }
 
 /// 单值选项取数（`--flag value`），缺席/空值/疑似下一开关回 None。
