@@ -112,12 +112,12 @@ fn rr3_rma_sub(r: &RmaRec) -> bool {
 }
 
 pub(crate) fn rr3_rma_ok(r: &RmaRec) -> bool {
-    r.schema == "rock3.rma.v1"
-        && rr3_id_ok(&r.rma_id)
-        && rr3_sn_ok(&r.sn)
-        && r.received_unix <= r.updated_unix
-        && r.closed_unix.is_none_or(|c| c >= r.updated_unix)
-        && rr3_rma_sub(r)
+    (r.schema == "rock3.rma.v1")
+        & rr3_id_ok(&r.rma_id)
+        & rr3_sn_ok(&r.sn)
+        & (r.received_unix <= r.updated_unix)
+        & r.closed_unix.is_none_or(|c| c >= r.updated_unix)
+        & rr3_rma_sub(r)
 }
 
 fn rr3_rma_line(line: &str, no: usize) -> Result<RmaRec, Rr3Err> {
@@ -126,9 +126,8 @@ fn rr3_rma_line(line: &str, no: usize) -> Result<RmaRec, Rr3Err> {
 }
 
 pub(crate) fn rr3_rma_read(path: &str) -> Result<Vec<RmaRec>, Rr3Err> {
-    let Ok(text) = crate::args::rr3_read_text(path) else {
-        return Err(rr3_err("io", format!("读取返修库失败 {path}")));
-    };
+    let text = crate::args::rr3_read_text(path)
+        .map_err(|e| rr3_err("io", format!("读取返修库失败 {path}: {e}")))?;
     let mut out = Vec::new();
     let mut seen = HashSet::new();
     for (i, line) in text.lines().filter(|l| !l.trim().is_empty()).enumerate() {
@@ -153,13 +152,11 @@ pub(crate) fn rr3_rma_find(path: &str, id: &str) -> Result<RmaRec, Rr3Err> {
 }
 
 pub(crate) fn rr3_rma_save(path: &str, recs: &[RmaRec]) -> Result<(), Rr3Err> {
-    let Ok(rows) = recs
+    let rows = recs
         .iter()
         .map(serde_json::to_string)
         .collect::<Result<Vec<_>, _>>()
-    else {
-        return Err(rr3_err("config", "返修库序列化失败"));
-    };
+        .map_err(|e| rr3_err("config", format!("返修库序列化失败: {e}")))?;
     crate::fleet::rr3_write_atomic(path, &format!("{}\n", rows.join("\n")))
 }
 

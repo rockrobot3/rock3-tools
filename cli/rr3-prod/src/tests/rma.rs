@@ -293,4 +293,20 @@ fn rma_list_ok() {
     let err = rr3_dispatch(&bad_line).unwrap_err();
     assert_eq!(err.code, "config");
     assert!(err.msg.contains("第 2 行"));
+    let missing = dir.join("no-such.jsonl");
+    let miss: Vec<String> = vec![
+        "rma".into(),
+        "list".into(),
+        "--records".into(),
+        missing.to_string_lossy().into_owned(),
+        "--sn".into(),
+        "RK3A0006".into(),
+    ];
+    let err = rr3_dispatch(&miss).unwrap_err();
+    assert_eq!(err.code, "io");
+    assert!(
+        err.msg.contains("读取返修库失败") && err.msg.contains("no-such.jsonl"),
+        "读错须带路径与原因: {}",
+        err.msg
+    );
 }
