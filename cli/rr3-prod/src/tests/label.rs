@@ -110,6 +110,21 @@ fn label_bad_date_and_usage() {
     ]))
     .unwrap_err();
     assert_eq!(bad.code, "usage");
+    for d in ["2026-13-01", "2026-02-30", "0000-00-00"] {
+        let e = rr3_dispatch(&rr3_args(&[
+            "label",
+            "export",
+            "--records",
+            &recs,
+            "--out",
+            &out_s,
+            "--date",
+            d,
+        ]))
+        .unwrap_err();
+        assert_eq!(e.code, "usage", "{d}: {e:?}");
+        assert!(e.msg.contains("YYYY-MM-DD"), "{d}: {e:?}");
+    }
     let sub = rr3_dispatch(&rr3_args(&["label", "check"])).unwrap_err();
     assert_eq!(sub.code, "usage");
 }

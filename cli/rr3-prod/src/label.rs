@@ -31,12 +31,20 @@ pub struct LabelDoc {
 
 fn rr3_date_ok(v: &str) -> bool {
     let b = v.as_bytes();
-    (b.len() == 10)
+    let shape_ok = (b.len() == 10)
         & (b.get(4) == Some(&b'-'))
         & (b.get(7) == Some(&b'-'))
         & b.iter()
             .enumerate()
-            .all(|(i, c)| [4, 7].contains(&i) | c.is_ascii_digit())
+            .all(|(i, c)| [4, 7].contains(&i) | c.is_ascii_digit());
+    if !shape_ok {
+        return false;
+    }
+    let month = usize::from(b[5] - b'0') * 10 + usize::from(b[6] - b'0');
+    let day = usize::from(b[8] - b'0') * 10 + usize::from(b[9] - b'0');
+    const DIM: [u8; 12] = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    DIM.get(month.wrapping_sub(1))
+        .is_some_and(|&m| (1..=m).contains(&(day as u8)))
 }
 
 fn rr3_batch_ok(v: &str) -> bool {
