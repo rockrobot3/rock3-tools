@@ -128,6 +128,23 @@ fn prov_add_show_ok() {
         "RK3A9999".into(),
     ];
     assert_eq!(rr3_dispatch(&miss).unwrap_err().code, "usage");
+    let broken = dir.join("broken.jsonl");
+    std::fs::write(&broken, "{bad\n").unwrap();
+    let bad_add: Vec<String> = vec![
+        "provision".into(),
+        "add".into(),
+        "--records".into(),
+        broken.to_string_lossy().into_owned(),
+        "--file".into(),
+        rec_s.clone(),
+    ];
+    let e = rr3_dispatch(&bad_add).unwrap_err();
+    assert_eq!(e.code, "config");
+    assert!(
+        e.msg.contains("第 1 行损坏"),
+        "供给库读错归因须直出具体行: {}",
+        e.msg
+    );
     let dup = dir.join("dup.jsonl");
     let line = std::fs::read_to_string(&led).unwrap();
     std::fs::write(&dup, format!("{line}{line}")).unwrap();

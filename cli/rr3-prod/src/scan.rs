@@ -10,7 +10,7 @@ use crate::args::{rr3_err, rr3_now, Rr3Err};
 use crate::station::Station;
 
 pub(crate) fn rr3_sn_ok(sn: &str) -> bool {
-    (4..=32).contains(&sn.len()) && sn.bytes().all(|b| matches!(b, b'A'..=b'Z' | b'0'..=b'9'))
+    (4..=32).contains(&sn.len()) & sn.bytes().all(|b| matches!(b, b'A'..=b'Z' | b'0'..=b'9'))
 }
 
 pub(crate) fn rr3_code_ok(s: &str) -> bool {
@@ -23,9 +23,8 @@ pub(crate) fn rr3_line_has(path: &str, key: &str, val: &str) -> Result<bool, Rr3
     if !Path::new(path).exists() {
         return Ok(false);
     }
-    let Ok(text) = crate::args::rr3_read_text(path) else {
-        return Err(rr3_err("io", format!("读取记录失败 {path}")));
-    };
+    let text = crate::args::rr3_read_text(path)
+        .map_err(|e| rr3_err("io", format!("读取记录失败 {path}: {e}")))?;
     for (i, line) in text.lines().filter(|l| !l.trim().is_empty()).enumerate() {
         let Ok(v) = serde_json::from_str::<Value>(line) else {
             return Err(rr3_err("config", format!("记录第 {} 行损坏", i + 1)));
@@ -66,14 +65,13 @@ fn rr3_scan_seen(path: &str, sn: &str, action: &str) -> Result<bool, Rr3Err> {
     if !Path::new(path).exists() {
         return Ok(false);
     }
-    let Ok(text) = crate::args::rr3_read_text(path) else {
-        return Err(rr3_err("io", format!("读取扫码缓存失败 {path}")));
-    };
+    let text = crate::args::rr3_read_text(path)
+        .map_err(|e| rr3_err("io", format!("读取扫码缓存失败 {path}: {e}")))?;
     for (i, line) in text.lines().filter(|l| !l.trim().is_empty()).enumerate() {
         let Ok(v) = serde_json::from_str::<Value>(line) else {
             return Err(rr3_err("config", format!("扫码缓存第 {} 行损坏", i + 1)));
         };
-        if v["sn"] == sn && v["action"] == action {
+        if (v["sn"] == sn) & (v["action"] == action) {
             return Ok(true);
         }
     }

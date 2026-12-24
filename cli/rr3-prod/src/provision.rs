@@ -73,8 +73,8 @@ fn rr3_clen(v: &str, max: usize) -> bool {
 }
 
 fn rr3_mac_ok(m: &str) -> bool {
-    m.len() == 17
-        && m.bytes().enumerate().all(|(i, b)| {
+    (m.len() == 17)
+        & m.bytes().enumerate().all(|(i, b)| {
             let sep = i % 3 == 2;
             let hex = matches!(b, b'0'..=b'9' | b'A'..=b'F');
             sep & (b == b':') | !sep & hex
@@ -92,7 +92,7 @@ fn rr3_cal_ok(c: &Cal) -> bool {
     let mic_ok = c
         .mic_baseline
         .as_ref()
-        .is_none_or(|m| m.rms >= 0.0 && m.noise_floor >= 0.0);
+        .is_none_or(|m| (m.rms >= 0.0) & (m.noise_floor >= 0.0));
     let geom_ok = c
         .mic_geometry
         .as_ref()
@@ -165,15 +165,11 @@ fn rr3_prov_add(rest: &[String]) -> Result<String, Rr3Err> {
         return Err(rr3_err("usage", "缺少 --file"));
     };
     let rec = rr3_prov_load(file)?;
-    let Ok(dup_sn) = crate::scan::rr3_line_has(records, "sn", &rec.sn) else {
-        return Err(rr3_err("config", "供给库读取失败"));
-    };
+    let dup_sn = crate::scan::rr3_line_has(records, "sn", &rec.sn)?;
     if dup_sn {
         return Err(rr3_err("usage", "同一 SN 供给记录已存在"));
     }
-    let Ok(dup_mac) = crate::scan::rr3_line_has(records, "wifi_mac", &rec.wifi_mac) else {
-        return Err(rr3_err("config", "供给库读取失败"));
-    };
+    let dup_mac = crate::scan::rr3_line_has(records, "wifi_mac", &rec.wifi_mac)?;
     if dup_mac {
         return Err(rr3_err("usage", "同一 MAC 已被其他设备占用"));
     }
