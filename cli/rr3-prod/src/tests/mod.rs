@@ -204,6 +204,41 @@ fn write_atomic_no_symlink_follow() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn append_fifo_not_blocking() {
+    let dir = rr3_tmp("appfifo");
+    let ledger = dir.join("scan.jsonl");
+    let ok = std::process::Command::new("mkfifo")
+        .arg(&ledger)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if !ok {
+        return;
+    }
+    let st = rr3_station();
+    let path = ledger.to_string_lossy().into_owned();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let p2 = path.clone();
+    std::thread::spawn(move || {
+        let _ = tx.send(rr3_scan_append(&st, "RK3A0001", "test", &p2));
+    });
+    let got = rx
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .expect("FIFO 台账不得阻塞追加");
+    assert!(got.is_err(), "FIFO 台账必须拒写");
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(crate::scan::rr3_append_line(&path, "{\"a\":1}"));
+    });
+    let got = rx
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .expect("FIFO 台账不得阻塞追加");
+    let e = got.expect_err("FIFO 台账必须拒写");
+    assert!(e.msg.contains("不是普通文件"), "{}", e.msg);
+}
+
 #[test]
 fn scan_dup_rejected() {
     let dir = rr3_tmp("dup");

@@ -39,6 +39,12 @@ pub(crate) fn rr3_line_has(path: &str, key: &str, val: &str) -> Result<bool, Rr3
 
 pub(crate) fn rr3_append_line(path: &str, line: &str) -> Result<(), Rr3Err> {
     let p = Path::new(path);
+    if std::fs::metadata(p).is_ok_and(|m| !m.is_file()) {
+        return Err(rr3_err(
+            "io",
+            format!("{path} 不是普通文件（拒绝打开，防 FIFO/设备阻塞）"),
+        ));
+    }
     if let Some(parent) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent)
             .map_err(|e| rr3_err("io", format!("创建记录目录失败 {path}: {e}")))?;
