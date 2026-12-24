@@ -68,14 +68,7 @@ fn rr3_panel_write(path: &Path, token: &str) -> Result<(), String> {
             .map_err(|e| format!("建目录 {} 失败: {e}", parent.display()))?;
     }
     let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, token).map_err(|e| format!("写 {} 失败: {e}", tmp.display()))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))
-            .map_err(|e| format!("设权限失败: {e}"))?;
-    }
-    std::fs::rename(&tmp, path).map_err(|e| format!("替换 {} 失败: {e}", path.display()))
+    rr_ipc::persist::rr3_store_perm(path, &tmp, token.as_bytes(), 0o600)
 }
 
 type PanelAct = fn(&Path) -> Result<String, String>;
@@ -166,6 +159,10 @@ mod tests {
         let meta = std::fs::metadata(&p).unwrap();
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+        assert!(
+            !p.with_extension("tmp").exists(),
+            "原子换写后不得残留 tmp（旧实现 chmod 失败会留 0644 令牌残档）"
+        );
         let bad_sub = vec!["bad".to_string()];
         assert!(rr3_panel_run(&bad_sub)
             .unwrap_err()
