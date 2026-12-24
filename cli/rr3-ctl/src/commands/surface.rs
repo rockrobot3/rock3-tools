@@ -5,7 +5,7 @@
 
 use serde_json::Value;
 
-use super::render::{cell, cell_bool, render_table, rr3_ctl_result};
+use super::render::{cell, cell_bool, render_table, rr3_cell_num, rr3_ctl_result};
 
 /// 快照未在册（`available:false`，`--manifest` 调试路径）的统一渲染：如实报
 /// 不可得与原因，不造表（与 rrd 侧"不拿 0 冒充"同一口径）。
@@ -86,7 +86,7 @@ fn cell_float(v: &Value, key: &str) -> String {
 fn cell_opt_num(v: &Value, key: &str) -> String {
     match v.get(key) {
         Some(Value::Null) => "-".to_string(),
-        Some(n) => n.as_u64().map_or("?".to_string(), |x| x.to_string()),
+        Some(n) => rr3_cell_num(n),
         None => "?".to_string(),
     }
 }

@@ -4,7 +4,7 @@
 //! 与同目录 `mod.rs`（派发面 + UDS 真往返）分居两册：本册只碰纯函数，进程外无依赖。
 
 use super::super::render::{
-    format_cfg, format_counters, format_health, format_logs, format_reboot, format_status,
+    cell, format_cfg, format_counters, format_health, format_logs, format_reboot, format_status,
 };
 use super::*;
 
@@ -361,4 +361,28 @@ fn cfg_tristate_rows() {
     let unavail = json!({"result": {"available": false, "reason": "快照未在册"}});
     assert!(format_cfg(&unavail).unwrap().contains("不可得：快照未在册"));
     assert!(format_cfg(&json!({"result": {"available": true}})).is_err());
+}
+
+/// cfg 渲染要求 result.drift 为整数（缺件/错型点名拒）。
+#[test]
+fn cfg_requires_drift() {
+    let ok = json!({"result": {"available": true, "entries": [], "profile": "p", "drift": 2}});
+    assert!(format_cfg(&ok).unwrap().contains("漂移=2"));
+    let missing = json!({"result": {"available": true, "entries": [], "profile": "p"}});
+    assert!(format_cfg(&missing).unwrap_err().contains("result.drift"));
+    let wrong = json!({"result": {"available": true, "entries": [], "profile": "p", "drift": "2"}});
+    assert!(format_cfg(&wrong).unwrap_err().contains("result.drift"));
+}
+
+/// 单元格数字口径：无符号与负值都原样（`dir_sign = -1` 不得渲染成 `?`），
+/// 缺字段/浮点/字符串仍显式 `?`。
+#[test]
+fn cell_signed_numbers() {
+    let v = json!({"pos": 5, "neg": -1, "big": 9_007_199_254_740_993u64, "f": -1.5, "s": "x"});
+    assert_eq!(cell(&v, "pos"), "5");
+    assert_eq!(cell(&v, "neg"), "-1");
+    assert_eq!(cell(&v, "big"), "9007199254740993");
+    assert_eq!(cell(&v, "f"), "?");
+    assert_eq!(cell(&v, "s"), "x");
+    assert_eq!(cell(&v, "absent"), "?");
 }

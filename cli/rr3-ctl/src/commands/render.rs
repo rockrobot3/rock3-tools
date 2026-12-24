@@ -57,9 +57,12 @@ pub(super) fn cell(v: &Value, key: &str) -> String {
     }
 }
 
-/// 数字原样、缺字段显式 `?`。
-fn rr3_cell_num(v: &Value) -> String {
-    v.as_u64().map_or("?".to_string(), |n| n.to_string())
+/// 数字原样（无符号优先，其次有符号负值——`dir_sign` 等 ±1 列是 i64）、缺字段显式 `?`。
+pub(super) fn rr3_cell_num(v: &Value) -> String {
+    v.as_u64()
+        .map(|n| n.to_string())
+        .or_else(|| v.as_i64().map(|n| n.to_string()))
+        .unwrap_or_else(|| "?".to_string())
 }
 
 /// 布尔渲染：`yes` / `no`；缺字段或非布尔显式 `?`（与数字口径同一条）。
@@ -378,21 +381,4 @@ pub(super) fn format_reboot(envelope: &Value) -> Result<String, String> {
         return Ok("系统重启已发起（rrd 侧重启命令已执行）".to_string());
     }
     Err("reboot 应答缺 result.reboot 或非 true".to_string())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn cfg_requires_drift() {
-        let ok = json!({"result": {"available": true, "entries": [], "profile": "p", "drift": 2}});
-        assert!(format_cfg(&ok).unwrap().contains("漂移=2"));
-        let missing = json!({"result": {"available": true, "entries": [], "profile": "p"}});
-        assert!(format_cfg(&missing).unwrap_err().contains("result.drift"));
-        let wrong =
-            json!({"result": {"available": true, "entries": [], "profile": "p", "drift": "2"}});
-        assert!(format_cfg(&wrong).unwrap_err().contains("result.drift"));
-    }
 }
