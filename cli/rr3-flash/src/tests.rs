@@ -342,6 +342,7 @@ fn block_write() {
     let info = rr3_block_probe(&dev, &rr3_view(&sys, &mounts)).unwrap();
     assert_eq!(info.size, 4096);
     assert!(info.removable && !info.system);
+    assert!(rr3_dev_ok(&dev) && !rr3_dev_ok(&root) && !rr3_dev_ok(&root.join("nope")));
     let img = root.join("app.bin");
     let data: Vec<u8> = (0..100u8).collect();
     std::fs::write(&img, &data).unwrap();

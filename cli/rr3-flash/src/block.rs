@@ -109,6 +109,18 @@ fn rr3_is_system(dev: &Path, mounts: &Path) -> bool {
     false
 }
 
+pub(crate) fn rr3_dev_ok(dev: &Path) -> bool {
+    let Ok(m) = std::fs::metadata(dev) else {
+        return false;
+    };
+    let ft = m.file_type();
+    #[cfg(unix)]
+    if std::os::unix::fs::FileTypeExt::is_block_device(&ft) {
+        return true;
+    }
+    ft.is_file()
+}
+
 pub fn rr3_block_probe(dev: &Path, view: &Rr3SysView<'_>) -> Result<Rr3BlockInfo, Rr3Err> {
     let Some(name) = dev
         .file_name()
@@ -122,10 +134,10 @@ pub fn rr3_block_probe(dev: &Path, view: &Rr3SysView<'_>) -> Result<Rr3BlockInfo
             "传 --device /dev/sdX 或块设备路径",
         ));
     };
-    if !dev.is_file() {
+    if !rr3_dev_ok(dev) {
         return Err(rr3_err(
             RR3_TARGET,
-            format!("设备不存在或非文件: {}", dev.display()),
+            format!("设备不存在或非块设备/普通文件: {}", dev.display()),
             "确认设备已连接并具备读权限",
         ));
     }
@@ -352,19 +364,6 @@ fn rr3_block_sync(dst: &mut std::fs::File) -> Result<(), Rr3Err> {
         .map_err(|e| rr3_err(RR3_FLASH, format!("设备刷盘失败: {e}"), "检查设备连接"))
 }
 
-fn rr3_block_readback(
-    info: &Rr3BlockInfo,
-    image: &Path,
-    offset: u64,
-    len: u64,
-    verify: bool,
-) -> Result<(), Rr3Err> {
-    if verify {
-        rr3_verify_back(&info.path, image, offset, len)?;
-    }
-    Ok(())
-}
-
 fn rr3_block_stream(
     info: &Rr3BlockInfo,
     image: &Path,
@@ -388,6 +387,8 @@ pub fn rr3_block_write(
     let len = rr3_block_span(info, image, offset, allow_fixed)?;
     let hash = rr3_block_digest(image)?;
     rr3_block_stream(info, image, offset, len)?;
-    rr3_block_readback(info, image, offset, len, verify)?;
+    if verify {
+        rr3_verify_back(&info.path, image, offset, len)?;
+    }
     Ok((rr_ota::sign::rr3_hex_encode(&hash), len))
 }
