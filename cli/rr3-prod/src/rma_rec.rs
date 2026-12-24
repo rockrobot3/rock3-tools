@@ -106,6 +106,9 @@ fn rr3_rma_sub(r: &RmaRec) -> bool {
         & (r.fault_codes.len() <= 16)
         & !r.history.is_empty()
         & r.history.iter().all(rr3_hist_ok)
+        & r.history
+            .iter()
+            .all(|h| (r.received_unix..=r.updated_unix).contains(&h.ts))
 }
 
 pub(crate) fn rr3_rma_ok(r: &RmaRec) -> bool {

@@ -62,6 +62,20 @@ fn rma_check_bad() {
     let wrong_old = RMA_VALID.replace("\"old_sn\": \"RK3A0001\"", "\"old_sn\": \"RK3A0002\"");
     std::fs::write(&file, wrong_old).unwrap();
     assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
+    let early = RMA_VALID.replace("\"ts\": 1798001000", "\"ts\": 1798000999");
+    std::fs::write(&file, early).unwrap();
+    assert_eq!(
+        rr3_dispatch(&argv).unwrap_err().code,
+        "config",
+        "履历事件时间戳早于 received_unix 应拒"
+    );
+    let late = RMA_VALID.replace("\"ts\": 1798001800", "\"ts\": 1798001801");
+    std::fs::write(&file, late).unwrap();
+    assert_eq!(
+        rr3_dispatch(&argv).unwrap_err().code,
+        "config",
+        "履历事件时间戳晚于 updated_unix 应拒"
+    );
 }
 
 #[test]
