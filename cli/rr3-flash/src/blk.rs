@@ -18,11 +18,11 @@ use crate::esp::rr3_art_path;
 use crate::manifest::Rr3Manifest;
 
 fn rr3_blk_ext(p: &Path) -> Option<&'static str> {
-    match p.extension().and_then(|x| x.to_str()) {
-        Some("xz") => Some("xz"),
-        Some("gz") => Some("gzip"),
-        _ => None,
-    }
+    let ext = p.extension().and_then(|x| x.to_str())?;
+    [("xz", "xz"), ("gz", "gzip")]
+        .into_iter()
+        .find(|(k, _)| *k == ext)
+        .map(|(_, tool)| tool)
 }
 
 fn rr3_blk_stamp() -> u128 {
@@ -32,7 +32,29 @@ fn rr3_blk_stamp() -> u128 {
         .unwrap_or(0)
 }
 
+fn rr3_img_reg(img: &Path) -> Result<(), Rr3Err> {
+    let md = std::fs::metadata(img).map_err(|e| {
+        rr3_err(
+            RR3_INTEGRITY,
+            format!("镜像不可读: {e}（{}）", img.display()),
+            "检查制品路径",
+        )
+    })?;
+    if !md.is_file() {
+        return Err(rr3_err(
+            RR3_INTEGRITY,
+            format!(
+                "{} 不是普通文件（拒绝打开，防 FIFO/设备阻塞）",
+                img.display()
+            ),
+            "检查制品路径",
+        ));
+    }
+    Ok(())
+}
+
 fn rr3_blk_decomp(img: &Path) -> Result<(PathBuf, bool), Rr3Err> {
+    rr3_img_reg(img)?;
     let Some(tool) = rr3_blk_ext(img) else {
         return Ok((img.to_path_buf(), false));
     };
@@ -159,8 +181,7 @@ fn rr3_blk_go(
 
 fn rr3_blk_apply(info: &Rr3BlockInfo, src: &Path, allow: bool) -> Result<(String, u64), Rr3Err> {
     let (img, tmp) = rr3_blk_decomp(src)?;
-    let len = rr3_blk_len(&img)?;
-    let res = rr3_blk_go(info, &img, len, allow);
+    let res = rr3_blk_len(&img).and_then(|len| rr3_blk_go(info, &img, len, allow));
     rr3_blk_cleanup(&img, tmp);
     res
 }

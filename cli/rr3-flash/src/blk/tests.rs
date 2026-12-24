@@ -190,6 +190,41 @@ fn blk_erase_guard() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn blk_fifo_compressed_rejected() {
+    let dir = rr3_tmp("blkfifo");
+    let (view, dev) = rr3_view(&dir, true);
+    let fifo = dir.join("backup.bin.gz");
+    let made = std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if !made {
+        return;
+    }
+    let a = rr3_args(&[
+        "recover",
+        "--target",
+        "pi4b",
+        "--device",
+        dev.to_str().unwrap(),
+        "--from",
+        fifo.to_str().unwrap(),
+        "--yes",
+    ]);
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(rr3_blk_recover_with(&view, &a));
+    });
+    let got = rx
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .expect("FIFO 压缩镜像不得阻塞解压链");
+    let e = got.expect_err("FIFO 必须拒读");
+    assert!(e.msg.contains("不是普通文件"), "{}", e.msg);
+}
+
 #[test]
 fn blk_gzip_stream() {
     let dir = rr3_tmp("blkgz");
