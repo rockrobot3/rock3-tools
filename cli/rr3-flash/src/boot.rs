@@ -156,13 +156,17 @@ fn rr3_boot_src(a: &Rr3Args, timeout: u64) -> Result<(String, String), Rr3Err> {
 
 fn rr3_boot_write(a: &Rr3Args, rep: &Value) -> Result<(), Rr3Err> {
     if let Some(rp) = a.val("--report") {
-        std::fs::write(rp, rep.to_string()).map_err(|e| {
-            rr3_err(
-                RR3_VERIFY_BOOT,
-                format!("报告写入失败: {e}"),
-                "检查 --report 目录/权限",
-            )
-        })?;
+        let tmp = format!("{rp}.tmp");
+        std::fs::write(&tmp, rep.to_string())
+            .and_then(|_| std::fs::rename(&tmp, rp))
+            .map_err(|e| {
+                let _ = std::fs::remove_file(&tmp);
+                rr3_err(
+                    RR3_VERIFY_BOOT,
+                    format!("报告写入失败: {e}"),
+                    "检查 --report 目录/权限",
+                )
+            })?;
     }
     Ok(())
 }

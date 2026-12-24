@@ -168,6 +168,52 @@ fn boot_markers_empty_fail_closed() {
     assert_eq!(e.code, RR3_MANIFEST, "空 boot_markers 不得真空通过");
 }
 
+#[cfg(unix)]
+#[test]
+fn boot_report_fifo_not_blocking() {
+    let dir = rr3_tmp("espbootrepfifo");
+    let (mp, pubhex) = rr3_fixture(&dir, "esp32-s3", false);
+    let log = dir.join("boot.log");
+    std::fs::write(&log, "RockRobot3 boot\nready\n").unwrap();
+    let report = dir.join("report.json");
+    let made = std::process::Command::new("mkfifo")
+        .arg(&report)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if !made {
+        return;
+    }
+    let a = rr3_args(&[
+        "plan",
+        "--target",
+        "esp32-s3",
+        "--artifact",
+        mp.to_str().unwrap(),
+        "--pubkey",
+        &pubhex,
+    ]);
+    let p = rr3_plan_make(&a).unwrap();
+    let vb = rr3_args(&[
+        "verify-boot",
+        "--port",
+        log.to_str().unwrap(),
+        "--report",
+        report.to_str().unwrap(),
+    ]);
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(rr3_esp_vboot(&p, &vb));
+    });
+    let got = rx
+        .recv_timeout(Duration::from_secs(2))
+        .expect("FIFO 报告路径不得阻塞 verify-boot");
+    assert!(got.is_ok(), "原子换写应成功替换报告路径");
+    assert!(std::fs::read_to_string(&report)
+        .unwrap()
+        .contains("verify-boot"));
+}
+
 #[test]
 fn boot_block_target() {
     let dir = rr3_tmp("blkboot");
