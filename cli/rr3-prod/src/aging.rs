@@ -66,17 +66,17 @@ fn rr3_sample_ok(s: &Sample, cycles: u64, started: u64, finished: u64) -> bool {
     let op_ok = s
         .operator
         .as_ref()
-        .is_none_or(|o| !o.is_empty() && o.chars().count() <= 32);
+        .is_none_or(|o| !o.is_empty() & (o.chars().count() <= 32));
     let note_ok = s
         .note
         .as_ref()
-        .is_none_or(|n| !n.is_empty() && n.chars().count() <= 128);
+        .is_none_or(|n| !n.is_empty() & (n.chars().count() <= 128));
     let skip_ok = (s.verdict != Verdict::Skip) | (s.operator.is_some() & s.note.is_some());
     let time_ok = (s.ts >= started) & (s.ts <= finished);
     let metrics_ok = s
         .metrics
         .as_ref()
-        .is_none_or(|ms| ms.len() <= 8 && ms.iter().all(rr3_metric_ok));
+        .is_none_or(|ms| (ms.len() <= 8) & ms.iter().all(rr3_metric_ok));
     [
         s.cycle >= 1,
         s.cycle <= cycles,

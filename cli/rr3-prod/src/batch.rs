@@ -133,9 +133,8 @@ fn rr3_batch_init(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(()) = (!Path::new(state).exists()).then_some(()) else {
         return Err(rr3_err("usage", "批量状态已存在，拒绝覆盖"));
     };
-    let Ok(text) = crate::args::rr3_read_text(plan) else {
-        return Err(rr3_err("io", format!("读取批量计划失败 {plan}")));
-    };
+    let text = crate::args::rr3_read_text(plan)
+        .map_err(|e| rr3_err("io", format!("读取批量计划失败 {plan}: {e}")))?;
     let mut items = Vec::new();
     let mut seen = HashSet::new();
     for sn in text.lines().map(str::trim).filter(|l| !l.is_empty()) {

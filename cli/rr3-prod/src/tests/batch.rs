@@ -20,6 +20,18 @@ fn batch_flow_ok() {
     let out = rr3_dispatch(&init).unwrap();
     assert!(out.contains("items=2"));
     assert_eq!(rr3_dispatch(&init).unwrap_err().code, "usage");
+    let missing = dir.join("no-plan.txt");
+    let missing_s = missing.to_string_lossy().into_owned();
+    let state2 = dir.join("b2.json");
+    let state2_s = state2.to_string_lossy().into_owned();
+    let miss = rr3_args(&["batch", "init", "--plan", &missing_s, "--state", &state2_s]);
+    let e = rr3_dispatch(&miss).unwrap_err();
+    assert_eq!(e.code, "io");
+    assert!(
+        e.msg.contains("读取批量计划失败") && e.msg.contains("no-plan.txt"),
+        "读错须带路径与原因: {}",
+        e.msg
+    );
     let next = rr3_args(&["batch", "next", "--state", &state_s, "--json"]);
     let v: serde_json::Value = serde_json::from_str(&rr3_dispatch(&next).unwrap()).unwrap();
     assert_eq!(v["sn"], "RK3A0001");

@@ -240,4 +240,18 @@ fn audit_verify_ok() {
     let err = rr3_dispatch(&bad).unwrap_err();
     assert_eq!(err.code, "config");
     assert!(err.msg.contains("第 2 行"));
+    let missing = dir.join("no-such.jsonl");
+    let bad = vec![
+        "audit".into(),
+        "verify".into(),
+        "--ledger".into(),
+        missing.to_string_lossy().into_owned(),
+    ];
+    let err = rr3_dispatch(&bad).unwrap_err();
+    assert_eq!(err.code, "io");
+    assert!(
+        err.msg.contains("读取审计台账失败") && err.msg.contains("no-such.jsonl"),
+        "读错须带路径与原因: {}",
+        err.msg
+    );
 }

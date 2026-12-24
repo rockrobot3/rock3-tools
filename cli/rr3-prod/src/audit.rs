@@ -66,7 +66,7 @@ fn rr3_audit_ok(e: &AuditEv) -> bool {
     [
         e.schema == "rock3.audit.v1",
         rr3_hw_ok(&e.actor),
-        !e.target.is_empty() && e.target.chars().count() <= 64,
+        !e.target.is_empty() & (e.target.chars().count() <= 64),
         station_ok,
         reason_ok,
         rr3_audit_consistent(e),
@@ -304,9 +304,8 @@ fn rr3_audit_verify(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(ledger) = rr3_req(rest, "--ledger") else {
         return Err(rr3_err("usage", "缺少 --ledger"));
     };
-    let Ok(text) = crate::args::rr3_read_text(ledger) else {
-        return Err(rr3_err("io", format!("读取审计台账失败 {ledger}")));
-    };
+    let text = crate::args::rr3_read_text(ledger)
+        .map_err(|e| rr3_err("io", format!("读取审计台账失败 {ledger}: {e}")))?;
     let mut total = 0u64;
     let mut deny = 0u64;
     for (i, line) in text.lines().filter(|l| !l.trim().is_empty()).enumerate() {

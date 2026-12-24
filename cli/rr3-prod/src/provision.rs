@@ -187,9 +187,8 @@ fn rr3_prov_add(rest: &[String]) -> Result<String, Rr3Err> {
 }
 
 pub(crate) fn rr3_prov_all(path: &str) -> Result<Vec<Prov>, Rr3Err> {
-    let Ok(text) = crate::args::rr3_read_text(path) else {
-        return Err(rr3_err("io", format!("读取供给库失败 {path}")));
-    };
+    let text = crate::args::rr3_read_text(path)
+        .map_err(|e| rr3_err("io", format!("读取供给库失败 {path}: {e}")))?;
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
     let mut macs = std::collections::HashSet::new();
