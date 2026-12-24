@@ -141,12 +141,9 @@ fn verify_signed_bad() {
     assert_eq!(e.code, RR3_INTEGRITY);
 }
 
-#[test]
-fn verify_unsigned() {
-    let dir = rr3_tmp("unsigned");
-    let (mp, _) = rr3_fixture(&dir, "esp32-s3", false);
-    let text = std::fs::read_to_string(&mp).unwrap();
-    let unsigned = text
+fn rr3_blank_sig(mp: &Path) {
+    let text = std::fs::read_to_string(mp).unwrap();
+    let out = text
         .lines()
         .map(|l| {
             if l.starts_with("signature = ") {
@@ -157,7 +154,14 @@ fn verify_unsigned() {
         })
         .collect::<Vec<_>>()
         .join("\n");
-    std::fs::write(&mp, format!("{unsigned}\n")).unwrap();
+    std::fs::write(mp, format!("{out}\n")).unwrap();
+}
+
+#[test]
+fn verify_unsigned() {
+    let dir = rr3_tmp("unsigned");
+    let (mp, _) = rr3_fixture(&dir, "esp32-s3", false);
+    rr3_blank_sig(&mp);
     let e = rr3_run(&["verify", "--artifact", mp.to_str().unwrap()]).unwrap_err();
     assert_eq!(e.code, RR3_INTEGRITY);
     let ok = rr3_run(&[
@@ -169,6 +173,21 @@ fn verify_unsigned() {
     ])
     .unwrap();
     assert!(ok.contains("insecure-skip-verify"));
+}
+
+#[test]
+fn verify_sign_before_art() {
+    let dir = rr3_tmp("signfirst");
+    let (mp, _) = rr3_fixture(&dir, "esp32-s3", false);
+    rr3_blank_sig(&mp);
+    std::fs::remove_file(dir.join("app.bin")).unwrap();
+    let e = rr3_run(&["verify", "--artifact", mp.to_str().unwrap()]).unwrap_err();
+    assert_eq!(e.code, RR3_INTEGRITY);
+    assert!(
+        e.msg.contains("清单未签名"),
+        "验签须先于制品读取（未签清单不得触达制品路径）: {}",
+        e.msg
+    );
 }
 
 #[test]

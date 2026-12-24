@@ -159,7 +159,7 @@ pub fn rr3_manifest_verify(
     skip: bool,
     pub_arg: Option<&str>,
 ) -> Result<(Vec<Rr3Check>, Option<String>), Rr3Err> {
-    let checks = rr3_art_check(m)?;
     let sign = rr3_sign_check(m, skip, pub_arg)?;
+    let checks = rr3_art_check(m)?;
     Ok((checks, sign))
 }
