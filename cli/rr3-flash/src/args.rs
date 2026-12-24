@@ -98,7 +98,10 @@ fn rr3_parse_one(argv: &[String], i: usize, out: &mut Rr3Args) -> Result<usize, 
         ));
     }
     if VALUE_FLAGS.contains(&a.as_str()) {
-        let Some(v) = argv.get(i + 1).filter(|v| !rr3_known_flag(v.as_str())) else {
+        let Some(v) = argv
+            .get(i + 1)
+            .filter(|v| !v.is_empty() && !v.starts_with("--"))
+        else {
             return Err(rr3_err(
                 RR3_USAGE,
                 format!("{a} 缺参数值"),

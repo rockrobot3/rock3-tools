@@ -101,6 +101,15 @@ fn args_reject_bad() {
     assert!(e.msg.contains("--target 缺参数值"), "{e:?}");
     let e = rr3_run(&["verify", "--pubkey", "--report", "x"]).unwrap_err();
     assert!(e.msg.contains("--pubkey 缺参数值"), "{e:?}");
+    let e = rr3_run(&["flash", "--sn", "--dryrun", "--yes"]).unwrap_err();
+    assert_eq!(e.code, RR3_USAGE);
+    assert!(
+        e.msg.contains("--sn 缺参数值"),
+        "拼错的开关不得被吞成参数值: {e:?}"
+    );
+    let e = rr3_run(&["verify", "--artifact", ""]).unwrap_err();
+    assert_eq!(e.code, RR3_USAGE);
+    assert!(e.msg.contains("--artifact 缺参数值"), "{e:?}");
     let e = rr3_run(&[
         "flash", "--target", "esp32-s3", "--target", "rk3566", "--yes",
     ])
