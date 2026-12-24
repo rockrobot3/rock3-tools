@@ -93,7 +93,7 @@ fn rr3_stage_skeleton(
 /// 与 drop-in，仓内是唯一真值。
 fn rr3_stage_board(cfg: &Rr3PackConfig, root: &Path, machine: &str) -> Result<(), String> {
     let src = cfg.repo.join("rock3-base/os/distro/boards").join(machine);
-    if !src.is_dir() {
+    if !rr3_real_dir(&src) {
         return Ok(());
     }
     rr3_copy_dir(&src, &root.join("boards").join(machine))
@@ -157,7 +157,7 @@ fn rr3_payload_bins(cfg: &Rr3PackConfig) -> Result<(), String> {
 /// 单件注入产物在场门（缺席点名）。
 fn rr3_bin_ready(cfg: &Rr3PackConfig, bin: &str) -> Result<(), String> {
     let p = cfg.payload.join(bin);
-    if !p.is_file() {
+    if !rr3_plain_file(&p) {
         return Err(format!(
             "注入产物 {bin} 缺席: {}（约定 --payload 下有 rrd、rr3-ctl、rr3-ota-ctl、rr3-modules/<name>/{{bin,manifest.toml}}）",
             p.display()
@@ -290,7 +290,7 @@ fn rr3_stage_parent(dst: &Path, rel: &str) -> Result<(), String> {
 /// 单目录落位：在则整目录随装（轴档案目录缺席合法跳过）。
 fn rr3_stage_one_dir(cfg: &Rr3PackConfig, root: &Path, rel: &str) -> Result<(), String> {
     let src = cfg.repo.join(rel);
-    if src.is_dir() {
+    if rr3_real_dir(&src) {
         rr3_copy_dir(&src, &root.join(rr3_install_rel(rel)))?;
     }
     Ok(())
@@ -332,7 +332,7 @@ fn rr3_truth_missing(
     let missing: Vec<String> = truth
         .files
         .iter()
-        .filter(|rel| !cfg.repo.join(rel).is_file())
+        .filter(|rel| !rr3_plain_file(&cfg.repo.join(rel)))
         .cloned()
         .collect();
     if !missing.is_empty() {

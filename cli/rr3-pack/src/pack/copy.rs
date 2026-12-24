@@ -88,11 +88,22 @@ fn rr3_names_of(entries: fs::ReadDir, dir: &Path) -> Result<Vec<String>, String>
     Ok(names)
 }
 
-/// 单条目的目录名（非目录回 None）。
+/// 单条目的目录名（非目录回 None；file_type 不跟随符号链接，链接不当作模块目录）。
 fn rr3_dir_name(e: &fs::DirEntry) -> Option<String> {
-    e.path()
-        .is_dir()
+    e.file_type()
+        .is_ok_and(|t| t.is_dir())
         .then(|| e.file_name().to_string_lossy().into_owned())
+}
+
+/// 打包源文件判据：普通文件且自身不是符号链接（`symlink_metadata` 不跟随——
+/// 注入产物/仓内随装件出现链接是装配契约事故，不静默复制链接目标内容）。
+pub(super) fn rr3_plain_file(p: &Path) -> bool {
+    fs::symlink_metadata(p).is_ok_and(|m| m.is_file())
+}
+
+/// 打包源目录判据：真实目录且自身不是符号链接（同上，不跟随）。
+pub(super) fn rr3_real_dir(p: &Path) -> bool {
+    fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())
 }
 
 /// 模块名单非空门（空注入目录不得出包）。

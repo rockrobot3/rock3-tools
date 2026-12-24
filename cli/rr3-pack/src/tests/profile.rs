@@ -284,3 +284,43 @@ fn profile_bad_shape_rejected() {
     .unwrap();
     assert_eq!(cfg.profile, "rock3-profiles/products/esp32s3-mini.toml");
 }
+
+/// 打包源路径不跟随符号链接：注入 bin / 仓内 config 是链接时按缺席点名拒，
+/// 板级资产目录是链接时静默跳过（不把链接目标内容打进包）。
+#[test]
+fn symlink_sources_not_followed() {
+    use std::os::unix::fs::symlink;
+    let (payload, repo) = fixture();
+    let outside = payload.parent().unwrap().join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    fs::write(outside.join("bin"), "evil-bin").unwrap();
+    fs::write(outside.join("config.toml"), "[evil]\n").unwrap();
+    let (cfg, _) = cfg_of(&payload, &repo);
+    let bin = payload.join("rr3-modules/rr3-act/bin");
+    fs::remove_file(&bin).unwrap();
+    symlink(outside.join("bin"), &bin).unwrap();
+    let e = rr3_stage(&cfg).unwrap_err();
+    assert!(e.contains("rr3-act") && e.contains("bin"), "{e}");
+    fs::remove_file(&bin).unwrap();
+    fs::write(&bin, "rr3-act-bin").unwrap();
+    let cfgp = repo.join("rock3-modules/rr3-act/config.toml");
+    fs::remove_file(&cfgp).unwrap();
+    symlink(outside.join("config.toml"), &cfgp).unwrap();
+    let e = rr3_stage(&cfg).unwrap_err();
+    assert!(e.contains("config.toml"), "{e}");
+    fs::remove_file(&cfgp).unwrap();
+    fs::write(&cfgp, "[x]\n").unwrap();
+    let out_board = outside.join("board-etc");
+    fs::create_dir_all(out_board.join("etc")).unwrap();
+    fs::write(out_board.join("etc/asound.conf"), "evil\n").unwrap();
+    let bsrc = repo.join("rock3-base/os/distro/boards");
+    fs::create_dir_all(&bsrc).unwrap();
+    symlink(&out_board, bsrc.join("distro")).unwrap();
+    let stage = rr3_stage(&cfg).unwrap();
+    assert!(
+        !stage
+            .join("usr/lib/rockrobot3/boards/distro/etc/asound.conf")
+            .exists(),
+        "板级资产符号链接不得跟随随装"
+    );
+}

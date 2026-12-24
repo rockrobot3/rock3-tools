@@ -89,7 +89,7 @@ fn rr3_facts_load(
 
 /// manifest 文本读入（缺席先点名，读失败带路径）。
 fn rr3_facts_text(manifest_src: &Path, name: &str) -> Result<String, String> {
-    if !manifest_src.is_file() {
+    if !rr3_plain_file(manifest_src) {
         return Err(format!(
             "模块 {name} 注入产物不完整: {} 缺席（约定 rr3-modules/<name>/manifest.toml）",
             manifest_src.display()
@@ -128,7 +128,7 @@ fn rr3_stage_cfg(cfg: &Rr3PackConfig, staged: &Path, name: &str) -> Result<(), S
         .join("rock3-modules")
         .join(name)
         .join("config.toml");
-    if !config_src.is_file() {
+    if !rr3_plain_file(&config_src) {
         return Err(format!(
             "仓内文件缺席: {}（模块开机即读 manifest 同目录 config.toml，缺件必重启环——随包必带）",
             config_src.display()
@@ -142,7 +142,7 @@ fn rr3_stage_cfg(cfg: &Rr3PackConfig, staged: &Path, name: &str) -> Result<(), S
 /// 注入 bin 按 entry 落位。
 fn rr3_stage_bin(mod_src: &Path, entry_path: &Path, name: &str) -> Result<(), String> {
     let bin_src = mod_src.join("bin");
-    if !bin_src.is_file() {
+    if !rr3_plain_file(&bin_src) {
         return Err(format!(
             "模块 {name} 注入产物不完整: {} 缺席（rust 模块约定 rr3-modules/<name>/{{bin,manifest.toml}}）",
             bin_src.display()
@@ -180,7 +180,7 @@ fn rr3_stage_opt_files(repo_mod: &Path, staged: &Path, name: &str) -> Result<(),
 
 /// 单件可选随装：来源在位即原样复制，缺席合法跳过。
 fn rr3_stage_opt_file(src: &Path, dst: &Path, ctx: &str) -> Result<(), String> {
-    if !src.is_file() {
+    if !rr3_plain_file(src) {
         return Ok(());
     }
     fs::copy(src, dst)
@@ -190,7 +190,7 @@ fn rr3_stage_opt_file(src: &Path, dst: &Path, ctx: &str) -> Result<(), String> {
 
 /// 单目录可选随装：来源在位即整树复制，缺席合法跳过。
 fn rr3_stage_opt_tree(src: &Path, dst: &Path, ctx: &str) -> Result<(), String> {
-    if !src.is_dir() {
+    if !rr3_real_dir(src) {
         return Ok(());
     }
     rr3_copy_dir(src, dst).map_err(|e| format!("{ctx}: {e}"))
