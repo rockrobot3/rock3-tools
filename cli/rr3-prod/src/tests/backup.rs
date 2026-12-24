@@ -36,6 +36,37 @@ fn backup_restore_ok() {
     let v: serde_json::Value = serde_json::from_str(&rr3_dispatch(&argv).unwrap()).unwrap();
     assert_eq!(v["line_count"], 2);
     assert_eq!(std::fs::read_to_string(&out).unwrap(), LEDGER);
+    let missing = dir.join("no-such.jsonl");
+    let miss: Vec<String> = vec![
+        "backup".into(),
+        "--source".into(),
+        missing.to_string_lossy().into_owned(),
+        "--out".into(),
+        bak.to_string_lossy().into_owned(),
+    ];
+    let e = rr3_dispatch(&miss).unwrap_err();
+    assert_eq!(e.code, "io");
+    assert!(
+        e.msg.contains("读取记录失败") && e.msg.contains("no-such.jsonl"),
+        "读错须带路径与原因: {}",
+        e.msg
+    );
+    let bad_out = dir.join("as-dir");
+    std::fs::create_dir_all(&bad_out).unwrap();
+    let bad: Vec<String> = vec![
+        "restore".into(),
+        "--backup".into(),
+        bak.to_string_lossy().into_owned(),
+        "--out".into(),
+        bad_out.to_string_lossy().into_owned(),
+    ];
+    let e = rr3_dispatch(&bad).unwrap_err();
+    assert_eq!(e.code, "io");
+    assert!(
+        e.msg.contains("原子写入失败") && e.msg.contains("as-dir"),
+        "写错须带路径与底层原因: {}",
+        e.msg
+    );
 }
 
 #[test]

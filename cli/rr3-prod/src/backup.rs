@@ -15,9 +15,8 @@ struct BackupDoc {
 }
 
 fn rr3_lines_load(path: &str) -> Result<Vec<String>, Rr3Err> {
-    let Ok(text) = crate::args::rr3_read_text(path) else {
-        return Err(rr3_err("io", format!("读取记录失败 {path}")));
-    };
+    let text = crate::args::rr3_read_text(path)
+        .map_err(|e| rr3_err("io", format!("读取记录失败 {path}: {e}")))?;
     let lines: Vec<String> = text
         .lines()
         .filter(|l| !l.trim().is_empty())
@@ -67,9 +66,8 @@ pub fn rr3_backup_cmd(rest: &[String]) -> Result<String, Rr3Err> {
         "line_count": lines.len(),
         "lines": lines,
     });
-    let Ok(body) = serde_json::to_string_pretty(&doc) else {
-        return Err(rr3_err("config", "备份序列化失败"));
-    };
+    let body = serde_json::to_string_pretty(&doc)
+        .map_err(|e| rr3_err("config", format!("备份序列化失败: {e}")))?;
     crate::fleet::rr3_write_atomic(out, &body)?;
     Ok(if rest.iter().any(|a| a == "--json") {
         json!({"ok": true, "command": "backup", "line_count": lines.len()}).to_string()
@@ -86,14 +84,11 @@ pub fn rr3_restore_cmd(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(out) = rr3_req(rest, "--out") else {
         return Err(rr3_err("usage", "缺少 --out"));
     };
-    let Ok(text) = crate::args::rr3_read_text(backup) else {
-        return Err(rr3_err("io", format!("读取备份失败 {backup}")));
-    };
+    let text = crate::args::rr3_read_text(backup)
+        .map_err(|e| rr3_err("io", format!("读取备份失败 {backup}: {e}")))?;
     let doc = rr3_bak_doc(&text)?;
     let body = format!("{}\n", doc.lines.join("\n"));
-    let Ok(()) = crate::fleet::rr3_write_atomic(out, &body) else {
-        return Err(rr3_err("io", format!("恢复写入失败 {out}")));
-    };
+    crate::fleet::rr3_write_atomic(out, &body)?;
     let check = rr3_lines_load(out)?;
     if check.len() != doc.line_count {
         return Err(rr3_err("config", "恢复后行数与备份计数不一致"));
