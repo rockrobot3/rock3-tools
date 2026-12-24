@@ -77,6 +77,22 @@ fn rr3_csv_sha(dir: &Path) -> String {
     rr_ota::sign::rr3_hex_encode(&h)
 }
 
+/// 分区表路径形制门：清单分区表路径带 `..` 穿越即拒（不 join 出目录读文件）。
+#[test]
+fn part_path_traversal_rej() {
+    let dir = rr3_tmp("partpath");
+    let sha = "a".repeat(64);
+    let m = rr3_man(
+        &dir,
+        vec![rr3_art("merged.bin", "merged", 0x9000, Some(0))],
+        Some("../escape.csv"),
+        Some(&sha),
+    );
+    let e = rr3_part_decl(&m).unwrap_err();
+    assert_eq!(e.code, RR3_MANIFEST);
+    assert!(e.msg.contains("partition_table.path"), "{e:?}");
+}
+
 #[test]
 fn csv_image_match() {
     let dir = rr3_tmp("part-ok");

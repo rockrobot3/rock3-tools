@@ -118,6 +118,21 @@ fn rr3_req_check(doc: &Value) -> Result<(), Rr3Err> {
     Ok(())
 }
 
+/// 清单内相对文件名形制门：只收单一路径分量（首字节字母/数字，后续字母数字/'.'/'-'/'_'，
+/// 不得含 `..`、目录分隔、反斜杠、NUL），防清单把读取带出清单所在目录。
+pub(crate) fn rr3_rel_name_ok(s: &str) -> bool {
+    if s.is_empty() || s.len() > 128 || s.contains("..") {
+        return false;
+    }
+    let bytes = s.as_bytes();
+    if !bytes[0].is_ascii_alphanumeric() {
+        return false;
+    }
+    bytes
+        .iter()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+}
+
 fn rr3_art_parse(v: &Value, ctx: &str) -> Result<(String, String, String, String, u64), Rr3Err> {
     Ok((
         rr3_str(v, "name", ctx)?,
@@ -131,10 +146,12 @@ fn rr3_art_parse(v: &Value, ctx: &str) -> Result<(String, String, String, String
 fn rr3_art_one(v: &Value, idx: usize) -> Result<Rr3Artifact, Rr3Err> {
     let ctx = format!("artifacts[{idx}]");
     let (name, kind, path, sha256, size) = rr3_art_parse(v, &ctx)?;
-    if path.trim().is_empty() || size == 0 || !rr3_sha_ok(&sha256) {
+    if !rr3_rel_name_ok(&path) || size == 0 || !rr3_sha_ok(&sha256) {
         return Err(rr3_err(
             RR3_MANIFEST,
-            format!("{ctx} 字段非法（path 空/size=0/sha256 非 64 位小写 hex）"),
+            format!(
+                "{ctx} 字段非法（path 须单一路径分量无 .. 穿越/size=0/sha256 非 64 位小写 hex）"
+            ),
             "修正 artifacts 字段",
         ));
     }

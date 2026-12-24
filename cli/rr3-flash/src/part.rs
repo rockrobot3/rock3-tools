@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::err::{rr3_err, Rr3Err, RR3_INTEGRITY, RR3_MANIFEST};
-use crate::manifest::{rr3_read_cap, Rr3Artifact, Rr3Manifest};
+use crate::manifest::{rr3_read_cap, rr3_rel_name_ok, Rr3Artifact, Rr3Manifest};
 
 mod img;
 pub use img::rr3_part_img;
@@ -239,6 +239,13 @@ fn rr3_part_decl(m: &Rr3Manifest) -> Result<Option<PathBuf>, Rr3Err> {
         return Err(rr3_err(
             RR3_MANIFEST,
             "清单 partition_table.sha256 非 64 位小写 hex",
+            "重新生成清单",
+        ));
+    }
+    if !rr3_rel_name_ok(&path) {
+        return Err(rr3_err(
+            RR3_MANIFEST,
+            format!("清单 partition_table.path 非法（须单一路径分量，无 .. 穿越）: {path:?}"),
             "重新生成清单",
         ));
     }

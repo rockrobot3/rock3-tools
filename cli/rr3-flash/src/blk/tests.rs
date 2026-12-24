@@ -33,6 +33,21 @@ fn rr3_view(dir: &Path, removable: bool) -> (Rr3SysView<'static>, PathBuf) {
     (view, dev)
 }
 
+/// 解压临时镜像独占建：预置符号链接须拒且不写穿目标。
+#[cfg(unix)]
+#[test]
+fn blk_tmp_symlink_rej() {
+    let dir = rr3_tmp("blktmp");
+    let victim = dir.join("victim");
+    std::fs::write(&victim, "untouched").unwrap();
+    let out = dir.join("out.img");
+    std::os::unix::fs::symlink(&victim, &out).unwrap();
+    let e = rr3_blk_tmp(&out).unwrap_err();
+    assert!(e.msg.contains("临时镜像创建失败"), "{e:?}");
+    assert_eq!(std::fs::read_to_string(&victim).unwrap(), "untouched");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn blk_flash_verify() {
     let dir = rr3_tmp("blkflash");

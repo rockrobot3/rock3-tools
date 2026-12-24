@@ -53,6 +53,25 @@ fn rr3_img_reg(img: &Path) -> Result<(), Rr3Err> {
     Ok(())
 }
 
+/// 解压临时镜像独占新建（`create_new` + unix 0600）：不跟预置符号链接写穿，
+/// 与 ota `.part`/rr-ipc tmp 同一纪律（root 侧烧录器不得成为任意文件截断器）。
+fn rr3_blk_tmp(out: &Path) -> Result<std::fs::File, Rr3Err> {
+    let mut opt = std::fs::OpenOptions::new();
+    opt.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opt.mode(0o600);
+    }
+    opt.open(out).map_err(|e| {
+        rr3_err(
+            RR3_FLASH,
+            format!("临时镜像创建失败: {e}（{}）", out.display()),
+            "检查 /tmp 空间与同名残留/预置链接",
+        )
+    })
+}
+
 fn rr3_blk_decomp(img: &Path) -> Result<(PathBuf, bool), Rr3Err> {
     rr3_img_reg(img)?;
     let Some(tool) = rr3_blk_ext(img) else {
@@ -63,13 +82,7 @@ fn rr3_blk_decomp(img: &Path) -> Result<(PathBuf, bool), Rr3Err> {
         std::process::id(),
         rr3_blk_stamp()
     ));
-    let f = std::fs::File::create(&out).map_err(|e| {
-        rr3_err(
-            RR3_FLASH,
-            format!("临时镜像创建失败: {e}"),
-            "检查 /tmp 空间",
-        )
-    })?;
+    let f = rr3_blk_tmp(&out)?;
     let st = Command::new(tool)
         .arg("-dc")
         .arg(img)
