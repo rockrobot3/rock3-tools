@@ -71,6 +71,20 @@ fn upgrade_check_bad() {
     let err = rr3_dispatch(&argv).unwrap_err();
     assert_eq!(err.code, "config");
     assert!(err.msg.contains("步骤"));
+    let jumped = PLAN_VALID
+        .replace("\"status\": \"passed\"", "\"status\": \"pending\"")
+        .replace(
+            "\"stage\": \"full\", \"devices\": 500, \"status\": \"pending\"",
+            "\"stage\": \"full\", \"devices\": 500, \"status\": \"passed\"",
+        );
+    std::fs::write(&file, jumped).unwrap();
+    let err = rr3_dispatch(&argv).unwrap_err();
+    assert_eq!(err.code, "config");
+    assert!(
+        err.msg.contains("步骤"),
+        "前置阶段未 passed 而后阶段已推进的计划应拒: {}",
+        err.msg
+    );
 }
 
 #[test]

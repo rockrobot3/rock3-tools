@@ -133,9 +133,18 @@ fn rr3_step_ok(s: &Step) -> bool {
 fn rr3_plan_steps(p: &Plan) -> bool {
     let mut seen = std::collections::HashSet::new();
     let uniq = p.steps.iter().all(|s| seen.insert(s.stage as u8));
-    [!p.steps.is_empty(), uniq, p.steps.iter().all(rr3_step_ok)]
-        .into_iter()
-        .all(|ok| ok)
+    let order = p
+        .steps
+        .iter()
+        .all(|s| (s.status == StepStatus::Pending) | rr3_stage_ready(p, s.stage));
+    [
+        !p.steps.is_empty(),
+        uniq,
+        order,
+        p.steps.iter().all(rr3_step_ok),
+    ]
+    .into_iter()
+    .all(|ok| ok)
 }
 
 fn rr3_upg_load(file: &str) -> Result<Plan, Rr3Err> {
