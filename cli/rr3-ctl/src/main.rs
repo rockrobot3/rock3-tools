@@ -65,6 +65,10 @@ fn parse(args: &[String]) -> Rr3Args {
 /// 单参数落位：`--bus-path` 消费下一槽；首个裸参是命令名，其后全部进 `rest`。
 fn rr3_parse_step(args: &[String], i: &mut usize, out: &mut Rr3Args) {
     if args[*i] == "--bus-path" {
+        if out.bus.is_some() {
+            eprintln!("rr3-ctl: --bus-path 重复（不得覆盖前值）");
+            usage();
+        }
         *i += 1;
         let next = args
             .get(*i)

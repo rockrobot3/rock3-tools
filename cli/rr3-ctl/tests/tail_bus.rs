@@ -250,3 +250,22 @@ fn bus_path_missing_value_rejected() {
     assert!(err.contains("用法:"), "应打印用法: {err}");
     assert!(!err.contains("连接"), "不得尝试连接: {err}");
 }
+
+/// `--bus-path` 重复不得静默后者覆盖：应回用法错(2)并点名重复。
+#[test]
+fn bus_path_duplicate_rejected() {
+    let out = Command::new(env!("CARGO_BIN_EXE_rr3-ctl"))
+        .args([
+            "--bus-path",
+            "/tmp/a.sock",
+            "--bus-path",
+            "/tmp/b.sock",
+            "status",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2), "stderr={}", stderr_of(&out));
+    let err = stderr_of(&out);
+    assert!(err.contains("--bus-path 重复"), "{err}");
+    assert!(!err.contains("连接"), "不得尝试连接: {err}");
+}
