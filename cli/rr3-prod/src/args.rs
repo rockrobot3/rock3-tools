@@ -54,19 +54,34 @@ fn rr3_load(argv: &[String]) -> Result<Station, Rr3Err> {
     station::rr3_station_parse(&text)
 }
 
-/// 读文本前只接受普通文件：FIFO/设备在 open 即阻塞、符号链接会读穿到目标，
-/// 工位工具读面须在 open 前拒（`symlink_metadata` 不跟随链接）。
+/// 读文本前打开普通文件（单 fd 形制门）：unix 侧 `O_NOFOLLOW|O_NONBLOCK` 单次
+/// open（符号链接 open 即 ELOOP、FIFO 不阻塞），随后用同一句柄 `fstat` 判普通
+/// 文件再读——形制校验与读取共用一个 fd，无「先 symlink_metadata 再按路径读」
+/// 的 TOCTOU 窗（条目1111 同族）。
 pub(crate) fn rr3_read_text(path: &str) -> Result<String, std::io::Error> {
-    std::fs::symlink_metadata(path)
-        .and_then(|meta| {
-            meta.is_file().then_some(()).ok_or_else(|| {
-                std::io::Error::new(
-                    std::io::ErrorKind::InvalidData,
-                    "不是普通文件或为符号链接（拒绝打开，防读穿/FIFO/设备阻塞）",
-                )
-            })
-        })
-        .and_then(|_| std::fs::read_to_string(path))
+    use std::io::Read;
+    let mut opt = std::fs::OpenOptions::new();
+    opt.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opt.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let mut f = opt.open(path).map_err(|e| {
+        std::io::Error::new(
+            e.kind(),
+            format!("{e}（路径不是普通文件或为符号链接时拒读，防读穿/FIFO/设备阻塞）"),
+        )
+    })?;
+    if !f.metadata().is_ok_and(|m| m.is_file()) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "不是普通文件或为符号链接（拒绝打开，防读穿/FIFO/设备阻塞）",
+        ));
+    }
+    let mut text = String::new();
+    f.read_to_string(&mut text)?;
+    Ok(text)
 }
 
 fn rr3_station_cmd(argv: &[String]) -> Result<String, Rr3Err> {

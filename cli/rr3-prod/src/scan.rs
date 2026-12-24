@@ -38,29 +38,31 @@ pub(crate) fn rr3_line_has(path: &str, key: &str, val: &str) -> Result<bool, Rr3
 
 pub(crate) fn rr3_append_line(path: &str, line: &str) -> Result<(), Rr3Err> {
     let p = Path::new(path);
-    if let Ok(md) = std::fs::symlink_metadata(p) {
-        if md.file_type().is_symlink() {
-            return Err(rr3_err(
-                "io",
-                format!("{path} 是符号链接（拒绝跟随，防追加写穿）"),
-            ));
-        }
-        if !md.file_type().is_file() {
-            return Err(rr3_err(
-                "io",
-                format!("{path} 不是普通文件（拒绝打开，防 FIFO/设备阻塞）"),
-            ));
-        }
-    }
     if let Some(parent) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent)
             .map_err(|e| rr3_err("io", format!("创建记录目录失败 {path}: {e}")))?;
     }
-    let mut f = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(p)
-        .map_err(|e| rr3_err("io", format!("打开记录文件失败 {path}: {e}")))?;
+    let mut opt = std::fs::OpenOptions::new();
+    opt.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opt.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let mut f = opt.open(p).map_err(|e| {
+        rr3_err(
+            "io",
+            format!(
+                "打开记录文件失败 {path}: {e}（不是普通文件或为符号链接均拒，防追加写穿/FIFO 阻塞）"
+            ),
+        )
+    })?;
+    if !f.metadata().is_ok_and(|m| m.is_file()) {
+        return Err(rr3_err(
+            "io",
+            format!("{path} 不是普通文件（拒绝打开，防 FIFO/设备阻塞）"),
+        ));
+    }
     let mut buf = Vec::with_capacity(line.len() + 1);
     buf.extend_from_slice(line.as_bytes());
     buf.push(b'\n');
