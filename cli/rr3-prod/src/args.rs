@@ -35,11 +35,13 @@ pub(crate) fn rr3_ts() -> Result<u64, Rr3Err> {
         .map_err(|_| rr3_err("io", "系统时间早于 UNIX 纪元"))
 }
 
-/// 取 `--flag` 后的值；缺值即用法错误。
+/// 取 `--flag` 后的值；缺值/空值/疑似下一开关回 None（调用方报用法错）。
 pub(crate) fn rr3_req<'a>(argv: &'a [String], flag: &str) -> Option<&'a str> {
     argv.iter()
         .position(|a| a == flag)
         .and_then(|i| argv.get(i + 1))
+        .filter(|v| !v.is_empty())
+        .filter(|v| !v.starts_with("--"))
         .map(String::as_str)
 }
 

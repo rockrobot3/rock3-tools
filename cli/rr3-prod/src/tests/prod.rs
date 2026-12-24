@@ -359,3 +359,14 @@ fn unit_lookup_miss() {
     ];
     assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
 }
+
+#[test]
+fn flag_value_not_swallowed() {
+    let argv: Vec<String> = ["station", "check", "--config", "--json"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let e = rr3_dispatch(&argv).unwrap_err();
+    assert_eq!(e.code, "usage", "{e:?}");
+    assert!(e.msg.contains("缺少 --config"), "{e:?}");
+}
