@@ -26,12 +26,14 @@ fn rr3_prov_sn_ok(v: &str) -> bool {
 }
 
 fn rr3_prov_field_ok(field: &str, v: &str) -> bool {
-    match field {
-        "sn" => rr3_prov_sn_ok(v),
-        "sku" => PROV_SKUS.contains(&v),
-        "channel" => PROV_CHANNELS.contains(&v),
-        _ => true,
+    if field == "sn" {
+        return rr3_prov_sn_ok(v);
     }
+    let enums: [(&str, &[&str]); 2] = [("sku", &PROV_SKUS), ("channel", &PROV_CHANNELS)];
+    enums
+        .iter()
+        .find(|(f, _)| *f == field)
+        .is_none_or(|(_, allowed)| allowed.contains(&v))
 }
 
 fn rr3_prov_ok(v: &str) -> bool {
@@ -59,13 +61,7 @@ fn rr3_prov_get(a: &Rr3Args, flag: &str) -> Result<String, Rr3Err> {
 fn rr3_prov_doc(a: &Rr3Args) -> Result<String, Rr3Err> {
     let mut out = String::from("schema_version = \"1\"\n");
     for f in PROV_FIELDS {
-        let Ok(v) = rr3_prov_get(a, &format!("--{f}")) else {
-            return Err(rr3_err(
-                RR3_USAGE,
-                format!("供给字段 {f} 非法或缺失"),
-                "检查产线供给参数",
-            ));
-        };
+        let v = rr3_prov_get(a, &format!("--{f}"))?;
         if !rr3_prov_field_ok(f, &v) {
             return Err(rr3_err(
                 RR3_USAGE,
@@ -127,13 +123,7 @@ pub fn rr3_cmd_provision(a: &Rr3Args) -> Result<String, Rr3Err> {
             "检查 --target",
         ));
     }
-    let Ok(doc) = rr3_prov_doc(a) else {
-        return Err(rr3_err(
-            RR3_USAGE,
-            "供给字段非法或缺失",
-            "检查 --sku/--sn/--channel/--profile",
-        ));
-    };
+    let doc = rr3_prov_doc(a)?;
     let Ok(out) = a.req("--out") else {
         return Err(rr3_err(RR3_USAGE, "缺少 --out", "指定供给文件输出路径"));
     };

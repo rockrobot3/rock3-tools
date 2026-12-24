@@ -57,7 +57,13 @@ fn prov_rejects_bad_and_dry_run() {
         "--out",
         out.to_str().unwrap(),
     ]);
-    assert_eq!(rr3_cmd_provision(&a).unwrap_err().code, RR3_USAGE);
+    let e = rr3_cmd_provision(&a).unwrap_err();
+    assert_eq!(e.code, RR3_USAGE);
+    assert!(
+        e.msg.contains("--sn") && e.msg.contains("形制非法"),
+        "供给错误归因须点名具体字段与形制: {}",
+        e.msg
+    );
     let b = rr3_args(&[
         "provision",
         "--target",
