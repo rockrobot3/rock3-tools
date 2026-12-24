@@ -85,9 +85,10 @@ fn rr3_ctl_answer(cmd: &str, envelope: &Value) -> Result<String, String> {
 }
 
 /// 读文本前只接受普通文件：FIFO/设备在 open 即阻塞，CLI 读面须当场拒。
+/// 元数据失败带路径（缺文件时现场一眼看出找的是哪个路径）。
 pub(super) fn rr3_file_regular(path: &std::path::Path) -> Result<(), String> {
     std::fs::metadata(path)
-        .map_err(|e| e.to_string())
+        .map_err(|e| format!("读 {} 失败: {e}", path.display()))
         .and_then(|meta| {
             meta.is_file().then_some(()).ok_or_else(|| {
                 format!(

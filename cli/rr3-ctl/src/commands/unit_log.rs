@@ -254,6 +254,11 @@ mod tests {
             "末行内容不变，来源行只占首行"
         );
         assert!(rr3_tail_file(&dir.join("rr3-absent.log")).is_err());
+        let miss = rr3_tail_file(&dir.join("rr3-absent.log")).unwrap_err();
+        assert!(
+            miss.contains("rr3-absent.log"),
+            "缺日志归因须带路径（现场知道找的是哪个文件）: {miss}"
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
