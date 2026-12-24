@@ -172,6 +172,35 @@ fn rr3_blank_sig(mp: &Path) {
     std::fs::write(mp, format!("{out}\n")).unwrap();
 }
 
+/// 64 字符公钥文件路径不得被当 hex 串（旧判只看长度，合法长路径验签被误拒）。
+#[test]
+fn verify_pubkey_path_64() {
+    let dir = rr3_tmp("pk64");
+    let (mp, pubhex) = rr3_fixture(&dir, "esp32-s3", false);
+    let short = PathBuf::from("/tmp").join(format!("p{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&short);
+    std::fs::create_dir_all(&short).unwrap();
+    let mut p = short.join("k");
+    while p.to_str().unwrap().len() < 64 {
+        let name = format!("{}x", p.file_name().unwrap().to_str().unwrap());
+        p = short.join(name);
+    }
+    assert_eq!(p.to_str().unwrap().len(), 64);
+    std::fs::write(&p, &pubhex).unwrap();
+    let out = rr3_run(&[
+        "verify",
+        "--artifact",
+        mp.to_str().unwrap(),
+        "--pubkey",
+        p.to_str().unwrap(),
+        "--json",
+    ])
+    .unwrap();
+    let v: Json = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["ok"], true);
+    let _ = std::fs::remove_dir_all(&short);
+}
+
 #[test]
 fn verify_unsigned() {
     let dir = rr3_tmp("unsigned");

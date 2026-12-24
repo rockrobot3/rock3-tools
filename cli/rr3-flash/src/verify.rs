@@ -24,7 +24,7 @@ fn rr3_pubkey_load(arg: Option<&str>) -> Result<Option<String>, Rr3Err> {
         return Ok(None);
     };
     let s = raw.trim();
-    if s.len() == 64 {
+    if s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Ok(Some(s.to_string()));
     }
     let p = Path::new(s);
@@ -134,7 +134,7 @@ fn rr3_art_check(m: &Rr3Manifest) -> Result<Vec<Rr3Check>, Rr3Err> {
             )
         })?;
         let got = rr_ota::sign::rr3_hex_encode(&hash);
-        if size != a.size || got != a.sha256 {
+        if matches!((size == a.size, got == a.sha256), (false, _) | (_, false)) {
             return Err(rr3_err(
                 RR3_INTEGRITY,
                 format!(
