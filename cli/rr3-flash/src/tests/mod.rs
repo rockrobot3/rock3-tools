@@ -315,3 +315,30 @@ fn manifest_missing() {
     let e = rr3_run(&["verify", "--artifact", mp.to_str().unwrap()]).unwrap_err();
     assert_eq!(e.code, RR3_MANIFEST);
 }
+
+/// 清单/公钥路径为非普通文件（FIFO）须立即拒，不得阻塞 verify/plan/flash。
+#[cfg(unix)]
+#[test]
+fn read_cap_fifo_rejected() {
+    let dir = rr3_tmp("fifo");
+    let p = dir.join("image-manifest.toml");
+    let ok = std::process::Command::new("mkfifo")
+        .arg(&p)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if !ok {
+        return;
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    let path = p.clone();
+    std::thread::spawn(move || {
+        let _ = tx.send(crate::manifest::rr3_read_cap(&path, 4096));
+    });
+    let got = rx
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .expect("FIFO 清单读不得阻塞");
+    let e = got.expect_err("FIFO 必须拒读");
+    assert!(e.contains("不是普通文件"), "{e}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -38,6 +38,13 @@ pub struct Rr3Manifest {
 }
 
 pub(crate) fn rr3_read_cap(path: &Path, cap: u64) -> Result<String, String> {
+    let md = std::fs::metadata(path).map_err(|e| format!("打开 {} 失败: {e}", path.display()))?;
+    if !md.is_file() {
+        return Err(format!(
+            "{} 不是普通文件（拒绝打开，防 FIFO/设备阻塞）",
+            path.display()
+        ));
+    }
     let f = std::fs::File::open(path).map_err(|e| format!("打开 {} 失败: {e}", path.display()))?;
     let mut buf = Vec::new();
     f.take(cap.saturating_add(1))
