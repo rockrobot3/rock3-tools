@@ -5,7 +5,7 @@
 use std::io::Read;
 use std::path::Path;
 use std::process::Command;
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -58,23 +58,34 @@ fn rr3_read_port(port: &str, timeout_s: u64) -> Result<String, Rr3Err> {
             )
         });
     }
-    let (tx, rx) = mpsc::channel();
-    let p = path.to_path_buf();
+    let buf = Arc::new(Mutex::new(Vec::<u8>::new()));
+    let (tx, rx) = mpsc::channel::<()>();
+    let (p, b) = (path.to_path_buf(), Arc::clone(&buf));
     std::thread::spawn(move || {
-        let mut s = String::new();
-        if let Ok(f) = std::fs::File::open(&p) {
-            let _ = f.take(1_048_576).read_to_string(&mut s);
+        let mut f = std::fs::File::open(&p).ok();
+        let mut chunk = [0u8; 4096];
+        while let Some(n) = f
+            .as_mut()
+            .and_then(|f| f.read(&mut chunk).ok())
+            .filter(|n| *n > 0)
+        {
+            let mut g = b.lock().unwrap_or_else(|e| e.into_inner());
+            let room = 1_048_576usize.saturating_sub(g.len());
+            g.extend_from_slice(&chunk[..n.min(room)]);
         }
-        let _ = tx.send(s);
+        let _ = tx.send(());
     });
-    rx.recv_timeout(Duration::from_secs(timeout_s.max(1)))
-        .map_err(|_| {
-            rr3_err(
-                RR3_VERIFY_BOOT,
-                format!("串口 {port} 在 {timeout_s}s 内未返回可判定启动输出"),
-                "检查接线/波特率/供电；保留串口现场后重试",
-            )
-        })
+    let _ = rx.recv_timeout(Duration::from_secs(timeout_s.max(1)));
+    let g = buf.lock().unwrap_or_else(|e| e.into_inner());
+    let text = String::from_utf8_lossy(&g).into_owned();
+    if text.is_empty() {
+        return Err(rr3_err(
+            RR3_VERIFY_BOOT,
+            format!("串口 {port} 在 {timeout_s}s 内未返回可判定启动输出"),
+            "检查接线/波特率/供电；保留串口现场后重试",
+        ));
+    }
+    Ok(text)
 }
 
 fn rr3_boot_ok(text: &str, pos: &[String], neg: &[String]) -> bool {

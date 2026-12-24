@@ -65,6 +65,51 @@ fn boot_neg_marker() {
 }
 
 #[test]
+fn serial_verify_reads_before_timeout() {
+    use std::io::Write;
+    let dir = rr3_tmp("espbootfifo");
+    let fifo = dir.join("ttyFIFO");
+    let made = std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if !made {
+        return;
+    }
+    let (mp, _) = rr3_fixture(&dir, "esp32-s3", false);
+    let a = rr3_args(&[
+        "plan",
+        "--target",
+        "esp32-s3",
+        "--artifact",
+        mp.to_str().unwrap(),
+        "--insecure-skip-verify",
+    ]);
+    let p = rr3_plan_make(&a).unwrap();
+    let fw = fifo.clone();
+    std::thread::spawn(move || {
+        if let Ok(mut f) = std::fs::OpenOptions::new().write(true).open(&fw) {
+            let _ = f.write_all(b"RockRobot3 boot\nready\n");
+            let _ = f.flush();
+            std::thread::sleep(Duration::from_secs(3));
+        }
+    });
+    let vb = rr3_args(&[
+        "verify-boot",
+        "--port",
+        fifo.to_str().unwrap(),
+        "--timeout",
+        "1",
+    ]);
+    let out = rr3_esp_vboot(&p, &vb).unwrap();
+    assert!(
+        out.contains("启动验证 PASS"),
+        "不断流串口应在超时窗口内判到标记: {out}"
+    );
+}
+
+#[test]
 fn boot_markers_empty_fail_closed() {
     let dir = rr3_tmp("espbootempty");
     let (mp, _) = rr3_fixture(&dir, "esp32-s3", false);
