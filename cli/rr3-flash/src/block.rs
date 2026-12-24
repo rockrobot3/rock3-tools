@@ -9,7 +9,7 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use crate::err::{rr3_err, Rr3Err, RR3_FLASH, RR3_PERMISSION, RR3_TARGET};
-use crate::manifest::rr3_read_cap;
+use crate::manifest::{rr3_art_len, rr3_read_cap};
 
 mod erase;
 pub use erase::rr3_block_erase;
@@ -302,10 +302,8 @@ fn rr3_align_gate(info: &Rr3BlockInfo, offset: u64) -> Result<(), Rr3Err> {
     Ok(())
 }
 
-fn rr3_image_len(image: &Path) -> Result<u64, Rr3Err> {
-    let meta = std::fs::metadata(image)
-        .map_err(|e| rr3_err(RR3_FLASH, format!("镜像不可读: {e}"), "检查镜像路径"))?;
-    Ok(meta.len())
+pub(crate) fn rr3_image_len(image: &Path) -> Result<u64, Rr3Err> {
+    rr3_art_len(image, RR3_FLASH, "镜像", "检查镜像路径")
 }
 
 fn rr3_block_span(

@@ -129,3 +129,20 @@ fn block_offset() {
     let e = rr3_block_write(&info, &root.join("missing.bin"), 0, false, true).unwrap_err();
     assert_eq!(e.code, RR3_FLASH);
 }
+
+/// 镜像为符号链接须拒：写盘面不跟链读穿目标文件（与条目1084 同口径）。
+#[cfg(unix)]
+#[test]
+fn block_symlink_img_rejected() {
+    let root = rr3_btmp("imglink");
+    let (dev, sys, mounts) = rr3_fake(&root, "sdz1", 8, true);
+    let info = rr3_block_probe(&dev, &rr3_view(&sys, &mounts)).unwrap();
+    let victim = root.join("victim.bin");
+    std::fs::write(&victim, b"untouched").unwrap();
+    let link = root.join("link.bin");
+    std::os::unix::fs::symlink(&victim, &link).unwrap();
+    let e = rr3_block_write(&info, &link, 0, false, true).unwrap_err();
+    assert_eq!(e.code, RR3_FLASH);
+    assert!(e.msg.contains("符号链接"), "{e:?}");
+    assert_eq!(std::fs::read(&dev).unwrap(), vec![0xAAu8; 4096]);
+}

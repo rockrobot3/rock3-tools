@@ -15,7 +15,7 @@ use crate::block::{
 use crate::cmds::Rr3Plan;
 use crate::err::{rr3_err, Rr3Err, RR3_FLASH, RR3_INTEGRITY, RR3_MANIFEST, RR3_USAGE};
 use crate::esp::rr3_art_path;
-use crate::manifest::Rr3Manifest;
+use crate::manifest::{rr3_art_len, Rr3Manifest};
 
 fn rr3_blk_ext(p: &Path) -> Option<&'static str> {
     let ext = p.extension().and_then(|x| x.to_str())?;
@@ -33,24 +33,7 @@ fn rr3_blk_stamp() -> u128 {
 }
 
 fn rr3_img_reg(img: &Path) -> Result<(), Rr3Err> {
-    let md = std::fs::metadata(img).map_err(|e| {
-        rr3_err(
-            RR3_INTEGRITY,
-            format!("镜像不可读: {e}（{}）", img.display()),
-            "检查制品路径",
-        )
-    })?;
-    if !md.is_file() {
-        return Err(rr3_err(
-            RR3_INTEGRITY,
-            format!(
-                "{} 不是普通文件（拒绝打开，防 FIFO/设备阻塞）",
-                img.display()
-            ),
-            "检查制品路径",
-        ));
-    }
-    Ok(())
+    rr3_art_len(img, RR3_INTEGRITY, "镜像", "检查制品路径").map(|_| ())
 }
 
 /// 解压临时镜像独占新建（`create_new` + unix 0600）：不跟预置符号链接写穿，
@@ -114,9 +97,7 @@ fn rr3_blk_cleanup(p: &Path, tmp: bool) {
 }
 
 fn rr3_blk_len(p: &Path) -> Result<u64, Rr3Err> {
-    std::fs::metadata(p)
-        .map_err(|e| rr3_err(RR3_FLASH, format!("镜像不可读: {e}"), "检查制品路径"))
-        .map(|m| m.len())
+    rr3_art_len(p, RR3_FLASH, "镜像", "检查制品路径")
 }
 
 fn rr3_blk_pick(m: &Rr3Manifest) -> Result<(PathBuf, u64), Rr3Err> {
@@ -129,16 +110,7 @@ fn rr3_blk_pick(m: &Rr3Manifest) -> Result<(PathBuf, u64), Rr3Err> {
         return Err(rr3_err(RR3_MANIFEST, "清单无烧录制品", "检查 artifacts"));
     };
     let p = rr3_art_path(m, a);
-    if !p.is_file() {
-        return Err(rr3_err(
-            RR3_INTEGRITY,
-            format!("制品缺失: {}", p.display()),
-            "重新拉取完整制品并核对清单",
-        ));
-    }
-    let n = std::fs::metadata(&p)
-        .map_err(|e| rr3_err(RR3_FLASH, format!("镜像不可读: {e}"), "检查制品路径"))?
-        .len();
+    let n = rr3_art_len(&p, RR3_INTEGRITY, "制品", "重新拉取完整制品并核对清单")?;
     Ok((p, n))
 }
 

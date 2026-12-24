@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 
 use crate::args::Rr3Args;
 use crate::block::{rr3_block_check, rr3_block_probe, rr3_block_write, Rr3BlockInfo, Rr3SysView};
-use crate::err::{rr3_err, Rr3Err, RR3_FLASH, RR3_USAGE};
+use crate::err::{rr3_err, Rr3Err, RR3_USAGE};
 
 fn rr3_block_json(info: &Rr3BlockInfo, extra: Value) -> String {
     let mut v = json!({
@@ -89,9 +89,7 @@ pub fn rr3_cmd_block(a: &Rr3Args) -> Result<String, Rr3Err> {
     let Some(img) = a.val("--image") else {
         return Ok(rr3_block_show(a, &info));
     };
-    let len = std::fs::metadata(img)
-        .map_err(|e| rr3_err(RR3_FLASH, format!("镜像不可读: {e}"), "检查镜像路径"))?
-        .len();
+    let len = crate::block::rr3_image_len(Path::new(img))?;
     rr3_block_check(&info, len, a.has("--allow-fixed"))?;
     if !a.has("--write") {
         return Ok(rr3_block_checked(a, &info, img, len));

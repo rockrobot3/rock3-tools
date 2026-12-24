@@ -56,6 +56,24 @@ pub(crate) fn rr3_read_cap(path: &Path, cap: u64) -> Result<String, String> {
     String::from_utf8(buf).map_err(|e| format!("{} 非 UTF-8: {e}", path.display()))
 }
 
+/// 制品/镜像读面形制门：`symlink_metadata` 判普通文件（拒符号链接/FIFO/设备），
+/// 返回字节数；`what` 为调用方语义名（镜像/制品），失败文案点名路径。
+pub(crate) fn rr3_art_len(p: &Path, code: i32, what: &str, hint: &str) -> Result<u64, Rr3Err> {
+    let md = std::fs::symlink_metadata(p)
+        .map_err(|e| rr3_err(code, format!("{what} {} 不可读: {e}", p.display()), hint))?;
+    if !md.file_type().is_file() {
+        return Err(rr3_err(
+            code,
+            format!(
+                "{what} {} 不是普通文件或为符号链接（拒绝打开，防读穿/FIFO/设备阻塞）",
+                p.display()
+            ),
+            hint,
+        ));
+    }
+    Ok(md.len())
+}
+
 fn rr3_str(v: &Value, key: &str, ctx: &str) -> Result<String, Rr3Err> {
     v.get(key)
         .and_then(Value::as_str)

@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use crate::args::Rr3Args;
 use crate::cmds::Rr3Plan;
 use crate::err::{rr3_err, Rr3Err, RR3_FLASH, RR3_INTEGRITY, RR3_MANIFEST, RR3_TARGET, RR3_USAGE};
-use crate::manifest::{Rr3Artifact, Rr3Manifest};
+use crate::manifest::{rr3_art_len, Rr3Artifact, Rr3Manifest};
 
 const CHIPS: [(&str, &str); 2] = [("esp32-classic", "esp32"), ("esp32-s3", "esp32s3")];
 
@@ -52,13 +52,7 @@ pub(crate) fn rr3_art_path(m: &Rr3Manifest, art: &Rr3Artifact) -> PathBuf {
 
 fn rr3_esp_pair(m: &Rr3Manifest, a: &Rr3Artifact) -> Result<(u64, PathBuf), Rr3Err> {
     let p = rr3_art_path(m, a);
-    if !p.is_file() {
-        return Err(rr3_err(
-            RR3_INTEGRITY,
-            format!("制品缺失: {}", p.display()),
-            "重新拉取完整制品并核对清单",
-        ));
-    }
+    rr3_art_len(&p, RR3_INTEGRITY, "制品", "重新拉取完整制品并核对清单")?;
     Ok((a.offset.unwrap_or(0), p))
 }
 

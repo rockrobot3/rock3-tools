@@ -276,3 +276,61 @@ fn blk_gzip_stream() {
         b"rockrobot3-image-payload"
     );
 }
+
+/// 制品为符号链接须拒：块烧录与 ESP 烧录都不跟链读穿（与条目1084 同口径）。
+#[cfg(unix)]
+#[test]
+fn blk_symlink_art_rejected() {
+    let dir = rr3_tmp("blkartlink");
+    let (mp, pubhex) = rr3_fixture(&dir, "pi4b", false);
+    let (view, dev) = rr3_view(&dir, true);
+    let a = rr3_args(&[
+        "flash",
+        "--target",
+        "pi4b",
+        "--artifact",
+        mp.to_str().unwrap(),
+        "--pubkey",
+        &pubhex,
+        "--device",
+        dev.to_str().unwrap(),
+        "--yes",
+    ]);
+    let p = rr3_plan_make(&a).unwrap();
+    let real = dir.join("real.bin");
+    std::fs::rename(dir.join("app.bin"), &real).unwrap();
+    std::os::unix::fs::symlink(&real, dir.join("app.bin")).unwrap();
+    let e = rr3_blk_flash_with(&view, &p, &a).unwrap_err();
+    assert_eq!(e.code, RR3_INTEGRITY);
+    assert!(e.msg.contains("符号链接"), "{e:?}");
+    assert_eq!(std::fs::read(&dev).unwrap(), vec![0u8; 8192]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// ESP 制品为符号链接须拒：制品形制门先于点名 esptool 调用。
+#[cfg(unix)]
+#[test]
+fn esp_symlink_art_rejected() {
+    let dir = rr3_tmp("espartlink");
+    let (mp, pubhex) = rr3_fixture(&dir, "esp32-s3", false);
+    let a = rr3_args(&[
+        "flash",
+        "--target",
+        "esp32-s3",
+        "--artifact",
+        mp.to_str().unwrap(),
+        "--pubkey",
+        &pubhex,
+        "--port",
+        "/dev/null",
+        "--yes",
+    ]);
+    let p = rr3_plan_make(&a).unwrap();
+    let real = dir.join("real.bin");
+    std::fs::rename(dir.join("app.bin"), &real).unwrap();
+    std::os::unix::fs::symlink(&real, dir.join("app.bin")).unwrap();
+    let e = crate::esp::rr3_esp_flash_with("true", &p, &a).unwrap_err();
+    assert_eq!(e.code, RR3_INTEGRITY);
+    assert!(e.msg.contains("符号链接"), "{e:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
