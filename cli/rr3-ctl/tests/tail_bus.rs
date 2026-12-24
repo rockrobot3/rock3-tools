@@ -236,3 +236,17 @@ fn tail_reg_fail() {
         stderr_of(&out)
     );
 }
+
+/// `--bus-path` 缺值不得吞下一个开关：`--bus-path --json status` 应回用法错(2)
+/// 而不是把 `--json` 当路径去连。
+#[test]
+fn bus_path_missing_value_rejected() {
+    let out = Command::new(env!("CARGO_BIN_EXE_rr3-ctl"))
+        .args(["--bus-path", "--json", "status"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2), "stderr={}", stderr_of(&out));
+    let err = stderr_of(&out);
+    assert!(err.contains("用法:"), "应打印用法: {err}");
+    assert!(!err.contains("连接"), "不得尝试连接: {err}");
+}

@@ -66,7 +66,10 @@ fn parse(args: &[String]) -> Rr3Args {
 fn rr3_parse_step(args: &[String], i: &mut usize, out: &mut Rr3Args) {
     if args[*i] == "--bus-path" {
         *i += 1;
-        out.bus = Some(rr3_bus_value(args.get(*i)));
+        let next = args
+            .get(*i)
+            .filter(|v| !v.starts_with('-') && !v.trim().is_empty());
+        out.bus = Some(rr3_bus_value(next));
     } else if out.cmd.is_none() {
         out.cmd = Some(args[*i].clone());
     } else {
