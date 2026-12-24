@@ -146,6 +146,23 @@ fn app_outside_rej() {
 }
 
 #[test]
+fn app_missing_offset_rej() {
+    let dir = rr3_tmp("part-noff");
+    let sha = rr3_csv_sha(&dir);
+    let m = rr3_man(
+        &dir,
+        vec![rr3_art("app.bin", "flash-bin", 0x100, None)],
+        Some("partitions.csv"),
+        Some(&sha),
+    );
+    assert_eq!(
+        rr3_esp_part_check(&m, "app-only").unwrap_err().code,
+        RR3_MANIFEST,
+        "缺 offset 不得跳过覆盖门（烧录会落 0 覆盖引导区）"
+    );
+}
+
+#[test]
 fn full_needs_table() {
     let dir = rr3_tmp("part-none");
     std::fs::write(dir.join("merged.bin"), rr3_table(&rr3_std_rows())).unwrap();

@@ -249,7 +249,11 @@ fn rr3_part_decl(m: &Rr3Manifest) -> Result<Option<PathBuf>, Rr3Err> {
 
 fn rr3_part_cover(parts: &[Rr3Part], art: &Rr3Artifact) -> Result<(), Rr3Err> {
     let Some(off) = art.offset else {
-        return Ok(());
+        return Err(rr3_err(
+            RR3_MANIFEST,
+            format!("制品 {} 缺 offset（无法判定写入分区区间）", art.name),
+            "在清单 artifacts 中声明 offset 并重新签名",
+        ));
     };
     let end = off.saturating_add(art.size);
     let inside = parts
