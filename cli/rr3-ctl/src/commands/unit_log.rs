@@ -10,45 +10,28 @@
 
 /// `logs --unit <name>`：读 per-unit 日志尾部；`logs --file`：读 rrd 自身落盘
 /// 日志尾部（固定最近 50 行）；`logs --audit`：读审计尾（最近 200 条）。模块名
-/// fail-closed 只认 `rr3-<小写字母>`（路径穿越防御）；三选一，同时给即拒。
+/// fail-closed 只认 `rr3-<小写字母>`（路径穿越防御）；形制三选一，多传/缺值/
+/// 混搭一律拒并回显收到形制（一条文案同时点清两种手误，判定点只留一个）。
 pub fn rr3_unit_log_tail(bus: &str, args: &[String]) -> Result<String, String> {
     let dir = std::path::PathBuf::from(format!("{bus}.log"));
-    if args.iter().any(|a| a == "--audit") {
-        if rr3_has_flag(args, "--unit") || args.iter().any(|a| a == "--file") {
-            return Err("logs --audit 与 --unit/--file 三选一".to_string());
-        }
-        return rr3_tail_audit(&dir.join("audit.jsonl"));
-    }
-    if args.iter().any(|a| a == "--file") {
-        if rr3_has_flag(args, "--unit") {
-            return Err("logs --file 与 --unit 二选一".to_string());
-        }
-        return rr3_tail_file(&dir.join("rrd.log"));
-    }
-    // 形制拒因（批1196）：`--unit` 给了没值 与 根本没写 `--unit`（把模块名当位置参敲）
-    // 是两种手误，但**一条文案**能同时点清两种：合法形制 + "值紧跟 --unit" + 回显收到
-    // 的东西。分成两条得再引一个判定点，圈复杂度基线只降不升，不值得为措辞付。
-    let Some(unit) = rr3_arg(args, "--unit") else {
-        return Err(format!(
-            "logs 只认 --unit <name>、--file 或 --audit（--unit 后紧跟模块名；收到：{}）",
+    let parts: Vec<&str> = args.iter().map(String::as_str).collect();
+    match parts.as_slice() {
+        ["--audit"] => rr3_tail_audit(&dir.join("audit.jsonl")),
+        ["--file"] => rr3_tail_file(&dir.join("rrd.log")),
+        ["--unit", unit] => rr3_unit_tail(&dir, unit),
+        _ => Err(format!(
+            "logs 只认 --unit <name>、--file 或 --audit（三选一，--unit 后紧跟模块名；收到：{}）",
             args.join(" ")
-        ));
-    };
+        )),
+    }
+}
+
+/// `--unit` 支路：名字门（路径穿越防御）通过才拼路径。
+fn rr3_unit_tail(dir: &std::path::Path, unit: &str) -> Result<String, String> {
     if !rr3_unit_name_ok(unit) {
         return Err(format!("模块名非法 {unit}（只认 rr3-<小写字母>）"));
     }
     rr3_tail_file(&dir.join(format!("{unit}.log")))
-}
-
-/// `--flag` 后面的值（缺 flag 或缺值 = None）。
-fn rr3_arg<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
-    let i = args.iter().position(|a| a == flag)?;
-    args.get(i + 1).map(String::as_str)
-}
-
-/// flag 是否出现（与值无关）：互斥判定只认"给了"，悬空 flag 同样算给了。
-fn rr3_has_flag(args: &[String], flag: &str) -> bool {
-    args.iter().any(|a| a == flag)
 }
 
 /// 模块名规则（与 rrd 注册门 `^rr3-[a-z]+$` 同源）：拼路径前 fail-closed。
@@ -191,7 +174,22 @@ mod tests {
         assert!(e.contains("三选一"), "audit 与悬空 --unit 应拒: {e}");
         let file = vec!["--file".to_string(), "--unit".to_string()];
         let e = rr3_unit_log_tail("/tmp/x.sock", &file).unwrap_err();
-        assert!(e.contains("二选一"), "file 与悬空 --unit 应拒: {e}");
+        assert!(e.contains("三选一"), "file 与悬空 --unit 应拒: {e}");
+        for junk in [
+            vec!["--audit".to_string(), "--bogus".to_string()],
+            vec![
+                "--unit".to_string(),
+                "rr3-sense".to_string(),
+                "--bogus".to_string(),
+            ],
+            vec!["--file".to_string(), "--bogus".to_string()],
+        ] {
+            let e = rr3_unit_log_tail("/tmp/x.sock", &junk).unwrap_err();
+            assert!(
+                e.contains("三选一") && e.contains("--bogus"),
+                "多传参数不得静默吞掉: {e}"
+            );
+        }
     }
 
     #[test]
