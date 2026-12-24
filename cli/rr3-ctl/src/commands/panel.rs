@@ -59,8 +59,7 @@ fn rr3_panel_hex(n: usize) -> Result<String, String> {
 }
 
 fn rr3_panel_read(path: &Path) -> Result<String, String> {
-    super::rr3_file_regular(path)?;
-    let mut f = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut f = super::rr3_open_regular(path)?;
     let mut buf = Vec::new();
     f.by_ref()
         .take(129)

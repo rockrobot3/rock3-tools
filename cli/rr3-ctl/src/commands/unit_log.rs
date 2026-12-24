@@ -52,8 +52,7 @@ pub(super) fn rr3_tail_lines(
     max_bytes: u64,
 ) -> Result<Vec<String>, String> {
     use std::io::{Read, Seek, SeekFrom};
-    super::rr3_file_regular(path)?;
-    let mut f = std::fs::File::open(path).map_err(|e| rr3_tail_err(path, &e))?;
+    let mut f = super::rr3_open_regular(path)?;
     let len = f.metadata().map_err(|e| rr3_tail_err(path, &e))?.len();
     let start = len.saturating_sub(max_bytes);
     let probe = start > 0;
