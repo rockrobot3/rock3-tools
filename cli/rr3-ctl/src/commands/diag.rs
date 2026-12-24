@@ -36,7 +36,20 @@ fn rr3_diag_out(args: &[String]) -> Result<PathBuf, String> {
         .ok_or_else(|| format!("diag 只认 --out <非空目录>（收到：{}）", args.join(" ")))
 }
 
+/// 输出目录准备：符号链接拒（不跟随、防诊断包落点越界）；已存在须为空目录，
+/// 不存在则新建；诊断包是证据，不覆盖已有现场。
 fn rr3_diag_prep(dir: &Path) -> Result<(), String> {
+    if let Ok(md) = std::fs::symlink_metadata(dir) {
+        if md.file_type().is_symlink() {
+            return Err(format!(
+                "输出目录 {} 是符号链接（拒绝跟随，防诊断包落点越界）",
+                dir.display()
+            ));
+        }
+        if !md.file_type().is_dir() {
+            return Err(format!("输出路径 {} 不是目录", dir.display()));
+        }
+    }
     std::fs::create_dir_all(dir).map_err(|e| format!("建输出目录 {} 失败: {e}", dir.display()))?;
     let mut rd =
         std::fs::read_dir(dir).map_err(|e| format!("读输出目录 {} 失败: {e}", dir.display()))?;
@@ -118,15 +131,18 @@ fn rr3_diag_selftest(dir: &Path) -> Value {
     rr3_diag_mask_json(&v)
 }
 
-/// 审计尾（S37/S41-2）：控制写操作与授权拒绝的最近 200 行，缺失如实申报
+/// 审计尾（S37/S41-2）：控制写操作与授权拒绝的最近 200 行；缺失/非普通文件/读失败
+/// 统一 `available:false` 并点名原因（与面板 `/api/audit` 同口径），不把错误冒充成行。
 fn rr3_diag_audit(dir: &Path) -> Value {
     let path = dir.join("audit.jsonl");
-    if !path.exists() {
-        return json!({ "available": false, "lines": [] });
+    match rr3_tail_lines(&path, 200, RR3_DIAG_TAIL_BYTES) {
+        Ok(lines) => json!({ "available": true, "lines": lines }),
+        Err(e) => json!({
+            "available": false,
+            "reason": format!("读审计尾失败: {e}"),
+            "lines": [],
+        }),
     }
-    let lines = rr3_tail_lines(&path, 200, RR3_DIAG_TAIL_BYTES)
-        .unwrap_or_else(|e| vec![format!("读审计尾失败: {e}")]);
-    json!({ "available": true, "lines": lines })
 }
 
 fn rr3_diag_collect(bus: &str) -> Result<Vec<(&'static str, Value)>, String> {
@@ -196,194 +212,4 @@ pub fn rr3_diag_run(bus: &str, args: &[String]) -> Result<String, String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn diag_rejects_args() {
-        assert!(rr3_diag_out(&[]).is_err());
-        assert!(rr3_diag_out(&["--out".into()]).is_err());
-        assert!(rr3_diag_out(&["--x".into(), "d".into()]).is_err());
-        assert!(rr3_diag_out(&["--out".into(), "".into()]).is_err());
-        assert!(rr3_diag_out(&["--out".into(), "--json".into()]).is_err());
-        assert_eq!(
-            rr3_diag_out(&["--out".into(), "/tmp/d".into()]).unwrap(),
-            PathBuf::from("/tmp/d")
-        );
-    }
-
-    #[test]
-    fn diag_masks_secrets() {
-        let v = json!({
-            "token": "abc",
-            "nested": {"api_key": "k", "msg": "key sk-abcdef123456 token=xyz"},
-            "max_tokens": 3,
-            "items": ["password:pw", 7],
-        });
-        let m = rr3_diag_mask_json(&v);
-        assert_eq!(m["token"], "***");
-        assert_eq!(m["nested"]["api_key"], "***");
-        assert_eq!(m["nested"]["msg"], "key sk-*** token=***");
-        assert_eq!(m["max_tokens"], 3, "非密钥键不误伤");
-        assert_eq!(m["items"][0], "password:***");
-        assert_eq!(m["items"][1], 7);
-        let text = m.to_string();
-        assert!(!text.contains("sk-abcdef123456") && !text.contains("token=xyz"));
-    }
-
-    #[test]
-    fn diag_units_read_redacted() {
-        let dir = std::env::temp_dir().join(format!("rr3-diag-units-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("rr3-act.log"), "a token=abc\nb\n").unwrap();
-        std::fs::write(dir.join("other.log"), "ignore\n").unwrap();
-        let v = rr3_diag_units(&dir);
-        let act = v["rr3-act"].as_array().expect("rr3-act 行集");
-        assert_eq!(act.len(), 2);
-        assert!(act[0].as_str().unwrap().contains("token=***"));
-        assert!(v.get("other").is_none(), "非 rr3-<小写> 文件不入包");
-        let _ = std::fs::remove_dir_all(&dir);
-        let empty = rr3_diag_units(&dir.join("absent"));
-        assert!(empty.as_object().unwrap().is_empty());
-    }
-
-    #[test]
-    fn diag_reports_reasons() {
-        let dir = std::env::temp_dir().join(format!("rr3-diag-reasons-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let missing = rr3_diag_selftest(&dir);
-        assert_eq!(missing["available"], json!(false));
-        assert!(missing["reason"].as_str().unwrap().contains("读自检尾失败"));
-        std::fs::write(dir.join("selftest.json"), "{bad").unwrap();
-        let corrupt = rr3_diag_selftest(&dir);
-        assert_eq!(corrupt["available"], json!(false));
-        assert!(corrupt["reason"]
-            .as_str()
-            .unwrap()
-            .contains("自检尾解析失败"));
-        std::fs::create_dir_all(dir.join("audit.jsonl")).unwrap();
-        let audit = rr3_diag_audit(&dir);
-        let lines = audit["lines"].as_array().unwrap();
-        assert!(lines[0].as_str().unwrap().contains("读审计尾失败"));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn diag_sha_known() {
-        assert_eq!(
-            rr3_diag_sha(b"abc"),
-            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-        );
-    }
-
-    #[test]
-    fn diag_refuses_nonempty() {
-        let dir = std::env::temp_dir().join(format!("rr3-diag-nonempty-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("keep"), "x").unwrap();
-        assert!(rr3_diag_prep(&dir).is_err());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[cfg(unix)]
-    fn diag_fake_rrd(bus: &Path) {
-        use std::io::Read;
-        use std::os::unix::net::UnixListener;
-        let listener = UnixListener::bind(bus).unwrap();
-        std::thread::spawn(move || {
-            for _ in 0..6 {
-                let (mut stream, _) = listener.accept().unwrap();
-                let mut buf = [0u8; 8192];
-                let n = stream.read(&mut buf).unwrap();
-                let req = String::from_utf8_lossy(&buf[..n]);
-                let body = if req.contains("rr3.ctl.logs") {
-                    json!({"result": {"lines": ["token=abc", "ok"]}}).to_string()
-                } else {
-                    json!({"result": {}}).to_string()
-                };
-                let payload =
-                    rr_ipc::rr3_body_encode(rr_ipc::Rr3PayloadType::Response, body.as_bytes());
-                let frame = rr_ipc::Rr3Frame {
-                    header: rr_ipc::Rr3Header {
-                        opcode: rr_ipc::opcode::SEND,
-                        flags: 0,
-                        trace_id: 0,
-                        timestamp_ns: 0,
-                        src_task: rr_bus::RR3_TASK_RRD,
-                        dst_task: 0,
-                        payload_len: payload.len() as u32,
-                        payload_crc32: rr_ipc::rr3_crc32(&payload),
-                    },
-                    payload,
-                };
-                rr_ipc::rr3_frame_write(&mut stream, &frame).unwrap();
-            }
-        });
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn diag_export_roundtrip() {
-        let base = std::env::temp_dir().join(format!("rr3-diag-e2e-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
-        std::fs::create_dir_all(&base).unwrap();
-        let bus = base.join("rr3-x.sock");
-        diag_fake_rrd(&bus);
-        let out = base.join("bundle");
-        let args = vec!["--out".to_string(), out.to_string_lossy().into_owned()];
-        let msg = rr3_diag_run(bus.to_str().unwrap(), &args).unwrap();
-        assert!(msg.contains("诊断包已导出"), "{msg}");
-        let man: Value =
-            serde_json::from_str(&std::fs::read_to_string(out.join("manifest.json")).unwrap())
-                .unwrap();
-        assert_eq!(man["schema_version"], 1);
-        assert_eq!(man["files"].as_array().unwrap().len(), 9);
-        let logs = std::fs::read_to_string(out.join("logs.json")).unwrap();
-        assert!(logs.contains("token=***") && !logs.contains("token=abc"));
-        assert!(out.join("unit_logs.json").exists());
-        let st: Value =
-            serde_json::from_str(&std::fs::read_to_string(out.join("selftest.json")).unwrap())
-                .unwrap();
-        assert_eq!(st["available"], false, "无自检落盘如实申报缺失");
-        let au: Value =
-            serde_json::from_str(&std::fs::read_to_string(out.join("audit.json")).unwrap())
-                .unwrap();
-        assert_eq!(au["available"], false, "无审计尾如实申报缺失");
-        let _ = std::fs::remove_dir_all(&base);
-    }
-
-    #[test]
-    fn diag_audit_reads_masked() {
-        let dir = std::env::temp_dir().join(format!("rr3-diag-au-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(
-            dir.join("audit.jsonl"),
-            "{\"method\":\"rr3.ctl.ota\",\"detail\":\"token=abc\"}\n",
-        )
-        .unwrap();
-        let v = rr3_diag_audit(&dir);
-        assert_eq!(v["available"], true);
-        let line = v["lines"][0].as_str().unwrap();
-        assert!(line.contains("token=***") && !line.contains("token=abc"));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn diag_selftest_reads_and_masks() {
-        let dir = std::env::temp_dir().join(format!("rr3-diag-st-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let rec = json!({"recorded_unix": 7, "verdict": "fail", "legs": [{"leg": "x", "reason": "token=abc"}]});
-        std::fs::write(dir.join("selftest.json"), rec.to_string()).unwrap();
-        let v = rr3_diag_selftest(&dir);
-        assert_eq!(v["verdict"], "fail");
-        assert_eq!(v["legs"][0]["reason"], "token=***");
-        std::fs::write(dir.join("selftest.json"), "not-json").unwrap();
-        assert_eq!(rr3_diag_selftest(&dir)["available"], false);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-}
+mod tests;
