@@ -59,6 +59,33 @@ fn out_form_symlink_rej() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 声道门：单声道事件必须点名拒（探针按立体声 16bit 落盘，错标头会毁分析）。
+#[test]
+fn event_channels_gate() {
+    let body = serde_json::json!({
+        "topic": RR3_AUDIO_TOPIC,
+        "seq": 1,
+        "format": "s16le",
+        "rate": NOMINAL_RATE_FALLBACK_HZ,
+        "channels": 1u32,
+        "ms": 10u64,
+        "pcm_b64": rr3_base64_encode(&[0u8; 4]),
+    });
+    let payload = rr3_body_encode(Rr3PayloadType::Event, body.to_string().as_bytes());
+    let mut hdr = Rr3Header::rr3_hdr_broadcast(opcode::SEND, payload.len() as u32);
+    hdr.trace_id = 0;
+    hdr.timestamp_ns = 0;
+    hdr.src_task = RR3_PERIPH_TASK;
+    hdr.dst_task = RR3_HOST_TASK;
+    let frame = Rr3Frame {
+        header: hdr,
+        payload,
+    };
+    let e = parse_audio_event(&frame).err().expect("单声道必须拒");
+    assert!(e.contains("channels 须为 2"), "声道门点名: {e}");
+    assert!(parse_audio_event(&board_like_frame(1, &[0u8; 4], RR3_HOST_TASK)).is_ok());
+}
+
 #[test]
 fn wav_header_fields() {
     let h = wav_header(16, 2, 16000, 16);
@@ -97,7 +124,7 @@ fn event_u32_no_truncate() {
     let mk = |seq: serde_json::Value, rate: serde_json::Value| {
         custom_event_frame(serde_json::json!({
             "topic": RR3_AUDIO_TOPIC, "seq": seq, "format": "s16le",
-            "rate": rate, "ms": 1u64, "pcm_b64": rr3_base64_encode(&pcm),
+            "channels": 2u32, "rate": rate, "ms": 1u64, "pcm_b64": rr3_base64_encode(&pcm),
         }))
     };
     let big = serde_json::json!(u64::from(u32::MAX) + 1);

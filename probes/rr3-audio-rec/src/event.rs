@@ -72,6 +72,12 @@ fn audio_chunk_fields(v: &Value) -> Result<AudioChunk, String> {
     if v.get("format").and_then(Value::as_str) != Some("s16le") {
         return Err("format 非 s16le".into());
     }
+    if v.get("channels").and_then(Value::as_u64) != Some(2) {
+        return Err(format!(
+            "channels 须为 2（探针按立体声 s16le 落盘），收到 {:?}",
+            v.get("channels")
+        ));
+    }
     let Some(ms) = v.get("ms").and_then(Value::as_u64) else {
         return Err("缺 ms".into());
     };
