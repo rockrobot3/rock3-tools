@@ -56,15 +56,18 @@ pub(super) fn rr3_tail_lines(
     let mut f = std::fs::File::open(path).map_err(|e| rr3_tail_err(path, &e))?;
     let len = f.metadata().map_err(|e| rr3_tail_err(path, &e))?.len();
     let start = len.saturating_sub(max_bytes);
-    f.seek(SeekFrom::Start(start))
+    let probe = start > 0;
+    let read_from = start.saturating_sub(u64::from(probe));
+    f.seek(SeekFrom::Start(read_from))
         .map_err(|e| rr3_tail_err(path, &e))?;
     let mut bytes = Vec::new();
-    f.take(max_bytes)
+    f.take(max_bytes.saturating_add(u64::from(probe)))
         .read_to_end(&mut bytes)
         .map_err(|e| rr3_tail_err(path, &e))?;
-    let text = String::from_utf8_lossy(&bytes);
+    let body = &bytes[usize::from(probe)..];
+    let text = String::from_utf8_lossy(body);
     let mut all: Vec<&str> = text.lines().collect();
-    if matches!((start > 0, all.is_empty()), (true, false)) {
+    if probe & (bytes.first() != Some(&b'\n')) & !all.is_empty() {
         all.remove(0);
     }
     let tail = &all[all.len().saturating_sub(max_lines)..];
@@ -286,6 +289,23 @@ mod tests {
         assert_eq!(body[0], "line10", "最旧 10 行被截掉");
         assert_eq!(body[49], "line59");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 切点恰落在行首（前一字节是换行）时首行完整，不得当残行丢掉。
+    #[test]
+    fn tail_boundary_keeps_line() {
+        let dir = std::env::temp_dir().join(format!("rr3-ctl-tailb-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("b.log");
+        std::fs::write(&path, "aaa\nbbb\n").unwrap();
+        let got = rr3_tail_lines(&path, 50, 4).unwrap();
+        assert_eq!(
+            got,
+            vec!["bbb".to_string()],
+            "切点在换行后不得把完整首行当残行丢弃"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// 日志路径为非普通文件（FIFO）时须立即拒，不得阻塞 CLI/diag。
