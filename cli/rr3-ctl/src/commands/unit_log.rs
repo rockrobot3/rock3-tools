@@ -14,13 +14,13 @@
 pub fn rr3_unit_log_tail(bus: &str, args: &[String]) -> Result<String, String> {
     let dir = std::path::PathBuf::from(format!("{bus}.log"));
     if args.iter().any(|a| a == "--audit") {
-        if rr3_arg(args, "--unit").is_some() || args.iter().any(|a| a == "--file") {
+        if rr3_has_flag(args, "--unit") || args.iter().any(|a| a == "--file") {
             return Err("logs --audit 与 --unit/--file 三选一".to_string());
         }
         return rr3_tail_audit(&dir.join("audit.jsonl"));
     }
     if args.iter().any(|a| a == "--file") {
-        if rr3_arg(args, "--unit").is_some() {
+        if rr3_has_flag(args, "--unit") {
             return Err("logs --file 与 --unit 二选一".to_string());
         }
         return rr3_tail_file(&dir.join("rrd.log"));
@@ -44,6 +44,11 @@ pub fn rr3_unit_log_tail(bus: &str, args: &[String]) -> Result<String, String> {
 fn rr3_arg<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
     let i = args.iter().position(|a| a == flag)?;
     args.get(i + 1).map(String::as_str)
+}
+
+/// flag 是否出现（与值无关）：互斥判定只认"给了"，悬空 flag 同样算给了。
+fn rr3_has_flag(args: &[String], flag: &str) -> bool {
+    args.iter().any(|a| a == flag)
 }
 
 /// 模块名规则（与 rrd 注册门 `^rr3-[a-z]+$` 同源）：拼路径前 fail-closed。
@@ -175,6 +180,18 @@ mod tests {
             rr3_unit_log_tail("/tmp/x.sock", &bad).is_err(),
             "非法名应拒"
         );
+    }
+
+    /// 悬空 `--unit`（给了 flag 没给值）同样算"同时给"：互斥判定只看 flag 在不在，
+    /// 不得因取不到值就放行去读 audit/rrd.log。
+    #[test]
+    fn dangling_unit_still_exclusive() {
+        let audit = vec!["--audit".to_string(), "--unit".to_string()];
+        let e = rr3_unit_log_tail("/tmp/x.sock", &audit).unwrap_err();
+        assert!(e.contains("三选一"), "audit 与悬空 --unit 应拒: {e}");
+        let file = vec!["--file".to_string(), "--unit".to_string()];
+        let e = rr3_unit_log_tail("/tmp/x.sock", &file).unwrap_err();
+        assert!(e.contains("二选一"), "file 与悬空 --unit 应拒: {e}");
     }
 
     #[test]
