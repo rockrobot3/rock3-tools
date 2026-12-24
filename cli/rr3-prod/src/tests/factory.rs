@@ -60,6 +60,20 @@ fn test_check_bad() {
         REC_VALID.replace("\"unit\": \"rms\"", "\"unit\": \"rms\", \"operator\": \"\"");
     std::fs::write(&file, auto_empty_op).unwrap();
     assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
+    let missing = dir.join("no-such.json");
+    let miss: Vec<String> = vec![
+        "test".into(),
+        "check".into(),
+        "--file".into(),
+        missing.to_string_lossy().into_owned(),
+    ];
+    let e = rr3_dispatch(&miss).unwrap_err();
+    assert_eq!(e.code, "io");
+    assert!(
+        e.msg.contains("读取产测记录失败") && e.msg.contains("no-such.json"),
+        "读错须带路径与原因: {}",
+        e.msg
+    );
 }
 
 #[test]

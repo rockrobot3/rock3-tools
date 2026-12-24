@@ -72,8 +72,8 @@ pub(crate) fn rr3_slug_ok(s: &str) -> bool {
         return false;
     };
     matches!(first, b'a'..=b'z' | b'0'..=b'9')
-        && (2..=48).contains(&b.len())
-        && b[1..]
+        & (2..=48).contains(&b.len())
+        & b[1..]
             .iter()
             .all(|c| matches!(c, b'a'..=b'z' | b'0'..=b'9' | b'.' | b'_' | b'-'))
 }
@@ -81,8 +81,8 @@ pub(crate) fn rr3_slug_ok(s: &str) -> bool {
 fn rr3_code_ok(s: &str) -> bool {
     let b = s.as_bytes();
     !b.is_empty()
-        && b.len() <= 32
-        && b.iter()
+        & (b.len() <= 32)
+        & b.iter()
             .all(|c| matches!(c, b'A'..=b'Z' | b'0'..=b'9' | b'_' | b'.' | b'-'))
 }
 
@@ -90,7 +90,7 @@ fn rr3_item_ok(it: &TestItem) -> bool {
     let op_shape = it
         .operator
         .as_ref()
-        .is_none_or(|o| !o.is_empty() && o.chars().count() <= 32);
+        .is_none_or(|o| !o.is_empty() & (o.chars().count() <= 32));
     let op_ok = op_shape & ((it.kind == Kind::Auto) | it.operator.is_some());
     let err_ok = it.error_code.as_ref().is_none_or(|e| rr3_code_ok(e));
     let name_ok = rr3_slug_ok(&it.name);
@@ -100,7 +100,7 @@ fn rr3_item_ok(it: &TestItem) -> bool {
     let note_ok = it
         .note
         .as_ref()
-        .is_none_or(|n| !n.is_empty() && n.chars().count() <= 128);
+        .is_none_or(|n| !n.is_empty() & (n.chars().count() <= 128));
     let unit_ok = it.unit.as_ref().is_none_or(|u| u.chars().count() <= 16);
     [op_ok, err_ok, name_ok, skip_ok, note_ok, unit_ok]
         .into_iter()
@@ -129,12 +129,10 @@ fn rr3_test_check(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(file) = rr3_req(rest, "--file") else {
         return Err(rr3_err("usage", "缺少 --file"));
     };
-    let Ok(text) = crate::args::rr3_read_text(file) else {
-        return Err(rr3_err("io", format!("读取产测记录失败 {file}")));
-    };
-    let Ok(rec) = serde_json::from_str::<TestRec>(&text) else {
-        return Err(rr3_err("config", "产测记录解析失败"));
-    };
+    let text = crate::args::rr3_read_text(file)
+        .map_err(|e| rr3_err("io", format!("读取产测记录失败 {file}: {e}")))?;
+    let rec: TestRec = serde_json::from_str(&text)
+        .map_err(|e| rr3_err("config", format!("产测记录解析失败: {e}")))?;
     if !rr3_test_ok(&rec) {
         return Err(rr3_err("config", "产测记录字段/约束非法"));
     }
@@ -152,18 +150,14 @@ fn rr3_test_add(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(file) = rr3_req(rest, "--file") else {
         return Err(rr3_err("usage", "缺少 --file"));
     };
-    let Ok(text) = crate::args::rr3_read_text(file) else {
-        return Err(rr3_err("io", format!("读取产测记录失败 {file}")));
-    };
-    let Ok(rec) = serde_json::from_str::<TestRec>(&text) else {
-        return Err(rr3_err("config", "产测记录解析失败"));
-    };
+    let text = crate::args::rr3_read_text(file)
+        .map_err(|e| rr3_err("io", format!("读取产测记录失败 {file}: {e}")))?;
+    let rec: TestRec = serde_json::from_str(&text)
+        .map_err(|e| rr3_err("config", format!("产测记录解析失败: {e}")))?;
     if !rr3_test_ok(&rec) {
         return Err(rr3_err("config", "产测记录字段/约束非法"));
     }
-    let Ok(dup) = rr3_line_has(records, "sn", &rec.sn) else {
-        return Err(rr3_err("config", "产测库读取失败"));
-    };
+    let dup = rr3_line_has(records, "sn", &rec.sn)?;
     if dup {
         return Err(rr3_err("usage", "同一 SN 产测记录已存在"));
     }
@@ -181,9 +175,8 @@ fn rr3_test_add(rest: &[String]) -> Result<String, Rr3Err> {
 }
 
 pub(crate) fn rr3_tests_load(path: &str) -> Result<Vec<TestRec>, Rr3Err> {
-    let Ok(text) = crate::args::rr3_read_text(path) else {
-        return Err(rr3_err("io", format!("读取产测库失败 {path}")));
-    };
+    let text = crate::args::rr3_read_text(path)
+        .map_err(|e| rr3_err("io", format!("读取产测库失败 {path}: {e}")))?;
     let mut out = Vec::new();
     let mut seen = HashSet::new();
     for (i, line) in text.lines().filter(|l| !l.trim().is_empty()).enumerate() {
