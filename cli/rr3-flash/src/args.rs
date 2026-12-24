@@ -80,10 +80,15 @@ pub fn rr3_parse(argv: &[String]) -> Result<Rr3Args, Rr3Err> {
     Ok(out)
 }
 
+/// 是否是 rr3-flash 已知参数（值参数或布尔开关）：用于缺值判定。
+fn rr3_known_flag(raw: &str) -> bool {
+    VALUE_FLAGS.contains(&raw) || BOOL_FLAGS.contains(&raw)
+}
+
 fn rr3_parse_one(argv: &[String], i: usize, out: &mut Rr3Args) -> Result<usize, Rr3Err> {
     let a = &argv[i];
     if VALUE_FLAGS.contains(&a.as_str()) {
-        let Some(v) = argv.get(i + 1) else {
+        let Some(v) = argv.get(i + 1).filter(|v| !rr3_known_flag(v.as_str())) else {
             return Err(rr3_err(
                 RR3_USAGE,
                 format!("{a} 缺参数值"),
