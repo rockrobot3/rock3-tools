@@ -20,8 +20,8 @@ fn rr3_panel_path(rest: &[String]) -> Result<PathBuf, String> {
             let Some(v) = rest.get(i + 1) else {
                 return Err("--file 缺路径".to_string());
             };
-            if v.starts_with('-') {
-                return Err(format!("--file 缺路径（收到疑似开关 {v}）"));
+            if v.trim().is_empty() | v.starts_with('-') {
+                return Err(format!("--file 缺路径（收到疑似开关或空值 {v:?}）"));
             }
             if file.is_some() {
                 return Err("--file 重复".to_string());
@@ -214,6 +214,16 @@ mod tests {
         assert!(
             rr3_panel_run(&sw).unwrap_err().contains("--file 缺路径"),
             "缺值吞动作开关不得被当路径去轮换"
+        );
+        let empty = vec![
+            "token".to_string(),
+            "--rotate".to_string(),
+            "--file".to_string(),
+            String::new(),
+        ];
+        assert!(
+            rr3_panel_run(&empty).unwrap_err().contains("--file 缺路径"),
+            "空 --file 不得落到当前目录 tmp 去轮换"
         );
     }
 
