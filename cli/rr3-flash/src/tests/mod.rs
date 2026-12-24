@@ -132,6 +132,21 @@ fn targets_doctor() {
         .as_array()
         .unwrap()
         .contains(&Json::from("pi4b")));
+    // 无执行位的同名文件不得算工具就绪（PATH 里有空壳会误导预检）
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("rr3-flash-exec-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("rkdeveloptool");
+        std::fs::write(&p, "x").unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(!crate::cmds::rr3_exec_file(&p), "无执行位不得算就绪");
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(crate::cmds::rr3_exec_file(&p), "有执行位才算就绪");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 #[test]

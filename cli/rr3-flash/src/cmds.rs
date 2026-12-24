@@ -22,13 +22,23 @@ fn rr3_have_tool(name: &str) -> bool {
     let Some(path) = std::env::var_os("PATH") else {
         return false;
     };
-    for dir in std::env::split_paths(&path) {
-        let p = dir.join(name);
-        if p.is_file() {
-            return true;
-        }
+    std::env::split_paths(&path).any(|dir| rr3_exec_file(&dir.join(name)))
+}
+
+/// 可执行普通文件（有执行位才算真能跑，避免把不可执行的同名文件报成已就绪）。
+pub(crate) fn rr3_exec_file(p: &Path) -> bool {
+    let Ok(meta) = std::fs::metadata(p) else {
+        return false;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        meta.is_file() && (meta.permissions().mode() & 0o111 != 0)
     }
-    false
+    #[cfg(not(unix))]
+    {
+        meta.is_file()
+    }
 }
 
 fn rr3_missing(req: &[String]) -> Vec<String> {
