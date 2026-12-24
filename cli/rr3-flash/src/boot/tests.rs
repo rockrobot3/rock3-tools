@@ -65,6 +65,29 @@ fn boot_neg_marker() {
 }
 
 #[test]
+fn boot_markers_empty_fail_closed() {
+    let dir = rr3_tmp("espbootempty");
+    let (mp, _) = rr3_fixture(&dir, "esp32-s3", false);
+    let text = std::fs::read_to_string(&mp).unwrap();
+    let edited = text.replace("boot_markers = [\"RockRobot3 boot\"]", "boot_markers = []");
+    std::fs::write(&mp, edited).unwrap();
+    let log = dir.join("boot.log");
+    std::fs::write(&log, "RockRobot3 boot\nready\n").unwrap();
+    let a = rr3_args(&[
+        "plan",
+        "--target",
+        "esp32-s3",
+        "--artifact",
+        mp.to_str().unwrap(),
+        "--insecure-skip-verify",
+    ]);
+    let p = rr3_plan_make(&a).unwrap();
+    let vb = rr3_args(&["verify-boot", "--port", log.to_str().unwrap()]);
+    let e = rr3_esp_vboot(&p, &vb).unwrap_err();
+    assert_eq!(e.code, RR3_MANIFEST, "空 boot_markers 不得真空通过");
+}
+
+#[test]
 fn boot_block_target() {
     let dir = rr3_tmp("blkboot");
     let (mp, pubhex) = rr3_fixture(&dir, "pi4b", false);

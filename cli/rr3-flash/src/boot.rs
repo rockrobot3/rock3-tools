@@ -35,10 +35,16 @@ fn rr3_boot_doc(raw: &str) -> Result<(Vec<String>, Vec<String>), Rr3Err> {
         )
     })?;
     let v = doc.get("verify").and_then(|x| x.as_table());
-    Ok((
-        rr3_boot_list(v, "boot_markers"),
-        rr3_boot_list(v, "negative_markers"),
-    ))
+    let pos = rr3_boot_list(v, "boot_markers");
+    let neg = rr3_boot_list(v, "negative_markers");
+    if pos.is_empty() || pos.iter().chain(neg.iter()).any(|m| m.is_empty()) {
+        return Err(rr3_err(
+            RR3_MANIFEST,
+            "清单 [verify].boot_markers 缺失/为空或含空串（缺正标记即 fail-closed）",
+            "补齐 verify.boot_markers/negative_markers 并重新签名",
+        ));
+    }
+    Ok((pos, neg))
 }
 
 fn rr3_read_port(port: &str, timeout_s: u64) -> Result<String, Rr3Err> {
