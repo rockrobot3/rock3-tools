@@ -301,6 +301,17 @@ fn parse_knows_stage() {
     ]))
     .unwrap_err();
     assert!(e.contains("--arch 缺参数"), "值参数缺值不得吞下一开关: {e}");
+    let e = rr3_print_slots(&v(&[
+        "--print-slots",
+        "--repo",
+        "--profile",
+        "rock3-profiles/variants/distro.toml",
+    ]))
+    .unwrap_err();
+    assert!(
+        e.contains("需要 --repo"),
+        "print-slots 的 --repo 缺值不得吞 --profile: {e}"
+    );
     // 目标根出口：--install-root 与 --out 互斥，二者至少一个
     let cfg = rr3_pack_parse(&v(&[
         "--payload",

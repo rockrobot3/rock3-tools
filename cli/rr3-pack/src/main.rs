@@ -173,12 +173,13 @@ fn rr3_print_slots(args: &[String]) -> Result<String, String> {
     Ok(out)
 }
 
-/// 单值选项取数（`--flag value`），缺席/空值回 None。
+/// 单值选项取数（`--flag value`），缺席/空值/疑似下一开关回 None。
 fn rr3_slot_arg(args: &[String], flag: &str) -> Option<String> {
     args.iter()
         .position(|a| a.as_str() == flag)
         .and_then(|i| args.get(i + 1))
         .filter(|v| !v.is_empty())
+        .filter(|v| !v.starts_with("--"))
         .cloned()
 }
 
