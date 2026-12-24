@@ -97,9 +97,12 @@ fn rr3_pack_load(path: &str) -> Result<PackDoc, Rr3Err> {
         .map_err(|e| rr3_err("io", format!("读取装箱清单失败 {path}: {e}")))?;
     let doc: PackDoc = serde_json::from_str(&text)
         .map_err(|e| rr3_err("config", format!("装箱清单解析失败: {e}")))?;
+    let mut seen = std::collections::HashSet::new();
+    let uniq = doc.items.iter().all(|i| seen.insert(i.sn.as_str()));
     let shape_ok = (doc.count == doc.items.len() as u64)
         & (doc.schema == "rock3.packing.v1")
-        & !doc.items.is_empty();
+        & !doc.items.is_empty()
+        & uniq;
     if !shape_ok {
         return Err(rr3_err("config", "装箱清单字段/形制约束非法"));
     }

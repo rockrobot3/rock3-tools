@@ -152,6 +152,14 @@ fn pack_scan_bad_packing() {
             .code,
         "config"
     );
+    let dup = r#"{"schema":"rock3.packing.v1","count":2,"items":[{"sn":"RK3A0001","sku":"pi4b-solo","batch":"B2612","channel":"factory","wifi_mac":"AA:BB:CC:DD:EE:01","test_profile":"pi4b-full"},{"sn":"RK3A0001","sku":"pi4b-solo","batch":"B2612","channel":"factory","wifi_mac":"AA:BB:CC:DD:EE:01","test_profile":"pi4b-full"}]}"#;
+    std::fs::write(&packing, dup).unwrap();
+    assert_eq!(
+        rr3_dispatch(&pack_scan_args(&packing, "RK3A0001", &ledger))
+            .unwrap_err()
+            .code,
+        "config"
+    );
     std::fs::write(&packing, "{not-json}").unwrap();
     assert_eq!(
         rr3_dispatch(&pack_scan_args(&packing, "RK3A0001", &ledger))
