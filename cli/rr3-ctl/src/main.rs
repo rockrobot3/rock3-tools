@@ -129,7 +129,7 @@ fn main() {
 }
 
 /// 命令分派：`tail` 是注册型观察者（持续收帧）；`logs --unit` 直读 per-unit
-/// 日志文件（不走总线）；其余八个走一次性 ctl 连接，不接受余参（多传即错，
+/// 日志文件（不走总线）；其余九个走一次性 ctl 连接，不接受余参（多传即错，
 /// 避免脚本里的参数被静默吞掉）。
 fn rr3_dispatch(cmd: &str, bus: &str, rest: &[String]) -> Result<String, String> {
     if cmd == "panel" {

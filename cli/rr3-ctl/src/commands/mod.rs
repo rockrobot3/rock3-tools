@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! 子命令实现（F3 / ADR-0010；CLI 与 ctl 白名单对齐）：八个 `rr3.ctl.*` 查询经 UDS 送达
+//! 子命令实现（F3 / ADR-0010；CLI 与 ctl 白名单对齐）：九个 `rr3.ctl.*` 查询经 UDS 送达
 //! rrd 的事务面（含 `wiring` / `contracts` 两个只读面）。
 //!
 //! 每个子命令是一次一次性控制连接（ADR-0010 裁定 2）：连接 → 发一帧 `Request`（dst=rrd、
@@ -133,7 +133,7 @@ const RENDERERS: [(&str, Renderer); 9] = [
 /// 成功信封按命令分派到各自的渲染器。
 fn rr3_ctl_render(cmd: &str, envelope: &Value) -> Result<String, String> {
     RENDERERS.iter().find(|(name, _)| *name == cmd).map_or_else(
-        // COMMANDS 白名单已把 cmd 限定在八者之内；其余到这里必有 result（不会发生）
+        // COMMANDS 白名单已把 cmd 限定在九者之内；其余到这里必有 result（不会发生）
         || Err(format!("{cmd}: 应答形状意外（无 result 也无 error）")),
         |(_, render)| render(envelope),
     )
