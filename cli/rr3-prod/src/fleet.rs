@@ -11,6 +11,14 @@ use crate::unit::{self, UnitRec};
 
 static RR3_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
+pub(crate) fn rr3_open_new(tmp: &str) -> std::io::Result<std::fs::File> {
+    let _ = std::fs::remove_file(tmp);
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(tmp)
+}
+
 pub(crate) fn rr3_write_atomic(path: &str, doc: &str) -> Result<(), Rr3Err> {
     let p = std::path::Path::new(path);
     if let Some(parent) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
@@ -19,7 +27,7 @@ pub(crate) fn rr3_write_atomic(path: &str, doc: &str) -> Result<(), Rr3Err> {
     }
     let seq = RR3_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let tmp = format!("{path}.{}.{seq}.tmp", std::process::id());
-    let res = std::fs::File::create(&tmp)
+    let res = rr3_open_new(&tmp)
         .and_then(|mut f| f.write_all(doc.as_bytes()).and_then(|_| f.sync_all()))
         .and_then(|_| std::fs::rename(&tmp, path));
     res.map_err(|e| {

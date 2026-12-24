@@ -186,6 +186,24 @@ fn write_atomic_ok() {
     assert_eq!(tmp_left, 0);
 }
 
+#[cfg(unix)]
+#[test]
+fn write_atomic_no_symlink_follow() {
+    let dir = rr3_tmp("atomlink");
+    let victim = dir.join("victim.txt");
+    std::fs::write(&victim, "untouched").unwrap();
+    let link = dir.join("tmp-link");
+    std::os::unix::fs::symlink(&victim, &link).unwrap();
+    let f = crate::fleet::rr3_open_new(link.to_str().unwrap());
+    assert!(f.is_ok(), "独占建应换掉预置链接而不是跟链写穿");
+    drop(f);
+    assert_eq!(
+        std::fs::read_to_string(&victim).unwrap(),
+        "untouched",
+        "链接目标不得被写"
+    );
+}
+
 #[test]
 fn scan_dup_rejected() {
     let dir = rr3_tmp("dup");
