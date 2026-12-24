@@ -10,6 +10,7 @@ fn usage() -> String {
 fn rr3_need(args: &[String], i: usize, flag: &str) -> Result<String, String> {
     args.get(i + 1)
         .filter(|v| !v.is_empty())
+        .filter(|v| !v.starts_with("--"))
         .cloned()
         .ok_or_else(|| format!("{flag} 缺参数\n{}", usage()))
 }

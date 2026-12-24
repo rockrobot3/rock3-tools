@@ -289,6 +289,18 @@ fn parse_knows_stage() {
     assert!(rr3_pack_parse(&v(&["--payload", "p"])).is_err());
     assert!(rr3_pack_parse(&v(&["--payload", "p", "--repo", "r"])).is_err());
     assert!(rr3_pack_parse(&v(&["--bogus"])).is_err());
+    let e = rr3_pack_parse(&v(&[
+        "--payload",
+        "p",
+        "--repo",
+        "r",
+        "--out",
+        "o.deb",
+        "--arch",
+        "--stage-only",
+    ]))
+    .unwrap_err();
+    assert!(e.contains("--arch 缺参数"), "值参数缺值不得吞下一开关: {e}");
     // 目标根出口：--install-root 与 --out 互斥，二者至少一个
     let cfg = rr3_pack_parse(&v(&[
         "--payload",
