@@ -13,12 +13,11 @@ pub(super) fn rr3_copy_dir(src: &Path, dst: &Path) -> Result<(), String> {
 }
 
 /// 逐条目复制（目录读错的文案带来源路径）。
-fn rr3_copy_entries(entries: fs::ReadDir, src: &Path, dst: &Path) -> Result<(), String> {
-    for e in entries {
+fn rr3_copy_entries(mut entries: fs::ReadDir, src: &Path, dst: &Path) -> Result<(), String> {
+    entries.try_for_each(|e| {
         let e = e.map_err(|err| format!("读目录 {} 失败: {err}", src.display()))?;
-        rr3_copy_entry(&e, dst)?;
-    }
-    Ok(())
+        rr3_copy_entry(&e, dst)
+    })
 }
 
 /// 单个条目：目录递归、普通文件复制，其余（链接/特殊文件）点名拒绝。
@@ -47,7 +46,21 @@ fn rr3_copy_node(ft: fs::FileType, from: PathBuf, to: PathBuf) -> Result<(), Str
 
 /// 普通文件复制（错误带来源路径）。
 fn rr3_copy_plain(from: &Path, to: &Path) -> Result<(), String> {
-    fs::copy(from, to).map_err(|err| format!("复制 {} 失败: {err}", from.display()))?;
+    rr3_copy_file(from, to, &format!("复制 {} 失败", from.display()))
+}
+
+/// 打包面单文件复制原语（根因单点）：源按 rr-ipc 单 fd 形制门打开（unix
+/// `O_NOFOLLOW|O_NONBLOCK` 单次 open＋同句柄 `fstat` 判普通文件——形制校验与
+/// 拷贝共用一个 fd，无「先 symlink_metadata 再按路径 fs::copy」的 TOCTOU 窗，
+/// 条目1120 同族），全量拷入目标并按源句柄权限位落权（保留模块可执行位）。
+/// `ctx` 为调用方错误前缀（点名产物/相对路径）。
+pub(super) fn rr3_copy_file(from: &Path, to: &Path, ctx: &str) -> Result<(), String> {
+    let mut src = rr_ipc::read::rr3_open_regular(from).map_err(|e| format!("{ctx}: {e}"))?;
+    let md = src.metadata().map_err(|e| format!("{ctx}: {e}"))?;
+    let mut dst = fs::File::create(to).map_err(|e| format!("{ctx}: {e}"))?;
+    std::io::copy(&mut src, &mut dst).map_err(|e| format!("{ctx}: {e}"))?;
+    dst.set_permissions(md.permissions())
+        .map_err(|e| format!("{ctx}: {e}"))?;
     Ok(())
 }
 
@@ -80,12 +93,11 @@ fn rr3_names_read(dir: &Path) -> Result<Vec<String>, String> {
 
 /// 遍历注入目录条目，取出子目录名（排序归调用方）。
 fn rr3_names_of(entries: fs::ReadDir, dir: &Path) -> Result<Vec<String>, String> {
-    let mut names = Vec::new();
-    for e in entries {
-        let e = e.map_err(|err| format!("读注入目录 {} 失败: {err}", dir.display()))?;
-        names.extend(rr3_dir_name(&e));
-    }
-    Ok(names)
+    entries
+        .map(|e| e.map_err(|err| format!("读注入目录 {} 失败: {err}", dir.display())))
+        .map(|r| r.map(|e| rr3_dir_name(&e)))
+        .collect::<Result<Vec<_>, _>>()
+        .map(|v| v.into_iter().flatten().collect())
 }
 
 /// 单条目的目录名（非目录回 None；file_type 不跟随符号链接，链接不当作模块目录）。

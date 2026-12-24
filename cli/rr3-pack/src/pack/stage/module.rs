@@ -134,8 +134,11 @@ fn rr3_stage_cfg(cfg: &Rr3PackConfig, staged: &Path, name: &str) -> Result<(), S
             config_src.display()
         ));
     }
-    fs::copy(&config_src, staged.join("config.toml"))
-        .map_err(|e| format!("复制 {name} config.toml 失败: {e}"))?;
+    rr3_copy_file(
+        &config_src,
+        &staged.join("config.toml"),
+        &format!("复制 {name} config.toml 失败"),
+    )?;
     Ok(())
 }
 
@@ -148,7 +151,7 @@ fn rr3_stage_bin(mod_src: &Path, entry_path: &Path, name: &str) -> Result<(), St
             bin_src.display()
         ));
     }
-    fs::copy(&bin_src, entry_path).map_err(|e| format!("复制 {name} bin 失败: {e}"))?;
+    rr3_copy_file(&bin_src, entry_path, &format!("复制 {name} bin 失败"))?;
     Ok(())
 }
 

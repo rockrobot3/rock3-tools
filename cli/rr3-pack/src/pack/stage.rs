@@ -176,8 +176,8 @@ fn rr3_stage_layout(cfg: &Rr3PackConfig, stage: &Path, machine: &str) -> Result<
 /// 入口产物落 usr/bin（错误文案带产物名）。
 fn rr3_stage_bins(cfg: &Rr3PackConfig, stage: &Path) -> Result<(), String> {
     for bin in RR3_PAYLOAD_BINS {
-        fs::copy(cfg.payload.join(bin), stage.join("usr/bin").join(bin))
-            .map_err(|e| format!("复制 {bin} 失败: {e}"))?;
+        let dst = stage.join("usr/bin").join(bin);
+        rr3_copy_file(&cfg.payload.join(bin), &dst, &format!("复制 {bin} 失败"))?;
     }
     Ok(())
 }
@@ -275,7 +275,7 @@ fn rr3_stage_truth_dirs(
 fn rr3_stage_one_file(cfg: &Rr3PackConfig, root: &Path, rel: &str) -> Result<(), String> {
     let dst = root.join(rr3_install_rel(rel));
     rr3_stage_parent(&dst, rel)?;
-    fs::copy(cfg.repo.join(rel), &dst).map_err(|e| format!("复制 {rel} 失败: {e}"))?;
+    rr3_copy_file(&cfg.repo.join(rel), &dst, &format!("复制 {rel} 失败"))?;
     Ok(())
 }
 

@@ -99,6 +99,7 @@ dependencies = [
 name = "rr3-pack"
 version = "0.0.1"
 dependencies = [
+ "rr-ipc",
  "rrd",
 ]
 
