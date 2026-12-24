@@ -82,11 +82,21 @@ pub fn rr3_parse(argv: &[String]) -> Result<Rr3Args, Rr3Err> {
 
 /// 是否是 rr3-flash 已知参数（值参数或布尔开关）：用于缺值判定。
 fn rr3_known_flag(raw: &str) -> bool {
-    VALUE_FLAGS.contains(&raw) || BOOL_FLAGS.contains(&raw)
+    VALUE_FLAGS
+        .iter()
+        .chain(BOOL_FLAGS.iter())
+        .any(|f| *f == raw)
 }
 
 fn rr3_parse_one(argv: &[String], i: usize, out: &mut Rr3Args) -> Result<usize, Rr3Err> {
     let a = &argv[i];
+    if out.has(a) && rr3_known_flag(a) {
+        return Err(rr3_err(
+            RR3_USAGE,
+            format!("参数 {a} 重复"),
+            "同一参数只给一次，避免脚本拼接时静默取错值",
+        ));
+    }
     if VALUE_FLAGS.contains(&a.as_str()) {
         let Some(v) = argv.get(i + 1).filter(|v| !rr3_known_flag(v.as_str())) else {
             return Err(rr3_err(
