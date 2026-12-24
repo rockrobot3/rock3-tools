@@ -157,6 +157,17 @@ pub(super) fn rr3_profile_ok(profile: &str) -> Result<(), String> {
     {
         return Err(format!("--profile 含逃逸段（. / ..）: {profile}"));
     }
+    let shape = profile.bytes().all(|b| {
+        matches!(
+            b,
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'.' | b'_' | b'-' | b'/'
+        )
+    });
+    if !shape {
+        return Err(format!(
+            "--profile 形制非法「{profile}」（须字母数字与 . _ - /，禁空白/换行注入 systemd 单元）"
+        ));
+    }
     Ok(())
 }
 

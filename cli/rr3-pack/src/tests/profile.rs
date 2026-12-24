@@ -244,3 +244,43 @@ fn control_meta_shape() {
     assert!(!ok("0.0.8", "x\t\u{7}"), "维护者夹控制字符须拒");
     assert!(!ok("0.0.8", ""), "空维护者须拒");
 }
+
+/// `--profile` 须为字母数字与 `. _ - /` 形制：换行/空格可注入 `rrd.service`
+/// 的 `ExecStart` 行（拆参数或注入单元指令），一律点名拒。
+#[test]
+fn profile_bad_shape_rejected() {
+    let v = |items: &[&str]| items.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    for bad in [
+        "rock3-profiles/variants/distro.toml\nExecStartPre=/bin/sh",
+        "rock3-profiles/variants/distro copy.toml",
+        "rock3-profiles/variants/distro;rm.toml",
+    ] {
+        let e = crate::rr3_pack_parse(&v(&[
+            "--payload",
+            "p",
+            "--repo",
+            "r",
+            "--out",
+            "o.deb",
+            "--profile",
+            bad,
+        ]))
+        .unwrap_err();
+        assert!(
+            e.contains("--profile 形制非法"),
+            "非法字符须拒 {bad:?}: {e}"
+        );
+    }
+    let cfg = crate::rr3_pack_parse(&v(&[
+        "--payload",
+        "p",
+        "--repo",
+        "r",
+        "--out",
+        "o.deb",
+        "--profile",
+        "rock3-profiles/products/esp32s3-mini.toml",
+    ]))
+    .unwrap();
+    assert_eq!(cfg.profile, "rock3-profiles/products/esp32s3-mini.toml");
+}
