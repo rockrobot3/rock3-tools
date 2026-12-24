@@ -2,7 +2,7 @@
 //! wav 落盘面：头构造、建档、恢复头/真头的位置改写。
 
 use std::fs::{File, OpenOptions};
-use std::os::unix::fs::FileExt;
+use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::sync::atomic::Ordering;
 
 use crate::state::WatchState;
@@ -55,18 +55,33 @@ pub(crate) fn rr3_out_form(path: &std::path::Path) -> bool {
     ok
 }
 
-/// 恢复头位置写（不动游标，与写线程 payload 写无交叠）。
-pub(crate) fn rr3_head_patch(out: &std::path::Path, head: &[u8; 44]) -> std::io::Result<()> {
-    if !rr3_out_form(out) {
+/// 落盘路径打开（单 fd 形制门）：`O_NOFOLLOW|O_NONBLOCK` 单次 open（符号链接
+/// open 即 ELOOP、FIFO 不阻塞）＋同句柄 `fstat` 判普通文件——形制校验与写入
+/// 共用一个 fd，无「先 symlink_metadata 再按路径 open」的 TOCTOU 窗（条目1112
+/// 同族）。`create` 为真即建档语义（create+truncate，同 `File::create`）。
+fn rr3_open_out(path: &std::path::Path, create: bool) -> std::io::Result<File> {
+    if !rr3_out_form(path) {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             "落盘路径形制拒",
         ));
     }
-    OpenOptions::new()
-        .write(true)
-        .open(out)
-        .and_then(|f| f.write_all_at(head, 0))
+    let mut opt = OpenOptions::new();
+    opt.write(true).create(create).truncate(create);
+    opt.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    let f = opt.open(path)?;
+    if !f.metadata().is_ok_and(|m| m.is_file()) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "落盘路径形制拒",
+        ));
+    }
+    Ok(f)
+}
+
+/// 恢复头位置写（不动游标，与写线程 payload 写无交叠）。
+pub(crate) fn rr3_head_patch(out: &std::path::Path, head: &[u8; 44]) -> std::io::Result<()> {
+    rr3_open_out(out, false)?.write_all_at(head, 0)
 }
 
 /// 占位头改写为实测真头（写失败即整进程退）。
@@ -80,10 +95,7 @@ pub(crate) fn rr3_head_write(out_path: &std::path::Path, data_len: u32, measured
 
 /// wav 建档（失败即退 1，文案逐字保留）。
 pub(crate) fn rr3_wav_create(out_path: &std::path::Path) -> File {
-    if !rr3_out_form(out_path) {
-        std::process::exit(1);
-    }
-    File::create(out_path).unwrap_or_else(|e| {
+    rr3_open_out(out_path, true).unwrap_or_else(|e| {
         eprintln!("rr3-audio-rec: wav 建档失败 {}: {e}", out_path.display());
         std::process::exit(1);
     })
