@@ -11,16 +11,34 @@ pub(super) const RR3_DEB_MAINTAINER: &str =
 /// 维护者覆盖环境变量（发版流水线注入真实身份，源码零泄漏）。
 pub(super) const RR3_DEB_MAINTAINER_ENV: &str = "RR3_DEB_MAINTAINER";
 
-/// control 文本（字段序按 dpkg 惯例）。
-pub(super) fn rr3_control_text(arch: &str) -> String {
+/// control 字段形制门：版本仅 Debian 允许字符（无空白/换行），维护者禁控制字符。
+pub(super) fn rr3_meta_ok(ver: &str, maint: &str) -> bool {
+    !ver.is_empty()
+        & ver.bytes().all(|b| {
+            matches!(
+                b,
+                b'0'..=b'9' | b'A'..=b'Z' | b'a'..=b'z' | b'.' | b'+' | b'~' | b':' | b'-'
+            )
+        })
+        & !maint.is_empty()
+        & !maint.chars().any(char::is_control)
+}
+
+/// control 文本（字段序按 dpkg 惯例）；版本/维护者形制非法即点名拒（防字段注入）。
+pub(super) fn rr3_control_text(arch: &str) -> Result<String, String> {
     let maintainer = std::env::var(RR3_DEB_MAINTAINER_ENV)
         .ok()
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| RR3_DEB_MAINTAINER.to_string());
-    format!(
-        "Package: {RR3_DEB_PACKAGE}\nVersion: {}\nSection: net\nPriority: optional\nArchitecture: {arch}\nMaintainer: {maintainer}\nDescription: RockRobot3 运行时 payload（rrd + 模块 + systemd 单元，发行版快路轨）\n",
-        rr3_deb_version()
-    )
+    let version = rr3_deb_version();
+    if !rr3_meta_ok(&version, &maintainer) {
+        return Err(format!(
+            "control 字段形制非法（Version「{version}」须非空且仅 0-9A-Za-z.+~:-；Maintainer「{maintainer}」禁空/控制字符/换行）"
+        ));
+    }
+    Ok(format!(
+        "Package: {RR3_DEB_PACKAGE}\nVersion: {version}\nSection: net\nPriority: optional\nArchitecture: {arch}\nMaintainer: {maintainer}\nDescription: RockRobot3 运行时 payload（rrd + 模块 + systemd 单元，发行版快路轨）\n"
+    ))
 }
 
 /// postinst：systemd 在位才 enable——容器冒烟里 dpkg -i 时没有 systemd，不得因此失败。

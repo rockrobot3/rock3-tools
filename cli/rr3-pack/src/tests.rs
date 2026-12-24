@@ -16,7 +16,7 @@ use assert::*;
 #[test]
 fn control_text_domain() {
     assert!(RR3_DEB_MAINTAINER.ends_with(".invalid>"));
-    let text = rr3_control_text("arm64");
+    let text = rr3_control_text("arm64").unwrap();
     assert!(text.contains("Maintainer: "));
     assert!(text.contains(RR3_DEB_MAINTAINER) || std::env::var(RR3_DEB_MAINTAINER_ENV).is_ok());
     assert!(text.ends_with('\n'));

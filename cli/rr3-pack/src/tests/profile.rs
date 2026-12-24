@@ -228,3 +228,19 @@ fn arch_bad_shape_rejected() {
     .unwrap();
     assert_eq!(cfg.arch, "riscv64");
 }
+
+/// control 字段形制门：版本/维护者来自环境变量，换行/空白/控制字符一律拒，
+/// 防 DEBIAN/control 字段注入（与 --arch 同族）。
+#[test]
+fn control_meta_shape() {
+    let ok = crate::deb::rr3_meta_ok;
+    let m = "RockRobot3 Maintainers <maintainers@rockrobot3.invalid>";
+    assert!(ok("0.0.8", m));
+    assert!(ok("1:0.0.8-1+git~a", m));
+    assert!(!ok("0.0.8\nDepends: x", m), "版本夹换行须拒");
+    assert!(!ok("0.0.8 ", m), "版本夹空白须拒");
+    assert!(!ok("", m), "空版本须拒");
+    assert!(!ok("0.0.8", "x\nDepends: y"), "维护者夹换行须拒");
+    assert!(!ok("0.0.8", "x\t\u{7}"), "维护者夹控制字符须拒");
+    assert!(!ok("0.0.8", ""), "空维护者须拒");
+}

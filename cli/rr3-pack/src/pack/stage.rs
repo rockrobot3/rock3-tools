@@ -196,7 +196,7 @@ fn rr3_stage_dirs(stage: &Path) -> Result<(), String> {
 
 /// control + postinst（postinst 落位即置可执行位）。
 fn rr3_stage_debian(cfg: &Rr3PackConfig, stage: &Path, machine: &str) -> Result<(), String> {
-    fs::write(stage.join("DEBIAN/control"), rr3_control_text(&cfg.arch))
+    fs::write(stage.join("DEBIAN/control"), rr3_control_text(&cfg.arch)?)
         .map_err(|e| format!("写 control 失败: {e}"))?;
     let postinst = stage.join("DEBIAN/postinst");
     fs::write(&postinst, rr3_postinst_text(machine))

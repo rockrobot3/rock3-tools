@@ -112,7 +112,7 @@ fn rr3_pack_required(cfg: &Rr3PackConfig) -> Result<(), String> {
     if let Err(e) = rr3_profile_ok(&cfg.profile) {
         return Err(format!("{e}\n{}", usage()));
     }
-    if cfg.payload.as_os_str().is_empty() || cfg.repo.as_os_str().is_empty() {
+    if cfg.payload.as_os_str().is_empty() | cfg.repo.as_os_str().is_empty() {
         return Err(format!("--payload/--repo 必给\n{}", usage()));
     }
     let has_out = !cfg.out.as_os_str().is_empty();
