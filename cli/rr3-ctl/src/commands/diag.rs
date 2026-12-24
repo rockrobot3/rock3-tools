@@ -31,7 +31,7 @@ fn rr3_diag_out(args: &[String]) -> Result<PathBuf, String> {
     let [flag, dir] = args else {
         return Err("用法: rr3-ctl diag --out <目录>（目录须不存在或为空）".into());
     };
-    (flag == "--out" && !dir.is_empty())
+    (flag == "--out" && !dir.is_empty() && !dir.starts_with('-'))
         .then(|| PathBuf::from(dir))
         .ok_or_else(|| format!("diag 只认 --out <非空目录>（收到：{}）", args.join(" ")))
 }
@@ -205,6 +205,7 @@ mod tests {
         assert!(rr3_diag_out(&["--out".into()]).is_err());
         assert!(rr3_diag_out(&["--x".into(), "d".into()]).is_err());
         assert!(rr3_diag_out(&["--out".into(), "".into()]).is_err());
+        assert!(rr3_diag_out(&["--out".into(), "--json".into()]).is_err());
         assert_eq!(
             rr3_diag_out(&["--out".into(), "/tmp/d".into()]).unwrap(),
             PathBuf::from("/tmp/d")
