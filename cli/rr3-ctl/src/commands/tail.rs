@@ -57,6 +57,7 @@ mod imp {
 
     pub fn rr3_tail_run(bus: &str, rest: &[String]) -> Result<String, String> {
         let opts = rr3_tail_opts(rest)?;
+        let deadline = rr3_tail_deadline(opts.timeout)?;
         let client = Rr3BusClient::rr3_connect_at(bus, &rr3_tail_manifest(&opts.topic))
             .map_err(|e| format!("tail 注册失败: {e}"))?;
         eprintln!(
@@ -67,7 +68,6 @@ mod imp {
             opts.count,
             opts.timeout.as_secs()
         );
-        let deadline = rr3_tail_deadline(opts.timeout)?;
         rr3_tail_collect(&client, &opts, deadline)?;
         Ok(String::new())
     }
@@ -358,6 +358,9 @@ mod imp {
         fn deadline_rejects_huge_secs() {
             assert!(rr3_tail_deadline(Duration::from_secs(u64::MAX)).is_err());
             assert!(rr3_tail_deadline(Duration::from_secs(30)).is_ok());
+            let bad = v(&["t", "--secs", "18446744073709551615"]);
+            let e = rr3_tail_run("/no/such.sock", &bad).unwrap_err();
+            assert!(e.contains("--secs 过大"), "超界秒数须先于连总线拒: {e}");
         }
 
         #[test]
