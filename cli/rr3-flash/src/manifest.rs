@@ -225,6 +225,22 @@ fn rr3_art_parse(v: &Value, ctx: &str) -> Result<(String, String, String, String
     ))
 }
 
+fn rr3_art_off(v: &Value, ctx: &str) -> Result<Option<u64>, Rr3Err> {
+    let Some(raw) = v.get("offset") else {
+        return Ok(None);
+    };
+    raw.as_integer()
+        .and_then(|i| u64::try_from(i).ok())
+        .map(Some)
+        .ok_or_else(|| {
+            rr3_err(
+                RR3_MANIFEST,
+                format!("{ctx} offset 须为非负整数（收到 {raw}）"),
+                "offset 用十进制非负整数，缺省须省略该键",
+            )
+        })
+}
+
 fn rr3_art_one(v: &Value, idx: usize) -> Result<Rr3Artifact, Rr3Err> {
     let ctx = format!("artifacts[{idx}]");
     let (name, kind, path, sha256, size) = rr3_art_parse(v, &ctx)?;
@@ -237,10 +253,7 @@ fn rr3_art_one(v: &Value, idx: usize) -> Result<Rr3Artifact, Rr3Err> {
             "修正 artifacts 字段",
         ));
     }
-    let offset = v
-        .get("offset")
-        .and_then(Value::as_integer)
-        .and_then(|i| u64::try_from(i).ok());
+    let offset = rr3_art_off(v, &ctx)?;
     Ok(Rr3Artifact {
         name,
         kind,
