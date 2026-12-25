@@ -240,7 +240,7 @@ fn rr3_aging_report_cmd(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(records) = rr3_req(rest, "--records") else {
         return Err(rr3_err("usage", "缺少 --records"));
     };
-    let recs = rr3_aging_read(records)?;
+    let recs = crate::fleet::rr3_ledger_read(records, rr3_aging_read)?;
     let doc = rr3_aging_report(&recs);
     Ok(if rest.iter().any(|a| a == "--json") {
         json!({"ok": true, "command": "aging", "report": doc}).to_string()

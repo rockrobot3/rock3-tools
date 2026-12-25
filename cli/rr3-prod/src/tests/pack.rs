@@ -4,9 +4,9 @@
 use super::rr3_tmp;
 use crate::args::rr3_dispatch;
 
-const PROV: &str = r#"{"schema":"rock3.provisioning.v1","sku":"pi4b-solo","hw_rev":"revA","sn":"RK3A0001","batch":"B2612","work_order":"WO-001","station":"st-01","channel":"factory","device_key_ref":"sha256:0011223344556677","wifi_mac":"AA:BB:CC:DD:EE:01","factory_profile":"pi-periph-base","test_limits_profile":"pi4b-full","calibration_timestamp":1798000000,"calibration_version":"1.0.0","calibration":{"oled_contrast":128}}"#;
+pub(super) const PROV: &str = r#"{"schema":"rock3.provisioning.v1","sku":"pi4b-solo","hw_rev":"revA","sn":"RK3A0001","batch":"B2612","work_order":"WO-001","station":"st-01","channel":"factory","device_key_ref":"sha256:0011223344556677","wifi_mac":"AA:BB:CC:DD:EE:01","factory_profile":"pi-periph-base","test_limits_profile":"pi4b-full","calibration_timestamp":1798000000,"calibration_version":"1.0.0","calibration":{"oled_contrast":128}}"#;
 
-const TEST: &str = r#"{"schema":"rock3.factory-tests.v1","sku":"pi4b-solo","sn":"RK3A0001","station":"ft-01","test_limits_profile":"pi4b-full","started_unix":1798000000,"finished_unix":1798000042,"overall":"pass","items":[{"name":"audio.loopback","kind":"auto","verdict":"pass","measured":0.021,"unit":"rms"}]}"#;
+pub(super) const TEST: &str = r#"{"schema":"rock3.factory-tests.v1","sku":"pi4b-solo","sn":"RK3A0001","station":"ft-01","test_limits_profile":"pi4b-full","started_unix":1798000000,"finished_unix":1798000042,"overall":"pass","items":[{"name":"audio.loopback","kind":"auto","verdict":"pass","measured":0.021,"unit":"rms"}]}"#;
 
 fn pack_args(
     provs: &std::path::Path,

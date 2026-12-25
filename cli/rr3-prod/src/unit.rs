@@ -330,7 +330,7 @@ fn rr3_unit_lookup_cmd(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(sn) = crate::args::rr3_req(rest, "--sn") else {
         return Err(rr3_err("usage", "缺少 --sn"));
     };
-    let rec = rr3_unit_lookup(records, sn)?;
+    let rec = crate::fleet::rr3_ledger_read(records, |p| rr3_unit_lookup(p, sn))?;
     Ok(if rest.iter().any(|a| a == "--json") {
         json!({"ok": true, "command": "unit", "record": rec}).to_string()
     } else {

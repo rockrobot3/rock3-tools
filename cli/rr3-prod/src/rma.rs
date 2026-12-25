@@ -132,7 +132,7 @@ fn rr3_rma_show(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(id) = rr3_req(rest, "--rma-id") else {
         return Err(rr3_err("usage", "缺少 --rma-id"));
     };
-    let rec = rr3_rma_find(records, id)?;
+    let rec = crate::fleet::rr3_ledger_read(records, |p| rr3_rma_find(p, id))?;
     Ok(if rest.iter().any(|a| a == "--json") {
         json!({"ok": true, "command": "rma", "record": rec}).to_string()
     } else {
@@ -152,7 +152,7 @@ fn rr3_rma_list(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(sn) = rr3_req(rest, "--sn") else {
         return Err(rr3_err("usage", "缺少 --sn"));
     };
-    let recs = rr3_rma_read(records)?;
+    let recs = crate::fleet::rr3_ledger_read(records, rr3_rma_read)?;
     let hits: Vec<RmaRec> = recs.into_iter().filter(|r| r.sn == sn).collect();
     let Some(()) = (!hits.is_empty()).then_some(()) else {
         return Err(rr3_err("usage", format!("该 SN 无返修记录: {sn}")));

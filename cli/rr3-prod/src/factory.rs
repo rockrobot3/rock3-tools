@@ -288,9 +288,9 @@ fn rr3_test_yield(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(records) = rr3_req(rest, "--records") else {
         return Err(rr3_err("usage", "缺少 --records"));
     };
-    let recs = rr3_tests_load(records)?;
+    let recs = crate::fleet::rr3_ledger_read(records, rr3_tests_load)?;
     let cal = rr3_req(rest, "--provisions")
-        .map(rr3_prov_all)
+        .map(|p| crate::fleet::rr3_ledger_read(p, rr3_prov_all))
         .transpose()?
         .as_deref()
         .map(rr3_cal_report);

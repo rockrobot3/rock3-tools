@@ -59,6 +59,14 @@ pub(crate) fn rr3_ledger_lock(path: &str) -> Result<Rr3LedgerLock, Rr3Err> {
     Ok(Rr3LedgerLock { f })
 }
 
+pub(crate) fn rr3_ledger_read<T>(
+    path: &str,
+    read: impl FnOnce(&str) -> Result<T, Rr3Err>,
+) -> Result<T, Rr3Err> {
+    let _lk = rr3_ledger_lock(path)?;
+    read(path)
+}
+
 pub(crate) fn rr3_open_new(tmp: &str) -> std::io::Result<std::fs::File> {
     let _ = std::fs::remove_file(tmp);
     std::fs::OpenOptions::new()
@@ -113,7 +121,7 @@ fn rr3_fleet_build(records: &[UnitRec]) -> String {
 }
 
 fn rr3_fleet_export(records_path: &str, out_path: &str) -> Result<String, Rr3Err> {
-    let recs = rr3_fleet_entries(records_path)?;
+    let recs = rr3_ledger_read(records_path, rr3_fleet_entries)?;
     let doc = rr3_fleet_build(&recs);
     rr3_write_atomic(out_path, &doc)?;
     Ok(doc)

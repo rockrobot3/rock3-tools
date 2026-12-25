@@ -4,7 +4,7 @@
 use super::rr3_tmp;
 use crate::args::rr3_dispatch;
 
-const AGING_VALID: &str = r#"{"schema":"rock3.aging.v1","sku":"pi4b-solo","sn":"RK3A0001","station":"aging-01","test_limits_profile":"pi4b-full","started_unix":1798000000,"finished_unix":1798003600,"cycles":2,"interval_s":1800,"overall":"pass","samples":[{"cycle":1,"ts":1798001800,"verdict":"pass","metrics":[{"name":"soc_temp_c","value":48.2,"unit":"c"}]},{"cycle":2,"ts":1798003600,"verdict":"pass"}]}"#;
+pub(super) const AGING_VALID: &str = r#"{"schema":"rock3.aging.v1","sku":"pi4b-solo","sn":"RK3A0001","station":"aging-01","test_limits_profile":"pi4b-full","started_unix":1798000000,"finished_unix":1798003600,"cycles":2,"interval_s":1800,"overall":"pass","samples":[{"cycle":1,"ts":1798001800,"verdict":"pass","metrics":[{"name":"soc_temp_c","value":48.2,"unit":"c"}]},{"cycle":2,"ts":1798003600,"verdict":"pass"}]}"#;
 
 fn aging_argv(sub: &str, file: &std::path::Path, json: bool) -> Vec<String> {
     let mut argv: Vec<String> = vec![

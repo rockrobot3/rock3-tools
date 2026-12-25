@@ -231,7 +231,7 @@ fn rr3_prov_show(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(sn) = rr3_req(rest, "--sn") else {
         return Err(rr3_err("usage", "缺少 --sn"));
     };
-    let all = rr3_prov_all(records)?;
+    let all = crate::fleet::rr3_ledger_read(records, rr3_prov_all)?;
     let Some(rec) = all.into_iter().find(|r| r.sn == sn) else {
         return Err(rr3_err("usage", "供给库无此 SN"));
     };
@@ -277,7 +277,7 @@ fn rr3_prov_export(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(out) = rr3_req(rest, "--out") else {
         return Err(rr3_err("usage", "缺少 --out"));
     };
-    let recs = rr3_prov_all(records)?;
+    let recs = crate::fleet::rr3_ledger_read(records, rr3_prov_all)?;
     let rec = rr3_prov_find(&recs, sn)?;
     let Ok(body) = serde_json::to_string_pretty(rec) else {
         return Err(rr3_err("config", "供给记录序列化失败"));

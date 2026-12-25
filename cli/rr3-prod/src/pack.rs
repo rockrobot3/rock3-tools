@@ -73,8 +73,8 @@ fn rr3_pack_list(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(out) = rr3_req(rest, "--out") else {
         return Err(rr3_err("usage", "缺少 --out"));
     };
-    let prov_rows = rr3_prov_all(provs)?;
-    let test_rows = rr3_tests_load(tests)?;
+    let prov_rows = crate::fleet::rr3_ledger_read(provs, rr3_prov_all)?;
+    let test_rows = crate::fleet::rr3_ledger_read(tests, rr3_tests_load)?;
     let items = rr3_pack_build(&prov_rows, &test_rows)?;
     let doc = PackDoc {
         schema: "rock3.packing.v1".into(),

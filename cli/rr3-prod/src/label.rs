@@ -103,7 +103,7 @@ fn rr3_label_export(rest: &[String]) -> Result<String, Rr3Err> {
     if bad_batch {
         return Err(rr3_err("usage", "批次须非空且仅含字母数字 . _ -"));
     }
-    let recs = rr3_unit_load(records)?;
+    let recs = crate::fleet::rr3_ledger_read(records, rr3_unit_load)?;
     let labels = rr3_label_build(&recs, batch, date)?;
     let doc = LabelDoc {
         schema: "rock3.label.v1".into(),
