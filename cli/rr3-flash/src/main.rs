@@ -17,6 +17,7 @@ mod inst;
 mod manifest;
 mod part;
 mod prov;
+mod prov_img;
 mod rk;
 mod targets;
 mod verify;
@@ -39,6 +40,7 @@ fn rr3_usage() -> &'static str {
   rr3-flash flash --target <id> --artifact <image-manifest.toml> [--mode <...>] [--check-only] [--json]\n\
   rr3-flash block --device <path> [--image <path>] [--write --yes] [--allow-fixed] [--json]\n\
   rr3-flash verify-boot|backup|recover|provision ...（S43-S46 适配器）\n\
+  rr3-flash provision-image --target pi4b --image <分区镜像> --from <rr3-provision.toml> [--json]\n\
   rr3-flash install-distro --target host-distro --bundle <bundle.tar.gz> [--check-only] [--root <dir>] [--yes] [--json]\n\
 退出码: 0 ok / 2 usage / 3 manifest / 4 integrity / 5 target / 6 flash / 7 verify-boot / 8 permission / 9 unsupported"
 }
@@ -55,11 +57,14 @@ fn rr3_cmd_recover(a: &Rr3Args) -> Result<String, Rr3Err> {
 fn rr3_cmd_prov(a: &Rr3Args) -> Result<String, Rr3Err> {
     prov::rr3_cmd_provision(a)
 }
+fn rr3_cmd_prov_img(a: &Rr3Args) -> Result<String, Rr3Err> {
+    prov_img::rr3_cmd_prov_img(a)
+}
 fn rr3_cmd_inst(a: &Rr3Args) -> Result<String, Rr3Err> {
     inst::rr3_cmd_install(a)
 }
 
-const RR3_CMDS: [(&str, Rr3CmdFn); 11] = [
+const RR3_CMDS: [(&str, Rr3CmdFn); 12] = [
     ("doctor", cmds::rr3_cmd_doctor),
     ("targets", cmds::rr3_cmd_targets),
     ("verify", cmds::rr3_cmd_verify),
@@ -70,6 +75,7 @@ const RR3_CMDS: [(&str, Rr3CmdFn); 11] = [
     ("backup", rr3_cmd_backup),
     ("recover", rr3_cmd_recover),
     ("provision", rr3_cmd_prov),
+    ("provision-image", rr3_cmd_prov_img),
     ("install-distro", rr3_cmd_inst),
 ];
 

@@ -7,7 +7,7 @@ use crate::args::Rr3Args;
 use crate::err::{rr3_err, Rr3Err, RR3_FLASH, RR3_TARGET, RR3_USAGE};
 use crate::targets::rr3_target_find;
 
-const PROV_FIELDS: [&str; 4] = ["sku", "sn", "channel", "profile"];
+pub(crate) const PROV_FIELDS: [&str; 4] = ["sku", "sn", "channel", "profile"];
 const PROV_CHARS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-:";
 const PROV_SKUS: [&str; 6] = [
     "esp32-mini",
@@ -25,7 +25,7 @@ fn rr3_prov_sn_ok(v: &str) -> bool {
             .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
 }
 
-fn rr3_prov_field_ok(field: &str, v: &str) -> bool {
+pub(crate) fn rr3_prov_field_ok(field: &str, v: &str) -> bool {
     if field == "sn" {
         return rr3_prov_sn_ok(v);
     }
@@ -36,8 +36,31 @@ fn rr3_prov_field_ok(field: &str, v: &str) -> bool {
         .is_none_or(|(_, allowed)| allowed.contains(&v))
 }
 
-fn rr3_prov_ok(v: &str) -> bool {
+pub(crate) fn rr3_prov_ok(v: &str) -> bool {
     (1..=128).contains(&v.len()) && v.chars().all(|c| PROV_CHARS.contains(c))
+}
+
+/// 消费既有 provision TOML：白名单/字段形制/枚举与 `rr3_prov_doc` 同源，多键即拒。
+pub(crate) fn rr3_prov_check_text(doc: &str) -> Result<(), Rr3Err> {
+    let bad = || {
+        rr3_err(
+            RR3_USAGE,
+            "供给 TOML 不符白名单/形制",
+            "只允许 schema_version=1 与 sku/sn/channel/profile 五字段",
+        )
+    };
+    let parsed: toml::Value = doc.parse().map_err(|_| bad())?;
+    let Some(tbl) = parsed.as_table() else {
+        return Err(bad());
+    };
+    let base = (tbl.len() == PROV_FIELDS.len() + 1)
+        & (tbl.get("schema_version").and_then(toml::Value::as_str) == Some("1"));
+    let fields = PROV_FIELDS.iter().all(|f| {
+        tbl.get(*f)
+            .and_then(toml::Value::as_str)
+            .is_some_and(|v| rr3_prov_ok(v) & rr3_prov_field_ok(f, v))
+    });
+    (base & fields).then_some(()).ok_or_else(bad)
 }
 
 fn rr3_prov_get(a: &Rr3Args, flag: &str) -> Result<String, Rr3Err> {
@@ -76,9 +99,9 @@ fn rr3_prov_doc(a: &Rr3Args) -> Result<String, Rr3Err> {
 
 fn rr3_prov_json(target: &str, out: &str, bytes: usize, dry: bool) -> String {
     let note = if dry {
-        "供给文件未生成（--dry-run），供给分区注入未做（工厂镜像构建流尚未接线）"
+        "供给文件未生成（--dry-run），供给分区注入未做（由 provision-image 消费执行）"
     } else {
-        "供给文件已生成，供给分区注入未做（工厂镜像构建流尚未接线）"
+        "供给文件已生成，供给分区注入未做（由 provision-image 消费执行）"
     };
     json!({
         "ok": true, "command": "provision", "target": target, "out": out,
@@ -91,11 +114,11 @@ fn rr3_prov_json(target: &str, out: &str, bytes: usize, dry: bool) -> String {
 fn rr3_prov_text(target: &str, out: &str, bytes: usize, dry: bool) -> String {
     if dry {
         format!(
-            "供给预检 PASS（--dry-run 未写文件）: target={target} out={out} bytes={bytes}；供给文件未生成，供给分区注入未做（工厂镜像构建流尚未接线）"
+            "供给预检 PASS（--dry-run 未写文件）: target={target} out={out} bytes={bytes}；供给文件未生成，供给分区注入未做（由 provision-image 消费执行）"
         )
     } else {
         format!(
-            "供给 PASS: target={target} out={out} bytes={bytes}；注意：供给文件已生成，供给分区注入未做（工厂镜像构建流尚未接线）"
+            "供给 PASS: target={target} out={out} bytes={bytes}；注意：供给文件已生成，供给分区注入未做（由 provision-image 消费执行）"
         )
     }
 }
