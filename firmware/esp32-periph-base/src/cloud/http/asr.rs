@@ -10,15 +10,16 @@
 //! 无法续拍），最多 3 次、退避 500/1500 ms——韧性来自"多一次尝试"。
 //!
 //! 失败语义：源短读/超长都拒发并点名（绝不把半段 PCM 送给云端）；重试判据与
-//! 其他云接口同源（`rr_cloud_proto::rr3_cloud_retryable`，含传输层负状态码）。
+//! 其他云接口同源（`rr_cloud_proto::rr3_cloud_retryable`，按结构化错误 kind 判定）。
 
 use std::thread;
 use std::time::Duration;
 
 use esp_idf_sys::{esp_http_client_cleanup, esp_http_client_handle_t};
+use rr_cloud_proto::{rr3_cloud_retryable, Rr3ErrKind, Rr3TransportError};
 
 use super::{
-    rr3_client, rr3_cstrs, rr3_head, rr3_http_read, rr3_open, rr3_write, ASR_ATTEMPTS,
+    rr3_client, rr3_cstrs, rr3_ferr, rr3_head, rr3_http_read, rr3_open, rr3_write, ASR_ATTEMPTS,
     ASR_RETRY_DELAY_MS, HTTP_TIMEOUT_MS,
 };
 
@@ -104,8 +105,8 @@ pub(crate) fn rr3_post_asr(
     plan: &rr_cloud_proto::Rr3AsrPlan,
     src: &mut dyn Rr3PcmSrc,
     max_body: usize,
-) -> Result<Vec<u8>, String> {
-    let mut last = String::new();
+) -> Result<Vec<u8>, Rr3TransportError> {
+    let mut last = rr3_ferr(Rr3ErrKind::Unknown, String::new());
     for attempt in 0..ASR_ATTEMPTS {
         crate::cloud::rr3_cloud_beat();
         let attempt_rc = rr3_asr_once(interface, url, key, content_type, plan, src, max_body);
@@ -113,7 +114,7 @@ pub(crate) fn rr3_post_asr(
         match attempt_rc {
             Ok(v) => return Ok(v),
             Err(e) => {
-                if !rr_cloud_proto::rr3_cloud_retryable(interface, &e) {
+                if !rr3_cloud_retryable(e.kind) {
                     return Err(e);
                 }
                 last = e;
@@ -140,7 +141,7 @@ fn rr3_asr_once(
     plan: &rr_cloud_proto::Rr3AsrPlan,
     src: &mut dyn Rr3PcmSrc,
     max_body: usize,
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, Rr3TransportError> {
     src.rr3_reset();
     let (url_c, auth, ctype) = rr3_cstrs(url, key, content_type)?;
     let client = rr3_client(&url_c, auth.as_deref(), &ctype, HTTP_TIMEOUT_MS)?;
@@ -159,7 +160,7 @@ fn rr3_asr_do(
     src: &mut dyn Rr3PcmSrc,
     interface: &str,
     max_body: usize,
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, Rr3TransportError> {
     let expect = plan
         .content_len
         .saturating_sub(plan.head.len() + plan.wav.len() + plan.tail.len());
@@ -177,7 +178,7 @@ fn rr3_write_src(
     client: esp_http_client_handle_t,
     src: &mut dyn Rr3PcmSrc,
     expect: usize,
-) -> Result<(), String> {
+) -> Result<(), Rr3TransportError> {
     let mut buf = [0u8; 4_096];
     let mut total = 0usize;
     loop {
@@ -190,12 +191,18 @@ fn rr3_write_src(
         }
         total += n;
         if total > expect {
-            return Err(format!("PCM 源超长 >{expect}B"));
+            return Err(rr3_ferr(
+                Rr3ErrKind::Unknown,
+                format!("PCM 源超长 >{expect}B"),
+            ));
         }
         rr3_write(client, &buf[..n])?;
     }
     if total != expect {
-        return Err(format!("PCM 源长度不符 {total}/{expect}B"));
+        return Err(rr3_ferr(
+            Rr3ErrKind::Unknown,
+            format!("PCM 源长度不符 {total}/{expect}B"),
+        ));
     }
     Ok(())
 }
