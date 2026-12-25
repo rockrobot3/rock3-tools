@@ -9,7 +9,9 @@ use serde_json::json;
 use crate::args::{rr3_err, rr3_now, rr3_req, Rr3Err};
 use crate::factory::{rr3_tests_load, Overall, TestRec};
 use crate::fleet::rr3_write_atomic;
-use crate::provision::{rr3_prov_all, Prov};
+use crate::provision::{rr3_batch_ok, rr3_clen, rr3_mac_ok, rr3_prov_all, Prov};
+use crate::scan::rr3_sn_ok;
+use crate::station::{RR3_CHANNELS, RR3_SKUS};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -90,6 +92,19 @@ fn rr3_pack_list(rest: &[String]) -> Result<String, Rr3Err> {
     })
 }
 
+fn rr3_pack_item_ok(i: &PackItem) -> bool {
+    [
+        rr3_sn_ok(&i.sn),
+        RR3_SKUS.contains(&i.sku.as_str()),
+        RR3_CHANNELS.contains(&i.channel.as_str()),
+        rr3_clen(&i.batch, 32) & rr3_batch_ok(&i.batch),
+        rr3_mac_ok(&i.wifi_mac),
+        rr3_clen(&i.test_profile, 64),
+    ]
+    .into_iter()
+    .all(|x| x)
+}
+
 fn rr3_pack_load(path: &str) -> Result<PackDoc, Rr3Err> {
     let text = crate::args::rr3_read_text(path)
         .map_err(|e| rr3_err("io", format!("读取装箱清单失败 {path}: {e}")))?;
@@ -100,7 +115,8 @@ fn rr3_pack_load(path: &str) -> Result<PackDoc, Rr3Err> {
     let shape_ok = (doc.count == doc.items.len() as u64)
         & (doc.schema == "rock3.packing.v1")
         & !doc.items.is_empty()
-        & uniq;
+        & uniq
+        & doc.items.iter().all(rr3_pack_item_ok);
     if !shape_ok {
         return Err(rr3_err("config", "装箱清单字段/形制约束非法"));
     }

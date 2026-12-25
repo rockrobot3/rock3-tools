@@ -160,6 +160,26 @@ fn pack_scan_bad_packing() {
             .code,
         "config"
     );
+    let one = r#"{"schema":"rock3.packing.v1","count":1,"items":[{"sn":"RK3A0001","sku":"pi4b-solo","batch":"B2612","channel":"factory","wifi_mac":"AA:BB:CC:DD:EE:01","test_profile":"pi4b-full"}]}"#;
+    for (old, new) in [
+        ("\"batch\":\"B2612\"", "\"batch\":\"B 2612\""),
+        ("\"sku\":\"pi4b-solo\"", "\"sku\":\"evil\""),
+        ("\"channel\":\"factory\"", "\"channel\":\"canary\""),
+        (
+            "\"wifi_mac\":\"AA:BB:CC:DD:EE:01\"",
+            "\"wifi_mac\":\"aa:bb\"",
+        ),
+        ("\"sn\":\"RK3A0001\"", "\"sn\":\"bad\""),
+    ] {
+        std::fs::write(&packing, one.replace(old, new)).unwrap();
+        assert_eq!(
+            rr3_dispatch(&pack_scan_args(&packing, "RK3A0001", &ledger))
+                .unwrap_err()
+                .code,
+            "config",
+            "{new}"
+        );
+    }
     std::fs::write(&packing, "{not-json}").unwrap();
     assert_eq!(
         rr3_dispatch(&pack_scan_args(&packing, "RK3A0001", &ledger))

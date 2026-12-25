@@ -68,7 +68,7 @@ pub struct Prov {
     pub calibration: Cal,
 }
 
-fn rr3_clen(v: &str, max: usize) -> bool {
+pub(crate) fn rr3_clen(v: &str, max: usize) -> bool {
     (1..=max).contains(&v.chars().count())
 }
 
@@ -77,7 +77,7 @@ pub(crate) fn rr3_batch_ok(v: &str) -> bool {
         .all(|b| b.is_ascii_alphanumeric() | matches!(b, b'.' | b'_' | b'-'))
 }
 
-fn rr3_mac_ok(m: &str) -> bool {
+pub(crate) fn rr3_mac_ok(m: &str) -> bool {
     (m.len() == 17)
         & m.bytes().enumerate().all(|(i, b)| {
             let sep = i % 3 == 2;
