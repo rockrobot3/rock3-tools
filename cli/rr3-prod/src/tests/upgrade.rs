@@ -163,3 +163,39 @@ fn upgrade_stage_gate() {
     ];
     assert_eq!(rr3_dispatch(&adv).unwrap_err().code, "config");
 }
+
+#[test]
+fn upgrade_step_keep_order() {
+    let dir = rr3_tmp("upgord");
+    let file = dir.join("plan.json");
+    std::fs::write(&file, PLAN_VALID).unwrap();
+    let path = file.to_string_lossy().into_owned();
+    let step = |stage: &str, status: &str| -> Vec<String> {
+        vec![
+            "upgrade".into(),
+            "step".into(),
+            "--plan".into(),
+            path.clone(),
+            "--stage".into(),
+            stage.into(),
+            "--status".into(),
+            status.into(),
+            "--failures".into(),
+            "0".into(),
+        ]
+    };
+    rr3_dispatch(&step("full", "passed")).unwrap();
+    let e = rr3_dispatch(&step("canary", "pending")).unwrap_err();
+    assert_eq!(e.code, "config");
+    assert!(e.msg.contains("顺序"), "{}", e.msg);
+    let chk: Vec<String> = vec![
+        "upgrade".into(),
+        "check".into(),
+        "--plan".into(),
+        path.clone(),
+    ];
+    assert!(rr3_dispatch(&chk).is_ok(), "拒写后计划文件须仍可校验");
+    let saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(saved["steps"][0]["status"], "passed");
+}

@@ -245,8 +245,9 @@ fn rr3_step_apply(
     step.ended_unix = ended.then_some(now).or(step.ended_unix);
     let start = (status != StepStatus::Pending).then_some(now);
     step.started_unix = step.started_unix.or(start);
-    if !rr3_step_ok(step) {
-        return Err(rr3_err("config", "升级步骤字段约束非法"));
+    let ok = rr3_step_ok(step);
+    if !ok || !rr3_plan_steps(plan) {
+        return Err(rr3_err("config", "升级步骤字段/阶段顺序约束非法"));
     }
     Ok(())
 }
