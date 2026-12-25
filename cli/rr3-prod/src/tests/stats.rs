@@ -122,6 +122,31 @@ fn stats_capacity() {
     let err = rr3_dispatch(&no_span).unwrap_err();
     assert_eq!(err.code, "config");
     assert!(err.msg.contains("跨度为 0"));
+    let tight = dir.join("tight.jsonl");
+    let rows: String = [100u64, 100, 101]
+        .iter()
+        .enumerate()
+        .map(|(i, ts)| {
+            format!(
+                "{{\"ts\":{ts},\"station\":\"ft-01\",\"sku\":\"pi4b-solo\",\"channel\":\"factory\",\"sn\":\"RK3A000{}\",\"action\":\"test\",\"result\":\"accepted\"}}",
+                i + 1
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    std::fs::write(&tight, rows).unwrap();
+    let tight_s = tight.to_string_lossy().into_owned();
+    let cap: Vec<String> = vec![
+        "stats".into(),
+        "--ledger".into(),
+        tight_s,
+        "--target-per-hour".into(),
+        "10811".into(),
+        "--json".into(),
+    ];
+    let v: serde_json::Value = serde_json::from_str(&rr3_dispatch(&cap).unwrap()).unwrap();
+    assert_eq!(v["capacity"]["cycle_ms"], 333);
+    assert_eq!(v["capacity"]["stations_needed"], 2);
 }
 
 #[test]

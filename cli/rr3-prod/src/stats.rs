@@ -79,11 +79,13 @@ fn rr3_cap_build(span_s: u64, total: u64, target: Option<u64>) -> Result<Option<
     };
     let cycle_ms = span_s.saturating_mul(1000) / total;
     let bad = cycle_ms == 0;
-    let need = n.saturating_mul(cycle_ms).saturating_add(3_599_999) / 3_600_000;
+    let num = u128::from(n) * u128::from(span_s) * 1000;
+    let den = u128::from(total) * 3_600_000;
+    let need = num.div_ceil(den).clamp(1, u128::from(u64::MAX)) as u64;
     let cap = json!({
         "target_per_hour": n,
         "cycle_ms": cycle_ms,
-        "stations_needed": need.max(1),
+        "stations_needed": need,
     });
     (!bad)
         .then_some(Some(cap))
