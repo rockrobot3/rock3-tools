@@ -346,6 +346,7 @@ fn scan_audit_ok() {
 }
 
 mod aging;
+mod args;
 mod audit;
 mod backup;
 mod batch;

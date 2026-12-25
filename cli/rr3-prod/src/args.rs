@@ -45,6 +45,21 @@ pub(crate) fn rr3_req<'a>(argv: &'a [String], flag: &str) -> Option<&'a str> {
         .map(String::as_str)
 }
 
+const RR3_BOOL_FLAGS: [&str; 2] = ["--json", "--force"];
+
+/// 入口形制门：非布尔 `--flag` 后必须跟非空且不以 `--` 开头的取值（含可选开关）。
+fn rr3_argv_ok(argv: &[String]) -> Result<(), Rr3Err> {
+    let bad = argv.iter().enumerate().find_map(|(i, a)| {
+        let need = a.starts_with("--") & !RR3_BOOL_FLAGS.contains(&a.as_str());
+        let next_ok = argv
+            .get(i + 1)
+            .is_some_and(|v| !v.is_empty() & !v.starts_with("--"));
+        let ok = !need | next_ok;
+        (!ok).then(|| format!("缺少 {a} 取值"))
+    });
+    bad.map_or(Ok(()), |msg| Err(rr3_err("usage", msg)))
+}
+
 fn rr3_load(argv: &[String]) -> Result<Station, Rr3Err> {
     let Some(path) = rr3_req(argv, "--config") else {
         return Err(rr3_err("usage", "缺少 --config"));
@@ -187,6 +202,7 @@ type Rr3Cmd = fn(&[String]) -> Result<String, Rr3Err>;
 
 /// 分派入口：`station check` / `scan` / `unit` / `rma` / `fleet` / `cohort`。
 pub fn rr3_dispatch(argv: &[String]) -> Result<String, Rr3Err> {
+    rr3_argv_ok(argv)?;
     let table: [(&str, Rr3Cmd); 17] = [
         ("station", rr3_station_cmd),
         ("provision", crate::provision::rr3_provision_cmd),

@@ -1,0 +1,191 @@
+// SPDX-License-Identifier: Apache-2.0
+//! 可选开关缺值拒绝测试：缺值不得静默当作未指定。
+
+use super::rr3_tmp;
+use crate::args::rr3_dispatch;
+
+const STATION: &str = r#"schema = "rock3.station.v1"
+station = "ft-01"
+sku = "pi4b-solo"
+channel = "factory"
+allowed_actions = ["test"]
+test_limits_profile = "pi4b-full"
+network_policy = "lan"
+role = "test"
+"#;
+
+fn rr3_args(items: &[&str]) -> Vec<String> {
+    items.iter().map(|s| s.to_string()).collect()
+}
+
+#[test]
+fn opt_missing_scan_audit() {
+    let dir = rr3_tmp("optscan");
+    let cfg = dir.join("station.toml");
+    let ledger = dir.join("scans.jsonl");
+    std::fs::write(&cfg, STATION).unwrap();
+    let cfg_s = cfg.to_string_lossy().into_owned();
+    let led_s = ledger.to_string_lossy().into_owned();
+    let argv = rr3_args(&[
+        "scan", "--config", &cfg_s, "--sn", "RK3A0001", "--action", "test", "--ledger", &led_s,
+        "--audit",
+    ]);
+    let e = rr3_dispatch(&argv).unwrap_err();
+    assert_eq!(e.code, "usage");
+    assert!(e.msg.contains("缺少 --audit 取值"), "{}", e.msg);
+    assert!(!ledger.exists(), "缺值不得静默跳过审计后落盘");
+    let bad_actor = rr3_args(&[
+        "scan", "--config", &cfg_s, "--sn", "RK3A0001", "--action", "test", "--ledger", &led_s,
+        "--actor", "--json",
+    ]);
+    let e = rr3_dispatch(&bad_actor).unwrap_err();
+    assert!(e.msg.contains("缺少 --actor 取值"), "{}", e.msg);
+}
+
+#[test]
+fn opt_missing_cohort_selector() {
+    let dir = rr3_tmp("optcoh");
+    let fleet = dir.join("fleet.json");
+    let out = dir.join("cohort.json");
+    std::fs::write(&fleet, "{}").unwrap();
+    let fleet_s = fleet.to_string_lossy().into_owned();
+    let out_s = out.to_string_lossy().into_owned();
+    let argv = rr3_args(&[
+        "cohort", "select", "--fleet", &fleet_s, "--out", &out_s, "--limit", "1", "--batch",
+    ]);
+    let e = rr3_dispatch(&argv).unwrap_err();
+    assert_eq!(e.code, "usage");
+    assert!(e.msg.contains("缺少 --batch 取值"), "{}", e.msg);
+}
+
+#[test]
+fn opt_missing_stats_target() {
+    let dir = rr3_tmp("optstats");
+    let ledger = dir.join("scan.jsonl");
+    std::fs::write(&ledger, "").unwrap();
+    let led_s = ledger.to_string_lossy().into_owned();
+    let argv = rr3_args(&["stats", "--ledger", &led_s, "--target-per-hour", "--json"]);
+    let e = rr3_dispatch(&argv).unwrap_err();
+    assert_eq!(e.code, "usage");
+    assert!(e.msg.contains("缺少 --target-per-hour 取值"), "{}", e.msg);
+}
+
+#[test]
+fn opt_missing_unit_status() {
+    let dir = rr3_tmp("optunit");
+    let rec = dir.join("unit.json");
+    let ledger = dir.join("unit.jsonl");
+    let doc = serde_json::json!({
+        "schema": "rock3.unit-record.v1",
+        "sn": "RK3A0009", "sku": "pi4b-solo", "hw_rev": "revA", "batch": "B2612",
+        "work_order": "WO-001", "channel": "factory", "status": "active",
+        "firmware_version": "0.0.8",
+        "manifest_digest": format!("sha256:{}", "ab".repeat(32)),
+        "provisioning_ref": format!("sha256:{}", "cd".repeat(32)),
+        "created_unix": 1798000000u64, "updated_unix": 1798000400u64,
+        "events": [{"ts": 1798000000u64, "kind": "provisioned", "station": "st-01", "result": "pass"}],
+    })
+    .to_string();
+    std::fs::write(&rec, doc).unwrap();
+    let rec_s = rec.to_string_lossy().into_owned();
+    let led_s = ledger.to_string_lossy().into_owned();
+    let add = rr3_args(&["unit", "add", "--records", &led_s, "--file", &rec_s]);
+    rr3_dispatch(&add).unwrap();
+    let before = std::fs::read_to_string(&ledger).unwrap();
+    let ev = rr3_args(&[
+        "unit",
+        "event",
+        "--records",
+        &led_s,
+        "--sn",
+        "RK3A0009",
+        "--kind",
+        "tested",
+        "--station",
+        "st-01",
+        "--result",
+        "pass",
+        "--status",
+    ]);
+    let e = rr3_dispatch(&ev).unwrap_err();
+    assert_eq!(e.code, "usage");
+    assert!(e.msg.contains("缺少 --status 取值"), "{}", e.msg);
+    assert_eq!(std::fs::read_to_string(&ledger).unwrap(), before);
+    let ev_bad = rr3_args(&[
+        "unit",
+        "event",
+        "--records",
+        &led_s,
+        "--sn",
+        "RK3A0009",
+        "--kind",
+        "tested",
+        "--station",
+        "st-01",
+        "--result",
+        "pass",
+        "--note",
+        "--json",
+    ]);
+    let e = rr3_dispatch(&ev_bad).unwrap_err();
+    assert!(e.msg.contains("缺少 --note 取值"), "{}", e.msg);
+}
+
+#[test]
+fn opt_missing_batch_note_and_filter() {
+    let dir = rr3_tmp("optbatch");
+    let plan = dir.join("plan.txt");
+    let state = dir.join("batch.json");
+    std::fs::write(&plan, "RK3A0001\n").unwrap();
+    let plan_s = plan.to_string_lossy().into_owned();
+    let st_s = state.to_string_lossy().into_owned();
+    rr3_dispatch(&rr3_args(&[
+        "batch", "init", "--plan", &plan_s, "--state", &st_s,
+    ]))
+    .unwrap();
+    rr3_dispatch(&rr3_args(&["batch", "next", "--state", &st_s])).unwrap();
+    let before = std::fs::read_to_string(&state).unwrap();
+    let fin = rr3_args(&[
+        "batch", "finish", "--state", &st_s, "--sn", "RK3A0001", "--status", "passed", "--note",
+    ]);
+    let e = rr3_dispatch(&fin).unwrap_err();
+    assert_eq!(e.code, "usage");
+    assert!(e.msg.contains("缺少 --note 取值"), "{}", e.msg);
+    assert_eq!(std::fs::read_to_string(&state).unwrap(), before);
+    let list = rr3_args(&["batch", "list", "--state", &st_s, "--status"]);
+    let e = rr3_dispatch(&list).unwrap_err();
+    assert_eq!(e.code, "usage");
+    assert!(e.msg.contains("缺少 --status 取值"), "{}", e.msg);
+}
+
+#[test]
+fn opt_missing_label_and_audit() {
+    let dir = rr3_tmp("optlab");
+    let recs = dir.join("unit.jsonl");
+    let out = dir.join("labels.json");
+    std::fs::write(&recs, "").unwrap();
+    let recs_s = recs.to_string_lossy().into_owned();
+    let out_s = out.to_string_lossy().into_owned();
+    let lab = rr3_args(&[
+        "label",
+        "export",
+        "--records",
+        &recs_s,
+        "--out",
+        &out_s,
+        "--date",
+    ]);
+    let e = rr3_dispatch(&lab).unwrap_err();
+    assert_eq!(e.code, "usage");
+    assert!(e.msg.contains("缺少 --date 取值"), "{}", e.msg);
+    let ledger = dir.join("audit.jsonl");
+    let led_s = ledger.to_string_lossy().into_owned();
+    let add = rr3_args(&[
+        "audit", "add", "--ledger", &led_s, "--actor", "op-07", "--role", "test", "--action",
+        "scan", "--target", "RK3A0001", "--result", "allow", "--reason",
+    ]);
+    let e = rr3_dispatch(&add).unwrap_err();
+    assert_eq!(e.code, "usage");
+    assert!(e.msg.contains("缺少 --reason 取值"), "{}", e.msg);
+    assert!(!ledger.exists());
+}
