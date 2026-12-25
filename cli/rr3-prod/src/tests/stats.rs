@@ -150,6 +150,28 @@ fn stats_capacity() {
 }
 
 #[test]
+fn stats_capacity_overflow() {
+    let dir = rr3_tmp("statscapovf");
+    let ledger = dir.join("scan.jsonl");
+    let lo = "{\"ts\":0,\"station\":\"ft-01\",\"sku\":\"pi4b-solo\",\"channel\":\"factory\",\"sn\":\"RK3A0001\",\"action\":\"test\",\"result\":\"accepted\"}";
+    let hi = format!(
+        "{{\"ts\":{},\"station\":\"ft-01\",\"sku\":\"pi4b-solo\",\"channel\":\"factory\",\"sn\":\"RK3A0002\",\"action\":\"test\",\"result\":\"accepted\"}}",
+        u64::MAX
+    );
+    std::fs::write(&ledger, format!("{lo}\n{hi}\n")).unwrap();
+    let argv: Vec<String> = vec![
+        "stats".into(),
+        "--ledger".into(),
+        ledger.to_string_lossy().into_owned(),
+        "--target-per-hour".into(),
+        u64::MAX.to_string(),
+        "--json".into(),
+    ];
+    let v: serde_json::Value = serde_json::from_str(&rr3_dispatch(&argv).unwrap()).unwrap();
+    assert_eq!(v["capacity"]["stations_needed"], u64::MAX);
+}
+
+#[test]
 fn stats_empty() {
     let dir = rr3_tmp("statsempty");
     let ledger = dir.join("scan.jsonl");

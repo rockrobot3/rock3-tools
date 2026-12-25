@@ -79,7 +79,9 @@ fn rr3_cap_build(span_s: u64, total: u64, target: Option<u64>) -> Result<Option<
     };
     let cycle_ms = span_s.saturating_mul(1000) / total;
     let bad = cycle_ms == 0;
-    let num = u128::from(n) * u128::from(span_s) * 1000;
+    let num = u128::from(n)
+        .saturating_mul(u128::from(span_s))
+        .saturating_mul(1000);
     let den = u128::from(total) * 3_600_000;
     let need = num.div_ceil(den).clamp(1, u128::from(u64::MAX)) as u64;
     let cap = json!({
