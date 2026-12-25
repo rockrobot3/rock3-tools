@@ -276,18 +276,21 @@ fn rr3_boot_reply(
     }
 }
 
-/// 超时参数：缺省 90s；在场须 ≥1 整数（坏值不得静默回缺省）。
+/// 超时参数：缺省 90s；在场须 1..=86400 整数（上界防 `Instant + Duration` 溢出 panic）。
 fn rr3_boot_timeout(a: &Rr3Args) -> Result<u64, Rr3Err> {
     let Some(raw) = a.val("--timeout") else {
         return Ok(90);
     };
-    raw.parse::<u64>().ok().filter(|n| *n >= 1).ok_or_else(|| {
-        rr3_err(
-            RR3_USAGE,
-            format!("--timeout 须为 ≥1 的整数（收到 {raw}）"),
-            "按秒给超时，如 --timeout 90",
-        )
-    })
+    raw.parse::<u64>()
+        .ok()
+        .filter(|n| (1..=86_400).contains(n))
+        .ok_or_else(|| {
+            rr3_err(
+                RR3_USAGE,
+                format!("--timeout 须为 1..=86400 的整数（收到 {raw}）"),
+                "按秒给超时，如 --timeout 90",
+            )
+        })
 }
 
 /// 波特率：缺省取目标契约 verify_baud（RK3566 console 1500000，其余 115200）；

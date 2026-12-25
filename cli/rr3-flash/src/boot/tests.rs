@@ -125,7 +125,7 @@ fn boot_bad_timeout_and_port() {
         "--insecure-skip-verify",
     ]);
     let p = rr3_plan_make(&a).unwrap();
-    for bad in ["abc", "0", "-5"] {
+    for bad in ["abc", "0", "-5", "86401", "18446744073709551615"] {
         let vb = rr3_args(&["verify-boot", "--port", "x", "--timeout", bad]);
         let e = rr3_esp_vboot(&p, &vb).unwrap_err();
         assert_eq!(e.code, RR3_USAGE, "--timeout {bad} 应拒");
