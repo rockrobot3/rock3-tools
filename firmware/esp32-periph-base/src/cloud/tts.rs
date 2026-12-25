@@ -232,7 +232,7 @@ pub(crate) fn rr3_tts_stream(text: &str, beat: Option<fn()>) -> Result<(usize, u
     let body = rr_cloud_proto::rr3_tts_body(&cfg.model, text, &cfg.voice, TTS_RATE);
     let mut sink = Rr3TtsSink::new(beat.unwrap_or(RR3_NO_BEAT));
     let sent = rr3_http_post_stream(
-        "TTS接口",
+        "合成接口",
         &cfg.url(),
         &cfg.key,
         &body,

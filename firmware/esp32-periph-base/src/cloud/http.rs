@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //! 云 HTTP 传输面（W6-2 自 cloud.rs 抽出；W7-b2 增流式读）：`esp_http_client` +
 //! mbedTLS 证书束，单轮串行。请求体装配与应答解析在 `rr-cloud-proto`，本件只做
-//! 字节收发与状态码收敛；错误在源头按 `Rr3TransportError{kind,status,raw}` 结构化，
-//! 重试判据按 kind 分类（文案只入日志）。
+//! 字节收发与状态码原样回传；重试/退避/取消/错误分类全部由共享
+//! `rr3_cloud_call` 策略裁决（host/ESP 同源），文案只入日志。
 //!
 //! 两条读路：整段 `rr3_http_read`（ASR/LLM 小 JSON）与流式 `rr3_http_post_stream`
 //! （TTS 4 KB 边收边播）。流式一旦向 sink 投出数据就不再重试——重放音频比失败更糟；
-//! 首块之前按契约生成常量重试（次数与退避同源 `contract_gen.rs`）。
+//! 首块之前由共享策略按契约常量重试。
 //!
 //! 只被 `cloud`（TTS）与 `dialog`（ASR/LLM）调用；key 空＝不带 Authorization 头
 //! （local 免鉴权），key 值不出日志。ASR 分段写与 PCM 源在 [`asr`] 子模块。
@@ -23,9 +23,8 @@ use esp_idf_sys::{
     esp_http_client_write, ESP_OK,
 };
 use rr_cloud_proto::{
-    rr3_cloud_retryable, rr3_kind_of_status, Rr3ErrKind, Rr3TransportError,
-    RR3_CONTRACT_ASR_ATTEMPTS, RR3_CONTRACT_ASR_RETRY_MS, RR3_CONTRACT_HOST_ATTEMPTS,
-    RR3_CONTRACT_HTTP_TIMEOUT_MS, RR3_CONTRACT_RETRY_DELAY_MS,
+    rr3_cloud_call, rr3_cloud_fail, rr3_policy_host, Rr3CloudReq, Rr3CloudResp, Rr3ErrKind,
+    Rr3NeverCancel, Rr3Sleeper, Rr3Transport, Rr3TransportErr, Rr3TransportError,
 };
 
 /// 结构化错误构造（`status = 0` 的传输/解析类故障）。
@@ -41,6 +40,34 @@ pub(crate) use stream::{rr3_http_post_stream, Rr3StreamSink};
 
 /// ASR/LLM JSON 应答上限（64 KB；识别长文本与补全回复的合理上界）。
 pub(crate) const MAX_JSON: usize = 65_536;
+
+/// 结构化错误 → 共享策略传输事实（Fatal 保留不可重试协议错）。
+fn rr3_map_ferr(e: Rr3TransportError) -> Rr3TransportErr {
+    match e.kind {
+        Rr3ErrKind::Cancelled => Rr3TransportErr::Cancelled,
+        Rr3ErrKind::Timeout => Rr3TransportErr::Timeout,
+        Rr3ErrKind::Connect
+        | Rr3ErrKind::Network
+        | Rr3ErrKind::RateLimited
+        | Rr3ErrKind::Server
+        | Rr3ErrKind::HttpOther => Rr3TransportErr::Network(e.raw),
+        _ => Rr3TransportErr::Fatal(e.raw),
+    }
+}
+
+/// 共享策略休眠适配：续 dialog 心跳 + 点名重试等待。
+struct Rr3Sleep<'a> {
+    interface: &'a str,
+}
+
+impl Rr3Sleeper for Rr3Sleep<'_> {
+    fn rr3_sleep(&mut self, ms: u32) {
+        crate::cloud::rr3_cloud_beat();
+        println!("[cloud] {} 重试退避 {}ms", self.interface, ms);
+        thread::sleep(Duration::from_millis(u64::from(ms)));
+        crate::cloud::rr3_cloud_beat();
+    }
+}
 
 /// 三个 C 串（url/auth/content-type）；NUL 显式拒。
 fn rr3_cstrs(
@@ -65,8 +92,7 @@ fn rr3_cstrs(
     Ok((url_c, auth, ctype))
 }
 
-/// 初始化客户端并挂头（URL/auth/ctype 的 C 串由调用方保活到 cleanup；
-/// `timeout_ms` 统一为契约单跳超时，不按接口放宽）。
+/// 初始化客户端并挂头（URL/auth/ctype 的 C 串由调用方保活到 cleanup）。
 fn rr3_client(
     url_c: &CStr,
     auth: Option<&CStr>,
@@ -103,17 +129,6 @@ fn rr3_client(
     }
 }
 
-/// 打开连接 → 写请求体 → 取状态码（200 之外按结构化 HTTP 错误回传）。
-fn rr3_send(
-    client: esp_http_client_handle_t,
-    body: &[u8],
-    interface: &str,
-) -> Result<(), Rr3TransportError> {
-    rr3_open(client, body.len())?;
-    rr3_write(client, body)?;
-    rr3_head(client, interface)
-}
-
 /// 打开请求体通道（`content_len` 必须与实际写入字节数一致）。
 fn rr3_open(client: esp_http_client_handle_t, content_len: usize) -> Result<(), Rr3TransportError> {
     // SAFETY：client 有效；写长由调用方给定。
@@ -148,46 +163,52 @@ fn rr3_write(client: esp_http_client_handle_t, bytes: &[u8]) -> Result<(), Rr3Tr
     Ok(())
 }
 
-/// 取响应头并校验 200。
-fn rr3_head(client: esp_http_client_handle_t, interface: &str) -> Result<(), Rr3TransportError> {
+/// 取响应头并回传状态码（分类归共享策略，不在此处拒非 2xx）。
+fn rr3_status(client: esp_http_client_handle_t) -> i32 {
     // SAFETY：client 有效；返回长度不参与判定（状态码另取）。
     unsafe { esp_http_client_fetch_headers(client) };
     // SAFETY：头已取回，状态码只读。
-    let status = unsafe { esp_http_client_get_status_code(client) };
-    if status == 200 {
-        Ok(())
-    } else {
-        Err(Rr3TransportError::rr3_new(
-            rr3_kind_of_status(status),
-            status,
-            format!("{interface} HTTP {status}"),
-        ))
-    }
+    unsafe { esp_http_client_get_status_code(client) }
 }
 
-/// 一次 HTTPS POST（原始字节响应）。
-pub(crate) fn rr3_http_post(
-    interface: &str,
+/// 一次 HTTPS POST：原始状态码与响应字节（非 2xx 不读体，交策略分类）。
+fn rr3_http_exchange(
     url: &str,
     key: &str,
     body: &[u8],
     content_type: &str,
     max_body: usize,
-) -> Result<Vec<u8>, Rr3TransportError> {
+    timeout_ms: u32,
+    interface: &str,
+) -> Result<Rr3CloudResp, Rr3TransportError> {
     let (url_c, auth, ctype) = rr3_cstrs(url, key, content_type)?;
-    let client = rr3_client(
-        &url_c,
-        auth.as_deref(),
-        &ctype,
-        RR3_CONTRACT_HTTP_TIMEOUT_MS as i32,
-    )?;
+    let client = rr3_client(&url_c, auth.as_deref(), &ctype, timeout_ms as i32)?;
     crate::mem::rr3_heap_mark(interface, "http-open");
-    let rc =
-        rr3_send(client, body, interface).and_then(|()| rr3_http_read(client, interface, max_body));
+    let rc = rr3_http_do(client, body, interface, max_body);
     crate::mem::rr3_heap_mark(interface, "http-done");
     // SAFETY：client 由上面 init 且只在此处 cleanup。
     unsafe { esp_http_client_cleanup(client) };
     rc
+}
+
+/// 写请求体 → 取状态码 → 2xx 读体；非 2xx 原样回状态。
+fn rr3_http_do(
+    client: esp_http_client_handle_t,
+    body: &[u8],
+    interface: &str,
+    max_body: usize,
+) -> Result<Rr3CloudResp, Rr3TransportError> {
+    rr3_open(client, body.len())?;
+    rr3_write(client, body)?;
+    let status = rr3_status(client);
+    if !(200..300).contains(&status) {
+        return Ok(Rr3CloudResp {
+            status,
+            body: Vec::new(),
+        });
+    }
+    let body = rr3_http_read(client, interface, max_body)?;
+    Ok(Rr3CloudResp { status, body })
 }
 
 /// 读一块应答（含心跳续拍）：`Ok(None)` = EOF，`Ok(Some(n))` = 本块字节数。
@@ -237,7 +258,34 @@ fn rr3_http_read(
     Ok(out)
 }
 
-/// 有界重试（次数与短歇取自契约生成常量；只对瞬时失败续打）。
+/// 整段 POST 传输适配：一次尝试只做收发，重试/分类归 `rr3_cloud_call`。
+struct Rr3HttpT<'a> {
+    url: &'a str,
+    key: &'a str,
+    ctype: &'a str,
+    max_body: usize,
+    attempts: u8,
+}
+
+impl Rr3Transport for Rr3HttpT<'_> {
+    fn rr3_send(&mut self, req: &Rr3CloudReq) -> Result<Rr3CloudResp, Rr3TransportErr> {
+        self.attempts = req.attempt;
+        crate::cloud::rr3_cloud_beat();
+        let rc = rr3_http_exchange(
+            self.url,
+            self.key,
+            &req.body,
+            self.ctype,
+            self.max_body,
+            req.timeout_ms,
+            &req.interface,
+        );
+        crate::cloud::rr3_cloud_beat();
+        rc.map_err(rr3_map_ferr)
+    }
+}
+
+/// 统一云 POST（LLM 小 JSON）：共享策略循环 + 终态错误面；只回 2xx 应答体。
 pub(crate) fn rr3_post_retry(
     interface: &str,
     url: &str,
@@ -246,25 +294,23 @@ pub(crate) fn rr3_post_retry(
     content_type: &str,
     max_body: usize,
 ) -> Result<Vec<u8>, Rr3TransportError> {
-    let mut last = rr3_ferr(Rr3ErrKind::Unknown, String::new());
-    for attempt in 0..RR3_CONTRACT_HOST_ATTEMPTS {
-        // 单次 HTTP 上限小于 dialog 心跳窗；每次尝试前后各续一拍，
-        // 长云调用（ASR/LLM/TTS）不会把 dialog 任务误判 dead。
-        crate::cloud::rr3_cloud_beat();
-        let rc = rr3_http_post(interface, url, key, body, content_type, max_body);
-        crate::cloud::rr3_cloud_beat();
-        match rc {
-            Ok(v) => return Ok(v),
-            Err(e) => {
-                if !rr3_cloud_retryable(e.kind) {
-                    return Err(e);
-                }
-                last = e;
-            }
-        }
-        if attempt == 0 {
-            thread::sleep(Duration::from_millis(RR3_CONTRACT_RETRY_DELAY_MS));
-        }
+    let mut transport = Rr3HttpT {
+        url,
+        key,
+        ctype: content_type,
+        max_body,
+        attempts: 0,
+    };
+    let mut sleeper = Rr3Sleep { interface };
+    match rr3_cloud_call(
+        &mut transport,
+        &rr3_policy_host(),
+        interface,
+        body,
+        &Rr3NeverCancel,
+        &mut sleeper,
+    ) {
+        Ok(resp) => Ok(resp.body),
+        Err(e) => Err(rr3_cloud_fail(interface, "LLM", &e, transport.attempts)),
     }
-    Err(last)
 }
