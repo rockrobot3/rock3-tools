@@ -13,7 +13,7 @@ use crate::err::{
     rr3_err, Rr3Err, RR3_FLASH, RR3_MANIFEST, RR3_TARGET, RR3_UNSUPPORTED, RR3_USAGE,
 };
 use crate::esp::rr3_art_path;
-use crate::manifest::{Rr3Artifact, Rr3Manifest};
+use crate::manifest::{rr3_open_art, Rr3Artifact, Rr3Manifest};
 
 const ROCKCHIP_VID: &str = "2207";
 const ROCKCHIP_PIDS: [&str; 2] = ["330c", "350a"];
@@ -127,9 +127,12 @@ fn rr3_rk_art(m: &Rr3Manifest) -> Result<(PathBuf, Option<PathBuf>), Rr3Err> {
         ));
     };
     let img = rr3_art_path(m, image);
-    if !img.is_file() {
-        return Err(rr3_err(RR3_MANIFEST, "RK 镜像缺失", "重新拉取制品"));
-    }
+    drop(rr3_open_art(
+        &img,
+        crate::err::RR3_INTEGRITY,
+        "RK 镜像",
+        "重新拉取制品",
+    )?);
     Ok((img, loader.map(|a: &Rr3Artifact| rr3_art_path(m, a))))
 }
 

@@ -6,7 +6,7 @@ use std::path::Path;
 use ed25519_dalek::{Signature, VerifyingKey};
 
 use crate::err::{rr3_err, Rr3Err, RR3_INTEGRITY};
-use crate::manifest::{rr3_read_cap, Rr3Manifest};
+use crate::manifest::{rr3_open_art, rr3_read_cap, Rr3Manifest};
 
 pub struct Rr3Check {
     pub name: String,
@@ -126,6 +126,13 @@ fn rr3_art_check(m: &Rr3Manifest) -> Result<Vec<Rr3Check>, Rr3Err> {
     let mut out = Vec::with_capacity(m.artifacts.len());
     for a in &m.artifacts {
         let path = m.dir.join(&a.path);
+        let what = format!("制品 {}", a.name);
+        drop(rr3_open_art(
+            &path,
+            RR3_INTEGRITY,
+            &what,
+            "确认制品随清单同目录存在且为普通文件",
+        )?);
         let (hash, size) = rr_ota::sign::rr3_image_digest(&path).map_err(|e| {
             rr3_err(
                 RR3_INTEGRITY,

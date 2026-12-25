@@ -14,6 +14,7 @@ use crate::targets::{rr3_contract_doc, rr3_targets};
 
 mod block;
 mod manifest;
+mod verify;
 
 fn rr3_run(args: &[&str]) -> Result<String, Rr3Err> {
     let argv: Vec<String> = args.iter().map(|s| s.to_string()).collect();
