@@ -158,6 +158,24 @@ fn opt_missing_batch_note_and_filter() {
     assert!(e.msg.contains("缺少 --status 取值"), "{}", e.msg);
 }
 
+/// 未知开关即拒：`--limti 5` 这类拼错带值也不得被静默忽略（否则全量导出）。
+#[test]
+fn opt_unknown_flag_rejected() {
+    let dir = rr3_tmp("optunknown");
+    let fleet = dir.join("fleet.json");
+    let out = dir.join("cohort.json");
+    std::fs::write(&fleet, "{}").unwrap();
+    let fleet_s = fleet.to_string_lossy().into_owned();
+    let out_s = out.to_string_lossy().into_owned();
+    let argv = rr3_args(&[
+        "cohort", "select", "--fleet", &fleet_s, "--out", &out_s, "--limti", "5",
+    ]);
+    let e = rr3_dispatch(&argv).unwrap_err();
+    assert_eq!(e.code, "usage");
+    assert!(e.msg.contains("未知开关 --limti"), "{}", e.msg);
+    assert!(!out.exists(), "未知开关拒前不得落盘");
+}
+
 #[test]
 fn opt_missing_label_and_audit() {
     let dir = rr3_tmp("optlab");

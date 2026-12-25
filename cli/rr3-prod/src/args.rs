@@ -46,16 +46,65 @@ pub(crate) fn rr3_req<'a>(argv: &'a [String], flag: &str) -> Option<&'a str> {
 }
 
 const RR3_BOOL_FLAGS: [&str; 2] = ["--json", "--force"];
+const RR3_FLAGS: [&str; 41] = [
+    "--action",
+    "--actor",
+    "--audit",
+    "--backup",
+    "--batch",
+    "--channel",
+    "--code",
+    "--config",
+    "--confirm",
+    "--date",
+    "--failures",
+    "--file",
+    "--fleet",
+    "--force",
+    "--json",
+    "--kind",
+    "--ledger",
+    "--limit",
+    "--new-sn",
+    "--note",
+    "--operator",
+    "--out",
+    "--packing",
+    "--plan",
+    "--provisions",
+    "--reason",
+    "--records",
+    "--result",
+    "--rma-id",
+    "--role",
+    "--sku",
+    "--sn",
+    "--source",
+    "--stage",
+    "--state",
+    "--station",
+    "--status",
+    "--target",
+    "--target-per-hour",
+    "--tests",
+    "--ts",
+];
 
-/// 入口形制门：非布尔 `--flag` 后必须跟非空且不以 `--` 开头的取值（含可选开关）。
+/// 入口形制门：未知开关即拒（拼错不得静默忽略，如 `--limti 5` 会全量导出）；
+/// 非布尔 `--flag` 后必须跟非空且不以 `--` 开头的取值（含可选开关）。
 fn rr3_argv_ok(argv: &[String]) -> Result<(), Rr3Err> {
     let bad = argv.iter().enumerate().find_map(|(i, a)| {
-        let need = a.starts_with("--") & !RR3_BOOL_FLAGS.contains(&a.as_str());
+        let flag = a.starts_with("--");
+        let unknown = flag & !RR3_FLAGS.contains(&a.as_str());
+        let need = flag & !unknown & !RR3_BOOL_FLAGS.contains(&a.as_str());
         let next_ok = argv
             .get(i + 1)
             .is_some_and(|v| !v.is_empty() & !v.starts_with("--"));
-        let ok = !need | next_ok;
-        (!ok).then(|| format!("缺少 {a} 取值"))
+        let ok = !unknown & (!need | next_ok);
+        (!ok).then(|| match unknown {
+            true => format!("未知开关 {a}"),
+            false => format!("缺少 {a} 取值"),
+        })
     });
     bad.map_or(Ok(()), |msg| Err(rr3_err("usage", msg)))
 }
