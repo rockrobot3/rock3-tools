@@ -38,13 +38,7 @@ fn rr3_part_row(chunk: &[u8]) -> Result<Rr3Part, Rr3Err> {
 }
 
 fn rr3_open_at(path: &Path) -> Result<std::fs::File, Rr3Err> {
-    let mut f = std::fs::File::open(path).map_err(|e| {
-        rr3_err(
-            RR3_INTEGRITY,
-            format!("打开整片镜像失败: {e}"),
-            "确认制品路径可读",
-        )
-    })?;
+    let mut f = crate::manifest::rr3_open_art(path, RR3_INTEGRITY, "整片镜像", "确认制品路径可读")?;
     f.seek(SeekFrom::Start(RR3_PART_OFF)).map_err(|e| {
         rr3_err(
             RR3_INTEGRITY,
