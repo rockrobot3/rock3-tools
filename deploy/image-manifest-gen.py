@@ -108,10 +108,14 @@ def art_block(arts):
     return "\n\n".join(rows)
 
 
+def marker_list(xs, default):
+    return xs if xs else [default]
+
+
 def render(args, arts, kid, part):
     feats = ", ".join(f'"{x}"' for x in args.feature)
-    bm = ", ".join(f'"{x}"' for x in args.boot_marker)
-    nm = ", ".join(f'"{x}"' for x in args.negative_marker)
+    bm = ", ".join(f'"{x}"' for x in marker_list(args.boot_marker, "RockRobot3 boot"))
+    nm = ", ".join(f'"{x}"' for x in marker_list(args.negative_marker, "Kernel panic"))
     return (
         "schema_version = 1\nschema = \"image-manifest\"\nproduct = \"rockrobot3\"\n"
         f"target = \"{args.target}\"\nsku = \"{args.sku}\"\nversion = \"{args.version}\"\n"
@@ -174,8 +178,10 @@ def self_test():
         args = argparse.Namespace(
             target="esp32-s3", version="0.0.8", commit="selftest", built_at="2026-12-23T00:00:00Z",
             sku="selftest", key_file=str(kf), out=str(tmp / "out"), partition_table=str(tmp / "partitions.csv"),
-            artifact=[f"app:flash-bin:{tmp / 'app.bin'}:0"], feature=["dialog"], boot_marker=["RockRobot3 boot"],
-            negative_marker=["Kernel panic"], flasher="esptool", flasher_version="4.8.1", verify_bin=None,
+            artifact=[f"app:flash-bin:{tmp / 'app.bin'}:0"], feature=["dialog"],
+            boot_marker=["[periph] surface=esp-rs-std", "[periph] chip=esp32s3 "],
+            negative_marker=["启动失败", "显式停机"], flasher="esptool", flasher_version="4.8.1",
+            verify_bin=None,
         )
         mp, pub = generate(args)
         doc = tomllib.loads(mp.read_text(encoding="utf-8"))
@@ -185,6 +191,12 @@ def self_test():
         miss = [k for k in need if k not in doc]
         if miss:
             die(f"自检清单缺字段: {miss}")
+        if doc["verify"]["boot_markers"] != args.boot_marker:
+            die(f"自检显式 boot_marker 未替换缺省（实得 {doc['verify']['boot_markers']}）")
+        if doc["verify"]["negative_markers"] != args.negative_marker:
+            die(f"自检显式 negative_marker 未替换缺省（实得 {doc['verify']['negative_markers']}）")
+        if marker_list(None, "D") != ["D"] or marker_list([], "D") != ["D"] or marker_list(["X"], "D") != ["X"]:
+            die("自检 marker_list 缺省/覆盖语义错误")
         if doc["signing"]["key_id"] != hashlib.sha256(bytes.fromhex(pub)).hexdigest()[:16]:
             die("自检 key_id 不一致")
         canon = mp.read_text(encoding="utf-8")
@@ -214,8 +226,8 @@ def main():
     ap.add_argument("--artifact", action="append", default=[])
     ap.add_argument("--partition-table")
     ap.add_argument("--feature", action="append", default=[])
-    ap.add_argument("--boot-marker", action="append", default=["RockRobot3 boot"])
-    ap.add_argument("--negative-marker", action="append", default=["Kernel panic"])
+    ap.add_argument("--boot-marker", action="append")
+    ap.add_argument("--negative-marker", action="append")
     ap.add_argument("--flasher", default="esptool")
     ap.add_argument("--flasher-version", default="4.8.1")
     ap.add_argument("--verify-bin")
