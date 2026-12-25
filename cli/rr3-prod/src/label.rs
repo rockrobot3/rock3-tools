@@ -102,8 +102,13 @@ fn rr3_label_export(rest: &[String]) -> Result<String, Rr3Err> {
     if !date.is_none_or(rr3_date_ok) {
         return Err(rr3_err("usage", "日期须为 YYYY-MM-DD"));
     }
+    let batch = rr3_req(rest, "--batch");
+    let bad_batch = batch.is_some_and(|b| b.is_empty() | !rr3_batch_ok(b));
+    if bad_batch {
+        return Err(rr3_err("usage", "批次须非空且仅含字母数字 . _ -"));
+    }
     let recs = rr3_unit_load(records)?;
-    let labels = rr3_label_build(&recs, rr3_req(rest, "--batch"), date)?;
+    let labels = rr3_label_build(&recs, batch, date)?;
     let doc = LabelDoc {
         schema: "rock3.label.v1".into(),
         count: labels.len() as u64,

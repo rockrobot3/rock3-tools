@@ -199,6 +199,43 @@ fn label_bad_batch_chars() {
 }
 
 #[test]
+fn label_bad_batch_arg() {
+    let rows = format!("{}\n", rr3_unit_json("RK3A0001", "pi4b-solo", "active"));
+    let (dir, recs) = rr3_ledger("lblarg", &rows);
+    let out = dir.join("labels.json");
+    let out_s = out.to_string_lossy().into_owned();
+    for b in ["B 2612", "B&x"] {
+        let e = rr3_dispatch(&rr3_args(&[
+            "label",
+            "export",
+            "--records",
+            &recs,
+            "--out",
+            &out_s,
+            "--batch",
+            b,
+        ]))
+        .unwrap_err();
+        assert_eq!(e.code, "usage", "{b}: {e:?}");
+        assert!(e.msg.contains("批次"), "{b}: {e:?}");
+        assert!(!out.exists());
+    }
+    let empty = rr3_dispatch(&rr3_args(&[
+        "label",
+        "export",
+        "--records",
+        &recs,
+        "--out",
+        &out_s,
+        "--batch",
+        "",
+    ]))
+    .unwrap_err();
+    assert_eq!(empty.code, "usage");
+    assert!(!out.exists());
+}
+
+#[test]
 fn label_corrupt_ledger() {
     let (dir, recs) = rr3_ledger("lblbad", "{not-json}\n");
     let out = dir.join("labels.json");
