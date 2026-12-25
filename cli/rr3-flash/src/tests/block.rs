@@ -65,6 +65,8 @@ fn block_names() {
     assert_eq!(rr3_base_name(Path::new("/dev/mmcblk0")), "mmcblk0");
     assert_eq!(rr3_base_name(Path::new("/dev/nvme0n1p3")), "nvme0n1");
     assert_eq!(rr3_base_name(Path::new("/dev/nvme0n1")), "nvme0n1");
+    assert_eq!(rr3_base_name(Path::new("/dev/loop0")), "loop0");
+    assert_eq!(rr3_base_name(Path::new("/dev/loop0p1")), "loop0");
 }
 
 #[test]

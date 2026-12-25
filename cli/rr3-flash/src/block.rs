@@ -63,9 +63,13 @@ fn rr3_is_whole(name: &str) -> bool {
 }
 
 fn rr3_strip_whole(name: &str) -> String {
-    let p = name.rfind('p');
-    if p.map(|i| name[i + 1..].chars().all(|c| c.is_ascii_digit())) == Some(true) {
-        return name[..p.unwrap_or(name.len())].to_string();
+    let Some((head, tail)) = name.rsplit_once('p') else {
+        return name.to_string();
+    };
+    let tail_ok = !tail.is_empty() & tail.chars().all(|c| c.is_ascii_digit());
+    let head_ok = head.chars().last().is_some_and(|c| c.is_ascii_digit());
+    if tail_ok & head_ok {
+        return head.to_string();
     }
     name.to_string()
 }
