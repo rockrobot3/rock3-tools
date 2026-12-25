@@ -40,14 +40,15 @@ MCU 无 A/B 分区，升级一律线下重烧。每个芯片平台独立部署�
 
 旧入口保留一版，能力逐项登记在 [`legacy-flash-map.toml`](../../rock3-contracts/deploy/legacy-flash-map.toml)，
 统一新入口为 `rr3-flash`（`targets/verify/plan/flash/block` 与 `verify-boot`）；发布清单由 `image-manifest-gen.py` 生成并签名（Ed25519，`rr3-flash verify` 自复验）；`publish.yml` 的 firmware 腿产出 ESP32 双目标清单，distro-bundle 腿对同一 aarch64 distro 包产出 `rk3566`、`pi4b` 与 `host-distro` 三份清单并随 OCI 推送；build-riscv64 腿在 tag 窗另出 riscv64 版本化部署包（A10 契约断言）并对同一包产出 `k1`、`k3` 清单，推 `rockrobot3-distro:<tag>-riscv64`（不可变标签 + keyless 签名）。旧脚本头部均带
-`legacy-map:` 标头，禁止与 `rr3-flash` 并行两套行为；薄包装与退役在 S49 对表确认。
+`legacy-map:` 标头；新能力只进 `rr3-flash`，S49 对表确认保留的旧入口登记为 `legacy-retained`
+并写明 `reason`/`retire_when`，由 `ci/platform/flash-legacy-check.sh` 校验状态收口与发布清单标记词形一致。
 
 | 旧脚本 | 新入口 | 状态 |
 |---|---|---|
-| `flash-esp32.sh` | `rr3-flash plan/flash --target esp32-classic/esp32-s3` | wrapper-pending（S43 适配器） |
-| `flash-artifact.sh` | `rr3-flash plan/flash --mode app-only/full` | wrapper-pending（S43 适配器） |
+| `flash-esp32.sh` | `rr3-flash plan/flash --target esp32-classic/esp32-s3` | legacy-retained（构建/appdesc 三查待 S43-1） |
+| `flash-artifact.sh` | `rr3-flash plan/flash --mode app-only/full` | legacy-retained（espflash 发布件单件路径；待签名清单统一） |
 | `image-esp32.sh` | 发布流水线 + `image-manifest-gen.py` + `rr3-flash verify/plan` | mapped |
-| `boot-verify.sh` | `rr3-flash verify-boot --port --report` | wrapper-pending（S49 退役对表） |
+| `boot-verify.sh` | `rr3-flash verify-boot --port --report` | legacy-retained（拓扑判据/词形自检；公共标记已对齐清单） |
 | `fw-set.sh` | 发布流水线 → `image-manifest-gen.py` → `image-manifest.toml` + 签名 | mapped |
 
 ## 两条烧录链的现状（0.0.8 发布点，2026-11-27 批70 对表）
