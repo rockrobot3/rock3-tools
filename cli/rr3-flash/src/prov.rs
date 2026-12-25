@@ -75,18 +75,28 @@ fn rr3_prov_doc(a: &Rr3Args) -> Result<String, Rr3Err> {
 }
 
 fn rr3_prov_json(target: &str, out: &str, bytes: usize, dry: bool) -> String {
+    let note = if dry {
+        "供给文件未生成（--dry-run），供给分区注入未做（工厂镜像构建流尚未接线）"
+    } else {
+        "供给文件已生成，供给分区注入未做（工厂镜像构建流尚未接线）"
+    };
     json!({
         "ok": true, "command": "provision", "target": target, "out": out,
-        "fields": ["schema_version", "sku", "sn", "channel", "profile"], "bytes": bytes, "dry_run": dry,
+        "fields": ["schema_version", "sku", "sn", "channel", "profile"], "bytes": bytes,
+        "dry_run": dry, "partition_injected": false, "note": note,
     })
     .to_string()
 }
 
 fn rr3_prov_text(target: &str, out: &str, bytes: usize, dry: bool) -> String {
     if dry {
-        format!("供给预检 PASS（--dry-run 未写文件）: target={target} out={out} bytes={bytes}")
+        format!(
+            "供给预检 PASS（--dry-run 未写文件）: target={target} out={out} bytes={bytes}；供给文件未生成，供给分区注入未做（工厂镜像构建流尚未接线）"
+        )
     } else {
-        format!("供给 PASS: target={target} out={out} bytes={bytes}")
+        format!(
+            "供给 PASS: target={target} out={out} bytes={bytes}；注意：供给文件已生成，供给分区注入未做（工厂镜像构建流尚未接线）"
+        )
     }
 }
 

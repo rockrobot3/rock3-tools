@@ -30,9 +30,15 @@ fn prov_writes_valid_toml() {
         out.to_str().unwrap(),
         "--json",
     ]);
-    assert!(rr3_cmd_provision(&a)
-        .unwrap()
-        .contains("\"command\":\"provision\""));
+    let out_json = rr3_cmd_provision(&a).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&out_json).unwrap();
+    assert_eq!(v["command"], "provision");
+    assert_eq!(v["partition_injected"], false);
+    let note = v["note"].as_str().unwrap_or_default();
+    assert!(
+        note.contains("供给文件已生成") && note.contains("分区注入未做"),
+        "回执须显式标注分区注入未做: {note}"
+    );
     let doc: toml::Value = toml::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
     assert_eq!(doc["sn"].as_str(), Some("SN0001"));
     assert_eq!(doc["schema_version"].as_str(), Some("1"));
@@ -80,7 +86,8 @@ fn prov_rejects_bad_and_dry_run() {
         out.to_str().unwrap(),
         "--dry-run",
     ]);
-    assert!(rr3_cmd_provision(&b).unwrap().contains("预检 PASS"));
+    let dry_out = rr3_cmd_provision(&b).unwrap();
+    assert!(dry_out.contains("预检 PASS") && dry_out.contains("分区注入未做"));
     assert!(!out.exists());
 }
 
