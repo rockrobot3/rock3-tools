@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-//! 板端配网页（S36-5 对齐）：零外部依赖，覆盖板侧 11 条白名单路由（state/health/
-//! bindings/wifi/reboot/oled/play/cloud/say/dialog），所有写口带令牌与二次确认。
+//! 板端配网页（S36-5 对齐 / P-08 读口鉴权）：零外部依赖，覆盖板侧 11 条白名单路由
+//! （state/health/bindings/wifi/reboot/oled/play/cloud/say/dialog），读口与写口统一
+//! `X-RR3-Token` 令牌门，写口另带二次确认。
 
 pub(crate) const RR3_BOARD_INDEX_HTML: &str = r#"<!doctype html><html lang="zh"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -45,7 +46,7 @@ pre{background:#f4f4f5;padding:10px;border-radius:6px;overflow:auto;font-size:12
 <h2>结果</h2><pre id="r">—</pre>
 <script>
 const S=document.getElementById('s'),R=document.getElementById('r');
-async function get(p){const j=await (await fetch(p)).json();return j}
+async function get(p){const j=await (await fetch(p,{headers:{'X-RR3-Token':tok.value}})).json();return j}
 async function post(p,b){R.textContent='提交中…';try{const j=await (await fetch(p,{method:'POST',
 headers:{'Content-Type':'application/json'},body:JSON.stringify(b)})).json();
 R.textContent=JSON.stringify(j,null,1);return j}catch(e){R.textContent='请求失败: '+e;return null}}
@@ -53,11 +54,12 @@ async function raw(p,el){if(!el.files.length){R.textContent='请先选择文件'
 R.textContent='上传中…';try{const j=await (await fetch(p,{method:'POST',
 headers:{'X-RR3-Token':tok.value,'Content-Type':'application/octet-stream'},body:el.files[0]})).json();
 R.textContent=JSON.stringify(j,null,1)}catch(e){R.textContent='请求失败: '+e}}
-async function st(){try{const j=await get('/api/board/state');
+async function st(){if(!tok.value){S.textContent='请输入管理令牌后读取';return}
+try{const j=await get('/api/board/state');
 const h=await get('/api/board/health'),b=await get('/api/board/bindings');
 S.textContent='[state]\n'+JSON.stringify(j,null,1)+'\n[health]\n'+JSON.stringify(h,null,1)+'\n[bindings]\n'+JSON.stringify(b,null,1)
 }catch(e){S.textContent='读取失败: '+e}}
-st();setInterval(st,3000);
+st();setInterval(st,3000);tok.oninput=st;
 document.getElementById('f').onsubmit=async e=>{e.preventDefault();R.textContent='提交中…';
 try{const j=await (await fetch('/api/board/wifi',{method:'POST',
 headers:{'Content-Type':'application/json'},

@@ -62,6 +62,27 @@ fn covers_shape() {
     }
 }
 
+/// P-08 板载读口鉴权：页面读请求必须带 `X-RR3-Token` 头，且未输入令牌不轮询。
+#[test]
+fn board_read_token_wired() {
+    let html = RR3_BOARD_INDEX_HTML;
+    assert!(
+        html.contains("'X-RR3-Token':tok.value"),
+        "板载读口须带令牌头"
+    );
+    assert!(
+        html.contains("if(!tok.value)"),
+        "未输入令牌时不得发起读请求"
+    );
+    for path in [
+        "/api/board/state",
+        "/api/board/health",
+        "/api/board/bindings",
+    ] {
+        assert!(html.contains(path), "板载页缺读口 {path}");
+    }
+}
+
 /// 配网页字段名与写口解析器同源（2026-11-20 真板实锤：页面发 `password`、
 /// 写口认 `pass`，保存恒回 `stage:"body"`）。改任一侧必须同步。
 #[test]

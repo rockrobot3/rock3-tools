@@ -42,10 +42,28 @@ pub(crate) unsafe fn handle_index(req: *mut httpd_req_t, _bus: &Arc<Mutex<Bus>>)
     )
 }
 
+/// 读口统一令牌门（P-08）：板载读口与写口同鉴权语义，缺失/错误一律 401。
+///
+/// # Safety: req 为有效请求指针；仅读请求头并写 401 应答。
+unsafe fn rr3_read_guard(req: *mut httpd_req_t, name: &str) -> Option<i32> {
+    if req_hdr_token_ok(req) {
+        return None;
+    }
+    println!("[periph] 读口 {name} 拒收：admin token 缺失或错误");
+    Some(resp_err(
+        req,
+        httpd_err_code_t_HTTPD_401_UNAUTHORIZED,
+        b"admin token missing or invalid\0",
+    ))
+}
+
 /// GET /api/board/state——出锁组 JSON（快照取窗内不组串，模块文档纪律）。
 ///
 /// # Safety: req 为 esp_http_server 传入的非空有效指针，仅本次回调内使用。
 pub(crate) unsafe fn handle_state(req: *mut httpd_req_t, bus: &Arc<Mutex<Bus>>) -> i32 {
+    if let Some(r) = rr3_read_guard(req, "state") {
+        return r;
+    }
     resp_json(req, &rr3_state_json(&rr3_state_snapshot(bus)))
 }
 
@@ -53,6 +71,9 @@ pub(crate) unsafe fn handle_state(req: *mut httpd_req_t, bus: &Arc<Mutex<Bus>>) 
 ///
 /// # Safety: req 为 esp_http_server 传入的非空有效指针，仅本次回调内使用。
 pub(crate) unsafe fn handle_health(req: *mut httpd_req_t, _bus: &Arc<Mutex<Bus>>) -> i32 {
+    if let Some(r) = rr3_read_guard(req, "health") {
+        return r;
+    }
     resp_json(req, &crate::autonomy::rr3_health_json())
 }
 
@@ -60,6 +81,9 @@ pub(crate) unsafe fn handle_health(req: *mut httpd_req_t, _bus: &Arc<Mutex<Bus>>
 ///
 /// # Safety: req 为 esp_http_server 传入的非空有效指针，仅本次回调内使用。
 pub(crate) unsafe fn handle_bindings(req: *mut httpd_req_t, _bus: &Arc<Mutex<Bus>>) -> i32 {
+    if let Some(r) = rr3_read_guard(req, "bindings") {
+        return r;
+    }
     let snap = rr3_bindings_snap();
     resp_json(req, &rr3_bindings_json(snap.as_ref()))
 }
@@ -283,10 +307,9 @@ pub(crate) unsafe fn handle_oled(req: *mut httpd_req_t, bus: &Arc<Mutex<Bus>>) -
     resp_json(req, &reply)
 }
 
-/// `X-RR3-Token` 头校验（raw body 端点用；令牌上限 128 B，超长即拒）。
+/// `X-RR3-Token` 头校验（读口与 raw body 端点共用；令牌上限 128 B，超长即拒）。
 ///
 /// # Safety: req 为有效请求指针；`httpd_req_get_hdr_value_str` 只读请求头。
-#[cfg(feature = "tts")]
 unsafe fn req_hdr_token_ok(req: *mut httpd_req_t) -> bool {
     let mut buf = [0u8; 128];
     if httpd_req_get_hdr_value_str(
