@@ -50,10 +50,39 @@ pub(crate) fn rr3_art_path(m: &Rr3Manifest, art: &Rr3Artifact) -> PathBuf {
     }
 }
 
-fn rr3_esp_pair(m: &Rr3Manifest, a: &Rr3Artifact) -> Result<(u64, PathBuf), Rr3Err> {
+fn rr3_esp_off(a: &Rr3Artifact, allow_none: bool, app: bool) -> Result<u64, Rr3Err> {
+    if let Some(o) = a.offset {
+        if app && o == 0 {
+            return Err(rr3_err(
+                RR3_MANIFEST,
+                format!("app 制品 {} offset 不得为 0x0（会覆盖 bootloader）", a.name),
+                "在清单 artifacts 中声明 app 分区偏移并重新签名",
+            ));
+        }
+        return Ok(o);
+    }
+    if allow_none {
+        return Ok(0);
+    }
+    Err(rr3_err(
+        RR3_MANIFEST,
+        format!(
+            "制品 {}（kind={}）缺 offset，禁止缺省写 0x0",
+            a.name, a.kind
+        ),
+        "在清单 artifacts 中声明 offset 并重新签名",
+    ))
+}
+
+fn rr3_esp_pair(
+    m: &Rr3Manifest,
+    a: &Rr3Artifact,
+    allow_none: bool,
+    app: bool,
+) -> Result<(u64, PathBuf), Rr3Err> {
     let p = rr3_art_path(m, a);
     rr3_art_len(&p, RR3_INTEGRITY, "制品", "重新拉取完整制品并核对清单")?;
-    Ok((a.offset.unwrap_or(0), p))
+    Ok((rr3_esp_off(a, allow_none, app)?, p))
 }
 
 fn rr3_esp_app(mode: &str) -> bool {
@@ -61,17 +90,24 @@ fn rr3_esp_app(mode: &str) -> bool {
 }
 
 fn rr3_esp_list<'a>(m: &'a Rr3Manifest, mode: &str) -> Vec<&'a Rr3Artifact> {
-    let merged = m.artifacts.iter().find(|a| a.kind == "merged");
-    if let Some(a) = merged.filter(|_| mode == "full") {
-        return vec![a];
+    if mode == "full" {
+        if let Some(a) = m.artifacts.iter().find(|a| a.kind == "merged") {
+            return vec![a];
+        }
+        return m.artifacts.iter().filter(|a| a.kind != "merged").collect();
     }
-    let app_only = rr3_esp_app(mode);
-    m.artifacts
-        .iter()
-        .filter(|a| {
-            a.kind != "merged" && (!app_only || matches!(a.kind.as_str(), "app" | "flash-bin"))
-        })
-        .collect()
+    if rr3_esp_app(mode) {
+        let apps: Vec<&Rr3Artifact> = m.artifacts.iter().filter(|a| a.kind == "app").collect();
+        if !apps.is_empty() {
+            return apps;
+        }
+        return m
+            .artifacts
+            .iter()
+            .filter(|a| a.kind == "flash-bin")
+            .collect();
+    }
+    Vec::new()
 }
 
 fn rr3_esp_pairs(m: &Rr3Manifest, mode: &str) -> Result<Vec<(u64, PathBuf)>, Rr3Err> {
@@ -86,7 +122,11 @@ fn rr3_esp_pairs(m: &Rr3Manifest, mode: &str) -> Result<Vec<(u64, PathBuf)>, Rr3
             "检查清单 artifacts 的 kind/offset 与请求模式",
         ));
     }
-    list.into_iter().map(|a| rr3_esp_pair(m, a)).collect()
+    let merged = mode == "full" && list.len() == 1 && list[0].kind == "merged";
+    let app = rr3_esp_app(mode);
+    list.into_iter()
+        .map(|a| rr3_esp_pair(m, a, merged, app))
+        .collect()
 }
 
 fn rr3_esp_pick(cands: &[&str], exists: impl Fn(&str) -> bool) -> Result<String, Rr3Err> {
