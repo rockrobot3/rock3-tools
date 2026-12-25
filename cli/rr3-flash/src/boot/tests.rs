@@ -340,3 +340,40 @@ fn port_open_configures_raw_tty() {
     drop(f);
     unsafe { libc::close(master) };
 }
+
+/// 报告 tmp 位被换成符号链接时绝不跟链写穿：受害者保持原样、报告照常落盘。
+#[cfg(unix)]
+#[test]
+fn boot_report_tmp_symlink_not_followed() {
+    let dir = rr3_tmp("espbootlink");
+    let (mp, pubhex) = rr3_fixture(&dir, "esp32-s3", false);
+    let log = dir.join("boot.log");
+    let report = dir.join("report.json");
+    let victim = dir.join("victim.txt");
+    std::fs::write(&log, "RockRobot3 boot\nready\n").unwrap();
+    std::fs::write(&victim, "ORIGINAL").unwrap();
+    std::os::unix::fs::symlink(&victim, dir.join("report.json.tmp")).unwrap();
+    let a = rr3_args(&[
+        "plan",
+        "--target",
+        "esp32-s3",
+        "--artifact",
+        mp.to_str().unwrap(),
+        "--pubkey",
+        &pubhex,
+    ]);
+    let p = rr3_plan_make(&a).unwrap();
+    let vb = rr3_args(&[
+        "verify-boot",
+        "--port",
+        log.to_str().unwrap(),
+        "--report",
+        report.to_str().unwrap(),
+        "--json",
+    ]);
+    assert!(rr3_esp_vboot(&p, &vb).is_ok());
+    assert_eq!(std::fs::read_to_string(&victim).unwrap(), "ORIGINAL");
+    assert!(std::fs::read_to_string(&report)
+        .unwrap()
+        .contains("verify-boot"));
+}

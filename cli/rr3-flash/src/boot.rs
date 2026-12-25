@@ -204,10 +204,8 @@ fn rr3_boot_src(a: &Rr3Args, timeout: u64) -> Result<(String, String), Rr3Err> {
 fn rr3_boot_write(a: &Rr3Args, rep: &Value) -> Result<(), Rr3Err> {
     if let Some(rp) = a.val("--report") {
         let tmp = format!("{rp}.tmp");
-        std::fs::write(&tmp, rep.to_string())
-            .and_then(|_| std::fs::rename(&tmp, rp))
+        rr_ipc::rr3_atomic_store(Path::new(rp), Path::new(&tmp), rep.to_string().as_bytes())
             .map_err(|e| {
-                let _ = std::fs::remove_file(&tmp);
                 rr3_err(
                     RR3_VERIFY_BOOT,
                     format!("报告写入失败: {e}"),

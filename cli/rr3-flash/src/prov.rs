@@ -100,16 +100,18 @@ fn rr3_prov_reply(a: &Rr3Args, target: &str, out: &str, bytes: usize, dry: bool)
 
 fn rr3_prov_write(out: &str, doc: &str) -> Result<(), Rr3Err> {
     let tmp = format!("{out}.tmp");
-    std::fs::write(&tmp, doc)
-        .and_then(|_| std::fs::rename(&tmp, out))
-        .map_err(|e| {
-            let _ = std::fs::remove_file(&tmp);
-            rr3_err(
-                RR3_FLASH,
-                format!("供给写入失败: {e}"),
-                "检查 --out 目录/权限",
-            )
-        })
+    rr_ipc::rr3_atomic_store(
+        std::path::Path::new(out),
+        std::path::Path::new(&tmp),
+        doc.as_bytes(),
+    )
+    .map_err(|e| {
+        rr3_err(
+            RR3_FLASH,
+            format!("供给写入失败: {e}"),
+            "检查 --out 目录/权限",
+        )
+    })
 }
 
 pub fn rr3_cmd_provision(a: &Rr3Args) -> Result<String, Rr3Err> {

@@ -121,3 +121,34 @@ fn prov_rejects_bad_enum() {
     ]);
     assert_eq!(rr3_cmd_provision(&b).unwrap_err().code, RR3_USAGE);
 }
+
+/// tmp 位预先被换成符号链接时绝不跟链写穿（独占建 create_new 拒链）：受害者保持
+/// 原样、正档照常落盘——root 跑产线工具、输出目录在共享 /tmp 下的典型提权面。
+#[cfg(unix)]
+#[test]
+fn prov_tmp_symlink_not_followed() {
+    let dir = rr3_tmp("provlink");
+    let out = dir.join("rr3-provision.toml");
+    let victim = dir.join("victim.txt");
+    std::fs::write(&victim, "ORIGINAL").unwrap();
+    std::os::unix::fs::symlink(&victim, dir.join("rr3-provision.toml.tmp")).unwrap();
+    let a = rr3_args(&[
+        "provision",
+        "--target",
+        "pi4b",
+        "--sku",
+        "pi4b-solo",
+        "--sn",
+        "SN0001",
+        "--channel",
+        "stable",
+        "--profile",
+        "pi4b-solo",
+        "--out",
+        out.to_str().unwrap(),
+    ]);
+    assert!(rr3_cmd_provision(&a).is_ok());
+    assert_eq!(std::fs::read_to_string(&victim).unwrap(), "ORIGINAL");
+    assert!(std::fs::read_to_string(&out).unwrap().contains("SN0001"));
+    assert!(!dir.join("rr3-provision.toml.tmp").exists(), "tmp 不残留");
+}
