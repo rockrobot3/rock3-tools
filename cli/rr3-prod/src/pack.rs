@@ -124,6 +124,7 @@ fn rr3_pack_scan(rest: &[String]) -> Result<String, Rr3Err> {
             format!("SN 不在装箱清单，禁止装箱: {sn}"),
         ));
     };
+    let _lk = crate::fleet::rr3_ledger_lock(ledger)?;
     let dup = crate::scan::rr3_line_has(ledger, "sn", sn)
         .map_err(|e| rr3_err("config", format!("装箱扫码库读取失败: {}", e.msg)))?;
     if dup {

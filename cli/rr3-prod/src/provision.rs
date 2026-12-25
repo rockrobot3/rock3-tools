@@ -182,6 +182,7 @@ fn rr3_prov_add(rest: &[String]) -> Result<String, Rr3Err> {
         return Err(rr3_err("usage", "缺少 --file"));
     };
     let rec = rr3_prov_load(file)?;
+    let _lk = crate::fleet::rr3_ledger_lock(records)?;
     rr3_prov_dup(records, &rec)?;
     let Ok(line) = serde_json::to_string(&rec) else {
         return Err(rr3_err("config", "供给记录序列化失败"));
@@ -287,6 +288,18 @@ fn rr3_prov_export(rest: &[String]) -> Result<String, Rr3Err> {
     })
 }
 
+fn rr3_prov_back(path: &str, sn: &str, want: &Prov) -> Result<(), Rr3Err> {
+    let back = rr3_prov_all(path)?;
+    let got = rr3_prov_find(&back, sn)?;
+    let same = (got.calibration == want.calibration)
+        & (got.calibration_version == want.calibration_version)
+        & (got.calibration_timestamp == want.calibration_timestamp)
+        & (got.factory_profile == want.factory_profile)
+        & (got.test_limits_profile == want.test_limits_profile);
+    same.then_some(())
+        .ok_or_else(|| rr3_err("config", "校准恢复回读不一致"))
+}
+
 fn rr3_prov_restore(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(backup) = rr3_req(rest, "--backup") else {
         return Err(rr3_err("usage", "缺少 --backup"));
@@ -298,6 +311,7 @@ fn rr3_prov_restore(rest: &[String]) -> Result<String, Rr3Err> {
         return Err(rr3_err("usage", "缺少 --sn"));
     };
     let bak = rr3_prov_load(backup)?;
+    let _lk = crate::fleet::rr3_ledger_lock(records)?;
     let mut recs = rr3_prov_all(records)?;
     let Some(rec) = recs.iter_mut().find(|r| r.sn == sn) else {
         return Err(rr3_err("usage", format!("供给库无此 SN: {sn}")));
@@ -305,16 +319,7 @@ fn rr3_prov_restore(rest: &[String]) -> Result<String, Rr3Err> {
     rr3_prov_apply(rec, &bak);
     let updated = rec.clone();
     rr3_prov_store(records, &recs)?;
-    let back = rr3_prov_all(records)?;
-    let got = rr3_prov_find(&back, sn)?;
-    let same = (got.calibration == updated.calibration)
-        & (got.calibration_version == updated.calibration_version)
-        & (got.calibration_timestamp == updated.calibration_timestamp)
-        & (got.factory_profile == updated.factory_profile)
-        & (got.test_limits_profile == updated.test_limits_profile);
-    if !same {
-        return Err(rr3_err("config", "校准恢复回读不一致"));
-    }
+    rr3_prov_back(records, sn, &updated)?;
     Ok(if rest.iter().any(|a| a == "--json") {
         json!({"ok": true, "command": "provision", "record": updated, "source_sn": bak.sn})
             .to_string()

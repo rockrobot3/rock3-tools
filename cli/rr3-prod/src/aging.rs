@@ -151,6 +151,7 @@ fn rr3_aging_add(rest: &[String]) -> Result<String, Rr3Err> {
         return Err(rr3_err("usage", "缺少 --file"));
     };
     let rec = rr3_aging_load(file)?;
+    let _lk = crate::fleet::rr3_ledger_lock(records)?;
     let dup = rr3_line_has(records, "sn", &rec.sn)
         .map_err(|e| rr3_err("config", format!("老化库读取失败: {}", e.msg)))?;
     if dup {

@@ -136,8 +136,9 @@ fn test_add_ok() {
     ];
     let e = rr3_dispatch(&bad).unwrap_err();
     assert_eq!(e.code, "io");
+    let dir_msg = e.msg.contains("创建台账锁目录失败") || e.msg.contains("创建记录目录失败");
     assert!(
-        e.msg.contains("创建记录目录失败") && e.msg.contains(&blocked_s),
+        dir_msg && e.msg.contains(&blocked_s),
         "写错须保留路径与原因: {}",
         e.msg
     );

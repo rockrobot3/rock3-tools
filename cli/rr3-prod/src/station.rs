@@ -83,19 +83,16 @@ fn rr3_check_actions(raw: &RawStation) -> Result<(), Rr3Err> {
         return Err(rr3_err("config", "allowed_actions 不得为空"));
     }
     let mut seen = HashSet::new();
-    for action in &raw.allowed_actions {
-        if !RR3_ACTIONS.contains(&action.as_str()) {
-            return Err(rr3_err("config", format!("未知允许动作 {action}")));
-        }
-        if !crate::audit::rr3_role_permits(&raw.role, action) {
-            return Err(rr3_err(
-                "config",
-                format!("角色 {} 无权动作 {action}", raw.role),
-            ));
-        }
-        if !seen.insert(action.as_str()) {
-            return Err(rr3_err("config", format!("允许动作重复 {action}")));
-        }
+    let bad = raw.allowed_actions.iter().find_map(|action| {
+        let act = action.as_str();
+        (!RR3_ACTIONS.contains(&act))
+            .then(|| format!("未知允许动作 {action}"))
+            .or((!crate::audit::rr3_role_permits(&raw.role, action))
+                .then(|| format!("角色 {} 无权动作 {action}", raw.role)))
+            .or((!seen.insert(act)).then(|| format!("允许动作重复 {action}")))
+    });
+    if let Some(msg) = bad {
+        return Err(rr3_err("config", msg));
     }
     Ok(())
 }

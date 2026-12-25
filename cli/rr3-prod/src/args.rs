@@ -162,7 +162,8 @@ fn rr3_scan_cmd(argv: &[String]) -> Result<String, Rr3Err> {
     };
     let audit = rr3_req(argv, "--audit");
     let actor = rr3_req(argv, "--actor").unwrap_or(&st.id);
-    if audit.is_some() && !crate::audit::rr3_actor_ok(actor) {
+    let bad_actor = audit.is_some() & !crate::audit::rr3_actor_ok(actor);
+    if bad_actor {
         return Err(rr3_err(
             "usage",
             format!("操作者标识非法（1-32 位字母数字._-）: {actor}"),
@@ -171,9 +172,7 @@ fn rr3_scan_cmd(argv: &[String]) -> Result<String, Rr3Err> {
     let res = scan::rr3_scan_append(&st, sn, action, ledger);
     let audited = audit.map(|path| rr3_scan_audit(path, &st, actor, sn, action, &res));
     let line = res?;
-    if let Some(a) = audited {
-        a?;
-    }
+    let _ = audited.transpose()?;
     Ok(if argv.iter().any(|a| a == "--json") {
         format!("{{\"ok\":true,\"command\":\"scan\",\"event\":{line}}}")
     } else {

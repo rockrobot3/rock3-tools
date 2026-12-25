@@ -57,18 +57,17 @@ fn rr3_entry_ok(e: &FleetEntry) -> bool {
         ("channel", e.channel.as_str(), &RR3_CHANNELS[..]),
         ("status", e.status.as_str(), &RR3_STATUS[..]),
     ];
-    if !enums
+    let enums_ok = enums
         .iter()
-        .all(|(_, value, allowed)| allowed.contains(value))
-    {
-        return false;
-    }
-    if !rr3_hw_ok(&e.hw_rev) || !rr3_ver_ok(&e.firmware_version) || !rr3_sn_ok(&e.sn) {
-        return false;
-    }
+        .all(|(_, value, allowed)| allowed.contains(value));
     let batch_ok = e.batch.as_deref().is_none_or(rr3_len_ok);
     let work_ok = e.work_order.as_deref().is_none_or(rr3_len_ok);
-    batch_ok && work_ok
+    enums_ok
+        & rr3_hw_ok(&e.hw_rev)
+        & rr3_ver_ok(&e.firmware_version)
+        & rr3_sn_ok(&e.sn)
+        & batch_ok
+        & work_ok
 }
 
 fn rr3_fleet_check(doc: &FleetDoc) -> Result<(), Rr3Err> {
@@ -163,7 +162,7 @@ fn rr3_sel_match(e: &FleetEntry, s: &Selector) -> bool {
     let sku_ok = s.sku.as_deref().is_none_or(|v| e.sku.as_str() == v);
     let chan_ok = s.channel.as_deref().is_none_or(|v| e.channel.as_str() == v);
     let stat_ok = s.status.as_deref().is_none_or(|v| e.status.as_str() == v);
-    batch_ok && sku_ok && chan_ok && stat_ok
+    batch_ok & sku_ok & chan_ok & stat_ok
 }
 
 fn rr3_cohort_select(doc: &FleetDoc, sel: &Selector) -> Result<Vec<FleetEntry>, Rr3Err> {

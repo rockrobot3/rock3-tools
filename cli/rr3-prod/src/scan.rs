@@ -104,6 +104,7 @@ pub fn rr3_scan_append(
             format!("工位 {} 不允许动作 {action}", st.id),
         ));
     }
+    let _lk = crate::fleet::rr3_ledger_lock(ledger)?;
     if rr3_scan_seen(ledger, sn, action)? {
         return Err(rr3_err(
             "usage",

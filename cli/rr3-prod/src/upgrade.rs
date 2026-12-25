@@ -271,6 +271,7 @@ fn rr3_upg_check(rest: &[String]) -> Result<String, Rr3Err> {
 
 fn rr3_upg_step(rest: &[String]) -> Result<String, Rr3Err> {
     let (file, stage, status, failures) = rr3_step_parse(rest)?;
+    let _lk = crate::fleet::rr3_ledger_lock(file)?;
     let mut plan = rr3_upg_load(file)?;
     rr3_step_apply(&mut plan, stage, status, failures)?;
     rr3_upg_save(file, &plan)?;

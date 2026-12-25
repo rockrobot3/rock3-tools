@@ -148,6 +148,7 @@ fn rr3_test_add(rest: &[String]) -> Result<String, Rr3Err> {
         return Err(rr3_err("usage", "缺少 --file"));
     };
     let rec = rr3_test_file(file)?;
+    let _lk = crate::fleet::rr3_ledger_lock(records)?;
     if rr3_line_has(records, "sn", &rec.sn)? {
         return Err(rr3_err("usage", "同一 SN 产测记录已存在"));
     }

@@ -37,7 +37,7 @@ fn rr3_rma_new(id: &str, sn: &str, reason_s: &str, op: &str) -> Result<RmaRec, R
         return Err(rr3_err("usage", format!("未知返修原因: {reason_s}")));
     };
     let ts = rr3_ts()?;
-    Ok(RmaRec {
+    let rec = RmaRec {
         schema: "rock3.rma.v1".into(),
         rma_id: id.into(),
         sn: sn.into(),
@@ -55,7 +55,10 @@ fn rr3_rma_new(id: &str, sn: &str, reason_s: &str, op: &str) -> Result<RmaRec, R
             result: RmaResult::Info,
             note: None,
         }],
-    })
+    };
+    rr3_rma_ok(&rec)
+        .then_some(rec)
+        .ok_or_else(|| rr3_err("usage", "返修记录字段/约束非法"))
 }
 
 fn rr3_rma_add(rest: &[String]) -> Result<String, Rr3Err> {
@@ -74,13 +77,11 @@ fn rr3_rma_add(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(op) = rr3_req(rest, "--operator") else {
         return Err(rr3_err("usage", "缺少 --operator"));
     };
+    let _lk = crate::fleet::rr3_ledger_lock(records)?;
     if rr3_line_has(records, "rma_id", id)? {
         return Err(rr3_err("usage", format!("返修单重复: {id}")));
     }
     let rec = rr3_rma_new(id, sn, reason_s, op)?;
-    if !rr3_rma_ok(&rec) {
-        return Err(rr3_err("usage", "返修记录字段/约束非法"));
-    }
     let line = serde_json::to_string(&rec)
         .map_err(|e| rr3_err("config", format!("返修记录序列化失败: {e}")))?;
     rr3_append_line(records, &line)?;
@@ -104,6 +105,7 @@ fn rr3_rma_close(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(status_s) = rr3_req(rest, "--status") else {
         return Err(rr3_err("usage", "缺少 --status"));
     };
+    let _lk = crate::fleet::rr3_ledger_lock(records)?;
     let mut recs = rr3_rma_read(records)?;
     let Some(rec) = recs.iter_mut().find(|r| r.rma_id == id) else {
         return Err(rr3_err("config", format!("返修库未找到单号 {id}")));
@@ -179,6 +181,7 @@ fn rr3_rma_swap(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(op) = rr3_req(rest, "--operator") else {
         return Err(rr3_err("usage", "缺少 --operator"));
     };
+    let _lk = crate::fleet::rr3_ledger_lock(records)?;
     let mut recs = rr3_rma_read(records)?;
     let Some(rec) = recs.iter_mut().find(|r| r.rma_id == id) else {
         return Err(rr3_err("config", format!("返修库未找到单号 {id}")));
@@ -209,6 +212,7 @@ fn rr3_rma_fault_cmd(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(op) = rr3_req(rest, "--operator") else {
         return Err(rr3_err("usage", "缺少 --operator"));
     };
+    let _lk = crate::fleet::rr3_ledger_lock(records)?;
     let mut recs = rr3_rma_read(records)?;
     let Some(rec) = recs.iter_mut().find(|r| r.rma_id == id) else {
         return Err(rr3_err("config", format!("返修库未找到单号 {id}")));

@@ -133,27 +133,26 @@ fn rr3_check_pat(raw: &UnitRec) -> Result<(), Rr3Err> {
 }
 
 fn rr3_check_misc(raw: &UnitRec) -> Result<(), Rr3Err> {
-    if !rr3_len_ok(&raw.batch) || !rr3_len_ok(&raw.work_order) {
-        return Err(rr3_err("config", "履历 batch/work_order 长度越界"));
-    }
-    if raw.events.is_empty() {
-        return Err(rr3_err("config", "履历 events 不得为空"));
-    }
-    if !raw.events.iter().all(rr3_ev_ok) {
-        return Err(rr3_err("config", "履历事件字段/约束非法"));
-    }
-    if !raw
-        .events
-        .iter()
-        .all(|e| (raw.created_unix..=raw.updated_unix).contains(&e.ts))
-    {
-        return Err(rr3_err(
-            "config",
+    let checks = [
+        (
+            rr3_len_ok(&raw.batch) & rr3_len_ok(&raw.work_order),
+            "履历 batch/work_order 长度越界",
+        ),
+        (!raw.events.is_empty(), "履历 events 不得为空"),
+        (raw.events.iter().all(rr3_ev_ok), "履历事件字段/约束非法"),
+        (
+            raw.events
+                .iter()
+                .all(|e| (raw.created_unix..=raw.updated_unix).contains(&e.ts)),
             "履历事件时间戳越出 created..updated 区间",
-        ));
-    }
-    if raw.created_unix > raw.updated_unix {
-        return Err(rr3_err("config", "履历时间戳倒挂（created > updated）"));
+        ),
+        (
+            raw.created_unix <= raw.updated_unix,
+            "履历时间戳倒挂（created > updated）",
+        ),
+    ];
+    if let Some((_, msg)) = checks.iter().find(|(ok, _)| !*ok) {
+        return Err(rr3_err("config", *msg));
     }
     Ok(())
 }
@@ -268,6 +267,7 @@ fn rr3_unit_add(rest: &[String]) -> Result<String, Rr3Err> {
     let text = crate::args::rr3_read_text(file)
         .map_err(|e| rr3_err("io", format!("读取履历文件失败 {file}: {e}")))?;
     let rec = rr3_unit_parse(&text)?;
+    let _lk = crate::fleet::rr3_ledger_lock(records)?;
     let dup = crate::scan::rr3_line_has(records, "sn", &rec.sn)
         .map_err(|e| rr3_err("config", format!("履历库读取失败: {}", e.msg)))?;
     if dup {
@@ -297,6 +297,7 @@ fn rr3_unit_event(rest: &[String]) -> Result<String, Rr3Err> {
         return Err(rr3_err("usage", "缺少 --sn"));
     };
     let ev = rr3_ev_build(rest)?;
+    let _lk = crate::fleet::rr3_ledger_lock(records)?;
     let mut recs = rr3_unit_load(records)?;
     let Some(rec) = recs.iter_mut().find(|r| r.sn == sn) else {
         return Err(rr3_err("config", format!("履历库未找到 SN {sn}")));
