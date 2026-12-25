@@ -122,12 +122,30 @@ fn rr3_plan_gate(p: &Plan) -> bool {
         && [r.auto_pause, r.auto_rollback].into_iter().all(|ok| ok)
 }
 
+fn rr3_step_time_ok(s: &Step) -> bool {
+    let pair_ok = s.started_unix.zip(s.ended_unix).is_none_or(|(a, b)| b >= a);
+    let shape_ok = match s.status {
+        StepStatus::Pending => s.started_unix.is_none() & s.ended_unix.is_none(),
+        StepStatus::Running | StepStatus::Paused => {
+            s.started_unix.is_some() & s.ended_unix.is_none()
+        }
+        StepStatus::Passed | StepStatus::RolledBack => {
+            s.ended_unix.is_none_or(|_| s.started_unix.is_some())
+        }
+    };
+    pair_ok & shape_ok
+}
+
 fn rr3_step_ok(s: &Step) -> bool {
     let note_ok = s.note.as_ref().is_none_or(|n| n.chars().count() <= 128);
-    let time_ok = s.started_unix.zip(s.ended_unix).is_none_or(|(a, b)| b >= a);
-    [s.devices >= 1, s.failures <= s.devices, note_ok, time_ok]
-        .into_iter()
-        .all(|ok| ok)
+    [
+        s.devices >= 1,
+        s.failures <= s.devices,
+        note_ok,
+        rr3_step_time_ok(s),
+    ]
+    .into_iter()
+    .all(|ok| ok)
 }
 
 fn rr3_plan_steps(p: &Plan) -> bool {
@@ -217,6 +235,13 @@ fn rr3_step_block(
     failures: u64,
 ) -> Option<&'static str> {
     let adv = matches!(status, StepStatus::Running | StepStatus::Passed);
+    let passed = plan
+        .steps
+        .iter()
+        .any(|s| (s.stage == stage) & (s.status == StepStatus::Passed));
+    if passed & !matches!(status, StepStatus::Passed | StepStatus::RolledBack) {
+        return Some("已通过步骤不得回退为未通过状态（仅可标记 rolled_back）");
+    }
     if adv & (failures > plan.rollback.max_failures) {
         return Some("失败数超过回滚阈值，不得推进");
     }
@@ -239,12 +264,15 @@ fn rr3_step_apply(
         return Err(rr3_err("config", "升级计划缺少对应阶段步骤"));
     };
     let now = rr3_ts()?;
+    let old_end = step.ended_unix;
+    let old_start = step.started_unix;
+    let same = step.status == status;
     step.status = status;
     step.failures = failures;
     let ended = matches!(status, StepStatus::Passed | StepStatus::RolledBack);
-    step.ended_unix = ended.then_some(now).or(step.ended_unix);
-    let start = (status != StepStatus::Pending).then_some(now);
-    step.started_unix = step.started_unix.or(start);
+    let keep_end = ended & same;
+    step.ended_unix = ended.then(|| old_end.filter(|_| keep_end).unwrap_or(now));
+    step.started_unix = (status != StepStatus::Pending).then(|| old_start.unwrap_or(now));
     let ok = rr3_step_ok(step);
     if !ok || !rr3_plan_steps(plan) {
         return Err(rr3_err("config", "升级步骤字段/阶段顺序约束非法"));
