@@ -47,16 +47,12 @@ fn rr3_boot_doc(raw: &str) -> Result<(Vec<String>, Vec<String>), Rr3Err> {
     Ok((pos, neg))
 }
 
-/// 串口启动日志读取波特率：与板端 console 缺省同档（rr-ipc 缺省 115200）。
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-const RR3_BOOT_BAUD: u32 = rr_ipc::RR3_UART_BAUD_DEFAULT;
-
 /// 打开串口读面（linux/macOS）：字符设备走 O_NOCTTY|O_NONBLOCK 开口（隔离型
-/// USB-TTL 载波悬空时阻塞 open 永挂）→ raw 8N1 + 缺省波特率（裸 open 的 tty 停在
-/// 规范模式与缺省速率，115200 启动日志只会读成乱码）→ 释放 DTR/RTS（CH340 等
+/// USB-TTL 载波悬空时阻塞 open 永挂）→ raw 8N1 + 目标波特率（裸 open 的 tty 停在
+/// 规范模式与缺省速率，启动日志只会读成乱码）→ 释放 DTR/RTS（CH340 等
 /// 适配器上置位会拉低 EN/GPIO0，日志可读后转噪声）；FIFO/常规文件夹具不配。
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-fn rr3_port_open(p: &Path) -> std::io::Result<std::fs::File> {
+fn rr3_port_open(p: &Path, baud: u32) -> std::io::Result<std::fs::File> {
     use std::os::fd::AsRawFd;
     use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
     let is_char = std::fs::metadata(p)?.file_type().is_char_device();
@@ -67,16 +63,16 @@ fn rr3_port_open(p: &Path) -> std::io::Result<std::fs::File> {
         .read(true)
         .custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK)
         .open(p)?;
-    rr3_port_raw(f.as_raw_fd())?;
+    rr3_port_raw(f.as_raw_fd(), baud)?;
     Ok(f)
 }
 
-/// 串口读面配置收尾：raw + 缺省波特率（复用 rr-ipc 平台 termios 配置），再清
+/// 串口读面配置收尾：raw + 目标波特率（复用 rr-ipc 平台 termios 配置），再清
 /// DTR/RTS 两线（TIOCMBIC 位掩码）。无 modem 线的虚拟串口回 ENOTTY/EINVAL
 /// （无线可清，退化继续），其余错误照常上抛。
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-fn rr3_port_raw(fd: std::os::fd::RawFd) -> std::io::Result<()> {
-    rr_ipc::rr3_uart_raw_fd(fd, RR3_BOOT_BAUD)?;
+fn rr3_port_raw(fd: std::os::fd::RawFd, baud: u32) -> std::io::Result<()> {
+    rr_ipc::rr3_uart_raw_fd(fd, baud)?;
     let bits: libc::c_int = libc::TIOCM_DTR | libc::TIOCM_RTS;
     // SAFETY：fd 合法；TIOCMBIC 读一个 int 位掩码。
     if unsafe { libc::ioctl(fd, libc::TIOCMBIC as _, &bits) } < 0 {
@@ -90,11 +86,11 @@ fn rr3_port_raw(fd: std::os::fd::RawFd) -> std::io::Result<()> {
 
 /// 非 linux/macOS 无串口 termios 配置面：按普通文件打开（仅日志夹具/非串口路径）。
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn rr3_port_open(p: &Path) -> std::io::Result<std::fs::File> {
+fn rr3_port_open(p: &Path, _baud: u32) -> std::io::Result<std::fs::File> {
     std::fs::File::open(p)
 }
 
-fn rr3_read_port(port: &str, timeout_s: u64) -> Result<String, Rr3Err> {
+fn rr3_read_port(port: &str, timeout_s: u64, baud: u32) -> Result<String, Rr3Err> {
     let path = Path::new(port);
     if path.is_file() {
         return rr3_read_cap(path, 1_048_576).map_err(|e| {
@@ -109,7 +105,7 @@ fn rr3_read_port(port: &str, timeout_s: u64) -> Result<String, Rr3Err> {
     let (tx, rx) = mpsc::channel::<Result<(), String>>();
     let (p, b) = (path.to_path_buf(), Arc::clone(&buf));
     std::thread::spawn(move || {
-        let opened = rr3_port_open(&p);
+        let opened = rr3_port_open(&p, baud);
         if let Err(e) = &opened {
             let _ = tx.send(Err(e.to_string()));
             return;
@@ -128,8 +124,8 @@ fn rr3_read_port(port: &str, timeout_s: u64) -> Result<String, Rr3Err> {
     if let Ok(Err(e)) = rx.recv_timeout(Duration::from_secs(timeout_s.max(1))) {
         return Err(rr3_err(
             RR3_VERIFY_BOOT,
-            format!("串口 {port} 打开失败: {e}"),
-            "检查 --port 设备路径/权限/接线；保留串口现场后重试",
+            format!("串口 {port}（波特 {baud}）打开失败: {e}"),
+            "检查 --port 设备路径/权限/接线与波特率；保留串口现场后重试",
         ));
     }
     let g = buf.lock().unwrap_or_else(|e| e.into_inner());
@@ -148,13 +144,14 @@ fn rr3_boot_ok(text: &str, pos: &[String], neg: &[String]) -> bool {
     pos.iter().all(|m| text.contains(m)) && neg.iter().all(|m| !text.contains(m))
 }
 
-fn rr3_boot_report(p: &Rr3Plan, port: &str, markers: usize) -> Value {
+fn rr3_boot_report(p: &Rr3Plan, port: &str, markers: usize, baud: u32) -> Value {
     json!({
         "ok": true,
         "command": "verify-boot",
         "target": p.target.id,
         "version": p.manifest.version,
         "port": port,
+        "baud": baud,
         "markers": markers,
         "negative_hits": 0,
     })
@@ -193,12 +190,12 @@ fn rr3_ssh_read(host: &str) -> Result<String, Rr3Err> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-fn rr3_boot_src(a: &Rr3Args, timeout: u64) -> Result<(String, String), Rr3Err> {
+fn rr3_boot_src(a: &Rr3Args, timeout: u64, baud: u32) -> Result<(String, String), Rr3Err> {
     if let Some(h) = a.val("--host") {
         return Ok((h.to_string(), rr3_ssh_read(h)?));
     }
     let port = a.req("--port")?;
-    Ok((port.to_string(), rr3_read_port(port, timeout)?))
+    Ok((port.to_string(), rr3_read_port(port, timeout, baud)?))
 }
 
 fn rr3_boot_write(a: &Rr3Args, rep: &Value) -> Result<(), Rr3Err> {
@@ -216,18 +213,25 @@ fn rr3_boot_write(a: &Rr3Args, rep: &Value) -> Result<(), Rr3Err> {
     Ok(())
 }
 
-fn rr3_boot_line(p: &Rr3Plan, port: &str, markers: usize) -> String {
+fn rr3_boot_line(p: &Rr3Plan, port: &str, markers: usize, baud: u32) -> String {
     format!(
-        "启动验证 PASS: target={} version={} port={port} markers={markers}",
+        "启动验证 PASS: target={} version={} port={port} baud={baud} markers={markers}",
         p.target.id, p.manifest.version
     )
 }
 
-fn rr3_boot_reply(a: &Rr3Args, p: &Rr3Plan, port: &str, rep: &Value, markers: usize) -> String {
+fn rr3_boot_reply(
+    a: &Rr3Args,
+    p: &Rr3Plan,
+    port: &str,
+    rep: &Value,
+    markers: usize,
+    baud: u32,
+) -> String {
     if a.has("--json") {
         rep.to_string()
     } else {
-        rr3_boot_line(p, port, markers)
+        rr3_boot_line(p, port, markers, baud)
     }
 }
 
@@ -245,9 +249,25 @@ fn rr3_boot_timeout(a: &Rr3Args) -> Result<u64, Rr3Err> {
     })
 }
 
+/// 波特率：缺省取目标契约 verify_baud（RK3566 console 1500000，其余 115200）；
+/// `--baud` 在场须为正整数（坏值不得静默回目标缺省）。
+fn rr3_boot_baud(p: &Rr3Plan, a: &Rr3Args) -> Result<u32, Rr3Err> {
+    let Some(raw) = a.val("--baud") else {
+        return Ok(p.target.verify_baud);
+    };
+    raw.parse::<u32>().ok().filter(|n| *n >= 1).ok_or_else(|| {
+        rr3_err(
+            RR3_USAGE,
+            format!("--baud 须为正整数（收到 {raw}）"),
+            "按板级 console 给波特率，如 --baud 1500000",
+        )
+    })
+}
+
 pub fn rr3_esp_vboot(p: &Rr3Plan, a: &Rr3Args) -> Result<String, Rr3Err> {
     let timeout = rr3_boot_timeout(a)?;
-    let (port, text) = rr3_boot_src(a, timeout)?;
+    let baud = rr3_boot_baud(p, a)?;
+    let (port, text) = rr3_boot_src(a, timeout, baud)?;
     let (pos, neg) = rr3_boot_doc(&p.manifest.raw)?;
     if !rr3_boot_ok(&text, &pos, &neg) {
         return Err(rr3_err(
@@ -259,9 +279,9 @@ pub fn rr3_esp_vboot(p: &Rr3Plan, a: &Rr3Args) -> Result<String, Rr3Err> {
             "查看串口日志/报告定位卡点；保留现场",
         ));
     }
-    let rep = rr3_boot_report(p, &port, pos.len());
+    let rep = rr3_boot_report(p, &port, pos.len(), baud);
     rr3_boot_write(a, &rep)?;
-    Ok(rr3_boot_reply(a, p, &port, &rep, pos.len()))
+    Ok(rr3_boot_reply(a, p, &port, &rep, pos.len(), baud))
 }
 
 #[cfg(test)]

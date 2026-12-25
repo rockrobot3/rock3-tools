@@ -8,6 +8,8 @@ use crate::err::{rr3_err, Rr3Err, RR3_MANIFEST, RR3_TARGET};
 pub const RR3_CONTRACT: &str =
     include_str!("../../../../rock3-contracts/deploy/image-manifest.toml");
 
+pub const RR3_BAUD_DEFAULT: u32 = 115_200;
+
 pub struct Rr3Target {
     pub id: String,
     pub family: String,
@@ -15,6 +17,7 @@ pub struct Rr3Target {
     pub modes: Vec<String>,
     pub backup: String,
     pub verify_boot: String,
+    pub verify_baud: u32,
     pub status: String,
 }
 
@@ -69,6 +72,12 @@ fn rr3_target_one(v: &Value) -> Result<Rr3Target, Rr3Err> {
         modes: rr3_strs(v, "modes"),
         backup: rr3_str(v, "backup").unwrap_or_default(),
         verify_boot: rr3_str(v, "verify_boot").unwrap_or_default(),
+        verify_baud: v
+            .get("verify_baud")
+            .and_then(Value::as_integer)
+            .filter(|n| *n > 0)
+            .map(|n| n as u32)
+            .unwrap_or(RR3_BAUD_DEFAULT),
         status: rr3_str(v, "status").unwrap_or_default(),
     })
 }

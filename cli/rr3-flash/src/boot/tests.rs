@@ -6,6 +6,8 @@ use crate::args::rr3_parse;
 use crate::cmds::rr3_plan_make;
 use crate::tests::{rr3_fixture, rr3_tmp};
 
+mod baud;
+
 fn rr3_args(xs: &[&str]) -> Rr3Args {
     let argv: Vec<String> = xs.iter().map(|s| s.to_string()).collect();
     rr3_parse(&argv).unwrap()
@@ -307,38 +309,6 @@ fn boot_k1_k3() {
         let vb = rr3_args(&["verify-boot", "--port", log.to_str().unwrap()]);
         assert!(rr3_esp_vboot(&p, &vb).unwrap().contains("PASS"));
     }
-}
-
-/// 串口读面配置（unix）：pty 从端（字符设备）经 rr3_port_open 配成 raw 8N1 +
-/// 缺省波特率（裸 open 的 tty 停在规范模式与缺省速率，115200 启动日志只会
-/// 读成乱码）；无 modem 线的 pty 上清 DTR/RTS 回 ENOTTY 不阻断读面。
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-#[test]
-fn port_open_configures_raw_tty() {
-    let master = unsafe { libc::posix_openpt(libc::O_RDWR | libc::O_NOCTTY) };
-    assert!(
-        master >= 0,
-        "posix_openpt 失败: {}",
-        std::io::Error::last_os_error()
-    );
-    assert_eq!(unsafe { libc::grantpt(master) }, 0);
-    assert_eq!(unsafe { libc::unlockpt(master) }, 0);
-    let name = unsafe { libc::ptsname(master) };
-    assert!(!name.is_null(), "ptsname 为空");
-    let path =
-        std::path::PathBuf::from(unsafe { std::ffi::CStr::from_ptr(name) }.to_str().unwrap());
-    let f = rr3_port_open(&path).expect("pty 从端应可打开");
-    use std::os::fd::AsRawFd;
-    let mut t: libc::termios = unsafe { std::mem::zeroed() };
-    assert_eq!(unsafe { libc::tcgetattr(f.as_raw_fd(), &mut t) }, 0);
-    assert_eq!(t.c_lflag & 0xB, 0, "raw 必须摘除 ISIG/ICANON/ECHO");
-    assert_eq!(t.c_oflag & 0x1, 0, "raw 必须摘除 OPOST");
-    assert_eq!(unsafe { libc::cfgetispeed(&t) }, libc::B115200);
-    assert_eq!(unsafe { libc::cfgetospeed(&t) }, libc::B115200);
-    let flags = unsafe { libc::fcntl(f.as_raw_fd(), libc::F_GETFL) };
-    assert_eq!(flags & libc::O_NONBLOCK, 0, "配置后撤除非阻塞位");
-    drop(f);
-    unsafe { libc::close(master) };
 }
 
 /// 报告 tmp 位被换成符号链接时绝不跟链写穿：受害者保持原样、报告照常落盘。

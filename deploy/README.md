@@ -251,6 +251,10 @@ fail-closed 判红。抓取走 `console-log.py`（raw 8N1 + 清 DTR/RTS），复
 espflash 的 DTR hard-reset 补——独立复验不接烧录链也能重打 boot 横幅。
 抓取零字节/判分不过均 rc=1（非零退出 = 板没起来，不是工具坏了）。
 
+跨平台统一入口 `rr3-flash verify-boot --target <id> --artifact <image-manifest.toml> --port <dev>`
+的串口波特率默认取契约目标 `verify_baud`（RK3566 1500000，其余 115200），可用 `--baud <n>`
+显式覆盖；发布清单 `[verify]` 标记与上述判据同源（横幅/芯片/失败面）。
+
 ## 整片直烧（basic 功能交付态，推荐产线/无工具链机器）
 
 整片镜像已含 bootloader、分区表与 app，**一条命令即可**（`esptool`）：

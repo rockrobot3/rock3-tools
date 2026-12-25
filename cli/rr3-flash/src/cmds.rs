@@ -133,23 +133,25 @@ pub fn rr3_cmd_targets(a: &Rr3Args) -> Result<String, Rr3Err> {
                     "modes": t.modes,
                     "backup": t.backup,
                     "verify_boot": t.verify_boot,
+                    "verify_baud": t.verify_baud,
                     "status": t.status,
                 })
             })
             .collect();
         return Ok(json!({"ok": true, "command": "targets", "targets": arr}).to_string());
     }
-    let mut out = String::from("目标\t族\t芯片\t状态\t模式\t备份\t启动验证\n");
+    let mut out = String::from("目标\t族\t芯片\t状态\t模式\t备份\t启动验证\t波特\n");
     for t in &list {
         out.push_str(&format!(
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
             t.id,
             t.family,
             t.chip,
             t.status,
             t.modes.join(","),
             t.backup,
-            t.verify_boot
+            t.verify_boot,
+            t.verify_baud
         ));
     }
     Ok(out.trim_end().to_string())
@@ -246,7 +248,10 @@ fn rr3_plan_steps(
         }
         push(
             "verify-boot",
-            format!("markers={} timeout_s={}", target.verify_boot, 90),
+            format!(
+                "markers={} baud={} timeout_s={}",
+                target.verify_boot, target.verify_baud, 90
+            ),
         );
     }
     steps
