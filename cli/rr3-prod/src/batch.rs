@@ -5,16 +5,16 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{json, Value};
 
-use crate::args::{rr3_err, rr3_req, Rr3Err};
+use crate::args::{rr3_err, rr3_req, rr3_ts, Rr3Err};
 use crate::fleet::rr3_write_atomic;
 use crate::scan::rr3_sn_ok;
 
 mod lock;
 #[cfg(test)]
 pub(crate) use lock::{rr3_batch_host, RR3_BATCH_LOCK_SCHEMA};
-use lock::{rr3_batch_lock, rr3_batch_unlock};
+use lock::{rr3_batch_lock, rr3_batch_unlock, RR3_BATCH_LEASE_SECS};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -34,6 +34,8 @@ pub struct BatchItem {
     pub attempts: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub running_since_unix: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -45,10 +47,10 @@ pub struct BatchDoc {
 
 fn rr3_batch_ok(doc: &BatchDoc) -> bool {
     let mut seen = HashSet::new();
-    let items_ok = doc
-        .items
-        .iter()
-        .all(|it| rr3_sn_ok(&it.sn) & seen.insert(it.sn.as_str()) & (it.attempts <= 3));
+    let items_ok = doc.items.iter().all(|it| {
+        let since_ok = it.running_since_unix.is_none() | (it.status == ItemStatus::Running);
+        rr3_sn_ok(&it.sn) & seen.insert(it.sn.as_str()) & (it.attempts <= 3) & since_ok
+    });
     (doc.schema == "rock3.batch.v1") & items_ok & !doc.items.is_empty()
 }
 
@@ -108,6 +110,7 @@ fn rr3_batch_init(rest: &[String]) -> Result<String, Rr3Err> {
             status: ItemStatus::Pending,
             attempts: 0,
             note: None,
+            running_since_unix: None,
         });
     }
     let Some(()) = (!items.is_empty()).then_some(()) else {
@@ -151,6 +154,7 @@ fn rr3_batch_next(rest: &[String]) -> Result<String, Rr3Err> {
     };
     it.status = ItemStatus::Running;
     it.attempts = it.attempts.saturating_add(1);
+    it.running_since_unix = Some(rr3_ts()?);
     let sn = it.sn.clone();
     let attempts = it.attempts;
     rr3_batch_save(state, &doc)?;
@@ -192,6 +196,7 @@ fn rr3_batch_fin(rest: &[String]) -> Result<String, Rr3Err> {
     };
     it.status = status;
     it.note = rr3_req(rest, "--note").map(str::to_string);
+    it.running_since_unix = None;
     rr3_batch_save(state, &doc)?;
     Ok(rr3_batch_reply(rest, &doc, "批量回写 PASS"))
 }
@@ -217,6 +222,7 @@ fn rr3_batch_retry(rest: &[String]) -> Result<String, Rr3Err> {
     };
     it.status = ItemStatus::Pending;
     it.note = None;
+    it.running_since_unix = None;
     rr3_batch_save(state, &doc)?;
     Ok(rr3_batch_reply(rest, &doc, "批量重试 PASS"))
 }
@@ -252,16 +258,111 @@ fn rr3_batch_summary(rest: &[String]) -> Result<String, Rr3Err> {
     })
 }
 
+const RR3_ITEM_STATUSES: [(ItemStatus, &str); 5] = [
+    (ItemStatus::Pending, "pending"),
+    (ItemStatus::Running, "running"),
+    (ItemStatus::Passed, "passed"),
+    (ItemStatus::Failed, "failed"),
+    (ItemStatus::Quarantined, "quarantined"),
+];
+
+fn rr3_status_name(st: ItemStatus) -> &'static str {
+    RR3_ITEM_STATUSES
+        .iter()
+        .find(|(s, _)| *s == st)
+        .map(|(_, n)| *n)
+        .unwrap_or("?")
+}
+
+fn rr3_batch_filter(rest: &[String]) -> Result<Option<ItemStatus>, Rr3Err> {
+    let Some(s) = rr3_req(rest, "--status") else {
+        return Ok(None);
+    };
+    RR3_ITEM_STATUSES
+        .iter()
+        .find(|(_, n)| n.eq_ignore_ascii_case(s))
+        .map(|(st, _)| Some(*st))
+        .ok_or_else(|| {
+            rr3_err(
+                "usage",
+                "batch list --status 仅支持 pending/running/passed/failed/quarantined",
+            )
+        })
+}
+
+fn rr3_batch_dwell(it: &BatchItem, now: u64) -> Option<u64> {
+    it.running_since_unix.map(|t| now.saturating_sub(t))
+}
+
+fn rr3_batch_row(it: &BatchItem, now: u64) -> Value {
+    let mut v = json!({
+        "sn": it.sn,
+        "status": rr3_status_name(it.status),
+        "attempts": it.attempts,
+    });
+    if let Some(note) = &it.note {
+        v["note"] = json!(note);
+    }
+    if let Some(d) = rr3_batch_dwell(it, now) {
+        v["dwell_secs"] = json!(d);
+        v["lease_secs"] = json!(RR3_BATCH_LEASE_SECS);
+        v["lease_expired"] = json!(d > RR3_BATCH_LEASE_SECS);
+    }
+    v
+}
+
+fn rr3_batch_line(it: &BatchItem, now: u64) -> String {
+    let base = format!(
+        "{} {} attempts={}",
+        it.sn,
+        rr3_status_name(it.status),
+        it.attempts
+    );
+    let Some(d) = rr3_batch_dwell(it, now) else {
+        return base;
+    };
+    let hint = if d > RR3_BATCH_LEASE_SECS {
+        "超租约：工位可能已崩溃，请 batch finish 收口或排查锁"
+    } else {
+        "租约内，须 finish 收口"
+    };
+    format!("{base} dwell_s={d} lease_s={RR3_BATCH_LEASE_SECS}（{hint}）")
+}
+
+fn rr3_batch_list(rest: &[String]) -> Result<String, Rr3Err> {
+    let Some(state) = rr3_req(rest, "--state") else {
+        return Err(rr3_err("usage", "缺少 --state"));
+    };
+    let filter = rr3_batch_filter(rest)?;
+    let doc = rr3_batch_load(state)?;
+    let now = rr3_ts()?;
+    let rows: Vec<&BatchItem> = doc
+        .items
+        .iter()
+        .filter(|i| filter.is_none_or(|f| i.status == f))
+        .collect();
+    if rest.iter().any(|a| a == "--json") {
+        let items: Vec<Value> = rows.iter().map(|it| rr3_batch_row(it, now)).collect();
+        return Ok(json!({"ok": true, "command": "batch", "items": items}).to_string());
+    }
+    if rows.is_empty() {
+        return Ok("无匹配条目".to_string());
+    }
+    let lines: Vec<String> = rows.iter().map(|it| rr3_batch_line(it, now)).collect();
+    Ok(lines.join("\n"))
+}
+
 type BatchCmd = fn(&[String]) -> Result<String, Rr3Err>;
 
-/// `batch init/next/finish/retry/summary/unlock`（S47-2 批量与续做）
+/// `batch init/next/finish/retry/summary/list/unlock`（S47-2 批量与续做）
 pub fn rr3_batch_cmd(argv: &[String]) -> Result<String, Rr3Err> {
-    let table: [(&str, BatchCmd); 6] = [
+    let table: [(&str, BatchCmd); 7] = [
         ("init", rr3_batch_init),
         ("next", rr3_batch_next),
         ("finish", rr3_batch_fin),
         ("retry", rr3_batch_retry),
         ("summary", rr3_batch_summary),
+        ("list", rr3_batch_list),
         ("unlock", rr3_batch_unlock),
     ];
     let Some((_, run)) = table
@@ -270,7 +371,7 @@ pub fn rr3_batch_cmd(argv: &[String]) -> Result<String, Rr3Err> {
     else {
         return Err(rr3_err(
             "usage",
-            "batch 仅支持 init/next/finish/retry/summary/unlock",
+            "batch 仅支持 init/next/finish/retry/summary/list/unlock",
         ));
     };
     run(&argv[2..])

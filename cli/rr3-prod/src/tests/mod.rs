@@ -349,6 +349,7 @@ mod aging;
 mod audit;
 mod backup;
 mod batch;
+mod batch_list;
 mod drill;
 mod factory;
 mod label;

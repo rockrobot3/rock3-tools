@@ -16,7 +16,7 @@ use serde_json::json;
 use crate::args::{rr3_err, rr3_req, Rr3Err};
 
 pub(crate) const RR3_BATCH_LOCK_SCHEMA: &str = "rock3.batchlock.v1";
-const RR3_BATCH_LEASE_SECS: u64 = 30;
+pub(crate) const RR3_BATCH_LEASE_SECS: u64 = 30;
 const RR3_BATCH_HB_MS: u64 = 5_000;
 static RR3_LOCK_SEQ: AtomicU64 = AtomicU64::new(1);
 
