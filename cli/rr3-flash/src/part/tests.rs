@@ -96,6 +96,16 @@ fn part_missing_md5_rej() {
 }
 
 #[test]
+fn part_csv_range_overflow_rej() {
+    let bad = "p, data, nvs, 0x9000, 0xffffffffffffffff,\n";
+    let e = rr3_part_csv(bad).unwrap_err();
+    assert_eq!(e.code, RR3_MANIFEST);
+    assert!(e.msg.contains("区间非法"), "{}", e.msg);
+    let zero = "p, data, nvs, 0x9000, 0,\n";
+    assert_eq!(rr3_part_csv(zero).unwrap_err().code, RR3_MANIFEST);
+}
+
+#[test]
 fn part_path_traversal_rej() {
     let dir = rr3_tmp("partpath");
     let sha = "a".repeat(64);

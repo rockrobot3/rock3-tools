@@ -121,6 +121,15 @@ fn rr3_part_line(line: &str, ln: usize) -> Result<Rr3Part, Rr3Err> {
     }
     let (name, ptype, subtype) = rr3_line_head(&f)?;
     let (offset, size) = rr3_line_body(&f, ln)?;
+    if (size == 0) | offset.checked_add(size).is_none() {
+        return Err(rr3_err(
+            RR3_MANIFEST,
+            format!(
+                "分区表第 {ln} 行区间非法: {name}@{offset:#x}+{size:#x}（须 size>0 且 offset+size 不溢出）"
+            ),
+            "修正 partitions.csv",
+        ));
+    }
     Ok(Rr3Part {
         name,
         ptype,
