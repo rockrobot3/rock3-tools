@@ -110,7 +110,13 @@ fn label_bad_date_and_usage() {
     ]))
     .unwrap_err();
     assert_eq!(bad.code, "usage");
-    for d in ["2026-13-01", "2026-02-30", "0000-00-00"] {
+    for d in [
+        "2026-13-01",
+        "2026-02-30",
+        "0000-00-00",
+        "2025-02-29",
+        "2100-02-29",
+    ] {
         let e = rr3_dispatch(&rr3_args(&[
             "label",
             "export",
@@ -127,6 +133,28 @@ fn label_bad_date_and_usage() {
     }
     let sub = rr3_dispatch(&rr3_args(&["label", "check"])).unwrap_err();
     assert_eq!(sub.code, "usage");
+}
+
+#[test]
+fn label_leap_date_ok() {
+    let rows = format!("{}\n", rr3_unit_json("RK3A0001", "pi4b-solo", "active"));
+    let (dir, recs) = rr3_ledger("lblleap", &rows);
+    let out = dir.join("labels.json");
+    let out_s = out.to_string_lossy().into_owned();
+    for d in ["2024-02-29", "2000-02-29"] {
+        let text = rr3_dispatch(&rr3_args(&[
+            "label",
+            "export",
+            "--records",
+            &recs,
+            "--out",
+            &out_s,
+            "--date",
+            d,
+        ]))
+        .unwrap();
+        assert!(text.contains("标签导出 PASS"), "{d}: {text}");
+    }
 }
 
 #[test]

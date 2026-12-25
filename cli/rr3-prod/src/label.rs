@@ -29,6 +29,12 @@ pub struct LabelDoc {
     pub labels: Vec<LabelItem>,
 }
 
+fn rr3_days(year: usize, month: usize) -> usize {
+    const DIM: [usize; 12] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    DIM.get(month.wrapping_sub(1)).copied().unwrap_or(0) + usize::from(month == 2 && leap)
+}
+
 fn rr3_date_ok(v: &str) -> bool {
     let b = v.as_bytes();
     let shape_ok = (b.len() == 10)
@@ -40,11 +46,9 @@ fn rr3_date_ok(v: &str) -> bool {
     if !shape_ok {
         return false;
     }
-    let month = usize::from(b[5] - b'0') * 10 + usize::from(b[6] - b'0');
-    let day = usize::from(b[8] - b'0') * 10 + usize::from(b[9] - b'0');
-    const DIM: [u8; 12] = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-    DIM.get(month.wrapping_sub(1))
-        .is_some_and(|&m| (1..=m).contains(&(day as u8)))
+    let num = |o: usize| usize::from(b[o] - b'0') * 10 + usize::from(b[o + 1] - b'0');
+    let (year, month, day) = (num(0) * 100 + num(2), num(5), num(8));
+    (1..=rr3_days(year, month)).contains(&day)
 }
 
 fn rr3_batch_ok(v: &str) -> bool {
