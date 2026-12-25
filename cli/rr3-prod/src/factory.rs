@@ -8,7 +8,7 @@ use serde_json::{json, Map, Value};
 
 use crate::args::{rr3_err, rr3_req, Rr3Err};
 use crate::provision::{rr3_prov_all, Cal, Prov};
-use crate::scan::{rr3_append_line, rr3_line_has, rr3_sn_ok};
+use crate::scan::{rr3_append_line, rr3_code_ok, rr3_line_has, rr3_sn_ok};
 use crate::station::{rr3_station_id_ok, RR3_SKUS};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -78,14 +78,6 @@ pub(crate) fn rr3_slug_ok(s: &str) -> bool {
             .all(|c| matches!(c, b'a'..=b'z' | b'0'..=b'9' | b'.' | b'_' | b'-'))
 }
 
-fn rr3_code_ok(s: &str) -> bool {
-    let b = s.as_bytes();
-    !b.is_empty()
-        & (b.len() <= 32)
-        & b.iter()
-            .all(|c| matches!(c, b'A'..=b'Z' | b'0'..=b'9' | b'_' | b'.' | b'-'))
-}
-
 fn rr3_item_ok(it: &TestItem) -> bool {
     let op_shape = it
         .operator
@@ -125,10 +117,7 @@ fn rr3_test_ok(rec: &TestRec) -> bool {
     .all(|x| x)
 }
 
-fn rr3_test_check(rest: &[String]) -> Result<String, Rr3Err> {
-    let Some(file) = rr3_req(rest, "--file") else {
-        return Err(rr3_err("usage", "缺少 --file"));
-    };
+fn rr3_test_file(file: &str) -> Result<TestRec, Rr3Err> {
     let text = crate::args::rr3_read_text(file)
         .map_err(|e| rr3_err("io", format!("读取产测记录失败 {file}: {e}")))?;
     let rec: TestRec = serde_json::from_str(&text)
@@ -136,6 +125,14 @@ fn rr3_test_check(rest: &[String]) -> Result<String, Rr3Err> {
     if !rr3_test_ok(&rec) {
         return Err(rr3_err("config", "产测记录字段/约束非法"));
     }
+    Ok(rec)
+}
+
+fn rr3_test_check(rest: &[String]) -> Result<String, Rr3Err> {
+    let Some(file) = rr3_req(rest, "--file") else {
+        return Err(rr3_err("usage", "缺少 --file"));
+    };
+    let rec = rr3_test_file(file)?;
     Ok(if rest.iter().any(|a| a == "--json") {
         json!({"ok": true, "command": "test", "record": rec}).to_string()
     } else {
@@ -150,23 +147,13 @@ fn rr3_test_add(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(file) = rr3_req(rest, "--file") else {
         return Err(rr3_err("usage", "缺少 --file"));
     };
-    let text = crate::args::rr3_read_text(file)
-        .map_err(|e| rr3_err("io", format!("读取产测记录失败 {file}: {e}")))?;
-    let rec: TestRec = serde_json::from_str(&text)
-        .map_err(|e| rr3_err("config", format!("产测记录解析失败: {e}")))?;
-    if !rr3_test_ok(&rec) {
-        return Err(rr3_err("config", "产测记录字段/约束非法"));
-    }
-    let dup = rr3_line_has(records, "sn", &rec.sn)?;
-    if dup {
+    let rec = rr3_test_file(file)?;
+    if rr3_line_has(records, "sn", &rec.sn)? {
         return Err(rr3_err("usage", "同一 SN 产测记录已存在"));
     }
-    let Ok(line) = serde_json::to_string(&rec) else {
-        return Err(rr3_err("config", "产测记录序列化失败"));
-    };
-    let Ok(()) = rr3_append_line(records, &line) else {
-        return Err(rr3_err("io", "产测库写入失败"));
-    };
+    let line = serde_json::to_string(&rec)
+        .map_err(|e| rr3_err("config", format!("产测记录序列化失败: {e}")))?;
+    rr3_append_line(records, &line)?;
     Ok(if rest.iter().any(|a| a == "--json") {
         json!({"ok": true, "command": "test", "record": rec}).to_string()
     } else {

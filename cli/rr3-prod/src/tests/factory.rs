@@ -122,6 +122,25 @@ fn test_add_ok() {
     assert_eq!(v["record"]["sn"], "RK3A0001");
     assert_eq!(std::fs::read_to_string(&ledger).unwrap().lines().count(), 1);
     assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "usage");
+    let blocker = dir.join("blocker");
+    std::fs::write(&blocker, "x").unwrap();
+    let blocked = blocker.join("tests.jsonl");
+    let blocked_s = blocked.to_string_lossy().into_owned();
+    let bad: Vec<String> = vec![
+        "test".into(),
+        "add".into(),
+        "--records".into(),
+        blocked_s.clone(),
+        "--file".into(),
+        rec_s,
+    ];
+    let e = rr3_dispatch(&bad).unwrap_err();
+    assert_eq!(e.code, "io");
+    assert!(
+        e.msg.contains("创建记录目录失败") && e.msg.contains(&blocked_s),
+        "写错须保留路径与原因: {}",
+        e.msg
+    );
 }
 
 #[test]
