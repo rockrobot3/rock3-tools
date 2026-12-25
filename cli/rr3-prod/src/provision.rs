@@ -72,6 +72,11 @@ fn rr3_clen(v: &str, max: usize) -> bool {
     (1..=max).contains(&v.chars().count())
 }
 
+pub(crate) fn rr3_batch_ok(v: &str) -> bool {
+    v.bytes()
+        .all(|b| b.is_ascii_alphanumeric() | matches!(b, b'.' | b'_' | b'-'))
+}
+
 fn rr3_mac_ok(m: &str) -> bool {
     (m.len() == 17)
         & m.bytes().enumerate().all(|(i, b)| {
@@ -117,7 +122,7 @@ fn rr3_prov_ok(p: &Prov) -> bool {
         RR3_CHANNELS.contains(&p.channel.as_str()),
         rr3_hw_ok(&p.hw_rev),
         rr3_sn_ok(&p.sn),
-        rr3_clen(&p.batch, 32),
+        rr3_clen(&p.batch, 32) & rr3_batch_ok(&p.batch),
         rr3_clen(&p.work_order, 32),
         rr3_clen(&p.station, 32),
         rr3_keyref_ok(&p.device_key_ref),

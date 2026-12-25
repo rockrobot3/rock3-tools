@@ -74,6 +74,8 @@ fn prov_check_bad() {
             "\"batch\": \"B2612\",",
             "\"batch\": \"B2612\", \"token\": \"x\",",
         ),
+        PROV_VALID.replace("\"batch\": \"B2612\"", "\"batch\": \"B 2612\""),
+        PROV_VALID.replace("\"batch\": \"B2612\"", "\"batch\": \"B&x\""),
     ];
     for bad in cases {
         std::fs::write(&file, bad).unwrap();

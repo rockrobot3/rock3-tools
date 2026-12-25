@@ -6,6 +6,7 @@ use serde_json::json;
 
 use crate::args::{rr3_err, rr3_req, Rr3Err};
 use crate::fleet::rr3_write_atomic;
+use crate::provision::rr3_batch_ok;
 use crate::unit::{rr3_unit_load, UnitRec};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -49,11 +50,6 @@ fn rr3_date_ok(v: &str) -> bool {
     let num = |o: usize| usize::from(b[o] - b'0') * 10 + usize::from(b[o + 1] - b'0');
     let (year, month, day) = (num(0) * 100 + num(2), num(5), num(8));
     (1..=rr3_days(year, month)).contains(&day)
-}
-
-fn rr3_batch_ok(v: &str) -> bool {
-    v.bytes()
-        .all(|b| b.is_ascii_alphanumeric() | matches!(b, b'.' | b'_' | b'-'))
 }
 
 fn rr3_qr_payload(rec: &UnitRec) -> String {
