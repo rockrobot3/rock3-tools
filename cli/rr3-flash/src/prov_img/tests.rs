@@ -196,3 +196,40 @@ fn image_inject_rejects_non_ext4() {
         e.msg
     );
 }
+
+#[test]
+fn image_inject_rejects_symlinks() {
+    use std::os::unix::fs::symlink;
+    let dir = rr3_tmp("provisym");
+    let img = rr3_ext4_img(&dir);
+    let prov = dir.join("rr3-provision.toml");
+    std::fs::write(&prov, RR3_VALID_PROV).unwrap();
+    let img_link = dir.join("img.link");
+    symlink(&img, &img_link).unwrap();
+    let a = rr3_args(&[
+        "provision-image",
+        "--target",
+        "pi4b",
+        "--image",
+        img_link.to_str().unwrap(),
+        "--from",
+        prov.to_str().unwrap(),
+    ]);
+    let e = rr3_cmd_prov_img(&a).unwrap_err();
+    assert_eq!(e.code, RR3_FLASH);
+    assert!(e.msg.contains("符号链接"), "镜像符号链接须拒: {}", e.msg);
+    let prov_link = dir.join("prov.link");
+    symlink(&prov, &prov_link).unwrap();
+    let a = rr3_args(&[
+        "provision-image",
+        "--target",
+        "pi4b",
+        "--image",
+        img.to_str().unwrap(),
+        "--from",
+        prov_link.to_str().unwrap(),
+    ]);
+    let e = rr3_cmd_prov_img(&a).unwrap_err();
+    assert_eq!(e.code, RR3_USAGE);
+    assert!(e.msg.contains("符号链接"), "供给符号链接须拒: {}", e.msg);
+}

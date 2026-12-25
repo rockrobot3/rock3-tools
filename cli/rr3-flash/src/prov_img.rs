@@ -64,8 +64,20 @@ fn rr3_img_tmp(doc: &[u8]) -> Result<PathBuf, Rr3Err> {
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     let path = std::env::temp_dir().join(format!("rr3-prov-{}-{nanos}.toml", std::process::id()));
-    fs::write(&path, doc).map_err(|e| rr3_img_err(format!("临时供给写入失败: {e}")))?;
-    Ok(path)
+    let mut opt = OpenOptions::new();
+    opt.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opt.mode(0o600);
+    }
+    opt.open(&path)
+        .and_then(|mut f| f.write_all(doc).and_then(|_| f.sync_all()))
+        .map(|_| path.clone())
+        .map_err(|e| {
+            let _ = fs::remove_file(&path);
+            rr3_img_err(format!("临时供给写入失败: {e}"))
+        })
 }
 
 fn rr3_img_sync(img: &Path) -> Result<(), Rr3Err> {
@@ -78,9 +90,13 @@ fn rr3_img_sync(img: &Path) -> Result<(), Rr3Err> {
 }
 
 fn rr3_img_file(img: &Path) -> Result<&Path, Rr3Err> {
-    img.is_file()
-        .then_some(img)
-        .ok_or_else(|| rr3_img_err(format!("镜像不存在: {}", img.display())))
+    crate::manifest::rr3_open_art(
+        img,
+        RR3_FLASH,
+        "镜像",
+        "检查 --image 路径（须普通文件，符号链接拒）",
+    )
+    .map(|_| img)
 }
 
 fn rr3_img_ext4_inject(img: &Path, doc: &[u8]) -> Result<(), Rr3Err> {
@@ -249,7 +265,7 @@ fn rr3_img_reply(a: &Rr3Args, fs: &str, dest: &str, bytes: usize, image: &str) -
 fn rr3_img_doc(a: &Rr3Args) -> Result<String, Rr3Err> {
     a.req("--from")
         .and_then(|src| {
-            fs::read_to_string(src).map_err(|e| {
+            crate::manifest::rr3_read_cap(Path::new(src), 4096).map_err(|e| {
                 rr3_err(
                     RR3_USAGE,
                     format!("供给文件不可读: {e}"),
