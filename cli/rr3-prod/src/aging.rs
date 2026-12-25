@@ -126,21 +126,25 @@ fn rr3_aging_load(file: &str) -> Result<AgingRec, Rr3Err> {
     }
 }
 
+fn rr3_aging_out(rest: &[String], rec: &AgingRec, verb: &str) -> String {
+    if rest.iter().any(|a| a == "--json") {
+        json!({"ok": true, "command": "aging", "record": rec}).to_string()
+    } else {
+        format!(
+            "{verb} PASS: sn={} cycles={} samples={}",
+            rec.sn,
+            rec.cycles,
+            rec.samples.len()
+        )
+    }
+}
+
 fn rr3_aging_check(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(file) = rr3_req(rest, "--file") else {
         return Err(rr3_err("usage", "缺少 --file"));
     };
     let rec = rr3_aging_load(file)?;
-    Ok(if rest.iter().any(|a| a == "--json") {
-        json!({"ok": true, "command": "aging", "record": rec}).to_string()
-    } else {
-        format!(
-            "老化记录校验 PASS: sn={} cycles={} samples={}",
-            rec.sn,
-            rec.cycles,
-            rec.samples.len()
-        )
-    })
+    Ok(rr3_aging_out(rest, &rec, "老化记录校验"))
 }
 
 fn rr3_aging_add(rest: &[String]) -> Result<String, Rr3Err> {
@@ -163,16 +167,7 @@ fn rr3_aging_add(rest: &[String]) -> Result<String, Rr3Err> {
     let line = serde_json::to_string(&rec)
         .map_err(|e| rr3_err("config", format!("老化记录序列化失败: {e}")))?;
     rr3_append_line(records, &line)?;
-    Ok(if rest.iter().any(|a| a == "--json") {
-        json!({"ok": true, "command": "aging", "record": rec}).to_string()
-    } else {
-        format!(
-            "老化登记 PASS: sn={} cycles={} samples={}",
-            rec.sn,
-            rec.cycles,
-            rec.samples.len()
-        )
-    })
+    Ok(rr3_aging_out(rest, &rec, "老化登记"))
 }
 
 fn rr3_aging_read(path: &str) -> Result<Vec<AgingRec>, Rr3Err> {
