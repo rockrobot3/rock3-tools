@@ -140,20 +140,54 @@ fn rr3_read_port(port: &str, timeout_s: u64, baud: u32) -> Result<String, Rr3Err
     Ok(text)
 }
 
-fn rr3_boot_ok(text: &str, pos: &[String], neg: &[String]) -> bool {
-    pos.iter().all(|m| text.contains(m)) && neg.iter().all(|m| !text.contains(m))
+struct Rr3BootEval {
+    missing: Vec<String>,
+    hit: Vec<String>,
 }
 
-fn rr3_boot_report(p: &Rr3Plan, port: &str, markers: usize, baud: u32) -> Value {
+fn rr3_boot_eval(text: &str, pos: &[String], neg: &[String]) -> Rr3BootEval {
+    let miss = |m: &&String| !text.contains(m.as_str());
+    let hits = |m: &&String| text.contains(m.as_str());
+    Rr3BootEval {
+        missing: pos
+            .iter()
+            .filter(miss)
+            .map(|m| String::from(m.as_str()))
+            .collect(),
+        hit: neg
+            .iter()
+            .filter(hits)
+            .map(|m| String::from(m.as_str()))
+            .collect(),
+    }
+}
+
+impl Rr3BootEval {
+    fn ok(&self) -> bool {
+        self.missing.is_empty() && self.hit.is_empty()
+    }
+
+    fn list(v: &[String]) -> String {
+        if v.is_empty() {
+            "(无)".to_string()
+        } else {
+            v.join(",")
+        }
+    }
+}
+
+fn rr3_boot_report(p: &Rr3Plan, port: &str, markers: usize, baud: u32, ev: &Rr3BootEval) -> Value {
     json!({
-        "ok": true,
+        "ok": ev.ok(),
         "command": "verify-boot",
         "target": p.target.id,
         "version": p.manifest.version,
         "port": port,
         "baud": baud,
         "markers": markers,
-        "negative_hits": 0,
+        "missing_markers": ev.missing,
+        "negative_hits": ev.hit.len(),
+        "negative_markers_hit": ev.hit,
     })
 }
 
@@ -162,6 +196,13 @@ fn rr3_ssh_tool() -> String {
 }
 
 fn rr3_ssh_read(host: &str) -> Result<String, Rr3Err> {
+    if host.is_empty() || host.starts_with('-') {
+        return Err(rr3_err(
+            RR3_USAGE,
+            format!("--host 非法（不得为空或以 - 开头）: {host}"),
+            "传 user@host 形式的主机名，禁止把 ssh 选项当主机名",
+        ));
+    }
     let tool = rr3_ssh_tool();
     let out = Command::new(&tool)
         .args([
@@ -269,18 +310,22 @@ pub fn rr3_esp_vboot(p: &Rr3Plan, a: &Rr3Args) -> Result<String, Rr3Err> {
     let baud = rr3_boot_baud(p, a)?;
     let (port, text) = rr3_boot_src(a, timeout, baud)?;
     let (pos, neg) = rr3_boot_doc(&p.manifest.raw)?;
-    if !rr3_boot_ok(&text, &pos, &neg) {
+    let ev = rr3_boot_eval(&text, &pos, &neg);
+    let rep = rr3_boot_report(p, &port, pos.len(), baud, &ev);
+    rr3_boot_write(a, &rep)?;
+    if !ev.ok() {
         return Err(rr3_err(
             RR3_VERIFY_BOOT,
             format!(
-                "启动验证失败: target={} version={} 标记判据未满足",
-                p.target.id, p.manifest.version
+                "启动验证失败: target={} version={} port={port} baud={baud} 缺标记={} 命中负标记={}",
+                p.target.id,
+                p.manifest.version,
+                Rr3BootEval::list(&ev.missing),
+                Rr3BootEval::list(&ev.hit)
             ),
             "查看串口日志/报告定位卡点；保留现场",
         ));
     }
-    let rep = rr3_boot_report(p, &port, pos.len(), baud);
-    rr3_boot_write(a, &rep)?;
     Ok(rr3_boot_reply(a, p, &port, &rep, pos.len(), baud))
 }
 

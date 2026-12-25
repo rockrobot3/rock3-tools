@@ -7,6 +7,7 @@ use crate::cmds::rr3_plan_make;
 use crate::tests::{rr3_fixture, rr3_tmp};
 
 mod baud;
+mod diag;
 
 fn rr3_args(xs: &[&str]) -> Rr3Args {
     let argv: Vec<String> = xs.iter().map(|s| s.to_string()).collect();
