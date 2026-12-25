@@ -75,6 +75,26 @@ fn esp_flash_full_and_erase() {
 }
 
 #[test]
+fn esp_port_char_device_and_dash_rej() {
+    let dir = rr3_tmp("espport");
+    let file = dir.join("fake-tty");
+    std::fs::write(&file, b"x").unwrap();
+    assert!(
+        !rr3_esp_dev_ok(file.to_str().unwrap()),
+        "普通文件不得判为串口"
+    );
+    assert!(
+        !rr3_esp_dev_ok("/nonexistent-tty"),
+        "不存在路径不得判为串口"
+    );
+    assert!(rr3_esp_dev_ok("/dev/null"), "字符设备应通过形制判据");
+    let a = rr3_args(&["flash", "--port", "-oProxyCommand=x", "--yes"]);
+    let e = rr3_esp_port(&a).unwrap_err();
+    assert_eq!(e.code, RR3_USAGE);
+    assert!(e.msg.contains("不得以 - 开头"), "{}", e.msg);
+}
+
+#[test]
 fn esp_flash_requires_yes() {
     let dir = rr3_tmp("espno");
     let (mp, pubhex) = rr3_fixture(&dir, "esp32-classic", false);

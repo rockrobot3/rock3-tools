@@ -2,7 +2,7 @@
 //! ESP32 classic/S3 烧录适配（S43-1/2）：esptool 参数装配、模式/制品校验与执行。
 //! 真实写设备必须 `--yes` 且显式/自动探测串口；工具路径可由 `RR3_ESPTOOL` 覆盖。
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
 use serde_json::{json, Value};
@@ -152,12 +152,24 @@ fn rr3_esp_pick(cands: &[&str], exists: impl Fn(&str) -> bool) -> Result<String,
     ))
 }
 
+pub(crate) fn rr3_esp_dev_ok(path: &str) -> bool {
+    use std::os::unix::fs::FileTypeExt;
+    std::fs::metadata(path).is_ok_and(|m| m.file_type().is_char_device())
+}
+
 pub(crate) fn rr3_esp_port(a: &Rr3Args) -> Result<String, Rr3Err> {
     if let Some(p) = a.val("--port").filter(|p| !matches!(*p, "" | "auto")) {
+        if p.starts_with('-') {
+            return Err(rr3_err(
+                RR3_USAGE,
+                format!("串口路径非法（不得以 - 开头）: {p}"),
+                "传 --port /dev/ttyUSB0 等字符设备节点",
+            ));
+        }
         return Ok(p.to_string());
     }
     let cands = ["/dev/ttyUSB0", "/dev/ttyACM0", "/dev/ttyUSB1"];
-    rr3_esp_pick(&cands, |c| Path::new(c).exists())
+    rr3_esp_pick(&cands, rr3_esp_dev_ok)
 }
 
 fn rr3_esp_action(mode: &str) -> &'static str {
