@@ -113,6 +113,28 @@ config 验 DRIFT 点名并还原），最后以坏 `rrd` 包验回滚。判据�
 `rockrobot3-distro:<tag>-riscv64`；日常推送由
 platforms 的 aarch64 腿跑同一条构建/断言，不回退到手工出包。
 
+### Pi 4B 工厂整盘镜像：`image-pi4b.sh`（S45 / P-13）
+
+```bash
+# 1) 先出供给文件（首启五字段）
+rr3-flash provision --target pi4b --sku pi4b-solo --sn SN0001 --channel factory \
+  --profile pi4b-solo --out /tmp/rr3-provision.toml --json
+# 2) 锁定基础镜像 digest 后构建（输出/清单不得落仓；key 为 0600 的 32B 种子）
+bash rock3-tools/deploy/image-pi4b.sh \
+  --base /path/raspberry-pi-os-lite-bookworm-64.img.xz \
+  --base-digest sha256:<基础镜像 sha256> \
+  --provision /tmp/rr3-provision.toml \
+  --out /tmp/factory/rockrobot3-pi4b.img.xz \
+  --sign-key /run/keys/rr3-manifest.seed.hex \
+  --rr3-flash /tmp/rr3-build/release/rr3-flash
+```
+
+流程：校验基础镜像 digest → 解压（`.xz` 自动）→ `rr3-flash provision-image` 写
+`/boot/firmware/rr3-provision.toml` 并回读 → xz 压缩 → `image-manifest-gen.py` 生成
+同目录 `image-manifest-pi4b.toml` 并签名 → `rr3-flash verify` 自复验。digest 不符退出 3
+且零输出；注入回读失败退出 4；缺参数退出 2。容器冒烟见 `ci/platform/pi-image-smoke.sh`
+（`distro-smoke.sh` ③-d，合成 MBR+FAT16 基础盘走全链）。
+
 ### 装机后核验：`verify-board-config.sh`
 
 装机树与仓内真值逐文件 sha256 判等，**覆盖六类**：模块 config（含 esp32/pi4b 档）、
