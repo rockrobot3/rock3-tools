@@ -97,3 +97,31 @@ fn restore_bad_count() {
     assert!(err.msg.contains("行数"));
     assert!(!out.exists());
 }
+
+#[test]
+fn restore_rejects_multiline_line() {
+    let dir = rr3_tmp("baknl");
+    let bak = dir.join("backup.json");
+    let out = dir.join("restored.jsonl");
+    std::fs::write(&out, "{\"sn\":\"KEEP\"}\n").unwrap();
+    let doc = serde_json::json!({
+        "schema": "rock3.backup.v1",
+        "line_count": 1,
+        "lines": ["{\n}"],
+    });
+    std::fs::write(&bak, doc.to_string()).unwrap();
+    let argv: Vec<String> = vec![
+        "restore".into(),
+        "--backup".into(),
+        bak.to_string_lossy().into_owned(),
+        "--out".into(),
+        out.to_string_lossy().into_owned(),
+    ];
+    let err = rr3_dispatch(&argv).unwrap_err();
+    assert_eq!(err.code, "config");
+    assert_eq!(
+        std::fs::read_to_string(&out).unwrap(),
+        "{\"sn\":\"KEEP\"}\n",
+        "非法备份不得覆盖既有台账"
+    );
+}
