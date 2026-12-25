@@ -6,12 +6,13 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-/// 起一个带日志的外部进程（stdout 建、stderr 追加；两份演练共用）。
+/// 起一个带日志的外部进程（stdout/stderr 共写一份日志；两份演练共用）。
+/// 两路经 `try_clone` 共享同一打开描述（偏移共享）：若各自独立打开，stdout 按
+/// 自己的旧偏移写回会覆盖 stderr 后写的字节。
 pub(crate) fn rr3_spawn_logged(mut cmd: Command, log: &Path, name: &str) -> Result<Child, String> {
     let out = std::fs::File::create(log).map_err(|e| format!("建 {log:?} 失败: {e}"))?;
-    let err = std::fs::OpenOptions::new()
-        .append(true)
-        .open(log)
+    let err = out
+        .try_clone()
         .map_err(|e| format!("开 {log:?} 失败: {e}"))?;
     cmd.stdout(Stdio::from(out))
         .stderr(Stdio::from(err))

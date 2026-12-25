@@ -124,3 +124,19 @@ fn real_cfg_endpoint() {
     assert!(cfg.contains("max_utterance_ms = 8000"), "{cfg}");
     assert!(!cfg.contains("127.0.0.1:9"), "{cfg}");
 }
+
+/// 起子进程带日志：stdout 与 stderr 共写一份日志且互不覆盖（同一打开描述
+/// 共享偏移；各自独立打开时 stdout 按旧偏移写回会盖掉 stderr 后写的字节）。
+#[cfg(unix)]
+#[test]
+fn spawn_logged_shared_offset() {
+    let dir = std::env::temp_dir().join(format!("rr3-sim-log-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let log = dir.join("out.log");
+    let mut cmd = std::process::Command::new("/bin/sh");
+    cmd.arg("-c").arg("printf a; printf b >&2; printf c");
+    let mut child = rr3_spawn_logged(cmd, &log, "sh").unwrap();
+    let _ = child.wait();
+    assert_eq!(std::fs::read_to_string(&log).unwrap(), "abc");
+    let _ = std::fs::remove_dir_all(&dir);
+}
