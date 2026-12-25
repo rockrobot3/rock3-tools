@@ -93,6 +93,9 @@ const RR3_FLAGS: [&str; 41] = [
 /// 入口形制门：未知开关即拒（拼错不得静默忽略，如 `--limti 5` 会全量导出）；
 /// 非布尔 `--flag` 后必须跟非空且不以 `--` 开头的取值（含可选开关）。
 fn rr3_argv_ok(argv: &[String]) -> Result<(), Rr3Err> {
+    if let Some(a) = rr3_dup_flag(argv) {
+        return Err(rr3_err("usage", format!("开关重复 {a}")));
+    }
     let bad = argv.iter().enumerate().find_map(|(i, a)| {
         let flag = a.starts_with("--");
         let unknown = flag & !RR3_FLAGS.contains(&a.as_str());
@@ -107,6 +110,15 @@ fn rr3_argv_ok(argv: &[String]) -> Result<(), Rr3Err> {
         })
     });
     bad.map_or(Ok(()), |msg| Err(rr3_err("usage", msg)))
+}
+
+/// 重复开关判据：`--sn A --sn B` 只会取首个值，静默忽略后者即歧义，入口即拒。
+fn rr3_dup_flag(argv: &[String]) -> Option<&str> {
+    let mut seen = std::collections::BTreeSet::new();
+    argv.iter()
+        .filter(|a| a.starts_with("--"))
+        .find(|a| !seen.insert(a.as_str()))
+        .map(String::as_str)
 }
 
 fn rr3_load(argv: &[String]) -> Result<Station, Rr3Err> {

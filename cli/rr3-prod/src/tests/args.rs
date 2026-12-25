@@ -176,6 +176,24 @@ fn opt_unknown_flag_rejected() {
     assert!(!out.exists(), "未知开关拒前不得落盘");
 }
 
+/// 重复开关即拒：`--sn A --sn B` 只取首值会静默忽略后者，须在入口 fail-closed。
+#[test]
+fn opt_dup_flag_rejected() {
+    let dir = rr3_tmp("optdup");
+    let fleet = dir.join("fleet.json");
+    let out = dir.join("cohort.json");
+    std::fs::write(&fleet, "{}").unwrap();
+    let fleet_s = fleet.to_string_lossy().into_owned();
+    let out_s = out.to_string_lossy().into_owned();
+    let argv = rr3_args(&[
+        "cohort", "select", "--fleet", &fleet_s, "--fleet", &fleet_s, "--out", &out_s,
+    ]);
+    let e = rr3_dispatch(&argv).unwrap_err();
+    assert_eq!(e.code, "usage");
+    assert!(e.msg.contains("开关重复 --fleet"), "{}", e.msg);
+    assert!(!out.exists(), "重复开关拒前不得落盘");
+}
+
 #[test]
 fn opt_missing_label_and_audit() {
     let dir = rr3_tmp("optlab");
