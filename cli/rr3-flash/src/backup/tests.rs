@@ -126,3 +126,47 @@ fn esp_recover_requires_yes_and_file() {
         RR3_INTEGRITY
     );
 }
+
+#[test]
+fn esp_backup_symlink_rejected() {
+    let dir = rr3_tmp("espsym");
+    let log = dir.join("args.log");
+    let tool = rr3_fake(&dir, &log);
+    let t = rr3_target_find("esp32-s3").unwrap();
+    let real = dir.join("real.bin");
+    std::fs::write(&real, vec![b'A'; 16]).unwrap();
+    let link = dir.join("link.bin");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let bk = rr3_args(&[
+        "backup",
+        "--target",
+        "esp32-s3",
+        "--port",
+        "/dev/fake-esp",
+        "--size",
+        "0x1000",
+        "--out",
+        link.to_str().unwrap(),
+    ]);
+    assert_eq!(
+        rr3_esp_backup_with(&tool, &t, &bk).unwrap_err().code,
+        RR3_INTEGRITY,
+        "备份输出为符号链接须拒"
+    );
+    let rec = rr3_args(&[
+        "recover",
+        "--target",
+        "esp32-s3",
+        "--port",
+        "/dev/fake-esp",
+        "--from",
+        link.to_str().unwrap(),
+        "--yes",
+    ]);
+    assert_eq!(
+        rr3_esp_recover_with(&tool, &t, &rec).unwrap_err().code,
+        RR3_INTEGRITY,
+        "恢复源为符号链接须拒"
+    );
+    assert!(!log.exists(), "预检拒后不得调用 esptool 写设备");
+}

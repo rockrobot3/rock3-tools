@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 use crate::args::Rr3Args;
 use crate::err::{rr3_err, Rr3Err, RR3_INTEGRITY, RR3_USAGE};
 use crate::esp::{rr3_esp_chip, rr3_esp_head, rr3_esp_port, rr3_esp_run};
+use crate::manifest::rr3_open_art;
 use crate::targets::Rr3Target;
 
 #[derive(Debug)]
@@ -44,6 +45,12 @@ fn rr3_bk_hex(bs: &[u8]) -> String {
 }
 
 fn rr3_bk_digest(path: &Path, want: Option<u64>) -> Result<(String, u64), Rr3Err> {
+    drop(rr3_open_art(
+        path,
+        RR3_INTEGRITY,
+        "备份文件",
+        "传普通文件路径（符号链接/FIFO/设备均拒）",
+    )?);
     let (sha, n) = rr_ota::sign::rr3_image_digest(path).map_err(|e| {
         rr3_err(
             RR3_INTEGRITY,
@@ -63,6 +70,32 @@ fn rr3_bk_digest(path: &Path, want: Option<u64>) -> Result<(String, u64), Rr3Err
         ));
     }
     Ok((rr3_bk_hex(&sha[..]), n))
+}
+
+fn rr3_bk_out_check(out: &str) -> Result<(), Rr3Err> {
+    let bad =
+        std::fs::symlink_metadata(out).is_ok_and(|md| md.file_type().is_symlink() | !md.is_file());
+    if bad {
+        return Err(rr3_err(
+            RR3_INTEGRITY,
+            format!("备份输出路径不是普通文件或为符号链接: {out}"),
+            "换普通文件路径作为 --out",
+        ));
+    }
+    Ok(())
+}
+
+fn rr3_bk_read(
+    tool: &str,
+    chip: &str,
+    port: &str,
+    out: &str,
+    size: u64,
+) -> Result<(String, u64), Rr3Err> {
+    rr3_bk_out_check(out)?;
+    let args = rr3_bk_args_read(chip, port, size, out);
+    rr3_esp_run(tool, &args)?;
+    rr3_bk_digest(Path::new(out), Some(size))
 }
 
 fn rr3_bk_args_read(chip: &str, port: &str, size: u64, out: &str) -> Vec<String> {
@@ -109,9 +142,7 @@ pub fn rr3_esp_backup_with(
     let port = rr3_esp_port(a)?;
     let out = a.req("--out")?;
     let size = rr3_bk_size(a.req("--size")?)?;
-    let args = rr3_bk_args_read(chip, &port, size, out);
-    rr3_esp_run(tool, &args)?;
-    let (sha, n) = rr3_bk_digest(Path::new(out), Some(size))?;
+    let (sha, n) = rr3_bk_read(tool, chip, &port, out, size)?;
     Ok(rr3_bk_out(
         "read_flash",
         &target.id,
@@ -138,16 +169,9 @@ pub fn rr3_esp_recover_with(
     let chip = rr3_esp_chip(&target.id)?;
     let port = rr3_esp_port(a)?;
     let src = a.req("--from")?;
-    if !Path::new(src).is_file() {
-        return Err(rr3_err(
-            RR3_INTEGRITY,
-            format!("备份文件不存在: {src}"),
-            "传 --from <backup.bin>",
-        ));
-    }
+    let (sha, n) = rr3_bk_digest(Path::new(src), None)?;
     let args = rr3_bk_args_write(chip, &port, src);
     rr3_esp_run(tool, &args)?;
-    let (sha, n) = rr3_bk_digest(Path::new(src), None)?;
     Ok(rr3_bk_out(
         "write_flash",
         &target.id,
