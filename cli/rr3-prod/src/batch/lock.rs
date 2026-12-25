@@ -129,7 +129,11 @@ fn rr3_lock_create(path: &Path, doc: &LockDoc) -> std::io::Result<BatchLock> {
         let _ = std::fs::remove_file(path);
         return Err(e);
     }
-    let (stop, join) = rr3_hb_start(path.to_path_buf());
+    let (stop, join) = rr3_hb_start(
+        path.to_path_buf(),
+        doc.clone(),
+        Duration::from_millis(RR3_BATCH_HB_MS),
+    );
     Ok(BatchLock {
         path: path.to_path_buf(),
         doc: doc.clone(),
@@ -138,12 +142,13 @@ fn rr3_lock_create(path: &Path, doc: &LockDoc) -> std::io::Result<BatchLock> {
     })
 }
 
-fn rr3_hb_start(path: PathBuf) -> (Sender<()>, JoinHandle<()>) {
+fn rr3_hb_start(path: PathBuf, doc: LockDoc, hb: Duration) -> (Sender<()>, JoinHandle<()>) {
     let (tx, rx) = mpsc::channel::<()>();
     let jh = std::thread::spawn(move || {
-        while let Err(RecvTimeoutError::Timeout) =
-            rx.recv_timeout(Duration::from_millis(RR3_BATCH_HB_MS))
-        {
+        while let Err(RecvTimeoutError::Timeout) = rx.recv_timeout(hb) {
+            if !rr3_lock_ours(&path, &doc) {
+                break;
+            }
             let Ok(f) = std::fs::OpenOptions::new().write(true).open(&path) else {
                 break;
             };
@@ -284,4 +289,63 @@ pub(crate) fn rr3_batch_unlock(rest: &[String]) -> Result<String, Rr3Err> {
         rr3_batch_audit(state, "batch_lock_forced", prev.as_ref())?;
     }
     Ok(rr3_unlock_reply(rest, state, &path, removed))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rr3_lock_tmp() -> PathBuf {
+        let n = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let d = std::env::temp_dir().join(format!("rr3-hb-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn rr3_set_old(path: &Path) -> u64 {
+        let old = SystemTime::UNIX_EPOCH + Duration::from_secs(946_684_800);
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        946_684_800
+    }
+
+    #[test]
+    fn heartbeat_stops_on_foreign_lock() {
+        let dir = rr3_lock_tmp();
+        let path = dir.join("s.lock");
+        let mine = rr3_lock_doc();
+        std::fs::write(
+            &path,
+            format!("{}\n", serde_json::to_string(&mine).unwrap()),
+        )
+        .unwrap();
+        let old = rr3_set_old(&path);
+        let (tx, jh) = rr3_hb_start(path.clone(), mine, Duration::from_millis(20));
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(rr3_lock_mtime(&path) > old + 100, "持锁心跳须刷新 mtime");
+        let foreign = LockDoc {
+            schema: RR3_BATCH_LOCK_SCHEMA.to_string(),
+            pid: 999_999,
+            host: "other-host".to_string(),
+            unix: 1,
+        };
+        std::fs::write(
+            &path,
+            format!("{}\n", serde_json::to_string(&foreign).unwrap()),
+        )
+        .unwrap();
+        let old2 = rr3_set_old(&path);
+        std::thread::sleep(Duration::from_millis(100));
+        let _ = tx.send(());
+        let _ = jh.join();
+        assert_eq!(rr3_lock_mtime(&path), old2, "锁被他人接管后心跳须停手");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
