@@ -6,8 +6,8 @@
 //! 与 flash spool（无 PSRAM 路径）——与传输完全解耦；源必须可 `rr3_reset`
 //! 重读，满足重试契约。
 //!
-//! 弱网策略（S3 余量③）：单跳 8 s 不放宽（< dialog 心跳窗 10 s，阻塞读期间
-//! 无法续拍），最多 3 次、退避 500/1500 ms——韧性来自"多一次尝试"。
+//! 弱网策略（S3 余量③）：单跳与心跳窗安全边际同源契约常量，尝试次数与退避
+//! 取自 `contract_gen.rs`——韧性来自"多一次尝试"。
 //!
 //! 失败语义：源短读/超长都拒发并点名（绝不把半段 PCM 送给云端）；重试判据与
 //! 其他云接口同源（`rr_cloud_proto::rr3_cloud_retryable`，按结构化错误 kind 判定）。
@@ -16,12 +16,12 @@ use std::thread;
 use std::time::Duration;
 
 use esp_idf_sys::{esp_http_client_cleanup, esp_http_client_handle_t};
-use rr_cloud_proto::{rr3_cloud_retryable, Rr3ErrKind, Rr3TransportError};
-
-use super::{
-    rr3_client, rr3_cstrs, rr3_ferr, rr3_head, rr3_http_read, rr3_open, rr3_write, ASR_ATTEMPTS,
-    ASR_RETRY_DELAY_MS, HTTP_TIMEOUT_MS,
+use rr_cloud_proto::{
+    rr3_cloud_retryable, Rr3ErrKind, Rr3TransportError, RR3_CONTRACT_ASR_ATTEMPTS,
+    RR3_CONTRACT_ASR_RETRY_MS, RR3_CONTRACT_HTTP_TIMEOUT_MS,
 };
+
+use super::{rr3_client, rr3_cstrs, rr3_ferr, rr3_head, rr3_http_read, rr3_open, rr3_write};
 
 /// ASR 请求体的 PCM 源：按 4 KB 窗搬 s16le，不要求整段驻留内存。
 ///
@@ -107,7 +107,7 @@ pub(crate) fn rr3_post_asr(
     max_body: usize,
 ) -> Result<Vec<u8>, Rr3TransportError> {
     let mut last = rr3_ferr(Rr3ErrKind::Unknown, String::new());
-    for attempt in 0..ASR_ATTEMPTS {
+    for attempt in 0..RR3_CONTRACT_ASR_ATTEMPTS {
         crate::cloud::rr3_cloud_beat();
         let attempt_rc = rr3_asr_once(interface, url, key, content_type, plan, src, max_body);
         crate::cloud::rr3_cloud_beat();
@@ -120,8 +120,9 @@ pub(crate) fn rr3_post_asr(
                 last = e;
             }
         }
-        if attempt + 1 < ASR_ATTEMPTS {
-            let delay = ASR_RETRY_DELAY_MS[attempt.min(ASR_RETRY_DELAY_MS.len() - 1)];
+        if attempt + 1 < RR3_CONTRACT_ASR_ATTEMPTS {
+            let idx = (attempt as usize).min(RR3_CONTRACT_ASR_RETRY_MS.len() - 1);
+            let delay = RR3_CONTRACT_ASR_RETRY_MS[idx];
             println!(
                 "[cloud] {interface} 第 {} 次失败（{last}），{delay}ms 后重试",
                 attempt + 1
@@ -144,7 +145,12 @@ fn rr3_asr_once(
 ) -> Result<Vec<u8>, Rr3TransportError> {
     src.rr3_reset();
     let (url_c, auth, ctype) = rr3_cstrs(url, key, content_type)?;
-    let client = rr3_client(&url_c, auth.as_deref(), &ctype, HTTP_TIMEOUT_MS)?;
+    let client = rr3_client(
+        &url_c,
+        auth.as_deref(),
+        &ctype,
+        RR3_CONTRACT_HTTP_TIMEOUT_MS as i32,
+    )?;
     crate::mem::rr3_heap_mark(interface, "http-open");
     let rc = rr3_asr_do(client, plan, src, interface, max_body);
     crate::mem::rr3_heap_mark(interface, "http-done");

@@ -12,11 +12,12 @@ use std::time::Duration;
 use esp_idf_sys::{
     esp_http_client_cleanup, esp_http_client_get_content_length, esp_http_client_handle_t,
 };
-use rr_cloud_proto::{rr3_cloud_retryable, Rr3ErrKind, Rr3TransportError};
-
-use super::{
-    rr3_client, rr3_cstrs, rr3_ferr, rr3_read_chunk, rr3_send, HTTP_TIMEOUT_MS, RETRY_DELAY_MS,
+use rr_cloud_proto::{
+    rr3_cloud_retryable, Rr3ErrKind, Rr3TransportError, RR3_CONTRACT_HOST_ATTEMPTS,
+    RR3_CONTRACT_HTTP_TIMEOUT_MS, RR3_CONTRACT_RETRY_DELAY_MS,
 };
+
+use super::{rr3_client, rr3_cstrs, rr3_ferr, rr3_read_chunk, rr3_send};
 
 /// 流式读块（TTS 4 KB 搬运窗；栈上）。
 const STREAM_BUF: usize = 4_096;
@@ -44,7 +45,7 @@ pub(crate) fn rr3_http_post_stream(
 ) -> Result<usize, Rr3TransportError> {
     let (url_c, auth, ctype) = rr3_cstrs(url, key, content_type)?;
     let mut last = rr3_ferr(Rr3ErrKind::Unknown, String::new());
-    for attempt in 0..2 {
+    for attempt in 0..RR3_CONTRACT_HOST_ATTEMPTS {
         sink.rr3_reset();
         crate::cloud::rr3_cloud_beat();
         let rc = rr3_stream_try(
@@ -71,7 +72,7 @@ pub(crate) fn rr3_http_post_stream(
             }
         }
         if attempt == 0 {
-            thread::sleep(Duration::from_millis(RETRY_DELAY_MS));
+            thread::sleep(Duration::from_millis(RR3_CONTRACT_RETRY_DELAY_MS));
         }
     }
     Err(last)
@@ -87,7 +88,7 @@ fn rr3_stream_try(
     max_body: usize,
     sink: &mut dyn Rr3StreamSink,
 ) -> Result<usize, Rr3TransportError> {
-    let client = rr3_client(url_c, auth, ctype, HTTP_TIMEOUT_MS)?;
+    let client = rr3_client(url_c, auth, ctype, RR3_CONTRACT_HTTP_TIMEOUT_MS as i32)?;
     crate::mem::rr3_heap_mark(interface, "http-open");
     let rc = rr3_stream_read(client, body, interface, max_body, sink);
     crate::mem::rr3_heap_mark(interface, "http-done");

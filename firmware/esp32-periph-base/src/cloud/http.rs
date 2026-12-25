@@ -6,7 +6,7 @@
 //!
 //! 两条读路：整段 `rr3_http_read`（ASR/LLM 小 JSON）与流式 `rr3_http_post_stream`
 //! （TTS 4 KB 边收边播）。流式一旦向 sink 投出数据就不再重试——重放音频比失败更糟；
-//! 首块之前仍按契约最多 2 次、500 ms。
+//! 首块之前按契约生成常量重试（次数与退避同源 `contract_gen.rs`）。
 //!
 //! 只被 `cloud`（TTS）与 `dialog`（ASR/LLM）调用；key 空＝不带 Authorization 头
 //! （local 免鉴权），key 值不出日志。ASR 分段写与 PCM 源在 [`asr`] 子模块。
@@ -22,7 +22,11 @@ use esp_idf_sys::{
     esp_http_client_init, esp_http_client_open, esp_http_client_read, esp_http_client_set_header,
     esp_http_client_write, ESP_OK,
 };
-use rr_cloud_proto::{rr3_cloud_retryable, rr3_kind_of_status, Rr3ErrKind, Rr3TransportError};
+use rr_cloud_proto::{
+    rr3_cloud_retryable, rr3_kind_of_status, Rr3ErrKind, Rr3TransportError,
+    RR3_CONTRACT_ASR_ATTEMPTS, RR3_CONTRACT_ASR_RETRY_MS, RR3_CONTRACT_HOST_ATTEMPTS,
+    RR3_CONTRACT_HTTP_TIMEOUT_MS, RR3_CONTRACT_RETRY_DELAY_MS,
+};
 
 /// 结构化错误构造（`status = 0` 的传输/解析类故障）。
 pub(super) fn rr3_ferr(kind: Rr3ErrKind, raw: impl Into<String>) -> Rr3TransportError {
@@ -35,14 +39,6 @@ mod stream;
 pub(crate) use asr::{rr3_post_asr, Rr3PcmSrc, Rr3SliceSrc, Rr3SpoolSrc};
 pub(crate) use stream::{rr3_http_post_stream, Rr3StreamSink};
 
-/// 单跳超时（8 s）：三跳同源。必须 **< dialog 心跳窗 10 s**——阻塞读期间无法
-/// 续拍，单跳超过心跳窗会让监督壳把正在等云的 dialog 判死。
-const HTTP_TIMEOUT_MS: i32 = 8_000;
-/// ASR 弱网策略（S3 余量③，0015 §6-1）：单跳 8 s 不放宽（心跳安全边际），
-/// 韧性靠**多一次尝试**：3 次 + 退避 500/1500 ms = 有界 26 s，每跳之间续拍。
-const ASR_ATTEMPTS: usize = 3;
-const ASR_RETRY_DELAY_MS: [u64; 2] = [500, 1_500];
-const RETRY_DELAY_MS: u64 = 500;
 /// ASR/LLM JSON 应答上限（64 KB；识别长文本与补全回复的合理上界）。
 pub(crate) const MAX_JSON: usize = 65_536;
 
@@ -70,7 +66,7 @@ fn rr3_cstrs(
 }
 
 /// 初始化客户端并挂头（URL/auth/ctype 的 C 串由调用方保活到 cleanup；
-/// `timeout_ms` 统一为 [`HTTP_TIMEOUT_MS`]，不按接口放宽）。
+/// `timeout_ms` 统一为契约单跳超时，不按接口放宽）。
 fn rr3_client(
     url_c: &CStr,
     auth: Option<&CStr>,
@@ -179,7 +175,12 @@ pub(crate) fn rr3_http_post(
     max_body: usize,
 ) -> Result<Vec<u8>, Rr3TransportError> {
     let (url_c, auth, ctype) = rr3_cstrs(url, key, content_type)?;
-    let client = rr3_client(&url_c, auth.as_deref(), &ctype, HTTP_TIMEOUT_MS)?;
+    let client = rr3_client(
+        &url_c,
+        auth.as_deref(),
+        &ctype,
+        RR3_CONTRACT_HTTP_TIMEOUT_MS as i32,
+    )?;
     crate::mem::rr3_heap_mark(interface, "http-open");
     let rc =
         rr3_send(client, body, interface).and_then(|()| rr3_http_read(client, interface, max_body));
@@ -236,7 +237,7 @@ fn rr3_http_read(
     Ok(out)
 }
 
-/// 有界重试（契约 §4：最多 2 次尝试、500 ms；只对瞬时失败续打）。
+/// 有界重试（次数与短歇取自契约生成常量；只对瞬时失败续打）。
 pub(crate) fn rr3_post_retry(
     interface: &str,
     url: &str,
@@ -246,8 +247,8 @@ pub(crate) fn rr3_post_retry(
     max_body: usize,
 ) -> Result<Vec<u8>, Rr3TransportError> {
     let mut last = rr3_ferr(Rr3ErrKind::Unknown, String::new());
-    for attempt in 0..2 {
-        // 单次 HTTP 上限 8 s < dialog 心跳窗 10 s；每次尝试前后各续一拍，
+    for attempt in 0..RR3_CONTRACT_HOST_ATTEMPTS {
+        // 单次 HTTP 上限小于 dialog 心跳窗；每次尝试前后各续一拍，
         // 长云调用（ASR/LLM/TTS）不会把 dialog 任务误判 dead。
         crate::cloud::rr3_cloud_beat();
         let rc = rr3_http_post(interface, url, key, body, content_type, max_body);
@@ -262,7 +263,7 @@ pub(crate) fn rr3_post_retry(
             }
         }
         if attempt == 0 {
-            thread::sleep(Duration::from_millis(RETRY_DELAY_MS));
+            thread::sleep(Duration::from_millis(RR3_CONTRACT_RETRY_DELAY_MS));
         }
     }
     Err(last)

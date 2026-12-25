@@ -7,7 +7,7 @@
 //! 优先，声明为 0/越界时用 Content-Length 截断（流式编码器写 0 是常态）。
 //!
 //! 失败语义：整形/播放环失败立即中止并点名，绝不把半条流记成播完；HTTP 层在首块
-//! 之后不再重试（重放音频比失败更糟），首块之前仍按契约 2 次/500 ms。
+//! 之后不再重试（重放音频比失败更糟），首块之前按契约生成常量重试。
 
 use rr_audio_mech::{rr3_pcm_ms, rr3_wav_info, Rr3PcmStream, Rr3WavInfo};
 
@@ -203,7 +203,7 @@ impl Rr3StreamSink for Rr3TtsSink {
     }
 
     fn rr3_chunk(&mut self, data: &[u8]) -> Result<(), String> {
-        // 长回包（数百 KB、弱网数十秒）逐块续心跳：dialog 窗 10 s，只在每次
+        // 长回包（数百 KB、弱网数十秒）逐块续心跳：dialog 窗取契约心跳常量，只在每次
         // HTTP 尝试前后 beats 不够——回包期间会被监督壳误判 dead 并整机复位。
         (self.beat)();
         if self.stream.is_some() {

@@ -519,6 +519,7 @@ dependencies = [
  "rr-audio-mech",
  "rr-autonomy",
  "rr-cloud-proto",
+ "rr-dialog-mech",
  "rr-intent-mech",
  "rr-ipc",
  "rr-mech",
@@ -1012,6 +1013,10 @@ dependencies = [
  "rr-audio-mech",
  "serde_json",
 ]
+
+[[package]]
+name = "rr-dialog-mech"
+version = "0.0.8"
 
 [[package]]
 name = "rr-intent-mech"

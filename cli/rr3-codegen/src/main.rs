@@ -74,15 +74,17 @@ fn main() {
     let axes = axis::rr3_axis_gen(&root, &mut errs);
     let probe = probe::rr3_probe_gen(&root, &mut errs);
     let chain = chain::rr3_chain_gen(&root, &mut errs);
+    let cloud = chain::rr3_cloud_gen(&root, &mut errs);
     if !errs.is_empty() {
         die(&errs);
     }
 
-    // 四份生成物同批对账：任一份漂移都退出 1——门 f 拟 ⑨-d 对四表一视同仁。
+    // 五份生成物同批对账：任一份漂移都退出 1——门 f 拟 ⑨-d 对五表一视同仁。
     emit::rr3_emit(&root, &root.join(board::OUT), board, check_only);
     emit::rr3_emit(&root, &root.join(axis::OUT), axes, check_only);
     emit::rr3_emit(&root, &root.join(probe::OUT), probe, check_only);
     emit::rr3_emit(&root, &root.join(chain::OUT), chain, check_only);
+    emit::rr3_emit(&root, &root.join(chain::CLOUD_OUT), cloud, check_only);
 }
 
 #[cfg(test)]

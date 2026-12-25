@@ -31,7 +31,7 @@ autonomy = []
 # W4-2 真实 PCM 播放 + 云 TTS：I2S1 常驻播放面、半双工门控、HTTPS 取数。
 # 与 spk-tone 互斥（同占 I2S1）；**隐含 autonomy**——TLS 证书校验依赖 SNTP 对时，
 # 单独开 tts 也必须带健康壳与对时，避免"能编译、连不上云"的隐性坏档。
-tts = ["autonomy", "dep:rr-audio-mech", "dep:rr-cloud-proto", "dep:rr-intent-mech"]
+tts = ["autonomy", "dep:rr-audio-mech", "dep:rr-intent-mech"]
 # ADR-0030：全链档关闭 HTTP 配置面。网络（WiFi bringup + net 心跳）照常起，
 # 只跳过 esp_http_server 起栈；默认固件不带此 feature，行为不变。
 no-http = []
@@ -60,8 +60,11 @@ rr-ipc = { path = "../../../rock3-base/runtime/protocols/rr-ipc" }
 rr-autonomy = { path = "../../../rock3-base/runtime/mechanisms/rr-autonomy" }
 # 播放侧 PCM 机制核（W4-2）：WAV 容器抽取/立体声整形/淡入淡出，no_std 纯算术。
 rr-audio-mech = { path = "../../../rock3-base/runtime/mechanisms/rr-audio-mech", optional = true }
-# 云请求体纯函数（W4-2b）：TTS body 与重试判据，与 Pi 侧逐字节同源。
-rr-cloud-proto = { path = "../../../rock3-base/runtime/mechanisms/rr-cloud-proto", optional = true }
+# 云请求体纯函数（W4-2b）：TTS body 与重试判据，与 Pi 侧逐字节同源；
+# 契约生成常量（contract_gen.rs）双栈同源，默认档也消费心跳/云端上限常量。
+rr-cloud-proto = { path = "../../../rock3-base/runtime/mechanisms/rr-cloud-proto" }
+# 对话轮次机制核（N-10）：no_std 共享 FSM/预算常量，ESP 与 host 同一份黄金向量。
+rr-dialog-mech = { path = "../../../rock3-base/runtime/mechanisms/rr-dialog-mech" }
 # 意图规则机制核（W6-1）：user_text → 动作枚举，与 Pi brain 同一份词表。
 rr-intent-mech = { path = "../../../rock3-base/runtime/mechanisms/rr-intent-mech", optional = true }
 # 外设帧面协议共享层（ADR-0024）：task 位形/主题/magic/请求解析/应答组帧的真值

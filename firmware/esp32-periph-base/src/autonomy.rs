@@ -46,10 +46,17 @@ const _: () = assert!(
 /// 监督策略量（板侧）：栅格 200 ms；超时按各任务真实节拍留裕量。
 /// net 15 s（含 boot 窗内 DHCP 等连）；audio-in 1.5 s（read 批 ≈32 ms）；
 /// motion/ui 4 s（SCAN 单点 2.4 s，进度点心跳见 runtime）；audio-out 见
-/// [`AUDIO_OUT_TIMEOUT_MS`]；dialog 10 s 但 degraded 下不参与判死。
+/// [`AUDIO_OUT_TIMEOUT_MS`]；dialog 取契约心跳窗常量，但 degraded 下不参与判死。
 const SUP_CFG: Rr3SupCfg = Rr3SupCfg {
     tick_ms: 200,
-    timeouts_ms: [15_000, 1_500, 10_000, AUDIO_OUT_TIMEOUT_MS, 4_000, 4_000],
+    timeouts_ms: [
+        15_000,
+        1_500,
+        rr_cloud_proto::RR3_CONTRACT_HEARTBEAT_MS,
+        AUDIO_OUT_TIMEOUT_MS,
+        4_000,
+        4_000,
+    ],
 };
 
 /// 板侧已接线任务（心跳真值来源）。`audio-out`/`dialog` 只在 tts 档存在

@@ -10,38 +10,31 @@
 //! 意图：[`rr_intent_mech`] 产出结构化动作；S3 单板只有 servo 执行面（relay 动作如实
 //! 点名跳过），舵机作业走运行面 `Job::Move`，表情四态（listen/think/talk/idle）由
 //! `rr3_expr_set` 切换。
-//! 心跳：轮内每步续 `dialog`（超时窗 10 s），空转心跳由 cloud worker 负责；播放等待按
-//! `tts_played/tts_fail` 计数收敛，最长 = 估算时长 + 3 s 余量。凭据零回显：配置只经
+//! 心跳：轮内每步续 `dialog`（超时窗取契约生成常量），空转心跳由 cloud worker 负责；播放等待按
+//! `tts_played/tts_fail` 计数收敛，最长 = 估算时长 + 余量。凭据零回显：配置只经
 //! [`crate::cloud::rr3_dialog_cfg`] 读 NVS，日志不出 key。
 
 use std::sync::{Arc, LazyLock, Mutex};
-use std::thread;
-use std::time::Duration;
 
 use rr_autonomy::Rr3Task;
+use rr_cloud_proto::{
+    RR3_CONTRACT_HEAP_WAIT_MS, RR3_CONTRACT_LLM_MAX_TOKENS, RR3_CONTRACT_REPLY_MAX_BYTES,
+};
+use rr_dialog_mech::{Rr3Turn, Rr3TurnEvent};
 use rr_intent_mech::wake::{rr3_wake_decide, Rr3WakeAction, Rr3WakeCfg};
 use rr_intent_mech::Rr3IntentAction;
 
 use crate::board::MIC_SR_HZ;
 use crate::state::{lock_bus, now_ms, push_job, rr3_expr_set, Bus, Job};
 
-/// 单轮补全上限（契约 §2 默认 150）。
-const RR3_LLM_MAX_TOKENS: i64 = 150;
 /// 系统人设（策略量；回答短、口语化，避免 TTS 长文本）。
 const RR3_SYSTEM_PROMPT: &str = "你是桌面机器人小R，用简短口语化的中文回答，一般不超过50字。";
-/// 朗读文本上限：180 B ≈ 60 汉字（TTS 512 KB ≈ 16 s 的安全上界；LLM 人设要求
-/// ≤50 字，这里做确定性截断，不把超长回复送 TTS）。
-const MAX_REPLY: usize = 180;
-/// 播放等待轮询步长与余量。
-const PLAY_POLL_MS: u64 = 200;
-const PLAY_SLACK_MS: u64 = 3_000;
 /// 对话轮内部 SRAM 准入预算（S3 余量②，0015 §6-5 + 2026-11-23 真板）：
 /// mbedTLS 只走内部 SRAM（PSRAM 不计）。24 KB 只是 0015 的失效下界；
 /// 2026-11-23 CI debug 档轮内 `int_free≈46 KB` 时 `mbedtls_ssl_setup` 仍返回
 /// -0x7F00（ALLOC_FAILED），release 档 dialog start≈73 KB / TTS≈58 KB 可用。
-/// 准入取 56 KB，短等 1.5 s；不足即弃轮并点名，不把堆不够拖成 SDK 内部错误。
+/// 准入取 56 KB，短等取契约生成常量；不足即弃轮并点名，不把堆不够拖成 SDK 内部错误。
 const DIALOG_INT_BUDGET_BYTES: usize = 56 * 1024;
-const DIALOG_INT_WAIT_MS: u64 = 1_500;
 /// 云端失败时的降级播报（契约 §4：不得静默弃轮；TTS 也失败则只留串口点名）。
 const RR3_DEGRADE_TEXT: &str = "网络不太通畅，请稍后再试。";
 /// S3 唤醒配置：与 classic `rock3-modules/rr3-brain/config.toml` 的 `[rr3-brain.wake]`
@@ -86,8 +79,9 @@ pub(crate) fn rr3_turn(bus: &Arc<Mutex<Bus>>, pcm: Vec<i16>) {
     let Some(t0) = rr3_turn_open(bus) else {
         return;
     };
+    let mut mech = rr3_mech_open(t0);
     let asr = rr3_asr_stage(&pcm);
-    rr3_turn_text(bus, t0, asr);
+    rr3_turn_text(bus, t0, asr, &mut mech);
 }
 
 /// 一整轮（spool 段，无 PSRAM 路径）：从 flash 分块读并流式 ASR，随后释放记录。
@@ -97,6 +91,7 @@ pub(crate) fn rr3_turn_spool(bus: &Arc<Mutex<Bus>>, info: rr_audio_mech::Rr3SegI
         rr3_spool_release();
         return;
     };
+    let mut mech = rr3_mech_open(t0);
     println!(
         "[dialog] spool 段 seq={} len={}B crc={:#010x} 上传",
         info.seq, info.len, info.crc32
@@ -107,7 +102,7 @@ pub(crate) fn rr3_turn_spool(bus: &Arc<Mutex<Bus>>, info: rr_audio_mech::Rr3SegI
     }
     let asr = rr3_asr_spool(info);
     rr3_spool_release();
-    rr3_turn_text(bus, t0, asr);
+    rr3_turn_text(bus, t0, asr, &mut mech);
 }
 
 /// 释放 spool 段并点名失败（释放失败会让后续语音段被背压拒绝，不得静默吞）。
@@ -137,12 +132,12 @@ fn rr3_turn_open(bus: &Arc<Mutex<Bus>>) -> Option<u64> {
     }
     crate::mem::rr3_heap_mark("dialog", "start");
     rr3_beat_dialog();
-    let int_free = crate::mem::rr3_int_wait(DIALOG_INT_BUDGET_BYTES, DIALOG_INT_WAIT_MS);
+    let int_free = crate::mem::rr3_int_wait(DIALOG_INT_BUDGET_BYTES, RR3_CONTRACT_HEAP_WAIT_MS);
     if int_free < DIALOG_INT_BUDGET_BYTES {
         rr3_turn_end(
             bus,
             &format!(
-                "内部堆预算不足 int_free={int_free}B < {DIALOG_INT_BUDGET_BYTES}B（等待 {DIALOG_INT_WAIT_MS}ms 后仍不足，弃轮；TLS 前置）"
+                "内部堆预算不足 int_free={int_free}B < {DIALOG_INT_BUDGET_BYTES}B（等待 {RR3_CONTRACT_HEAP_WAIT_MS}ms 后仍不足，弃轮；TLS 前置）"
             ),
         );
         return None;
@@ -151,25 +146,50 @@ fn rr3_turn_open(bus: &Arc<Mutex<Bus>>) -> Option<u64> {
     Some(t0)
 }
 
+/// 机制核开场：Wake → SegmentStart → SegmentDone（注入时钟；纯逻辑 no_std 共享）。
+fn rr3_mech_open(now: u64) -> Rr3Turn {
+    let mut mech = Rr3Turn::new(now);
+    let _ = mech.on_event(Rr3TurnEvent::Wake, now);
+    let _ = mech.on_event(Rr3TurnEvent::SegmentStart, now);
+    let _ = mech.on_event(Rr3TurnEvent::SegmentDone, now);
+    mech
+}
+
+fn rr3_mech_ev(mech: &mut Rr3Turn, ev: Rr3TurnEvent, now: u64) -> bool {
+    match mech.on_event(ev, now) {
+        Ok(_) => true,
+        Err(e) => {
+            println!("[dialog] 机制迁移拒绝 {}（{e:?}）", ev.name());
+            false
+        }
+    }
+}
+
 /// ASR 之后的共用链（识别文本 → 唤醒门 → 意图 → LLM → TTS）。
-fn rr3_turn_text(bus: &Arc<Mutex<Bus>>, t0: u64, asr: Result<String, String>) {
+fn rr3_turn_text(bus: &Arc<Mutex<Bus>>, t0: u64, asr: Result<String, String>, mech: &mut Rr3Turn) {
     let text = match asr {
         Ok(t) if !t.trim().is_empty() => t,
         Ok(_) => return rr3_turn_end(bus, "识别为空文本，弃轮"),
         Err(e) => return rr3_turn_fail(bus, &format!("ASR 失败，弃轮: {e}")),
     };
     crate::mem::rr3_heap_mark("dialog", "asr-ok");
-    let Some(text) = rr3_wake_gate(bus, &text) else {
+    rr3_mech_ev(mech, Rr3TurnEvent::AsrDone, now_ms());
+    let Some(text) = rr3_wake_gate(bus, &text, mech) else {
         return;
     };
     let actions = rr_intent_mech::rr3_extract_actions(&text);
     let acted = rr3_apply_actions(bus, &actions);
     let reply = match rr3_llm_stage(&text) {
-        Ok(r) => rr3_cap_text(&r, MAX_REPLY),
+        Ok(r) => rr3_cap_text(&r, RR3_CONTRACT_REPLY_MAX_BYTES as usize),
         Err(e) => return rr3_turn_fail(bus, &format!("LLM 失败，弃轮: {e}")),
     };
     crate::mem::rr3_heap_mark("dialog", "llm-ok");
-    let speak = rr3_speak_stage(bus, &reply);
+    rr3_mech_ev(mech, Rr3TurnEvent::IntentDone, now_ms());
+    let speak = rr3_speak_stage(bus, &reply, Some(&mut *mech));
+    rr3_mech_ev(mech, Rr3TurnEvent::ActDone, now_ms());
+    if acted == 0 {
+        rr3_mech_ev(mech, Rr3TurnEvent::VerifyOk, now_ms());
+    }
     println!(
         "[dialog] 轮完成 {}ms asr='{text}' reply='{reply}' actions={acted} {speak}",
         now_ms().saturating_sub(t0)
@@ -183,7 +203,7 @@ fn rr3_turn_text(bus: &Arc<Mutex<Bus>>, t0: u64, asr: Result<String, String>) {
 /// - `Ignore`：窗外未命中 → 静默，返回 `None`（不 LLM、不 TTS）；
 /// - `Command`：唤醒词已剥离，返回命令文本；
 /// - `FollowUp`：跟进窗内，返回原文本。
-fn rr3_wake_gate(bus: &Arc<Mutex<Bus>>, text: &str) -> Option<String> {
+fn rr3_wake_gate(bus: &Arc<Mutex<Bus>>, text: &str, mech: &mut Rr3Turn) -> Option<String> {
     let now = now_ms();
     let last = rr3_last_wake();
     match rr3_wake_decide(text, &S3_WAKE_CFG, now, last) {
@@ -193,8 +213,11 @@ fn rr3_wake_gate(bus: &Arc<Mutex<Bus>>, text: &str) -> Option<String> {
         }
         Rr3WakeAction::Ack => {
             rr3_mark_wake(now);
+            rr3_mech_ev(mech, Rr3TurnEvent::IntentDone, now_ms());
             let ack = S3_WAKE_CFG.ack.clone();
-            let speak = rr3_speak_stage(bus, &ack);
+            let speak = rr3_speak_stage(bus, &ack, Some(&mut *mech));
+            rr3_mech_ev(mech, Rr3TurnEvent::ActDone, now_ms());
+            rr3_mech_ev(mech, Rr3TurnEvent::VerifyOk, now_ms());
             println!("[dialog] 唤醒应答 asr='{text}' ack='{ack}' {speak}");
             None
         }
@@ -229,7 +252,7 @@ fn rr3_turn_end(bus: &Arc<Mutex<Bus>>, why: &str) {
 /// 云端失败收尾：先点名，再尝试一句降级播报（契约 §4 不静默弃轮）。
 fn rr3_turn_fail(bus: &Arc<Mutex<Bus>>, why: &str) {
     rr3_turn_end(bus, why);
-    let speak = rr3_speak_stage(bus, RR3_DEGRADE_TEXT);
+    let speak = rr3_speak_stage(bus, RR3_DEGRADE_TEXT, None);
     println!("[dialog] 降级播报 {speak}");
 }
 
@@ -272,7 +295,8 @@ fn rr3_llm_stage(text: &str) -> Result<String, String> {
         ("system".to_string(), RR3_SYSTEM_PROMPT.to_string()),
         ("user".to_string(), text.to_string()),
     ];
-    let body = rr_cloud_proto::rr3_chat_body(&cfg.llm_model, &messages, RR3_LLM_MAX_TOKENS);
+    let body =
+        rr_cloud_proto::rr3_chat_body(&cfg.llm_model, &messages, RR3_CONTRACT_LLM_MAX_TOKENS);
     let url = format!("{}/chat/completions", cfg.llm_base.trim_end_matches('/'));
     let resp = crate::cloud::rr3_post_retry(
         "大模型接口",
@@ -283,60 +307,6 @@ fn rr3_llm_stage(text: &str) -> Result<String, String> {
         crate::cloud::MAX_JSON,
     )?;
     rr_cloud_proto::rr3_reply_text(&resp).ok_or_else(|| "大模型应答形状不符".to_string())
-}
-
-/// TTS 段：回复文本 → 云 PCM 4 KB 流式 → 16 KB 播放环 → 有界等待播完 → 表情 idle。
-fn rr3_speak_stage(bus: &Arc<Mutex<Bus>>, reply: &str) -> String {
-    if reply.trim().is_empty() {
-        rr3_face(bus, "idle");
-        return "tts=skip(空回复)".to_string();
-    }
-    crate::mem::rr3_heap_mark("tts", "stream-start");
-    if let Err(e) = crate::playout::rr3_play_wait_idle() {
-        rr3_face(bus, "idle");
-        return format!("tts_fail={e}");
-    }
-    let (played0, fail0) = {
-        let b = lock_bus(bus);
-        (b.st.tts_played, b.st.tts_fail)
-    };
-    rr3_face(bus, "talk");
-    let (pcm, want_ms) = match crate::cloud::rr3_tts_stream(reply, Some(rr3_beat_dialog)) {
-        Ok(v) => v,
-        Err(e) => {
-            rr3_face(bus, "idle");
-            return format!("tts_fail={e}");
-        }
-    };
-    crate::mem::rr3_heap_mark("tts", "stream-ok");
-    rr3_wait_played(bus, played0, fail0, want_ms + PLAY_SLACK_MS);
-    let failed = {
-        let b = lock_bus(bus);
-        b.st.tts_fail > fail0
-    };
-    rr3_face(bus, "idle");
-    if failed {
-        format!("tts_fail=播放中止 pcm={pcm}B")
-    } else {
-        format!("tts_ms={want_ms} pcm={pcm}B")
-    }
-}
-
-/// 播放等待：按 `tts_played/tts_fail` 计数收敛，轮询期续 dialog 心跳。
-fn rr3_wait_played(bus: &Arc<Mutex<Bus>>, played0: u64, fail0: u32, max_ms: u64) {
-    let t0 = now_ms();
-    while now_ms().saturating_sub(t0) < max_ms {
-        rr3_beat_dialog();
-        let (played, fail) = {
-            let b = lock_bus(bus);
-            (b.st.tts_played, b.st.tts_fail)
-        };
-        if played > played0 || fail > fail0 {
-            return;
-        }
-        thread::sleep(Duration::from_millis(PLAY_POLL_MS));
-    }
-    println!("[dialog] 播放等待超窗 {max_ms}ms（tts_played 未推进）");
 }
 
 /// 意图动作执行：servo → 推 pan 移动作业；relay 在 S3 无执行面，如实点名跳过。
@@ -384,6 +354,9 @@ fn rr3_cap_text(text: &str, max: usize) -> String {
     }
     out
 }
+
+mod speak;
+use speak::rr3_speak_stage;
 
 #[cfg(test)]
 mod tests;

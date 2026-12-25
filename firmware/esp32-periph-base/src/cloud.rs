@@ -3,7 +3,8 @@
 //! ASR/LLM 仍走整段小 JSON。
 //!
 //! 契约（见 0.0.8 单板全链云 API 契约）：只请求 `response_format=pcm`、16 kHz，不做
-//! MP3/AAC 解码；单次 8 s 超时、最多 2 次尝试、500 ms 间隔，429/5xx/传输失败可重试，
+//! MP3/AAC 解码；单跳超时、尝试次数与退避均取自契约生成常量（`contract_gen.rs`），
+//! 429/5xx/传输失败可重试，
 //! 流式 TTS 一旦开始播不再重试（重放音频比失败更糟）；key 只存 NVS、永不出日志/回显；
 //! 传输层用 IDF `esp_http_client` + mbedTLS 证书束，不引 ureq/rustls。
 //!
