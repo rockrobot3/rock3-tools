@@ -18,6 +18,7 @@ path = "src/main.rs"
 toml = "0.8"
 serde_json = "1"
 rr-ota = { path = "../../../rock3-base/runtime/protocols/rr-ota" }
+rr-ipc = { path = "../../../rock3-base/runtime/protocols/rr-ipc" }
 ed25519-dalek = { version = "3", default-features = false, features = ["zeroize"] }
 libc = "0.2"
 
