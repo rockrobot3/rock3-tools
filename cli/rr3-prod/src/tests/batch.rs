@@ -206,6 +206,138 @@ fn batch_lock_busy() {
 }
 
 #[test]
+fn batch_lock_stale_takeover() {
+    let dir = rr3_tmp("batchstale");
+    let plan = dir.join("plan.txt");
+    let state = dir.join("batch.json");
+    std::fs::write(&plan, "RK3A0001\n").unwrap();
+    let plan_s = plan.to_string_lossy().into_owned();
+    let state_s = state.to_string_lossy().into_owned();
+    rr3_dispatch(&rr3_args(&[
+        "batch", "init", "--plan", &plan_s, "--state", &state_s,
+    ]))
+    .unwrap();
+    let lock = format!("{state_s}.lock");
+    let dead = serde_json::json!({
+        "schema": crate::batch::RR3_BATCH_LOCK_SCHEMA,
+        "pid": u32::MAX,
+        "host": crate::batch::rr3_batch_host(),
+        "unix": 1u64,
+    });
+    std::fs::write(&lock, dead.to_string()).unwrap();
+    let out = rr3_dispatch(&rr3_args(&["batch", "next", "--state", &state_s])).unwrap();
+    assert!(out.contains("批量领取 PASS"), "{out}");
+    assert!(!std::path::Path::new(&lock).exists());
+    let audit = std::fs::read_to_string(format!("{state_s}.audit.jsonl")).unwrap();
+    assert!(
+        audit.contains("batch_lock_stolen") && audit.contains(&u32::MAX.to_string()),
+        "死 pid 锁接管须落审计: {audit}"
+    );
+}
+
+#[test]
+fn batch_lock_hb_expired() {
+    let dir = rr3_tmp("batchhb");
+    let plan = dir.join("plan.txt");
+    let state = dir.join("batch.json");
+    std::fs::write(&plan, "RK3A0001\n").unwrap();
+    let plan_s = plan.to_string_lossy().into_owned();
+    let state_s = state.to_string_lossy().into_owned();
+    rr3_dispatch(&rr3_args(&[
+        "batch", "init", "--plan", &plan_s, "--state", &state_s,
+    ]))
+    .unwrap();
+    let lock = format!("{state_s}.lock");
+    let doc = serde_json::json!({
+        "schema": crate::batch::RR3_BATCH_LOCK_SCHEMA,
+        "pid": std::process::id(),
+        "host": crate::batch::rr3_batch_host(),
+        "unix": 1u64,
+    });
+    std::fs::write(&lock, doc.to_string()).unwrap();
+    let f = std::fs::OpenOptions::new().write(true).open(&lock).unwrap();
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    f.set_modified(old).unwrap();
+    let out = rr3_dispatch(&rr3_args(&["batch", "next", "--state", &state_s])).unwrap();
+    assert!(out.contains("批量领取 PASS"), "{out}");
+    let audit = std::fs::read_to_string(format!("{state_s}.audit.jsonl")).unwrap();
+    assert!(audit.contains("batch_lock_stolen"), "{audit}");
+}
+
+#[test]
+fn batch_unlock_force() {
+    let dir = rr3_tmp("batchunlock");
+    let state = dir.join("batch.json");
+    let state_s = state.to_string_lossy().into_owned();
+    let lock = format!("{state_s}.lock");
+    std::fs::write(&lock, "busy").unwrap();
+    let no_force = rr3_args(&[
+        "batch",
+        "unlock",
+        "--state",
+        &state_s,
+        "--confirm",
+        &state_s,
+    ]);
+    assert_eq!(rr3_dispatch(&no_force).unwrap_err().code, "usage");
+    let wrong = rr3_args(&[
+        "batch",
+        "unlock",
+        "--state",
+        &state_s,
+        "--force",
+        "--confirm",
+        "wrong",
+    ]);
+    assert_eq!(rr3_dispatch(&wrong).unwrap_err().code, "usage");
+    let ok = rr3_args(&[
+        "batch",
+        "unlock",
+        "--state",
+        &state_s,
+        "--force",
+        "--confirm",
+        &state_s,
+    ]);
+    assert!(rr3_dispatch(&ok).unwrap().contains("批量解锁 PASS"));
+    assert!(!std::path::Path::new(&lock).exists());
+    let audit = std::fs::read_to_string(format!("{state_s}.audit.jsonl")).unwrap();
+    assert!(audit.contains("batch_lock_forced"), "{audit}");
+    assert!(rr3_dispatch(&ok).unwrap().contains("无锁文件"));
+}
+
+#[test]
+fn batch_concurrent_init_single_winner() {
+    let dir = rr3_tmp("batchrace");
+    let plan = dir.join("plan.txt");
+    let state = dir.join("batch.json");
+    std::fs::write(&plan, "RK3A0001\n").unwrap();
+    let plan_s = plan.to_string_lossy().into_owned();
+    let state_s = state.to_string_lossy().into_owned();
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+    let mut handles = Vec::new();
+    for _ in 0..2 {
+        let plan_s = plan_s.clone();
+        let state_s = state_s.clone();
+        let barrier = barrier.clone();
+        handles.push(std::thread::spawn(move || {
+            barrier.wait();
+            rr3_dispatch(&rr3_args(&[
+                "batch", "init", "--plan", &plan_s, "--state", &state_s,
+            ]))
+            .is_ok()
+        }));
+    }
+    let wins = handles
+        .into_iter()
+        .filter_map(|h| h.join().ok())
+        .filter(|ok| *ok)
+        .count();
+    assert_eq!(wins, 1, "并发 init 必须恰一胜");
+    assert!(!std::path::Path::new(&format!("{state_s}.lock")).exists());
+}
+
+#[test]
 fn batch_bad_plan() {
     let dir = rr3_tmp("batchbad");
     let plan = dir.join("plan.txt");

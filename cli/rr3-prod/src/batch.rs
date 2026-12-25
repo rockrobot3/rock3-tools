@@ -2,8 +2,7 @@
 //! 批量产线状态机：计划初始化、领取待做、结果回写与断点续做（S47-2）。
 
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -11,6 +10,11 @@ use serde_json::json;
 use crate::args::{rr3_err, rr3_req, Rr3Err};
 use crate::fleet::rr3_write_atomic;
 use crate::scan::rr3_sn_ok;
+
+mod lock;
+#[cfg(test)]
+pub(crate) use lock::{rr3_batch_host, RR3_BATCH_LOCK_SCHEMA};
+use lock::{rr3_batch_lock, rr3_batch_unlock};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -39,14 +43,6 @@ pub struct BatchDoc {
     pub items: Vec<BatchItem>,
 }
 
-struct BatchLock(PathBuf);
-
-impl Drop for BatchLock {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
-}
-
 fn rr3_batch_ok(doc: &BatchDoc) -> bool {
     let mut seen = HashSet::new();
     let items_ok = doc
@@ -71,43 +67,6 @@ fn rr3_batch_save(path: &str, doc: &BatchDoc) -> Result<(), Rr3Err> {
         return Err(rr3_err("config", "批量状态序列化失败"));
     };
     rr3_write_atomic(path, &format!("{text}\n"))
-}
-
-fn rr3_batch_lock(state: &str) -> Result<BatchLock, Rr3Err> {
-    let path = format!("{state}.lock");
-    let parent = Path::new(&path)
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty());
-    let made = parent.map(std::fs::create_dir_all).transpose();
-    let Ok(_) = made.as_ref() else {
-        let why = made.err().map(|e| e.to_string()).unwrap_or_default();
-        return Err(rr3_err("io", format!("创建批量锁目录失败 {state}: {why}")));
-    };
-    let mut last = String::new();
-    for _ in 0..5 {
-        let opened = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path);
-        let Ok(_f) = opened.as_ref() else {
-            let err = opened.err();
-            let busy = err
-                .as_ref()
-                .is_some_and(|e| e.kind() == std::io::ErrorKind::AlreadyExists);
-            let why = err.map(|e| e.to_string()).unwrap_or_default();
-            if !busy {
-                return Err(rr3_err("io", format!("创建批量锁失败 {path}: {why}")));
-            }
-            last = why;
-            std::thread::sleep(Duration::from_millis(10));
-            continue;
-        };
-        return Ok(BatchLock(PathBuf::from(path)));
-    }
-    Err(rr3_err(
-        "io",
-        format!("批量状态被占用（锁未释放）{path}: {last}"),
-    ))
 }
 
 fn rr3_batch_reply(rest: &[String], doc: &BatchDoc, label: &str) -> String {
@@ -295,14 +254,15 @@ fn rr3_batch_summary(rest: &[String]) -> Result<String, Rr3Err> {
 
 type BatchCmd = fn(&[String]) -> Result<String, Rr3Err>;
 
-/// `batch init/next/finish/retry/summary`（S47-2 批量与续做）
+/// `batch init/next/finish/retry/summary/unlock`（S47-2 批量与续做）
 pub fn rr3_batch_cmd(argv: &[String]) -> Result<String, Rr3Err> {
-    let table: [(&str, BatchCmd); 5] = [
+    let table: [(&str, BatchCmd); 6] = [
         ("init", rr3_batch_init),
         ("next", rr3_batch_next),
         ("finish", rr3_batch_fin),
         ("retry", rr3_batch_retry),
         ("summary", rr3_batch_summary),
+        ("unlock", rr3_batch_unlock),
     ];
     let Some((_, run)) = table
         .iter()
@@ -310,7 +270,7 @@ pub fn rr3_batch_cmd(argv: &[String]) -> Result<String, Rr3Err> {
     else {
         return Err(rr3_err(
             "usage",
-            "batch 仅支持 init/next/finish/retry/summary",
+            "batch 仅支持 init/next/finish/retry/summary/unlock",
         ));
     };
     run(&argv[2..])
