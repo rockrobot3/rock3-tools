@@ -25,6 +25,18 @@ fn rr3_ext4_img(dir: &Path) -> PathBuf {
     img
 }
 
+fn rr3_fat_img(dir: &Path) -> PathBuf {
+    let img = dir.join("boot.fat");
+    let mut f = File::create(&img).unwrap();
+    f.set_len(8 * 1024 * 1024).unwrap();
+    let opts = fatfs::FormatVolumeOptions::new()
+        .bytes_per_cluster(512)
+        .fat_type(fatfs::FatType::Fat16);
+    fatfs::format_volume(&mut f, opts).unwrap();
+    f.sync_all().unwrap();
+    img
+}
+
 #[test]
 fn image_inject_ext4_readback() {
     let dir = rr3_tmp("provi");
@@ -50,6 +62,90 @@ fn image_inject_ext4_readback() {
     let back = rr3_img_dbg(&img, &format!("cat {RR3_PROV_DEST}")).unwrap();
     assert!(back.status.success());
     assert_eq!(String::from_utf8(back.stdout).unwrap(), RR3_VALID_PROV);
+}
+
+#[test]
+fn image_inject_vfat_readback() {
+    let dir = rr3_tmp("provifat");
+    let img = rr3_fat_img(&dir);
+    let prov = dir.join("rr3-provision.toml");
+    std::fs::write(&prov, RR3_VALID_PROV).unwrap();
+    let a = rr3_args(&[
+        "provision-image",
+        "--target",
+        "pi4b",
+        "--image",
+        img.to_str().unwrap(),
+        "--from",
+        prov.to_str().unwrap(),
+        "--json",
+    ]);
+    let v: serde_json::Value = serde_json::from_str(&rr3_cmd_prov_img(&a).unwrap()).unwrap();
+    assert_eq!(v["fs"], "vfat");
+    assert_eq!(v["partition_path"], RR3_PROV_VFAT);
+    assert_eq!(v["partition_injected"], true);
+    assert_eq!(v["readback"], true);
+    let f = File::open(&img).unwrap();
+    let fs = fatfs::FileSystem::new(f, fatfs::FsOptions::new()).unwrap();
+    let mut back = String::new();
+    fs.root_dir()
+        .open_file(RR3_PROV_VFAT)
+        .unwrap()
+        .read_to_string(&mut back)
+        .unwrap();
+    assert_eq!(back, RR3_VALID_PROV);
+}
+
+fn rr3_disk_img(dir: &Path) -> PathBuf {
+    let part = rr3_fat_img(dir);
+    let disk = dir.join("pi.img");
+    let mut f = File::create(&disk).unwrap();
+    f.set_len(16 * 1024 * 1024).unwrap();
+    let mut p = File::open(&part).unwrap();
+    f.seek(SeekFrom::Start(2048 * 512)).unwrap();
+    std::io::copy(&mut p, &mut f).unwrap();
+    let mut mbr = [0u8; 512];
+    mbr[446 + 4] = 0x0C;
+    mbr[446 + 8..446 + 12].copy_from_slice(&2048u32.to_le_bytes());
+    mbr[446 + 12..446 + 16].copy_from_slice(&16384u32.to_le_bytes());
+    mbr[510] = 0x55;
+    mbr[511] = 0xAA;
+    f.seek(SeekFrom::Start(0)).unwrap();
+    f.write_all(&mbr).unwrap();
+    f.sync_all().unwrap();
+    disk
+}
+
+#[test]
+fn image_inject_mbr_fat_readback() {
+    let dir = rr3_tmp("providisk");
+    let img = rr3_disk_img(&dir);
+    let prov = dir.join("rr3-provision.toml");
+    std::fs::write(&prov, RR3_VALID_PROV).unwrap();
+    let a = rr3_args(&[
+        "provision-image",
+        "--target",
+        "pi4b",
+        "--image",
+        img.to_str().unwrap(),
+        "--from",
+        prov.to_str().unwrap(),
+        "--json",
+    ]);
+    let v: serde_json::Value = serde_json::from_str(&rr3_cmd_prov_img(&a).unwrap()).unwrap();
+    assert_eq!(v["fs"], "vfat-mbr");
+    assert_eq!(v["partition_path"], RR3_PROV_VFAT);
+    assert_eq!(v["partition_injected"], true);
+    assert_eq!(v["readback"], true);
+    let slice = Rr3Slice::new(&img, 2048 * 512, 16384 * 512).unwrap();
+    let fs = fatfs::FileSystem::new(slice, fatfs::FsOptions::new()).unwrap();
+    let mut back = String::new();
+    fs.root_dir()
+        .open_file(RR3_PROV_VFAT)
+        .unwrap()
+        .read_to_string(&mut back)
+        .unwrap();
+    assert_eq!(back, RR3_VALID_PROV);
 }
 
 #[test]

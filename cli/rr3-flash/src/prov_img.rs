@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Pi 工厂镜像供给分区注入（N-16②）：消费 provision TOML → 白名单校验 → 写分区 →
-//! 回读比对。ext4 分区用 debugfs（无需特权）；vfat 引导分区用 mcopy（mtools）。
+//! 回读比对。ext4 分区用 debugfs（无需特权）；vfat 引导分区用 fatfs 库内写入。
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -19,7 +19,7 @@ const RR3_PROV_DEST: &str = "/boot/firmware/rr3-provision.toml";
 const RR3_PROV_VFAT: &str = "rr3-provision.toml";
 
 fn rr3_img_err(msg: impl Into<String>) -> Rr3Err {
-    rr3_err(RR3_FLASH, msg, "检查镜像路径/分区类型与 debugfs/mcopy 工具")
+    rr3_err(RR3_FLASH, msg, "检查镜像路径/分区类型与 debugfs 工具")
 }
 
 fn rr3_img_pi(t: Rr3Target) -> Result<Rr3Target, Rr3Err> {
@@ -98,33 +98,141 @@ fn rr3_img_ext4_inject(img: &Path, doc: &[u8]) -> Result<(), Rr3Err> {
         .ok_or_else(|| rr3_img_err("供给分区回读不一致"))
 }
 
-fn rr3_img_vfat(img: &Path, doc: &[u8]) -> Result<(), Rr3Err> {
-    let tmp = rr3_img_tmp(doc)?;
-    let copy = Command::new("mcopy")
-        .arg("-o")
-        .arg("-i")
-        .arg(img)
-        .arg(&tmp)
-        .arg(format!("::{RR3_PROV_VFAT}"))
-        .output();
-    let _ = fs::remove_file(&tmp);
-    let copy = copy.map_err(|e| rr3_img_err(format!("vfat 注入需 mcopy（mtools）: {e}")))?;
-    if !copy.status.success() {
-        return Err(rr3_img_err(format!(
-            "mcopy 写入失败: {}",
-            String::from_utf8_lossy(&copy.stderr).trim()
-        )));
+struct Rr3Slice {
+    f: File,
+    base: u64,
+    len: u64,
+    pos: u64,
+}
+
+impl Rr3Slice {
+    fn new(img: &Path, base: u64, len: u64) -> std::io::Result<Self> {
+        let f = OpenOptions::new().read(true).write(true).open(img)?;
+        Ok(Self {
+            f,
+            base,
+            len,
+            pos: 0,
+        })
     }
-    rr3_img_sync(img)?;
-    let back = Command::new("mtype")
-        .arg("-i")
-        .arg(img)
-        .arg(format!("::{RR3_PROV_VFAT}"))
-        .output()
-        .map_err(|e| rr3_img_err(format!("mtype 不可用: {e}")))?;
-    (back.status.success() & (back.stdout == doc))
+}
+
+impl Read for Rr3Slice {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.pos >= self.len {
+            return Ok(0);
+        }
+        let n = buf.len().min((self.len - self.pos) as usize);
+        self.f.seek(SeekFrom::Start(self.base + self.pos))?;
+        let got = self.f.read(&mut buf[..n])?;
+        self.pos += got as u64;
+        Ok(got)
+    }
+}
+
+impl Write for Rr3Slice {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if self.pos >= self.len {
+            return Err(std::io::ErrorKind::WriteZero.into());
+        }
+        let n = buf.len().min((self.len - self.pos) as usize);
+        self.f.seek(SeekFrom::Start(self.base + self.pos))?;
+        let put = self.f.write(&buf[..n])?;
+        self.pos += put as u64;
+        Ok(put)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.f.flush()
+    }
+}
+
+impl Seek for Rr3Slice {
+    fn seek(&mut self, from: SeekFrom) -> std::io::Result<u64> {
+        let next = match from {
+            SeekFrom::Start(o) => o as i128,
+            SeekFrom::Current(o) => self.pos as i128 + o as i128,
+            SeekFrom::End(o) => self.len as i128 + o as i128,
+        };
+        if next < 0 || next > self.len as i128 {
+            return Err(std::io::ErrorKind::InvalidInput.into());
+        }
+        self.pos = next as u64;
+        Ok(self.pos)
+    }
+}
+
+fn rr3_img_fat_write<T: fatfs::ReadWriteSeek>(disk: T, doc: &[u8]) -> Result<(), Rr3Err> {
+    let fs = fatfs::FileSystem::new(disk, fatfs::FsOptions::new())
+        .map_err(|e| rr3_img_err(format!("vfat 镜像解析失败: {e}")))?;
+    let mut f = fs
+        .root_dir()
+        .create_file(RR3_PROV_VFAT)
+        .map_err(|e| rr3_img_err(format!("vfat 建文件失败: {e}")))?;
+    f.truncate()
+        .and_then(|_| f.write_all(doc))
+        .and_then(|_| f.flush())
+        .map_err(|e| rr3_img_err(format!("vfat 写入失败: {e}")))
+}
+
+fn rr3_img_fat_read<T: fatfs::ReadWriteSeek>(disk: T) -> Result<Vec<u8>, Rr3Err> {
+    let fs = fatfs::FileSystem::new(disk, fatfs::FsOptions::new())
+        .map_err(|e| rr3_img_err(format!("vfat 镜像解析失败: {e}")))?;
+    let mut f = fs
+        .root_dir()
+        .open_file(RR3_PROV_VFAT)
+        .map_err(|e| rr3_img_err(format!("vfat 回读打开文件失败: {e}")))?;
+    let mut out = Vec::new();
+    f.read_to_end(&mut out)
+        .map_err(|e| rr3_img_err(format!("vfat 回读失败: {e}")))?;
+    Ok(out)
+}
+
+fn rr3_img_cmp(back: Vec<u8>, doc: &[u8]) -> Result<(), Rr3Err> {
+    (back == doc)
         .then_some(())
         .ok_or_else(|| rr3_img_err("供给分区回读不一致"))
+}
+
+fn rr3_img_vfat(img: &Path, doc: &[u8]) -> Result<(), Rr3Err> {
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(img)
+        .map_err(|e| rr3_img_err(format!("vfat 镜像打开失败: {e}")))?;
+    rr3_img_fat_write(file, doc)
+        .and_then(|_| rr3_img_sync(img))
+        .and_then(|_| File::open(img).map_err(|e| rr3_img_err(format!("vfat 回读打开失败: {e}"))))
+        .and_then(rr3_img_fat_read)
+        .and_then(|back| rr3_img_cmp(back, doc))
+}
+
+fn rr3_img_mbr_fat(img: &Path) -> Option<(u64, u64)> {
+    let mut f = File::open(img).ok()?;
+    let mut mbr = [0u8; 512];
+    f.read_exact(&mut mbr).ok()?;
+    if (mbr[510] != 0x55) | (mbr[511] != 0xAA) {
+        return None;
+    }
+    (0..4).map(|i| 446 + i * 16).find_map(|o| {
+        let fat = [0x01u8, 0x04, 0x06, 0x0B, 0x0C, 0x0E].contains(&mbr[o + 4]);
+        let start = u32::from_le_bytes([mbr[o + 8], mbr[o + 9], mbr[o + 10], mbr[o + 11]]);
+        let secs = u32::from_le_bytes([mbr[o + 12], mbr[o + 13], mbr[o + 14], mbr[o + 15]]);
+        (fat & (start > 0) & (secs > 0)).then_some((start as u64 * 512, secs as u64 * 512))
+    })
+}
+
+fn rr3_img_vfat_slice(img: &Path, off: u64, size: u64, doc: &[u8]) -> Result<(), Rr3Err> {
+    let slice = Rr3Slice::new(img, off, size)
+        .map_err(|e| rr3_img_err(format!("vfat 分区打开失败: {e}")))?;
+    rr3_img_fat_write(slice, doc)
+        .and_then(|_| rr3_img_sync(img))
+        .and_then(|_| {
+            Rr3Slice::new(img, off, size)
+                .map_err(|e| rr3_img_err(format!("vfat 分区回读打开失败: {e}")))
+        })
+        .and_then(rr3_img_fat_read)
+        .and_then(|back| rr3_img_cmp(back, doc))
 }
 
 fn rr3_img_reply(a: &Rr3Args, fs: &str, dest: &str, bytes: usize, image: &str) -> String {
@@ -155,11 +263,14 @@ fn rr3_img_doc(a: &Rr3Args) -> Result<String, Rr3Err> {
 fn rr3_img_apply(a: &Rr3Args, img: &str, path: &Path, doc: &str) -> Result<String, Rr3Err> {
     if rr3_img_ext4(path) {
         rr3_img_ext4_inject(path, doc.as_bytes())?;
-        Ok(rr3_img_reply(a, "ext4", RR3_PROV_DEST, doc.len(), img))
-    } else {
-        rr3_img_vfat(path, doc.as_bytes())?;
-        Ok(rr3_img_reply(a, "vfat", RR3_PROV_VFAT, doc.len(), img))
+        return Ok(rr3_img_reply(a, "ext4", RR3_PROV_DEST, doc.len(), img));
     }
+    if let Some((off, size)) = rr3_img_mbr_fat(path) {
+        rr3_img_vfat_slice(path, off, size, doc.as_bytes())?;
+        return Ok(rr3_img_reply(a, "vfat-mbr", RR3_PROV_VFAT, doc.len(), img));
+    }
+    rr3_img_vfat(path, doc.as_bytes())?;
+    Ok(rr3_img_reply(a, "vfat", RR3_PROV_VFAT, doc.len(), img))
 }
 
 pub fn rr3_cmd_prov_img(a: &Rr3Args) -> Result<String, Rr3Err> {

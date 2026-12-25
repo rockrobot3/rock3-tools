@@ -21,6 +21,7 @@ rr-ota = { path = "../../../rock3-base/runtime/protocols/rr-ota" }
 rr-ipc = { path = "../../../rock3-base/runtime/protocols/rr-ipc" }
 ed25519-dalek = { version = "3", default-features = false, features = ["zeroize"] }
 libc = "0.2"
+fatfs = { version = "0.3.6", default-features = false, features = ["std", "alloc"] }
 
 [profile.release]
 overflow-checks = true
