@@ -73,11 +73,20 @@ fn rr3_is_end(chunk: &[u8]) -> bool {
 
 fn rr3_scan_rows(buf: &[u8]) -> Result<Vec<Rr3Part>, Rr3Err> {
     let mut out = Vec::new();
+    let mut ended = false;
     for chunk in buf.chunks_exact(32) {
         if rr3_is_end(chunk) {
+            ended = true;
             break;
         }
         out.push(rr3_part_row(chunk)?);
+    }
+    if !ended {
+        return Err(rr3_err(
+            RR3_INTEGRITY,
+            "整片镜像分区表缺少 MD5 终止条目（截断或表项超 0xC00）",
+            "重新构建/拉取完整 merged 制品",
+        ));
     }
     Ok(out)
 }

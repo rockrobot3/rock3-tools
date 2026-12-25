@@ -79,6 +79,23 @@ fn rr3_csv_sha(dir: &Path) -> String {
 
 /// 分区表路径形制门：清单分区表路径带 `..` 穿越即拒（不 join 出目录读文件）。
 #[test]
+fn part_missing_md5_rej() {
+    let dir = rr3_tmp("partnomd5");
+    let rows: Vec<[u8; 32]> = (0..96)
+        .map(|i| rr3_row("p", 1, 6, 0x9000 + i * 0x1000, 0x1000))
+        .collect();
+    let mut img = vec![0u8; RR3_PART_OFF as usize];
+    for r in &rows {
+        img.extend_from_slice(r);
+    }
+    let path = dir.join("merged.bin");
+    std::fs::write(&path, &img).unwrap();
+    let e = rr3_part_img(&path).unwrap_err();
+    assert_eq!(e.code, RR3_INTEGRITY);
+    assert!(e.msg.contains("MD5 终止"), "{}", e.msg);
+}
+
+#[test]
 fn part_path_traversal_rej() {
     let dir = rr3_tmp("partpath");
     let sha = "a".repeat(64);
