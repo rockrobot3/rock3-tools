@@ -218,7 +218,13 @@ const RR3_CAL_PICKS: [(&str, CalPick); 5] = [
 fn rr3_cal_stat(vals: &[f64]) -> Option<Value> {
     let min = vals.iter().copied().fold(f64::INFINITY, f64::min);
     let max = vals.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    let span = ((max - min) * 1e6).round() / 1e6;
+    let raw = (max - min).min(f64::MAX);
+    let scaled = raw * 1e6;
+    let span = if scaled.is_finite() {
+        scaled.round() / 1e6
+    } else {
+        raw
+    };
     (!vals.is_empty()).then(|| json!({"min": min, "max": max, "span": span}))
 }
 

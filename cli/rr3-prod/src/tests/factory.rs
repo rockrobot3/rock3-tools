@@ -236,3 +236,35 @@ fn test_yield_cal() {
     ];
     assert_eq!(rr3_dispatch(&bad).unwrap_err().code, "io");
 }
+
+#[test]
+fn test_yield_cal_span_sat() {
+    let dir = rr3_tmp("ftycalsat");
+    let ledger = dir.join("tests.jsonl");
+    let rec: serde_json::Value = serde_json::from_str(REC_VALID).unwrap();
+    std::fs::write(&ledger, format!("{rec}\n")).unwrap();
+    let cases = [((1e308, -1e308), f64::MAX), ((1e308, 0.0), 1e308)];
+    for (i, ((hi, lo), want)) in cases.into_iter().enumerate() {
+        let provs = dir.join(format!("prov{i}.jsonl"));
+        let mut a: serde_json::Value = serde_json::from_str(PROV_CAL).unwrap();
+        a["calibration"]["rail_adc"]["scale"] = serde_json::json!(hi);
+        let mut b = a.clone();
+        b["sn"] = "RK3A0002".into();
+        b["wifi_mac"] = "AA:BB:CC:DD:EE:02".into();
+        b["calibration"]["rail_adc"]["scale"] = serde_json::json!(lo);
+        std::fs::write(&provs, format!("{a}\n{b}\n")).unwrap();
+        let argv: Vec<String> = vec![
+            "test".into(),
+            "yield".into(),
+            "--records".into(),
+            ledger.to_string_lossy().into_owned(),
+            "--provisions".into(),
+            provs.to_string_lossy().into_owned(),
+            "--json".into(),
+        ];
+        let v: serde_json::Value = serde_json::from_str(&rr3_dispatch(&argv).unwrap()).unwrap();
+        let span = &v["calibration"]["deviation"]["rail_scale"]["span"];
+        assert!(span.is_number(), "跨度须为有限数值: {span}");
+        assert_eq!(span.as_f64(), Some(want));
+    }
+}

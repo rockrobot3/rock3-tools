@@ -212,7 +212,7 @@ fn rr3_aging_report(recs: &[AgingRec]) -> Value {
     let pass = tally(Overall::Pass);
     let fail = tally(Overall::Fail);
     let quar = tally(Overall::Quarantine);
-    let cycles: u64 = recs.iter().map(|r| r.cycles).sum();
+    let cycles: u64 = recs.iter().fold(0u64, |a, r| a.saturating_add(r.cycles));
     let samples = recs.iter().flat_map(|r| r.samples.iter());
     let sample_fail = samples
         .clone()

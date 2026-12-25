@@ -170,3 +170,24 @@ fn aging_report_ok() {
     let miss: Vec<String> = vec!["aging".into(), "report".into()];
     assert_eq!(rr3_dispatch(&miss).unwrap_err().code, "usage");
 }
+
+#[test]
+fn aging_report_cycles_sat() {
+    let dir = rr3_tmp("agrepsat");
+    let ledger = dir.join("aging.jsonl");
+    let mut a: serde_json::Value = serde_json::from_str(AGING_VALID).unwrap();
+    a["cycles"] = serde_json::json!(u64::MAX);
+    a["samples"][1]["cycle"] = serde_json::json!(u64::MAX);
+    let mut b = a.clone();
+    b["sn"] = "RK3A0002".into();
+    std::fs::write(&ledger, format!("{a}\n{b}\n")).unwrap();
+    let argv: Vec<String> = vec![
+        "aging".into(),
+        "report".into(),
+        "--records".into(),
+        ledger.to_string_lossy().into_owned(),
+        "--json".into(),
+    ];
+    let v: serde_json::Value = serde_json::from_str(&rr3_dispatch(&argv).unwrap()).unwrap();
+    assert_eq!(v["report"]["cycles"], u64::MAX);
+}
