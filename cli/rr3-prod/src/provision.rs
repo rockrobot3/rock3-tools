@@ -157,6 +157,23 @@ fn rr3_prov_check(rest: &[String]) -> Result<String, Rr3Err> {
     })
 }
 
+fn rr3_prov_dup(records: &str, rec: &Prov) -> Result<(), Rr3Err> {
+    let pairs = [
+        ("sn", rec.sn.as_str(), "同一 SN 供给记录已存在"),
+        (
+            "wifi_mac",
+            rec.wifi_mac.as_str(),
+            "同一 MAC 已被其他设备占用",
+        ),
+    ];
+    for (key, val, msg) in pairs {
+        if crate::scan::rr3_line_has(records, key, val)? {
+            return Err(rr3_err("usage", msg));
+        }
+    }
+    Ok(())
+}
+
 fn rr3_prov_add(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(records) = rr3_req(rest, "--records") else {
         return Err(rr3_err("usage", "缺少 --records"));
@@ -165,20 +182,11 @@ fn rr3_prov_add(rest: &[String]) -> Result<String, Rr3Err> {
         return Err(rr3_err("usage", "缺少 --file"));
     };
     let rec = rr3_prov_load(file)?;
-    let dup_sn = crate::scan::rr3_line_has(records, "sn", &rec.sn)?;
-    if dup_sn {
-        return Err(rr3_err("usage", "同一 SN 供给记录已存在"));
-    }
-    let dup_mac = crate::scan::rr3_line_has(records, "wifi_mac", &rec.wifi_mac)?;
-    if dup_mac {
-        return Err(rr3_err("usage", "同一 MAC 已被其他设备占用"));
-    }
+    rr3_prov_dup(records, &rec)?;
     let Ok(line) = serde_json::to_string(&rec) else {
         return Err(rr3_err("config", "供给记录序列化失败"));
     };
-    let Ok(()) = crate::scan::rr3_append_line(records, &line) else {
-        return Err(rr3_err("io", "供给库写入失败"));
-    };
+    crate::scan::rr3_append_line(records, &line)?;
     Ok(if rest.iter().any(|a| a == "--json") {
         json!({"ok": true, "command": "provision", "record": rec}).to_string()
     } else {

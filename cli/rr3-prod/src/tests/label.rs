@@ -136,6 +136,28 @@ fn label_bad_date_and_usage() {
 }
 
 #[test]
+fn label_write_err_keeps_path() {
+    let rows = format!("{}\n", rr3_unit_json("RK3A0001", "pi4b-solo", "active"));
+    let (dir, recs) = rr3_ledger("lblwerr", &rows);
+    let blocker = dir.join("blocker");
+    std::fs::write(&blocker, "x").unwrap();
+    let out = blocker.join("labels.json");
+    let out_s = out.to_string_lossy().into_owned();
+    let e = rr3_dispatch(&rr3_args(&[
+        "label",
+        "export",
+        "--records",
+        &recs,
+        "--out",
+        &out_s,
+    ]))
+    .unwrap_err();
+    assert_eq!(e.code, "io");
+    assert!(e.msg.contains(&out_s), "写错须保留路径: {}", e.msg);
+    assert!(e.msg.contains("失败"), "写错须保留原因: {}", e.msg);
+}
+
+#[test]
 fn label_leap_date_ok() {
     let rows = format!("{}\n", rr3_unit_json("RK3A0001", "pi4b-solo", "active"));
     let (dir, recs) = rr3_ledger("lblleap", &rows);

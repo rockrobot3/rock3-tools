@@ -276,9 +276,7 @@ fn rr3_unit_add(rest: &[String]) -> Result<String, Rr3Err> {
     let Ok(line) = serde_json::to_string(&rec) else {
         return Err(rr3_err("config", "履历记录序列化失败"));
     };
-    let Ok(()) = crate::scan::rr3_append_line(records, &line) else {
-        return Err(rr3_err("io", "履历库写入失败"));
-    };
+    crate::scan::rr3_append_line(records, &line)?;
     Ok(if rest.iter().any(|a| a == "--json") {
         json!({"ok": true, "command": "unit", "record": rec}).to_string()
     } else {
@@ -310,9 +308,7 @@ fn rr3_unit_event(rest: &[String]) -> Result<String, Rr3Err> {
     let Ok(rows) = rows else {
         return Err(rr3_err("config", "履历记录序列化失败"));
     };
-    let Ok(()) = crate::fleet::rr3_write_atomic(records, &format!("{}\n", rows.join("\n"))) else {
-        return Err(rr3_err("io", "履历库写入失败"));
-    };
+    crate::fleet::rr3_write_atomic(records, &format!("{}\n", rows.join("\n")))?;
     Ok(if rest.iter().any(|a| a == "--json") {
         json!({"ok": true, "command": "unit", "record": updated}).to_string()
     } else {

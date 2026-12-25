@@ -112,9 +112,7 @@ fn rr3_label_export(rest: &[String]) -> Result<String, Rr3Err> {
     let Ok(line) = serde_json::to_string(&doc) else {
         return Err(rr3_err("config", "标签清单序列化失败"));
     };
-    let Ok(()) = rr3_write_atomic(out, &line) else {
-        return Err(rr3_err("io", format!("写入标签清单失败 {out}")));
-    };
+    rr3_write_atomic(out, &line)?;
     Ok(if rest.iter().any(|a| a == "--json") {
         json!({"ok": true, "command": "label", "labels": doc}).to_string()
     } else {
