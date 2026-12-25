@@ -119,6 +119,7 @@ ptab_args=()
   --target pi4b --version "$ver" --commit "$commit" --built-at "$built_at" \
   --key-file "$key" --out . \
   --artifact "$(basename "$out"):merged:$(basename "$out")" "${ptab_args[@]}" \
+  --boot-marker "Linux version" --negative-marker "Kernel panic" \
   --verify-bin "$flash" >/dev/null)
 mp="$(dirname "$out")/image-manifest-pi4b.toml"
 [ -f "$mp" ] || die "清单未生成: $mp" 5

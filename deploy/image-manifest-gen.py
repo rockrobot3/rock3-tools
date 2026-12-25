@@ -112,9 +112,19 @@ def marker_list(xs, default):
     return xs if xs else [default]
 
 
+def marker_error(tdoc, xs):
+    vb = tdoc.get("verify_boot", "")
+    if xs or vb not in ("serial", "serial-ssh"):
+        return None
+    return (
+        f"目标 {tdoc.get('id')} 启动验证（{vb}）需显式 --boot-marker："
+        "缺省占位词形不匹配任何真实固件"
+    )
+
+
 def render(args, arts, kid, part):
     feats = ", ".join(f'"{x}"' for x in args.feature)
-    bm = ", ".join(f'"{x}"' for x in marker_list(args.boot_marker, "RockRobot3 boot"))
+    bm = ", ".join(f'"{x}"' for x in marker_list(args.boot_marker, "Linux version"))
     nm = ", ".join(f'"{x}"' for x in marker_list(args.negative_marker, "Kernel panic"))
     return (
         "schema_version = 1\nschema = \"image-manifest\"\nproduct = \"rockrobot3\"\n"
@@ -143,6 +153,9 @@ def generate(args):
     targets = load_targets()
     if args.target not in targets:
         die(f"未知目标: {args.target}")
+    err = marker_error(targets[args.target], args.boot_marker)
+    if err:
+        die(err)
     if not args.artifact:
         die("至少需要一个 --artifact")
     arts = [parse_artifact(x) for x in args.artifact]
@@ -197,6 +210,12 @@ def self_test():
             die(f"自检显式 negative_marker 未替换缺省（实得 {doc['verify']['negative_markers']}）")
         if marker_list(None, "D") != ["D"] or marker_list([], "D") != ["D"] or marker_list(["X"], "D") != ["X"]:
             die("自检 marker_list 缺省/覆盖语义错误")
+        if not marker_error({"id": "rk3566", "verify_boot": "serial"}, None):
+            die("自检未拦截 serial 目标缺 --boot-marker")
+        if marker_error({"id": "rk3566", "verify_boot": "serial"}, ["Linux version"]):
+            die("自检误拦显式 --boot-marker")
+        if marker_error({"id": "host-distro", "verify_boot": "health"}, None):
+            die("自检误拦 health 目标")
         if doc["signing"]["key_id"] != hashlib.sha256(bytes.fromhex(pub)).hexdigest()[:16]:
             die("自检 key_id 不一致")
         canon = mp.read_text(encoding="utf-8")
