@@ -112,11 +112,14 @@ fn rr3_rma_sub(r: &RmaRec) -> bool {
 }
 
 pub(crate) fn rr3_rma_ok(r: &RmaRec) -> bool {
+    let closed = matches!(r.status, RmaStatus::Closed | RmaStatus::Scrapped);
+    let closed_ok =
+        (r.closed_unix.is_some() == closed) & r.closed_unix.is_none_or(|c| c >= r.updated_unix);
     (r.schema == "rock3.rma.v1")
         & rr3_id_ok(&r.rma_id)
         & rr3_sn_ok(&r.sn)
         & (r.received_unix <= r.updated_unix)
-        & r.closed_unix.is_none_or(|c| c >= r.updated_unix)
+        & closed_ok
         & rr3_rma_sub(r)
 }
 

@@ -40,6 +40,34 @@ fn rma_check_ok() {
 }
 
 #[test]
+fn rma_closed_time_consistent() {
+    let dir = rr3_tmp("rmactime");
+    let file = dir.join("rma.json");
+    let file_s = file.to_string_lossy().into_owned();
+    let argv: Vec<String> = vec![
+        "rma".into(),
+        "check".into(),
+        "--file".into(),
+        file_s.clone(),
+    ];
+    let no_time = RMA_VALID.replace("\"status\": \"replaced\",", "\"status\": \"closed\",");
+    std::fs::write(&file, no_time).unwrap();
+    let e = rr3_dispatch(&argv).unwrap_err();
+    assert_eq!(e.code, "config", "closed 缺 closed_unix 须拒");
+    assert!(e.msg.contains("约束非法"), "{}", e.msg);
+    let early_time = RMA_VALID.replace(
+        "\"status\": \"replaced\",",
+        "\"status\": \"open\",\n  \"closed_unix\": 1798001800,",
+    );
+    std::fs::write(&file, early_time).unwrap();
+    assert_eq!(
+        rr3_dispatch(&argv).unwrap_err().code,
+        "config",
+        "open 带 closed_unix 须拒"
+    );
+}
+
+#[test]
 fn rma_check_bad() {
     let dir = rr3_tmp("rmabad");
     let file = dir.join("rma.json");
