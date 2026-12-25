@@ -60,6 +60,7 @@ pub fn rr3_backup_cmd(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(out) = rr3_req(rest, "--out") else {
         return Err(rr3_err("usage", "缺少 --out"));
     };
+    let _lk = crate::fleet::rr3_ledger_lock(source)?;
     let lines = rr3_lines_load(source)?;
     let doc = json!({
         "schema": "rock3.backup.v1",
@@ -92,6 +93,7 @@ pub fn rr3_restore_cmd(rest: &[String]) -> Result<String, Rr3Err> {
     if n != doc.line_count {
         return Err(rr3_err("config", "恢复行数与备份计数不一致，拒绝覆盖目标"));
     }
+    let _lk = crate::fleet::rr3_ledger_lock(out)?;
     crate::fleet::rr3_write_atomic(out, &body)?;
     Ok(if rest.iter().any(|a| a == "--json") {
         json!({"ok": true, "command": "restore", "line_count": n}).to_string()

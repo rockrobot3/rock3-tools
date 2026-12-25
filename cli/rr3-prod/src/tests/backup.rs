@@ -98,6 +98,43 @@ fn restore_bad_count() {
     assert!(!out.exists());
 }
 
+/// 恢复须持目标台账锁：并发追加进程与恢复同锁，避免 rename 换 inode 后写者落空丢行。
+#[test]
+fn restore_waits_for_ledger_lock() {
+    let dir = rr3_tmp("baklock");
+    let bak = dir.join("backup.json");
+    let out = dir.join("restored.jsonl");
+    std::fs::write(
+        &bak,
+        r#"{"schema":"rock3.backup.v1","line_count":1,"lines":["{\"sn\":\"RK3A0001\"}"]}"#,
+    )
+    .unwrap();
+    let out_s = out.to_string_lossy().into_owned();
+    let lk = crate::fleet::rr3_ledger_lock(&out_s).unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let bak_s = bak.to_string_lossy().into_owned();
+    let out_t = out_s.clone();
+    let h = std::thread::spawn(move || {
+        let argv: Vec<String> = vec![
+            "restore".into(),
+            "--backup".into(),
+            bak_s,
+            "--out".into(),
+            out_t,
+        ];
+        tx.send(rr3_dispatch(&argv)).unwrap();
+    });
+    assert!(
+        rx.recv_timeout(std::time::Duration::from_millis(150))
+            .is_err(),
+        "持锁期间恢复不得抢写"
+    );
+    drop(lk);
+    let res = rx.recv_timeout(std::time::Duration::from_secs(3)).unwrap();
+    h.join().unwrap();
+    assert_eq!(res.unwrap().lines().count(), 1);
+}
+
 #[test]
 fn restore_rejects_multiline_line() {
     let dir = rr3_tmp("baknl");
