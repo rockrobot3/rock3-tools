@@ -350,3 +350,19 @@ fn batch_bad_plan() {
     std::fs::write(&plan, "\n  \n").unwrap();
     assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
 }
+
+#[test]
+fn batch_running_needs_since() {
+    let dir = rr3_tmp("batchsince");
+    let state = dir.join("batch.json");
+    let state_s = state.to_string_lossy().into_owned();
+    let doc = r#"{"schema":"rock3.batch.v1","items":[{"sn":"RK3A0001","status":"running","attempts":1}]}"#;
+    std::fs::write(&state, doc).unwrap();
+    let argv = rr3_args(&["batch", "summary", "--state", &state_s]);
+    let e = rr3_dispatch(&argv).unwrap_err();
+    assert_eq!(e.code, "config");
+    assert!(e.msg.contains("字段/约束非法"), "{}", e.msg);
+    let stale = r#"{"schema":"rock3.batch.v1","items":[{"sn":"RK3A0001","status":"pending","attempts":0,"running_since_unix":100}]}"#;
+    std::fs::write(&state, stale).unwrap();
+    assert_eq!(rr3_dispatch(&argv).unwrap_err().code, "config");
+}

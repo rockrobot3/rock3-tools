@@ -48,7 +48,7 @@ pub struct BatchDoc {
 fn rr3_batch_ok(doc: &BatchDoc) -> bool {
     let mut seen = HashSet::new();
     let items_ok = doc.items.iter().all(|it| {
-        let since_ok = it.running_since_unix.is_none() | (it.status == ItemStatus::Running);
+        let since_ok = it.running_since_unix.is_some() == (it.status == ItemStatus::Running);
         rr3_sn_ok(&it.sn) & seen.insert(it.sn.as_str()) & (it.attempts <= 3) & since_ok
     });
     (doc.schema == "rock3.batch.v1") & items_ok & !doc.items.is_empty()
