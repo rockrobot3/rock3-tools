@@ -63,7 +63,9 @@ pub(super) fn rr3_tail_lines(
     f.take(max_bytes.saturating_add(u64::from(probe)))
         .read_to_end(&mut bytes)
         .map_err(|e| rr3_tail_err(path, &e))?;
-    let body = &bytes[usize::from(probe)..];
+    // 读窗内被并发截断（POSIX 合法：fstat 与 read 间文件缩短）时读回 0 字节，
+    // 探测字节缺席——按空体收场，不按索引切片 panic。
+    let body = bytes.get(usize::from(probe)..).unwrap_or(&[]);
     let text = String::from_utf8_lossy(body);
     let mut all: Vec<&str> = text.lines().collect();
     if probe & (bytes.first() != Some(&b'\n')) & !all.is_empty() {
