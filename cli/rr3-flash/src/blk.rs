@@ -101,13 +101,16 @@ fn rr3_blk_len(p: &Path) -> Result<u64, Rr3Err> {
 }
 
 fn rr3_blk_pick(m: &Rr3Manifest) -> Result<(PathBuf, u64), Rr3Err> {
-    let Some(a) = m
-        .artifacts
-        .iter()
-        .find(|a| a.kind == "merged")
-        .or_else(|| m.artifacts.first())
-    else {
-        return Err(rr3_err(RR3_MANIFEST, "清单无烧录制品", "检查 artifacts"));
+    let Some(a) = m.artifacts.iter().find(|a| a.kind == "merged") else {
+        let kinds: Vec<&str> = m.artifacts.iter().map(|a| a.kind.as_str()).collect();
+        return Err(rr3_err(
+            RR3_MANIFEST,
+            format!(
+                "清单无磁盘镜像制品（kind=merged；现有: {}）",
+                kinds.join(",")
+            ),
+            "整盘烧录只接受 kind=merged 镜像；distro-bundle 请走安装路径，禁止把包写入块设备",
+        ));
     };
     let p = rr3_art_path(m, a);
     let n = rr3_art_len(&p, RR3_INTEGRITY, "制品", "重新拉取完整制品并核对清单")?;

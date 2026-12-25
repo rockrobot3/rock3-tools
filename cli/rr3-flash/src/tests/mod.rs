@@ -42,12 +42,17 @@ pub(crate) fn rr3_fixture(dir: &Path, target: &str, tamper: bool) -> (PathBuf, S
     let kid =
         rr_ota::sign::rr3_hex_encode(&rr_ota::sign::rr3_key_id(&sk.verifying_key().to_bytes()));
     let zero = "0".repeat(64);
+    let kind = if target.starts_with("esp32") {
+        "flash-bin"
+    } else {
+        "merged"
+    };
     let raw = format!(
         "schema_version = 1\nschema = \"image-manifest\"\nproduct = \"rockrobot3\"\n\
 target = \"{target}\"\nsku = \"test-sku\"\nversion = \"0.0.8\"\nsource_commit = \"deadbeef\"\n\
 features = [\"dialog\"]\nbuilt_at = \"2026-12-23T00:00:00Z\"\nprovision_schema = \"1\"\n\
 min_flasher_version = \"0.1.0\"\n\n[toolchain]\nflasher = \"esptool\"\nversion = \"4.8.1\"\n\n\
-[[artifacts]]\nname = \"app\"\nkind = \"flash-bin\"\npath = \"app.bin\"\nsha256 = \"{sha}\"\n\
+[[artifacts]]\nname = \"app\"\nkind = \"{kind}\"\npath = \"app.bin\"\nsha256 = \"{sha}\"\n\
 size = {size}\noffset = 0\n\n[partition_table]\npath = \"partitions.csv\"\nsha256 = \"{zero}\"\n\n\
 [signing]\nkey_id = \"{kid}\"\nalgorithm = \"ed25519\"\nsignature = \"\"\n\n\
 [verify]\nboot_markers = [\"RockRobot3 boot\"]\nnegative_markers = [\"Kernel panic\"]\n\

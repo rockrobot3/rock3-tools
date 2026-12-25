@@ -115,16 +115,15 @@ pub fn rr3_rk_pick(view: &RkUsbView) -> Result<Rr3RkDev, Rr3Err> {
 
 fn rr3_rk_art(m: &Rr3Manifest) -> Result<(PathBuf, Option<PathBuf>), Rr3Err> {
     let loader = m.artifacts.iter().find(|a| a.kind == "loader");
-    let Some(image) = m
-        .artifacts
-        .iter()
-        .find(|a| a.kind == "merged")
-        .or_else(|| m.artifacts.iter().find(|a| a.kind != "loader"))
-    else {
+    let Some(image) = m.artifacts.iter().find(|a| a.kind == "merged") else {
+        let kinds: Vec<&str> = m.artifacts.iter().map(|a| a.kind.as_str()).collect();
         return Err(rr3_err(
             RR3_MANIFEST,
-            "清单无 RK 烧录镜像",
-            "检查 artifacts",
+            format!(
+                "清单无 RK 磁盘镜像制品（kind=merged；现有: {}）",
+                kinds.join(",")
+            ),
+            "maskrom 整盘烧录只接受 kind=merged 镜像；distro-bundle 请走安装路径，禁止写入板卡",
         ));
     };
     let img = rr3_art_path(m, image);
@@ -189,6 +188,47 @@ fn rr3_rk_reply(a: &Rr3Args, dev: &Rr3RkDev, action: &str, img: &Path) -> String
     }
 }
 
+fn rr3_rk_erase_reply(a: &Rr3Args, dev: &Rr3RkDev) -> String {
+    if a.has("--json") {
+        json!({
+            "ok": true, "command": "flash", "adapter": "rkdeveloptool",
+            "device": rr3_rk_tag(dev), "pid": dev.pid, "kind": dev.kind, "action": "erase",
+        })
+        .to_string()
+    } else {
+        format!(
+            "擦除 PASS: adapter=rkdeveloptool device={} kind={} action=erase",
+            rr3_rk_tag(dev),
+            dev.kind
+        )
+    }
+}
+
+fn rr3_rk_do_erase(tool: &str) -> Result<(), Rr3Err> {
+    rr3_rk_run(tool, &["ef".into()])?;
+    rr3_rk_run(tool, &["reset".into()])
+}
+
+fn rr3_rk_do_full(tool: &str, m: &Rr3Manifest) -> Result<PathBuf, Rr3Err> {
+    let (img, loader) = rr3_rk_art(m)?;
+    let Some(ld) = loader else {
+        return Err(rr3_err(
+            RR3_MANIFEST,
+            "RK 清单缺少 loader 制品",
+            "full 模式需要 loader",
+        ));
+    };
+    let steps = [
+        vec!["db".into(), ld.to_string_lossy().to_string()],
+        vec!["wl".into(), "0".into(), img.to_string_lossy().to_string()],
+        vec!["reset".into()],
+    ];
+    for args in &steps {
+        rr3_rk_run(tool, args)?;
+    }
+    Ok(img)
+}
+
 pub fn rr3_rk_flash_with(
     tool: &str,
     view: &RkUsbView,
@@ -203,29 +243,11 @@ pub fn rr3_rk_flash_with(
         ));
     }
     let dev = rr3_rk_pick(view)?;
-    let (img, loader) = rr3_rk_art(&p.manifest)?;
-    let mut steps: Vec<Vec<String>> = Vec::new();
     if p.mode == "erase" {
-        steps.push(vec!["ef".into()]);
-    } else {
-        let Some(ld) = loader else {
-            return Err(rr3_err(
-                RR3_MANIFEST,
-                "RK 清单缺少 loader 制品",
-                "full 模式需要 loader",
-            ));
-        };
-        steps.push(vec!["db".into(), ld.to_string_lossy().to_string()]);
-        steps.push(vec![
-            "wl".into(),
-            "0".into(),
-            img.to_string_lossy().to_string(),
-        ]);
+        rr3_rk_do_erase(tool)?;
+        return Ok(rr3_rk_erase_reply(a, &dev));
     }
-    steps.push(vec!["reset".into()]);
-    for args in &steps {
-        rr3_rk_run(tool, args)?;
-    }
+    let img = rr3_rk_do_full(tool, &p.manifest)?;
     Ok(rr3_rk_reply(a, &dev, &p.mode, &img))
 }
 

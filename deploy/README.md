@@ -255,6 +255,9 @@ espflash 的 DTR hard-reset 补——独立复验不接烧录链也能重打 boo
 的串口波特率默认取契约目标 `verify_baud`（RK3566 1500000，其余 115200），可用 `--baud <n>`
 显式覆盖；发布清单 `[verify]` 标记与上述判据同源（横幅/芯片/失败面）。
 
+块设备（Pi/K1/K3）与 RK3566 maskrom 整盘烧录只接受清单 `kind=merged` 的磁盘镜像；
+`distro-bundle` 发布包走安装路径，禁止写入设备——非镜像制品 fail-closed 拒绝且零调用设备工具。
+
 ## 整片直烧（basic 功能交付态，推荐产线/无工具链机器）
 
 整片镜像已含 bootloader、分区表与 app，**一条命令即可**（`esptool`）：

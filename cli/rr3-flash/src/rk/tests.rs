@@ -85,3 +85,62 @@ fn rk_erase_and_refuse_multi() {
     let out = rr3_rk_flash_with(&tool, &one, &p, &a).unwrap();
     assert!(out.contains("action=erase"));
 }
+
+/// 非磁盘镜像制品（distro-bundle）不得喂给 rkdeveloptool wl（拒写且零调用）。
+#[test]
+fn rk_reject_non_image_kind() {
+    let dir = rr3_tmp("rkkind");
+    let (mp, _) = rr3_fixture(&dir, "rk3566", false);
+    let text = std::fs::read_to_string(&mp)
+        .unwrap()
+        .replace("kind = \"merged\"", "kind = \"distro-bundle\"");
+    std::fs::write(&mp, text).unwrap();
+    let a = rr3_rk_args(&[
+        "plan",
+        "--target",
+        "rk3566",
+        "--artifact",
+        mp.to_str().unwrap(),
+        "--insecure-skip-verify",
+    ]);
+    let p = rr3_plan_make(&a).unwrap();
+    let view = rr3_rk_view(&dir, &["330c"]);
+    let (tool, log) = rr3_rk_tool(&dir);
+    let f = rr3_rk_args(&["flash", "--target", "rk3566", "--yes"]);
+    let e = rr3_rk_flash_with(&tool, &view, &p, &f).unwrap_err();
+    assert_eq!(e.code, RR3_MANIFEST);
+    assert!(
+        e.msg.contains("kind=merged") && e.msg.contains("distro-bundle"),
+        "{e:?}"
+    );
+    assert!(!log.exists(), "拒写前不得调用 rkdeveloptool");
+}
+
+/// 擦除模式不依赖磁盘镜像制品（无 merged 清单仍可 ef+reset）。
+#[test]
+fn rk_erase_without_image_kind() {
+    let dir = rr3_tmp("rkerasekind");
+    let (mp, _) = rr3_fixture(&dir, "rk3566", false);
+    let text = std::fs::read_to_string(&mp)
+        .unwrap()
+        .replace("kind = \"merged\"", "kind = \"distro-bundle\"");
+    std::fs::write(&mp, text).unwrap();
+    let a = rr3_rk_args(&[
+        "plan",
+        "--target",
+        "rk3566",
+        "--artifact",
+        mp.to_str().unwrap(),
+        "--mode",
+        "erase",
+        "--insecure-skip-verify",
+    ]);
+    let p = rr3_plan_make(&a).unwrap();
+    let view = rr3_rk_view(&dir, &["330c"]);
+    let (tool, log) = rr3_rk_tool(&dir);
+    let f = rr3_rk_args(&["flash", "--target", "rk3566", "--mode", "erase", "--yes"]);
+    let out = rr3_rk_flash_with(&tool, &view, &p, &f).unwrap();
+    assert!(out.contains("action=erase"));
+    let calls = std::fs::read_to_string(&log).unwrap();
+    assert!(calls.contains("ef") && calls.contains("reset"));
+}

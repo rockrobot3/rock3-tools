@@ -334,3 +334,39 @@ fn esp_symlink_art_rejected() {
     assert!(e.msg.contains("符号链接"), "{e:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// 非磁盘镜像制品（如 distro-bundle 发布包）必须拒写块设备且零副作用：
+/// 整盘烧录只认 kind=merged，防止把 tar.gz 当镜像写进 SD 卡。
+#[test]
+fn blk_reject_non_image_kind() {
+    let dir = rr3_tmp("blkkind");
+    let (mp, _) = rr3_fixture(&dir, "pi4b", false);
+    let text = std::fs::read_to_string(&mp)
+        .unwrap()
+        .replace("kind = \"merged\"", "kind = \"distro-bundle\"");
+    std::fs::write(&mp, text).unwrap();
+    let (view, dev) = rr3_view(&dir, true);
+    let a = rr3_args(&[
+        "flash",
+        "--target",
+        "pi4b",
+        "--artifact",
+        mp.to_str().unwrap(),
+        "--insecure-skip-verify",
+        "--device",
+        dev.to_str().unwrap(),
+        "--yes",
+    ]);
+    let p = rr3_plan_make(&a).unwrap();
+    let e = rr3_blk_flash_with(&view, &p, &a).unwrap_err();
+    assert_eq!(e.code, RR3_MANIFEST);
+    assert!(
+        e.msg.contains("kind=merged") && e.msg.contains("distro-bundle"),
+        "{e:?}"
+    );
+    assert_eq!(
+        std::fs::read(&dev).unwrap(),
+        vec![0u8; 8192],
+        "拒写零副作用"
+    );
+}
