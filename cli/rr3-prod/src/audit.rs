@@ -161,6 +161,7 @@ pub(crate) fn rr3_audit_emit(ledger: &str, inp: &AuditIn) -> Result<(), Rr3Err> 
     }
     let line = serde_json::to_string(&ev)
         .map_err(|e| rr3_err("config", format!("审计事件序列化失败: {e}")))?;
+    let _lk = crate::fleet::rr3_ledger_lock(ledger)?;
     rr3_append_line(ledger, &line)
 }
 
@@ -189,6 +190,7 @@ fn rr3_audit_add(rest: &[String]) -> Result<String, Rr3Err> {
     }
     let line = serde_json::to_string(&ev)
         .map_err(|e| rr3_err("config", format!("审计事件序列化失败: {e}")))?;
+    let _lk = crate::fleet::rr3_ledger_lock(ledger)?;
     rr3_append_line(ledger, &line)?;
     Ok(if rest.iter().any(|a| a == "--json") {
         json!({"ok": true, "command": "audit", "event": ev}).to_string()
@@ -304,19 +306,26 @@ fn rr3_audit_verify(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(ledger) = rr3_req(rest, "--ledger") else {
         return Err(rr3_err("usage", "缺少 --ledger"));
     };
+    let _lk = crate::fleet::rr3_ledger_lock(ledger)?;
     let text = crate::args::rr3_read_text(ledger)
         .map_err(|e| rr3_err("io", format!("读取审计台账失败 {ledger}: {e}")))?;
-    let mut total = 0u64;
-    let mut deny = 0u64;
-    for (i, line) in text.lines().filter(|l| !l.trim().is_empty()).enumerate() {
-        let ev = rr3_audit_line(line)
-            .map_err(|e| rr3_err("config", format!("审计台账第 {} 行: {}", i + 1, e.msg)))?;
-        total += 1;
-        deny += u64::from(matches!(ev.result, Decision::Deny));
-    }
-    let Some(()) = (total > 0).then_some(()) else {
+    let evs: Vec<AuditEv> = text
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .enumerate()
+        .map(|(i, line)| {
+            rr3_audit_line(line)
+                .map_err(|e| rr3_err("config", format!("审计台账第 {} 行: {}", i + 1, e.msg)))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    if evs.is_empty() {
         return Err(rr3_err("config", "审计台账为空"));
-    };
+    }
+    let total = evs.len() as u64;
+    let deny = evs
+        .iter()
+        .filter(|ev| matches!(ev.result, Decision::Deny))
+        .count() as u64;
     Ok(if rest.iter().any(|a| a == "--json") {
         json!({
             "ok": true, "command": "audit",

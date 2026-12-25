@@ -171,6 +171,32 @@ fn stats_capacity_overflow() {
     assert_eq!(v["capacity"]["stations_needed"], u64::MAX);
 }
 
+/// 统计读台账须持同锁：与追加写互斥，避免读到半写行误报“解析失败”。
+#[test]
+fn stats_waits_for_ledger_lock() {
+    let dir = rr3_tmp("statslock");
+    let ledger = dir.join("scan.jsonl");
+    std::fs::write(&ledger, LEDGER).unwrap();
+    let led_s = ledger.to_string_lossy().into_owned();
+    let lk = crate::fleet::rr3_ledger_lock(&led_s).unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let led_t = led_s.clone();
+    let h = std::thread::spawn(move || {
+        let argv: Vec<String> = vec!["stats".into(), "--ledger".into(), led_t, "--json".into()];
+        tx.send(rr3_dispatch(&argv)).unwrap();
+    });
+    assert!(
+        rx.recv_timeout(std::time::Duration::from_millis(150))
+            .is_err(),
+        "持锁期间统计不得读半写台账"
+    );
+    drop(lk);
+    let res = rx.recv_timeout(std::time::Duration::from_secs(3)).unwrap();
+    h.join().unwrap();
+    let v: serde_json::Value = serde_json::from_str(&res.unwrap()).unwrap();
+    assert_eq!(v["total"], 3);
+}
+
 #[test]
 fn stats_empty() {
     let dir = rr3_tmp("statsempty");

@@ -19,21 +19,28 @@ pub(crate) fn rr3_code_ok(s: &str) -> bool {
             .all(|b| matches!(b, b'A'..=b'Z' | b'0'..=b'9' | b'_' | b'.' | b'-'))
 }
 
-pub(crate) fn rr3_line_has(path: &str, key: &str, val: &str) -> Result<bool, Rr3Err> {
+fn rr3_scan_fold(
+    path: &str,
+    what: &str,
+    mut hit: impl FnMut(&Value) -> bool,
+) -> Result<bool, Rr3Err> {
     if !Path::new(path).exists() {
         return Ok(false);
     }
     let text = crate::args::rr3_read_text(path)
-        .map_err(|e| rr3_err("io", format!("读取记录失败 {path}: {e}")))?;
-    for (i, line) in text.lines().filter(|l| !l.trim().is_empty()).enumerate() {
-        let Ok(v) = serde_json::from_str::<Value>(line) else {
-            return Err(rr3_err("config", format!("记录第 {} 行损坏", i + 1)));
-        };
-        if v[key] == val {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+        .map_err(|e| rr3_err("io", format!("读取{what}失败 {path}: {e}")))?;
+    text.lines()
+        .filter(|l| !l.trim().is_empty())
+        .enumerate()
+        .try_fold(false, |acc, (i, line)| {
+            let v: Value = serde_json::from_str(line)
+                .map_err(|_| rr3_err("config", format!("{what}第 {} 行损坏", i + 1)))?;
+            Ok(acc | hit(&v))
+        })
+}
+
+pub(crate) fn rr3_line_has(path: &str, key: &str, val: &str) -> Result<bool, Rr3Err> {
+    rr3_scan_fold(path, "记录", |v| v[key] == val)
 }
 
 pub(crate) fn rr3_append_line(path: &str, line: &str) -> Result<(), Rr3Err> {
@@ -72,20 +79,9 @@ pub(crate) fn rr3_append_line(path: &str, line: &str) -> Result<(), Rr3Err> {
 }
 
 fn rr3_scan_seen(path: &str, sn: &str, action: &str) -> Result<bool, Rr3Err> {
-    if !Path::new(path).exists() {
-        return Ok(false);
-    }
-    let text = crate::args::rr3_read_text(path)
-        .map_err(|e| rr3_err("io", format!("读取扫码缓存失败 {path}: {e}")))?;
-    for (i, line) in text.lines().filter(|l| !l.trim().is_empty()).enumerate() {
-        let Ok(v) = serde_json::from_str::<Value>(line) else {
-            return Err(rr3_err("config", format!("扫码缓存第 {} 行损坏", i + 1)));
-        };
-        if (v["sn"] == sn) & (v["action"] == action) {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    rr3_scan_fold(path, "扫码缓存", |v| {
+        (v["sn"] == sn) & (v["action"] == action)
+    })
 }
 
 /// 追加一条扫码事件；SN 形制、工位允许动作与防重任一不符即拒写。

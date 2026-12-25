@@ -34,25 +34,23 @@ fn rr3_ev_bad(ev: &ScanEvent) -> Option<&'static str> {
     checks.iter().find(|(_, ok)| !ok).map(|(name, _)| *name)
 }
 
+fn rr3_stats_ev(line: &str, n: usize) -> Result<ScanEvent, Rr3Err> {
+    let ev: ScanEvent = serde_json::from_str(line)
+        .map_err(|_| rr3_err("config", format!("扫码流水第 {n} 行解析失败")))?;
+    rr3_ev_bad(&ev).map_or(Ok(ev), |f| {
+        Err(rr3_err("config", format!("扫码流水第 {n} 行字段非法: {f}")))
+    })
+}
+
 fn rr3_stats_load(path: &str) -> Result<Vec<ScanEvent>, Rr3Err> {
     let text = crate::args::rr3_read_text(path)
         .map_err(|e| rr3_err("io", format!("读取扫码流水失败 {path}: {e}")))?;
-    let mut out = Vec::new();
-    for (i, line) in text.lines().filter(|l| !l.trim().is_empty()).enumerate() {
-        let Ok(ev) = serde_json::from_str::<ScanEvent>(line) else {
-            return Err(rr3_err(
-                "config",
-                format!("扫码流水第 {} 行解析失败", i + 1),
-            ));
-        };
-        if let Some(field) = rr3_ev_bad(&ev) {
-            return Err(rr3_err(
-                "config",
-                format!("扫码流水第 {} 行字段非法: {field}", i + 1),
-            ));
-        }
-        out.push(ev);
-    }
+    let out: Vec<ScanEvent> = text
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .enumerate()
+        .map(|(i, line)| rr3_stats_ev(line, i + 1))
+        .collect::<Result<Vec<_>, _>>()?;
     if out.is_empty() {
         return Err(rr3_err("config", "扫码流水为空，无法统计"));
     }
@@ -138,6 +136,7 @@ pub fn rr3_stats_cmd(rest: &[String]) -> Result<String, Rr3Err> {
         return Err(rr3_err("usage", "缺少 --ledger"));
     };
     let target = rr3_stats_target(rest)?;
+    let _lk = crate::fleet::rr3_ledger_lock(ledger)?;
     let evs = rr3_stats_load(ledger)?;
     let doc = rr3_stats_build(&evs, target)?;
     let cap_note = doc
