@@ -130,6 +130,21 @@ fn block_offset() {
     assert_eq!(e.code, RR3_FLASH);
 }
 
+/// 设备经 by-id 类符号链接传入时须解析到真实设备名做 sysfs 探测与系统盘保护。
+#[cfg(unix)]
+#[test]
+fn block_probe_by_id_symlink() {
+    let root = rr3_btmp("bylink");
+    let (dev, sys, mounts) = rr3_fake(&root, "sdz1", 8, true);
+    let link = root.join("usb-by-id-link");
+    std::os::unix::fs::symlink(&dev, &link).unwrap();
+    let info = rr3_block_probe(&link, &rr3_view(&sys, &mounts)).unwrap();
+    assert_eq!(info.name, "sdz1");
+    assert_eq!(info.path, std::fs::canonicalize(&dev).unwrap());
+    assert_eq!(info.size, 4096);
+    assert!(info.removable && !info.system);
+}
+
 /// 镜像为符号链接须拒：写盘面不跟链读穿目标文件（与条目1084 同口径）。
 #[cfg(unix)]
 #[test]

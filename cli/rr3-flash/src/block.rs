@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use crate::err::{rr3_err, Rr3Err, RR3_FLASH, RR3_PERMISSION, RR3_TARGET};
 use crate::manifest::{rr3_art_len, rr3_open_art, rr3_read_cap};
 
+mod dev;
 mod erase;
 pub use erase::rr3_block_erase;
 
@@ -122,6 +123,7 @@ pub(crate) fn rr3_dev_ok(dev: &Path) -> bool {
 }
 
 pub fn rr3_block_probe(dev: &Path, view: &Rr3SysView<'_>) -> Result<Rr3BlockInfo, Rr3Err> {
+    let dev = dev::rr3_dev_path(dev);
     let Some(name) = dev
         .file_name()
         .and_then(|s| s.to_str())
@@ -134,7 +136,7 @@ pub fn rr3_block_probe(dev: &Path, view: &Rr3SysView<'_>) -> Result<Rr3BlockInfo
             "传 --device /dev/sdX 或块设备路径",
         ));
     };
-    if !rr3_dev_ok(dev) {
+    if !rr3_dev_ok(&dev) {
         return Err(rr3_err(
             RR3_TARGET,
             format!("设备不存在或非块设备/普通文件: {}", dev.display()),
@@ -149,12 +151,12 @@ pub fn rr3_block_probe(dev: &Path, view: &Rr3SysView<'_>) -> Result<Rr3BlockInfo
     let removable = rr3_read_u64(&sys.join("removable"), "sysfs removable").unwrap_or(0) != 0;
     let size = sectors.saturating_mul(512);
     Ok(Rr3BlockInfo {
-        path: dev.to_path_buf(),
         name,
         size,
         logical,
         removable,
-        system: rr3_is_system(dev, view.mounts),
+        system: rr3_is_system(&dev, view.mounts),
+        path: dev,
     })
 }
 
