@@ -225,3 +225,19 @@ fn opt_missing_label_and_audit() {
     assert!(e.msg.contains("缺少 --reason 取值"), "{}", e.msg);
     assert!(!ledger.exists());
 }
+
+/// 位置参数形制门（S49-208）：命令/子命令位之外的裸词一律拒，不得静默忽略。
+#[test]
+fn stray_positional_rej() {
+    let e = rr3_dispatch(&rr3_args(&["scan", "bogus", "--config", "/tmp/x"])).unwrap_err();
+    assert_eq!(e.code, "usage");
+    assert!(e.msg.contains("多余位置参数 bogus"), "{}", e.msg);
+    let e = rr3_dispatch(&rr3_args(&["scan", "--config", "/tmp/x", "stray"])).unwrap_err();
+    assert!(e.msg.contains("多余位置参数 stray"), "{}", e.msg);
+    let e = rr3_dispatch(&rr3_args(&["station", "check", "extra"])).unwrap_err();
+    assert!(e.msg.contains("多余位置参数 extra"), "{}", e.msg);
+    let e = rr3_dispatch(&rr3_args(&["stats", "now"])).unwrap_err();
+    assert!(e.msg.contains("多余位置参数 now"), "{}", e.msg);
+    let e = rr3_dispatch(&rr3_args(&["--json", "station"])).unwrap_err();
+    assert_eq!(e.code, "usage");
+}

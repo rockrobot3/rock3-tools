@@ -90,26 +90,69 @@ const RR3_FLAGS: [&str; 41] = [
     "--ts",
 ];
 
-/// 入口形制门：未知开关即拒（拼错不得静默忽略，如 `--limti 5` 会全量导出）；
+/// 带子命令的命令词（`命令 子命令 --flag ...`；scan/stats/backup/restore 无子命令位）。
+const RR3_SUBCMDS: [&str; 13] = [
+    "station",
+    "provision",
+    "pack",
+    "label",
+    "test",
+    "aging",
+    "batch",
+    "unit",
+    "rma",
+    "upgrade",
+    "audit",
+    "fleet",
+    "cohort",
+];
+
+/// 单个开关位形制：返回占用 token 数（2 = 开关+取值，1 = 布尔开关）。
 /// 非布尔 `--flag` 后必须跟非空且不以 `--` 开头的取值（含可选开关）。
+fn rr3_flag_step(argv: &[String], i: usize) -> Result<usize, Rr3Err> {
+    let a = argv[i].as_str();
+    if !RR3_FLAGS.contains(&a) {
+        return Err(rr3_err("usage", format!("未知开关 {a}")));
+    }
+    if RR3_BOOL_FLAGS.contains(&a) {
+        return Ok(1);
+    }
+    let Some(v) = argv.get(i + 1) else {
+        return Err(rr3_err("usage", format!("缺少 {a} 取值")));
+    };
+    if v.is_empty() || v.starts_with("--") {
+        return Err(rr3_err("usage", format!("缺少 {a} 取值")));
+    }
+    Ok(2)
+}
+
+/// 入口形制门：未知开关即拒（拼错不得静默忽略，如 `--limti 5` 会全量导出）；
+/// 位置参数只认命令位（argv[0]）与带子命令命令的子命令位（argv[1]），其余裸词
+/// 一律拒——裸词被静默忽略等于命令语义被悄悄改写。
 fn rr3_argv_ok(argv: &[String]) -> Result<(), Rr3Err> {
     if let Some(a) = rr3_dup_flag(argv) {
         return Err(rr3_err("usage", format!("开关重复 {a}")));
     }
-    let bad = argv.iter().enumerate().find_map(|(i, a)| {
-        let flag = a.starts_with("--");
-        let unknown = flag & !RR3_FLAGS.contains(&a.as_str());
-        let need = flag & !unknown & !RR3_BOOL_FLAGS.contains(&a.as_str());
-        let next_ok = argv
-            .get(i + 1)
-            .is_some_and(|v| !v.is_empty() & !v.starts_with("--"));
-        let ok = !unknown & (!need | next_ok);
-        (!ok).then(|| match unknown {
-            true => format!("未知开关 {a}"),
-            false => format!("缺少 {a} 取值"),
-        })
-    });
-    bad.map_or(Ok(()), |msg| Err(rr3_err("usage", msg)))
+    let sub = argv
+        .first()
+        .is_some_and(|c| RR3_SUBCMDS.contains(&c.as_str()));
+    let mut i = 0;
+    while i < argv.len() {
+        let a = argv[i].as_str();
+        if a.starts_with("--") {
+            i += rr3_flag_step(argv, i)?;
+            continue;
+        }
+        let pos_ok = (i == 0) | (sub & (i == 1));
+        if !pos_ok {
+            return Err(rr3_err(
+                "usage",
+                format!("多余位置参数 {a}（仅命令与子命令位可省 --）"),
+            ));
+        }
+        i += 1;
+    }
+    Ok(())
 }
 
 /// 重复开关判据：`--sn A --sn B` 只会取首个值，静默忽略后者即歧义，入口即拒。
