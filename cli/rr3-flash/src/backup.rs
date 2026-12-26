@@ -183,25 +183,18 @@ pub fn rr3_esp_recover_with(
     ))
 }
 
-fn rr3_bk_cmd(action: &str) -> &'static str {
+/// 动作 → (命令名, 中文标签)：`read_flash` 为备份，其余（`write_flash`）为恢复。
+fn rr3_bk_name(action: &str) -> (&'static str, &'static str) {
     if action == "read_flash" {
-        "backup"
+        ("backup", "备份")
     } else {
-        "recover"
-    }
-}
-
-fn rr3_bk_label(action: &str) -> &'static str {
-    if action == "read_flash" {
-        "备份"
-    } else {
-        "恢复"
+        ("recover", "恢复")
     }
 }
 
 pub fn rr3_bk_json(out: &Rr3BkOut) -> Value {
     json!({
-        "ok": true, "command": rr3_bk_cmd(&out.action),
+        "ok": true, "command": rr3_bk_name(&out.action).0,
         "target": out.target, "port": out.port, "path": out.path, "size": out.size,
         "sha256": out.sha256, "tool": out.tool,
     })
@@ -210,7 +203,7 @@ pub fn rr3_bk_json(out: &Rr3BkOut) -> Value {
 fn rr3_bk_line(out: &Rr3BkOut) -> String {
     format!(
         "{} PASS: target={} port={} path={} size={} sha256={} tool={}",
-        rr3_bk_label(&out.action),
+        rr3_bk_name(&out.action).1,
         out.target,
         out.port,
         out.path.display(),
@@ -220,19 +213,11 @@ fn rr3_bk_line(out: &Rr3BkOut) -> String {
     )
 }
 
-pub fn rr3_bk_text(out: &Rr3BkOut) -> String {
-    rr3_bk_line(out)
-}
-
-fn rr3_bk_json_mode(a: &Rr3Args) -> bool {
-    a.has("--json")
-}
-
 pub fn rr3_bk_reply(a: &Rr3Args, out: &Rr3BkOut) -> String {
-    if rr3_bk_json_mode(a) {
+    if a.has("--json") {
         rr3_bk_json(out).to_string()
     } else {
-        rr3_bk_text(out)
+        rr3_bk_line(out)
     }
 }
 
