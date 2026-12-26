@@ -371,10 +371,10 @@ fn rr3_steady_opt_num(
     line: &str,
     field: &str,
 ) -> Result<Option<u64>, String> {
-    match f.get(at) {
-        Some(&"?") | None => Ok(None),
-        Some(v) => Ok(Some(rr3_steady_num(v, line, field)?)),
-    }
+    let Some(&v) = f.get(at).filter(|v| **v != "?") else {
+        return Ok(None);
+    };
+    Ok(Some(rr3_steady_num(v, line, field)?))
 }
 
 /// 六列里的数字列：非数字即点名（`?` 占位不许静默当 0）。
