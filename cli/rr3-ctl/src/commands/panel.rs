@@ -116,12 +116,25 @@ fn rr3_panel_act_path(path: &Path) -> Result<String, String> {
     Ok(path.display().to_string())
 }
 
+/// 面板令牌 env 裁决（单一读点）：未设/空白 → `Ok(None)`；非 UTF-8 → 点名 `Err`
+/// （不静默当未设：坏值当缺席会转去读文件并误报「需 sudo 或面板未初始化」）。
+fn rr3_panel_tok_of(raw: Option<std::ffi::OsString>) -> Result<Option<String>, String> {
+    let Some(os) = raw else {
+        return Ok(None);
+    };
+    let Some(s) = os.to_str() else {
+        return Err("环境变量 RR3_PANEL_TOKEN 已设置但非 UTF-8（拒绝当未设）".to_string());
+    };
+    let v = s.trim();
+    if v.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(v.to_string()))
+    }
+}
+
 fn rr3_panel_show(path: &Path) -> Result<String, String> {
-    if let Some(t) = std::env::var("RR3_PANEL_TOKEN")
-        .ok()
-        .map(|t| t.trim().to_string())
-        .filter(|t| !t.is_empty())
-    {
+    if let Some(t) = rr3_panel_tok_of(std::env::var_os("RR3_PANEL_TOKEN"))? {
         return Ok(format!("环境变量 RR3_PANEL_TOKEN（已配置）: {t}"));
     }
     let t = rr3_panel_read(path)
@@ -151,6 +164,27 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d.join("panel-token")
+    }
+
+    #[test]
+    fn panel_env_bad_named() {
+        assert_eq!(rr3_panel_tok_of(None).unwrap(), None);
+        assert_eq!(rr3_panel_tok_of(Some("  ".into())).unwrap(), None);
+        assert_eq!(
+            rr3_panel_tok_of(Some(" tok ".into())).unwrap(),
+            Some("tok".into())
+        );
+        #[cfg(unix)]
+        {
+            use std::ffi::OsString;
+            use std::os::unix::ffi::OsStringExt;
+            let bad = OsString::from_vec(vec![0xff]);
+            let e = rr3_panel_tok_of(Some(bad)).unwrap_err();
+            assert!(
+                e.contains("RR3_PANEL_TOKEN") && e.contains("非 UTF-8"),
+                "{e}"
+            );
+        }
     }
 
     #[test]
