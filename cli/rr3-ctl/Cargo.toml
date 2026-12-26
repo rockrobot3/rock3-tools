@@ -18,7 +18,6 @@ path = "src/main.rs"
 rr-bus = { path = "../../../rock3-base/runtime/kernel/rr-bus" }
 rr-bus-api = { path = "../../../rock3-base/runtime/protocols/rr-bus-api" }
 rr-ipc = { path = "../../../rock3-base/runtime/protocols/rr-ipc" }
-libc = "0.2"
 serde_json = "1"
 sha2 = "0.10"
 

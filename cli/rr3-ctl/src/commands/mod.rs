@@ -84,45 +84,24 @@ fn rr3_ctl_answer(cmd: &str, envelope: &Value) -> Result<String, String> {
     rr3_ctl_render(cmd, envelope)
 }
 
-/// 读文本前打开普通文件（单 fd 形制门）：unix 侧 `O_NOFOLLOW|O_NONBLOCK` 单次
-/// open（符号链接 open 即 ELOOP、FIFO 不阻塞），随后用同一句柄 `fstat` 判普通
-/// 文件——形制校验与读取共用一个 fd，无「先 symlink_metadata 再按路径 open」的
-/// TOCTOU 窗（条目1109 同族）。打开失败带路径（缺文件时现场一眼看出找的是哪个
-/// 路径）。
+/// 读文本前打开普通文件（单 fd 形制门）：形制门机制单点在 rr-ipc
+/// [`rr_ipc::read::rr3_open_regular`]（unix 侧 `O_NOFOLLOW|O_NONBLOCK` 单次 open
+/// 再以同句柄 `fstat` 判普通文件，无「先 symlink_metadata 再按路径 open」的
+/// TOCTOU 窗），本处只按 CLI 文案口径折错并带路径。
 pub(super) fn rr3_open_regular(path: &std::path::Path) -> Result<std::fs::File, String> {
-    #[cfg(unix)]
-    let opened = {
-        use std::os::unix::fs::OpenOptionsExt;
-        std::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(path)
-    };
-    #[cfg(not(unix))]
-    let opened = std::fs::symlink_metadata(path).and_then(|md| {
-        md.is_file()
-            .then_some(())
-            .ok_or_else(|| {
-                std::io::Error::new(
-                    std::io::ErrorKind::InvalidInput,
-                    "不是普通文件或为符号链接（拒绝打开，防读穿/FIFO/设备阻塞）",
-                )
-            })
-            .and_then(|()| std::fs::File::open(path))
-    });
-    let f = opened.map_err(|e| {
-        format!(
-            "读 {} 失败: {e}（不是普通文件或为符号链接均拒，防读穿/FIFO/设备阻塞）",
-            path.display()
-        )
-    })?;
-    if !f.metadata().is_ok_and(|m| m.is_file()) {
-        return Err(format!(
-            "{} 不是普通文件或为符号链接（拒绝打开，防读穿/FIFO/设备阻塞）",
-            path.display()
-        ));
-    }
-    Ok(f)
+    rr_ipc::read::rr3_open_regular(path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::InvalidData {
+            format!(
+                "{} 不是普通文件或为符号链接（拒绝打开，防读穿/FIFO/设备阻塞）",
+                path.display()
+            )
+        } else {
+            format!(
+                "读 {} 失败: {e}（不是普通文件或为符号链接均拒，防读穿/FIFO/设备阻塞）",
+                path.display()
+            )
+        }
+    })
 }
 
 /// 命令必须在白名单（未知命令点名可用项）。

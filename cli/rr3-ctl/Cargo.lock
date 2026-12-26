@@ -151,7 +151,6 @@ version = "0.0.8"
 name = "rr3-ctl"
 version = "0.0.1"
 dependencies = [
- "libc",
  "rr-bus",
  "rr-bus-api",
  "rr-ipc",
