@@ -50,11 +50,7 @@ fn rr3_width_row(widths: &mut [usize], r: &[String]) {
 /// 单元格取值：字符串去引号、数字原样、缺字段显式 `?`（两种缺失不混用一种写法）
 pub(super) fn cell(v: &Value, key: &str) -> String {
     let v = &v[key];
-    if let Some(s) = v.as_str() {
-        s.to_string()
-    } else {
-        rr3_cell_num(v)
-    }
+    v.as_str().map_or_else(|| rr3_cell_num(v), str::to_string)
 }
 
 /// 数字原样（无符号优先，其次有符号负值——`dir_sign` 等 ±1 列是 i64）、缺字段显式 `?`。
@@ -222,10 +218,10 @@ fn rr3_text_note(result: &Value, key: &str) -> String {
 fn rr3_log_write_note(result: &Value) -> String {
     let max = result.get("log_sink_max_us").and_then(Value::as_u64);
     let slow = result.get("log_sink_slow").and_then(Value::as_u64);
-    match (max, slow) {
-        (Some(a), Some(b)) => format!("log_write = max_us={a} slow={b}\n"),
-        _ => String::new(),
-    }
+    let (Some(a), Some(b)) = (max, slow) else {
+        return String::new();
+    };
+    format!("log_write = max_us={a} slow={b}\n")
 }
 
 /// 计数落盘最近错误一行（批610）：只有失败记录在场才渲染——成功期不留噪声；
@@ -240,10 +236,10 @@ fn rr3_ctr_err_note(result: &Value) -> String {
 /// 装配摘要行（`boot`）：字符串原样一行；`null`/缺字段渲染 `?`——远程诊断最先要
 /// 的上下文就是这台机器装的是什么，缺失也要显式可见（不静默省行）。
 fn rr3_boot_note(result: &Value) -> String {
-    match result.get("boot").and_then(Value::as_str) {
-        Some(s) => format!("boot = {s}\n"),
-        None => "boot = ?\n".to_string(),
-    }
+    let Some(s) = result.get("boot").and_then(Value::as_str) else {
+        return "boot = ?\n".to_string();
+    };
+    format!("boot = {s}\n")
 }
 
 pub(super) fn format_health(envelope: &Value) -> Result<String, String> {
