@@ -285,17 +285,16 @@ fn rr3_steady_counter(
     wr: &mut Option<u64>,
     br: &mut Option<u64>,
 ) -> Result<bool, String> {
-    if let Some(v) = line.strip_prefix("fan_dropped = ") {
-        *fd = Some(rr3_steady_num(v, line, "fan_dropped")?);
-        return Ok(true);
-    }
-    if let Some(v) = line.strip_prefix("fan_write_timeout = ") {
-        *wr = Some(rr3_steady_num(v, line, "fan_write_timeout")?);
-        return Ok(true);
-    }
-    if let Some(v) = line.strip_prefix("beat_rejected = ") {
-        *br = Some(rr3_steady_num(v, line, "beat_rejected")?);
-        return Ok(true);
+    let table = [
+        ("fan_dropped = ", &mut *fd, "fan_dropped"),
+        ("fan_write_timeout = ", &mut *wr, "fan_write_timeout"),
+        ("beat_rejected = ", &mut *br, "beat_rejected"),
+    ];
+    for (prefix, slot, name) in table {
+        if let Some(v) = line.strip_prefix(prefix) {
+            *slot = Some(rr3_steady_num(v, line, name)?);
+            return Ok(true);
+        }
     }
     Ok(false)
 }
