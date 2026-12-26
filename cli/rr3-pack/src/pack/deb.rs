@@ -26,11 +26,12 @@ pub(super) fn rr3_meta_ok(ver: &str, maint: &str) -> bool {
 
 /// control 文本（字段序按 dpkg 惯例）；版本/维护者形制非法即点名拒（防字段注入）。
 pub(super) fn rr3_control_text(arch: &str) -> Result<String, String> {
-    let maintainer = std::env::var(RR3_DEB_MAINTAINER_ENV)
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| RR3_DEB_MAINTAINER.to_string());
-    let version = rr3_deb_version();
+    let maintainer = rr3_meta_env(
+        RR3_DEB_MAINTAINER_ENV,
+        std::env::var_os(RR3_DEB_MAINTAINER_ENV),
+        RR3_DEB_MAINTAINER,
+    )?;
+    let version = rr3_deb_version()?;
     if !rr3_meta_ok(&version, &maintainer) {
         return Err(format!(
             "control 字段形制非法（Version「{version}」须非空且仅 0-9A-Za-z.+~:-；Maintainer「{maintainer}」禁空/控制字符/换行）"

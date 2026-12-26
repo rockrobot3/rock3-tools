@@ -29,12 +29,68 @@ const RR3_INSTALL_ROOT: &str = "/usr/lib/rockrobot3";
 /// 0.0.5"这类两处真值漂移。
 const RR3_DEB_VERSION_ENV: &str = "RR3_DEB_VERSION";
 
+/// 发版元数据 env 读口（单一裁决）：未设/空白 → `def`；非 UTF-8 → 点名 `Err`
+/// （不静默回落缺省：发版流水线注入坏值会静默产出落后版本/占位维护者身份，
+/// 正是 2026-11-23 版本漂移事故的形状）。
+pub(crate) fn rr3_meta_env(
+    name: &str,
+    raw: Option<std::ffi::OsString>,
+    def: &str,
+) -> Result<String, String> {
+    let s = match raw {
+        Some(os) => os.into_string().map_err(|_| {
+            format!("环境变量 {name} 已设置但非 UTF-8（拒绝回落缺省，fail-closed）")
+        })?,
+        None => String::new(),
+    };
+    let v = s.trim();
+    if v.is_empty() {
+        Ok(def.to_string())
+    } else {
+        Ok(v.to_string())
+    }
+}
+
 /// 本次出包版本（环境变量优先，缺省值为本地/演练档）。
-fn rr3_deb_version() -> String {
-    std::env::var(RR3_DEB_VERSION_ENV)
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| RR3_PRODUCT_VERSION.trim().to_string())
+pub(crate) fn rr3_deb_version() -> Result<String, String> {
+    rr3_meta_env(
+        RR3_DEB_VERSION_ENV,
+        std::env::var_os(RR3_DEB_VERSION_ENV),
+        RR3_PRODUCT_VERSION.trim(),
+    )
+}
+
+#[cfg(test)]
+mod meta_env_tests {
+    use super::rr3_meta_env;
+
+    /// 发版元数据 env 裁决（S49-216）：未设/空白回落缺省；非 UTF-8 点名 Err，不静默回落。
+    #[test]
+    fn meta_env_bad_named() {
+        assert_eq!(
+            rr3_meta_env("RR3_DEB_VERSION", None, "0.0.8"),
+            Ok("0.0.8".into())
+        );
+        assert_eq!(
+            rr3_meta_env("RR3_DEB_VERSION", Some(" 0.0.9 ".into()), "0.0.8"),
+            Ok("0.0.9".into())
+        );
+        assert_eq!(
+            rr3_meta_env("RR3_DEB_VERSION", Some("  ".into()), "0.0.8"),
+            Ok("0.0.8".into())
+        );
+        #[cfg(unix)]
+        {
+            use std::ffi::OsString;
+            use std::os::unix::ffi::OsStringExt;
+            let bad = OsString::from_vec(vec![0xff]);
+            let e = rr3_meta_env("RR3_DEB_VERSION", Some(bad), "0.0.8").unwrap_err();
+            assert!(
+                e.contains("RR3_DEB_VERSION") && e.contains("非 UTF-8"),
+                "{e}"
+            );
+        }
+    }
 }
 
 /// systemd 单元实体在 rock3-base/os/distro/units/rrd.service，include_str! 编译期嵌入：
