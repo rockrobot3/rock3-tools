@@ -236,7 +236,7 @@ fn rr3_check_trans(
     let ev = rr3_str(tr, "event").unwrap_or_default();
     let to = rr3_str(tr, "to").unwrap_or_default();
     let stage = rr3_str(tr, "stage").unwrap_or_default();
-    if !lists.states.contains(&from) || !lists.states.contains(&to) {
+    if [&from, &to].iter().any(|s| !lists.states.contains(*s)) {
         errs.push(format!("迁移状态未定义: {from}->{to}"));
     }
     if lists.terminal.contains(&from) {
