@@ -83,28 +83,10 @@ fn rr3_emit_arr(name: &str, vals: &[String]) -> String {
     )
 }
 
-fn rr3_emit_u64(name: &str, vals: &[u64]) -> String {
+fn rr3_vals<T: std::fmt::Display>(name: &str, ty: &str, vals: &[T]) -> String {
     let body: Vec<String> = vals.iter().map(|v| format!("    {v},\n")).collect();
     format!(
-        "#[rustfmt::skip]\npub const {name}: [u64; {}] = [\n{}];\n",
-        vals.len(),
-        body.concat()
-    )
-}
-
-fn rr3_emit_u8(name: &str, vals: &[u8]) -> String {
-    let body: Vec<String> = vals.iter().map(|v| format!("    {v},\n")).collect();
-    format!(
-        "#[rustfmt::skip]\npub const {name}: [u8; {}] = [\n{}];\n",
-        vals.len(),
-        body.concat()
-    )
-}
-
-fn rr3_emit_bool(name: &str, vals: &[bool]) -> String {
-    let body: Vec<String> = vals.iter().map(|v| format!("    {v},\n")).collect();
-    format!(
-        "#[rustfmt::skip]\npub const {name}: [bool; {}] = [\n{}];\n",
+        "#[rustfmt::skip]\npub const {name}: [{ty}; {}] = [\n{}];\n",
         vals.len(),
         body.concat()
     )
@@ -283,13 +265,13 @@ fn rr3_chain_text(
     ));
     out.push_str(&rr3_emit_arr("STATE_NAMES", &lists.states));
     out.push_str(&rr3_emit_arr("STAGE_NAMES", &stages.names));
-    out.push_str(&rr3_emit_u64("STAGE_BUDGET_MS", &stages.budgets));
-    out.push_str(&rr3_emit_u8("STAGE_ATTEMPTS", &stages.attempts));
-    out.push_str(&rr3_emit_bool("STAGE_RETRY", &stages.retry));
-    out.push_str(&rr3_emit_u8("STAGE_TIMEOUT_IDX", &stages.timeouts));
+    out.push_str(&rr3_vals("STAGE_BUDGET_MS", "u64", &stages.budgets));
+    out.push_str(&rr3_vals("STAGE_ATTEMPTS", "u8", &stages.attempts));
+    out.push_str(&rr3_vals("STAGE_RETRY", "bool", &stages.retry));
+    out.push_str(&rr3_vals("STAGE_TIMEOUT_IDX", "u8", &stages.timeouts));
     out.push_str(&rr3_emit_arr("EVENT_NAMES", &lists.events));
     out.push_str(&rr3_emit_arr("ERROR_NAMES", errors));
-    out.push_str(&rr3_emit_bool("ERROR_RETRY", error_retry));
+    out.push_str(&rr3_vals("ERROR_RETRY", "bool", error_retry));
     out.push_str(&rr3_emit_arr("CANCEL_NAMES", &lists.reasons));
     out
 }
@@ -379,7 +361,7 @@ pub(crate) fn rr3_cloud_gen(root: &Path, errs: &mut Vec<String>) -> String {
     out.push_str(&format!(
         "#[rustfmt::skip]\npub const RR3_CONTRACT_ASR_ATTEMPTS: u32 = {asr_attempts};\n"
     ));
-    out.push_str(&rr3_emit_u64("RR3_CONTRACT_ASR_RETRY_MS", &asr_delays));
+    out.push_str(&rr3_vals("RR3_CONTRACT_ASR_RETRY_MS", "u64", &asr_delays));
     out.push_str(&format!(
         "#[rustfmt::skip]\npub const RR3_CONTRACT_LLM_MAX_TOKENS: i64 = {llm_tokens};\n"
     ));

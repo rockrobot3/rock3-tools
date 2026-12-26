@@ -133,9 +133,16 @@ fn rr3_blk_json(info: &Rr3BlockInfo, img: &Path, n: u64, sha: &str) -> Value {
     })
 }
 
-fn rr3_blk_text(info: &Rr3BlockInfo, img: &Path, n: u64, sha: &str) -> String {
+fn rr3_blk_line(
+    verb: &str,
+    tail: &str,
+    info: &Rr3BlockInfo,
+    img: &Path,
+    n: u64,
+    sha: &str,
+) -> String {
     format!(
-        "烧录 PASS: adapter=block device={} image={} bytes={n} sha256={sha} verify_readback=true",
+        "{verb} PASS: adapter=block device={} image={} bytes={n} sha256={sha}{tail}",
         info.path.display(),
         img.display()
     )
@@ -153,7 +160,7 @@ fn rr3_blk_reply(a: &Rr3Args, info: &Rr3BlockInfo, img: &Path, n: u64, sha: &str
     if rr3_blk_json_mode(a) {
         rr3_blk_json(info, img, n, sha).to_string()
     } else {
-        rr3_blk_text(info, img, n, sha)
+        rr3_blk_line("烧录", " verify_readback=true", info, img, n, sha)
     }
 }
 
@@ -219,19 +226,11 @@ fn rr3_blk_bk_json(info: &Rr3BlockInfo, img: &Path, n: u64, sha: &str) -> Value 
     })
 }
 
-fn rr3_blk_bk_text(info: &Rr3BlockInfo, img: &Path, n: u64, sha: &str) -> String {
-    format!(
-        "恢复 PASS: adapter=block device={} image={} bytes={n} sha256={sha}",
-        info.path.display(),
-        img.display()
-    )
-}
-
 fn rr3_blk_bk_reply(a: &Rr3Args, info: &Rr3BlockInfo, img: &Path, n: u64, sha: &str) -> String {
     if rr3_blk_json_mode(a) {
         rr3_blk_bk_json(info, img, n, sha).to_string()
     } else {
-        rr3_blk_bk_text(info, img, n, sha)
+        rr3_blk_line("恢复", "", info, img, n, sha)
     }
 }
 
