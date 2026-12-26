@@ -98,4 +98,25 @@ mod tests {
         let e = rr3_parse_args(&["--chek"]).unwrap_err();
         assert!(e.contains("未知参数") && e.contains("--chek"), "{e}");
     }
+
+    /// chain 契约缺段/错型须逐项进 errs（不得静默生成空常量表）。
+    #[test]
+    fn chain_shape_errs() {
+        let dir = std::env::temp_dir().join(format!("rr3-cg-chain-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let rel = dir.join("rock3-contracts/capability");
+        std::fs::create_dir_all(&rel).unwrap();
+        std::fs::write(
+            rel.join("chain-contract.toml"),
+            "schema_version = 1\ncontract = \"chain-contract\"\n",
+        )
+        .unwrap();
+        let mut errs = Vec::new();
+        let _ = super::chain::rr3_chain_gen(&dir, &mut errs);
+        assert!(errs.len() >= 6, "缺段须逐项点名: {}", errs.len());
+        let joined = errs.join("; ");
+        assert!(joined.contains("states"), "{joined}");
+        assert!(joined.contains("limits"), "{joined}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! 全链路契约 → `rr-dialog-mech` 常量表生成与校验（S38-3）。
-//!
-//! 真值点 `rock3-contracts/capability/chain-contract.toml`；生成物
-//! `rock3-base/runtime/mechanisms/rr-dialog-mech/src/generated.rs`。校验含状态/迁移/
-//! 阶段/事件/错误码引用完整性、终态无出边、重试阶段次数下限与超时错误码存在性。
+//! 真值点 `rock3-contracts/capability/chain-contract.toml`；校验状态/迁移/阶段/事件/
+//! 错误码引用完整性、终态无出边、重试阶段次数下限与超时错误码存在性。
 
 use std::path::Path;
 use toml::Value;
@@ -52,6 +50,20 @@ fn rr3_tables<'a>(v: &'a Value, key: &str) -> Result<Vec<&'a Value>, String> {
         return Err(format!("{key} 含非表项"));
     }
     Ok(arr.iter().collect())
+}
+
+fn rr3_strs_sec(doc: &Value, sec: &str, key: &str, errs: &mut Vec<String>) -> Vec<String> {
+    rr3_strs(rr3_sec(doc, sec), key).unwrap_or_else(|e| {
+        errs.push(format!("chain-contract [{sec}].{key}: {e}"));
+        Vec::new()
+    })
+}
+
+fn rr3_tables_sec<'a>(doc: &'a Value, key: &str, errs: &mut Vec<String>) -> Vec<&'a Value> {
+    rr3_tables(doc, key).unwrap_or_else(|e| {
+        errs.push(format!("chain-contract [[{key}]]: {e}"));
+        Vec::new()
+    })
 }
 
 fn rr3_unique(list: &[String], tag: &str, errs: &mut Vec<String>) {
@@ -106,10 +118,10 @@ struct Rr3ChainLists {
 }
 
 fn rr3_chain_lists(doc: &Value, errs: &mut Vec<String>) -> Rr3ChainLists {
-    let states = rr3_strs(rr3_sec(doc, "states"), "all").unwrap_or_default();
-    let terminal = rr3_strs(rr3_sec(doc, "states"), "terminal").unwrap_or_default();
-    let events = rr3_strs(rr3_sec(doc, "events"), "all").unwrap_or_default();
-    let reasons = rr3_strs(rr3_sec(doc, "cancel"), "reasons").unwrap_or_default();
+    let states = rr3_strs_sec(doc, "states", "all", errs);
+    let terminal = rr3_strs_sec(doc, "states", "terminal", errs);
+    let events = rr3_strs_sec(doc, "events", "all", errs);
+    let reasons = rr3_strs_sec(doc, "cancel", "reasons", errs);
     rr3_unique(&states, "state", errs);
     rr3_unique(&events, "event", errs);
     rr3_unique(&reasons, "cancel", errs);
@@ -129,11 +141,13 @@ fn rr3_chain_lists(doc: &Value, errs: &mut Vec<String>) -> Rr3ChainLists {
 fn rr3_chain_errors(doc: &Value, errs: &mut Vec<String>) -> (Vec<String>, Vec<bool>) {
     let mut codes = Vec::new();
     let mut retry = Vec::new();
-    for e in rr3_tables(doc, "errors").unwrap_or_default() {
-        if let Some(code) = rr3_str(e, "code") {
-            codes.push(code);
-            retry.push(rr3_bool(e, "retryable").unwrap_or(false));
-        }
+    for e in rr3_tables_sec(doc, "errors", errs) {
+        let (Some(code), Some(r)) = (rr3_str(e, "code"), rr3_bool(e, "retryable")) else {
+            errs.push(format!("chain-contract [[errors]] 缺 code/retryable: {e}"));
+            continue;
+        };
+        codes.push(code);
+        retry.push(r);
     }
     rr3_unique(&codes, "error", errs);
     (codes, retry)
@@ -196,7 +210,7 @@ fn rr3_chain_stages(doc: &Value, errors: &[String], errs: &mut Vec<String>) -> R
         retry: Vec::new(),
         timeouts: Vec::new(),
     };
-    for st in rr3_tables(doc, "stages").unwrap_or_default() {
+    for st in rr3_tables_sec(doc, "stages", errs) {
         match rr3_check_stage(st, errors, errs) {
             Ok((n, b, a, r, ti)) => {
                 out.names.push(n);
@@ -239,7 +253,7 @@ fn rr3_check_trans(
 
 fn rr3_chain_trans(doc: &Value, lists: &Rr3ChainLists, stages: &[String], errs: &mut Vec<String>) {
     let mut seen = Vec::new();
-    for tr in rr3_tables(doc, "transitions").unwrap_or_default() {
+    for tr in rr3_tables_sec(doc, "transitions", errs) {
         seen.push(rr3_check_trans(tr, lists, stages, errs));
     }
     for ev in lists.events.iter().filter(|e| *e != "cancel") {
@@ -280,7 +294,6 @@ fn rr3_chain_text(
     out
 }
 
-/// 读契约、校验并生成 `generated.rs` 文本；错误折进 errs，不产出带病副本。
 pub(crate) fn rr3_chain_gen(root: &Path, errs: &mut Vec<String>) -> String {
     let raw = crate::rr3_read(root, "rock3-contracts/capability/chain-contract.toml");
     let doc: Value = match raw.parse() {
@@ -300,8 +313,8 @@ pub(crate) fn rr3_chain_gen(root: &Path, errs: &mut Vec<String>) -> String {
         errs.push("chain-contract contract 字段须为 chain-contract".to_string());
     }
     let limits = rr3_sec(&doc, "limits");
-    let turn_ms = rr3_u64(limits, "turn_deadline_ms").unwrap_or(0);
-    let cancel_ms = rr3_u64(limits, "cancel_budget_ms").unwrap_or(0);
+    let turn_ms = rr3_limit_u64(limits, "turn_deadline_ms", errs);
+    let cancel_ms = rr3_limit_u64(limits, "cancel_budget_ms", errs);
     let lists = rr3_chain_lists(&doc, errs);
     let (errors, error_retry) = rr3_chain_errors(&doc, errs);
     let stages = rr3_chain_stages(&doc, &errors, errs);
@@ -333,8 +346,7 @@ fn rr3_limit_u64s(limits: &Value, key: &str, errs: &mut Vec<String>) -> Vec<u64>
     out
 }
 
-/// 云链路常量表（host/ESP 双栈同源）：从 chain-contract `[limits]` 生成
-/// `rr-cloud-proto/src/contract_gen.rs`，ESP 与宿主共同引用，禁止字面量漂移。
+/// 云链路常量表（host/ESP 双栈同源）：从 `[limits]` 生成 `contract_gen.rs`，禁止字面量漂移。
 pub(crate) fn rr3_cloud_gen(root: &Path, errs: &mut Vec<String>) -> String {
     let raw = crate::rr3_read(root, "rock3-contracts/capability/chain-contract.toml");
     let doc: Value = match raw.parse() {
