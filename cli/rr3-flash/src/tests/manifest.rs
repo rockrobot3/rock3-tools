@@ -21,6 +21,57 @@ fn manifest_path_traversal_rej() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 清单 partition_table 形制门：非表/缺键/错型点名拒，不得静默当"未声明"
+/// 跳过 app-only 覆盖门；哨兵 path="none"+全零 sha256 仍合法（解析后跳过）。
+#[test]
+fn manifest_part_table_shape_rej() {
+    let dir = rr3_tmp("manpart");
+    let (mp, _pubhex) = rr3_fixture(&dir, "pi4b", false);
+    let good = std::fs::read_to_string(&mp).unwrap();
+    let before = good.split("[partition_table]").next().unwrap();
+    let after = good.split("[signing]").nth(1).unwrap();
+    let tail = format!("[signing]{after}");
+    let zero = "0".repeat(64);
+    let cases = [
+        (
+            "nontable",
+            format!("partition_table = \"none\"\n{before}{tail}"),
+            "须为表",
+        ),
+        (
+            "nopath",
+            format!("{before}[partition_table]\nsha256 = \"{zero}\"\n\n{tail}"),
+            "缺 path",
+        ),
+        (
+            "nosha",
+            format!("{before}[partition_table]\npath = \"partitions.csv\"\n\n{tail}"),
+            "缺 sha256",
+        ),
+        (
+            "badtype",
+            format!("{before}[partition_table]\npath = 1\nsha256 = \"{zero}\"\n\n{tail}"),
+            "须字符串",
+        ),
+    ];
+    for (tag, text, want) in cases {
+        let p = dir.join(format!("part-{tag}.toml"));
+        std::fs::write(&p, text).unwrap();
+        let e = crate::manifest::rr3_manifest_load(&p)
+            .map(|_| ())
+            .unwrap_err();
+        assert_eq!(e.code, RR3_MANIFEST, "{tag}");
+        assert!(e.msg.contains(want), "{tag}: {e:?}");
+    }
+    let ok_text =
+        format!("{before}[partition_table]\npath = \"none\"\nsha256 = \"{zero}\"\n\n{tail}");
+    let p = dir.join("part-sentinel.toml");
+    std::fs::write(&p, ok_text).unwrap();
+    let m = crate::manifest::rr3_manifest_load(&p).unwrap();
+    assert_eq!(m.part_path.as_deref(), Some("none"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn manifest_bad_offset_rej() {
     let dir = rr3_tmp("manoff");

@@ -4,6 +4,8 @@
 
 use std::path::{Path, PathBuf};
 
+use toml::Value;
+
 use crate::err::{rr3_err, Rr3Err, RR3_INTEGRITY, RR3_MANIFEST};
 use crate::manifest::{rr3_read_cap, rr3_rel_name_ok, Rr3Artifact, Rr3Manifest};
 
@@ -231,6 +233,39 @@ fn rr3_part_vals(m: &Rr3Manifest) -> Option<(String, String)> {
     let p = m.part_path.as_ref()?;
     let s = m.part_sha.as_ref()?;
     Some((p.clone(), s.clone()))
+}
+
+/// 清单 `[partition_table]` 段形制门：须为表且 path/sha256 两键齐备字符串
+/// （不适用走 path="none" 与全零 sha256 哨兵）；缺/错型点名拒，不得静默当
+/// "未声明"跳过覆盖门（app-only 写会绕过分区边界保护）。
+pub(crate) fn rr3_part_fields(doc: &Value) -> Result<(Option<String>, Option<String>), Rr3Err> {
+    let Some(t) = doc.get("partition_table").and_then(Value::as_table) else {
+        let got = doc
+            .get("partition_table")
+            .map_or("缺".to_string(), |v| v.to_string());
+        return Err(rr3_err(
+            RR3_MANIFEST,
+            format!("清单 [partition_table] 须为表，收到 {got}"),
+            "补齐 partition_table 段（不适用写 path=\"none\" 与全零 sha256）",
+        ));
+    };
+    let field = |key: &str| -> Result<String, Rr3Err> {
+        let Some(v) = t.get(key) else {
+            return Err(rr3_err(
+                RR3_MANIFEST,
+                format!("清单 [partition_table] 缺 {key}（不适用写 path=\"none\" 与全零 sha256）"),
+                "补齐 partition_table 段",
+            ));
+        };
+        v.as_str().map(str::to_string).ok_or_else(|| {
+            rr3_err(
+                RR3_MANIFEST,
+                format!("清单 [partition_table] {key} 须字符串，收到 {v}"),
+                "修正 partition_table 段",
+            )
+        })
+    };
+    Ok((Some(field("path")?), Some(field("sha256")?)))
 }
 
 fn rr3_part_absent(path: &str, sha: &str) -> bool {
