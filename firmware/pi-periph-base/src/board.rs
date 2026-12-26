@@ -127,21 +127,31 @@ pub fn rr3_rail_cal_load() -> Option<crate::rail_cal::Rr3RailCal> {
     crate::rail_cal::rr3_rail_cal_text(text.ok().as_deref(), &label)
 }
 
-/// 读取字符串环境覆盖（trim 后非空才生效）。
+/// 读取字符串环境覆盖（trim 后非空才生效）；非 UTF-8 经 `rr_ipc::rr3_env_utf8`
+/// 点名后按未设回落缺省（不静默把坏值当未设）。
 pub fn env_str(key: &str, default: &str) -> String {
-    std::env::var(key)
-        .ok()
-        .map(|v| v.trim().to_string())
+    let raw = rr_ipc::rr3_env_utf8(key, std::env::var_os(key)).unwrap_or_else(|e| {
+        eprintln!("pi-periph-base: {e}（按未设回落缺省 {default}）");
+        None
+    });
+    raw.map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| default.to_string())
 }
 
-/// 读取整数环境覆盖（解析失败按缺省；值域由消费面判）。
+/// 读取整数环境覆盖（解析失败按缺省；值域由消费面判）；非 UTF-8/非数值均
+/// 点名后回落缺省（与 rrd 数值 env 同口径）。
 pub fn env_u32(key: &str, default: u32) -> u32 {
-    std::env::var(key)
-        .ok()
-        .and_then(|v| v.trim().parse::<u32>().ok())
-        .unwrap_or(default)
+    let Some(v) = rr_ipc::rr3_env_utf8(key, std::env::var_os(key)).unwrap_or_else(|e| {
+        eprintln!("pi-periph-base: {e}（按非法回落缺省 {default}）");
+        None
+    }) else {
+        return default;
+    };
+    v.trim().parse::<u32>().unwrap_or_else(|_| {
+        eprintln!("pi-periph-base: {key}={v:?} 非法（非 u32），回落缺省 {default}");
+        default
+    })
 }
 
 /// 占空 tick → sysfs 纳秒（纯换算；刻度 = 14 位分辨率）。
@@ -158,5 +168,25 @@ mod tests {
         assert_eq!(pwm_ticks_to_ns(0), 0);
         assert_eq!(pwm_ticks_to_ns(DUTY_MAX_TICKS), 2_500_000);
         assert_eq!(pwm_ticks_to_ns(DUTY_MIN_TICKS), 500_488);
+    }
+
+    /// env 非 UTF-8 收口（S49-259）：坏值点名后按未设回落缺省，不静默当未设；
+    /// 合法值 trim 直取、非数值回落缺省、未设回缺省。
+    #[cfg(unix)]
+    #[test]
+    fn env_non_utf8_default() {
+        use std::os::unix::ffi::OsStringExt;
+        let key = "RR3_TEST_PI_PERIPH_BAD";
+        std::env::set_var(key, std::ffi::OsString::from_vec(vec![0xff]));
+        assert_eq!(env_str(key, "dflt"), "dflt");
+        assert_eq!(env_u32(key, 7), 7);
+        std::env::set_var(key, " 9 ");
+        assert_eq!(env_u32(key, 7), 9);
+        assert_eq!(env_str(key, "dflt"), "9");
+        std::env::set_var(key, "abc");
+        assert_eq!(env_u32(key, 7), 7);
+        std::env::remove_var(key);
+        assert_eq!(env_u32(key, 7), 7);
+        assert_eq!(env_str(key, "dflt"), "dflt");
     }
 }
