@@ -22,3 +22,25 @@ fn verify_art_symlink_rej() {
     assert_eq!(e.code, RR3_INTEGRITY);
     assert!(e.msg.contains("符号链接"), "{}", e.msg);
 }
+
+/// 公钥环境坏值点名拒（S49-198）：空/空白/非 UTF-8 不得折叠成"未设"。
+#[test]
+fn verify_pubkey_env_bad_named() {
+    assert!(crate::verify::rr3_pubkey_env(None).unwrap().is_none());
+    let ok = crate::verify::rr3_pubkey_env(Some(" abcd ".into())).unwrap();
+    assert_eq!(ok.as_deref(), Some("abcd"));
+    let e = crate::verify::rr3_pubkey_env(Some("  ".into())).unwrap_err();
+    assert_eq!(e.code, RR3_INTEGRITY);
+    assert!(
+        e.msg.contains("RR3_FLASH_PUBKEY") && e.msg.contains("非 UTF-8"),
+        "{}",
+        e.msg
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        let bad = std::ffi::OsString::from_vec(vec![0xff]);
+        let e = crate::verify::rr3_pubkey_env(Some(bad)).unwrap_err();
+        assert!(e.msg.contains("RR3_FLASH_PUBKEY"), "{}", e.msg);
+    }
+}

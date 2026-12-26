@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 //! 制品完整性（SHA-256/尺寸）与清单 Ed25519 验签（S42-2）。
 
+use std::ffi::OsString;
 use std::path::Path;
 
 use ed25519_dalek::{Signature, VerifyingKey};
 
 use crate::err::{rr3_err, Rr3Err, RR3_INTEGRITY};
 use crate::manifest::{rr3_open_art, rr3_read_cap, Rr3Manifest};
+
+/// 验签公钥环境变量键（`--pubkey` 缺省来源）。
+const RR3_PUBKEY_ENV: &str = "RR3_FLASH_PUBKEY";
 
 pub struct Rr3Check {
     pub name: String,
@@ -15,15 +19,32 @@ pub struct Rr3Check {
     pub sha256: String,
 }
 
-fn rr3_pubkey_load(arg: Option<&str>) -> Result<Option<String>, Rr3Err> {
-    let raw = arg
-        .map(str::to_string)
-        .or_else(|| std::env::var("RR3_FLASH_PUBKEY").ok())
-        .filter(|s| !s.trim().is_empty());
-    let Some(raw) = raw else {
+/// 公钥环境裁决（单一读点）：未设 → `Ok(None)`；已设但空/空白/非 UTF-8 →
+/// 点名拒，不静默当"未设"（旧 `.ok()` 会把坏值折叠成"缺验签公钥"，运维去补变量
+/// 而变量其实已设成坏值）。
+pub(crate) fn rr3_pubkey_env(raw: Option<OsString>) -> Result<Option<String>, Rr3Err> {
+    let Some(os) = raw else {
         return Ok(None);
     };
-    let s = raw.trim();
+    let Some(s) = os.to_str().map(str::trim).filter(|s| !s.is_empty()) else {
+        return Err(rr3_err(
+            RR3_INTEGRITY,
+            format!("环境变量 {RR3_PUBKEY_ENV} 已设置但为空或非 UTF-8"),
+            "设为 64 位 hex 公钥或公钥文件路径，或改用 --pubkey",
+        ));
+    };
+    Ok(Some(s.to_string()))
+}
+
+fn rr3_pubkey_load(arg: Option<&str>) -> Result<Option<String>, Rr3Err> {
+    let raw = if let Some(a) = arg {
+        Some(a.trim().to_string())
+    } else {
+        rr3_pubkey_env(std::env::var_os(RR3_PUBKEY_ENV))?
+    };
+    let Some(s) = raw.as_deref() else {
+        return Ok(None);
+    };
     if s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Ok(Some(s.to_string()));
     }
