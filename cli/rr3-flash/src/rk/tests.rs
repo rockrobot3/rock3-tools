@@ -56,6 +56,26 @@ fn rr3_rk_plan(dir: &Path) -> Rr3Plan {
     p
 }
 
+/// USB 设备目录不可读须点名扫描失败，不得误报"未发现设备"。
+#[test]
+fn rk_dir_err_reported() {
+    let dir = rr3_tmp("rkdirerr");
+    let root = dir.join("usb");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o300)).unwrap();
+    let view = RkUsbView { root: root.clone() };
+    let e = rr3_rk_pick(&view).map(|_| ()).unwrap_err();
+    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(e.code, RR3_TARGET);
+    assert!(e.msg.contains("扫描 Rockchip 设备失败"), "{}", e.msg);
+    assert!(e.msg.contains("读 USB 设备目录"), "{}", e.msg);
+    assert!(
+        !e.msg.contains("未发现 Rockchip"),
+        "不得误报未发现设备: {}",
+        e.msg
+    );
+}
+
 #[test]
 fn rk_full_writes_loader_image_reset() {
     let dir = rr3_tmp("rkfull");

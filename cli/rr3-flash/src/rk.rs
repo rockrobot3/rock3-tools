@@ -85,17 +85,41 @@ fn rr3_rk_one(dir: &Path) -> Option<Rr3RkDev> {
     })
 }
 
-pub fn rr3_rk_scan(view: &RkUsbView) -> Vec<Rr3RkDev> {
-    let rd = std::fs::read_dir(&view.root).ok();
-    rd.into_iter()
-        .flatten()
-        .flatten()
+/// 扫描 Rockchip USB 设备：目录不可读或条目读错点名返回 Err（不得折成空表
+/// 让上层误报"未发现设备"）。
+pub fn rr3_rk_scan(view: &RkUsbView) -> Result<Vec<Rr3RkDev>, String> {
+    let rd = std::fs::read_dir(&view.root);
+    let Ok(rd) = rd else {
+        let why = rd.err().map(|e| e.to_string()).unwrap_or_default();
+        return Err(format!(
+            "读 USB 设备目录 {} 失败: {why}",
+            view.root.display()
+        ));
+    };
+    let entries = rd.collect::<Result<Vec<_>, _>>();
+    let Ok(entries) = entries else {
+        let why = entries.err().map(|e| e.to_string()).unwrap_or_default();
+        return Err(format!(
+            "读 USB 设备目录 {} 条目失败: {why}",
+            view.root.display()
+        ));
+    };
+    Ok(entries
+        .into_iter()
         .filter_map(|e| rr3_rk_one(&e.path()))
-        .collect()
+        .collect())
 }
 
 pub fn rr3_rk_pick(view: &RkUsbView) -> Result<Rr3RkDev, Rr3Err> {
-    let mut devs = rr3_rk_scan(view);
+    let scanned = rr3_rk_scan(view);
+    let Ok(mut devs) = scanned else {
+        let why = scanned.err().unwrap_or_default();
+        return Err(rr3_err(
+            RR3_TARGET,
+            format!("扫描 Rockchip 设备失败: {why}"),
+            "检查 USB sysfs 目录可读性与 udev 权限",
+        ));
+    };
     if devs.is_empty() {
         return Err(rr3_err(
             RR3_TARGET,
