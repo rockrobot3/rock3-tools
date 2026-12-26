@@ -49,6 +49,7 @@ mod imp {
     const RR3_TAIL_TOPIC_MAX: usize = 128;
 
     /// 一次 tail 的解析结果。
+    #[derive(Debug)]
     struct Rr3TailOpts {
         topic: String,
         count: usize,
@@ -133,9 +134,10 @@ mod imp {
         Err(format!("多余的参数 {arg}"))
     }
 
-    /// 开关值：缺值 / 非整数都点名（不在下游拿 0 冒充）。
+    /// 开关值：缺值 / 非整数都点名（不在下游拿 0 冒充）；仅下一个开关视作缺值，
+    /// 负值留给解析器报“不是非负整数”（不误报缺值）。
     fn rr3_tail_num<T: std::str::FromStr>(v: Option<&String>, flag: &str) -> Result<T, String> {
-        let Some(raw) = v.filter(|s| !s.starts_with('-')) else {
+        let Some(raw) = v.filter(|s| !s.starts_with("--")) else {
             return Err(format!("{flag} 缺值"));
         };
         raw.parse()
@@ -340,10 +342,9 @@ mod imp {
             assert!(rr3_tail_opts(&v(&["a", "b"])).is_err(), "多余的参数");
             assert!(rr3_tail_opts(&v(&["--nope"])).is_err(), "未知选项");
             assert!(rr3_tail_opts(&v(&["t", "--count"])).is_err(), "开关缺值");
-            assert!(
-                rr3_tail_opts(&v(&["t", "--count", "x"])).is_err(),
-                "开关值非整数"
-            );
+            let e = rr3_tail_opts(&v(&["t", "--count", "-1"])).unwrap_err();
+            assert!(e.contains("不是非负整数"), "-1 须报非负整数: {e}");
+            assert!(rr3_tail_opts(&v(&["t", "--count", "x"])).is_err());
             assert!(rr3_tail_opts(&v(&["t", "--count", "0"])).is_err(), "零条");
             assert!(rr3_tail_opts(&v(&["t", "--secs", "0"])).is_err(), "零秒");
             assert!(rr3_tail_opts(&v(&["t", "--count", "3", "--count", "5"])).is_err());
