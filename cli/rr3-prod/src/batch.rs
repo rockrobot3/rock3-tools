@@ -124,6 +124,14 @@ fn rr3_batch_init(rest: &[String]) -> Result<String, Rr3Err> {
     Ok(rr3_batch_reply(rest, &doc, "批量初始化 PASS"))
 }
 
+fn rr3_batch_out(rest: &[String], val: Value, text: String) -> String {
+    if rest.iter().any(|a| a == "--json") {
+        val.to_string()
+    } else {
+        text
+    }
+}
+
 fn rr3_batch_next(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(state) = rr3_req(rest, "--state") else {
         return Err(rr3_err("usage", "缺少 --state"));
@@ -146,11 +154,11 @@ fn rr3_batch_next(rest: &[String]) -> Result<String, Rr3Err> {
                 format!("批量存在 {running} 条运行中条目，须先 finish 回写（不得视为已完成）"),
             ));
         }
-        return Ok(if rest.iter().any(|a| a == "--json") {
-            json!({"ok": true, "command": "batch", "done": true}).to_string()
-        } else {
-            "批量任务无待做项".into()
-        });
+        return Ok(rr3_batch_out(
+            rest,
+            json!({"ok": true, "command": "batch", "done": true}),
+            "批量任务无待做项".into(),
+        ));
     };
     it.status = ItemStatus::Running;
     it.attempts = it.attempts.saturating_add(1);
@@ -158,11 +166,11 @@ fn rr3_batch_next(rest: &[String]) -> Result<String, Rr3Err> {
     let sn = it.sn.clone();
     let attempts = it.attempts;
     rr3_batch_save(state, &doc)?;
-    Ok(if rest.iter().any(|a| a == "--json") {
-        json!({"ok": true, "command": "batch", "sn": sn, "attempts": attempts}).to_string()
-    } else {
-        format!("批量领取 PASS: sn={sn}")
-    })
+    Ok(rr3_batch_out(
+        rest,
+        json!({"ok": true, "command": "batch", "sn": sn, "attempts": attempts}),
+        format!("批量领取 PASS: sn={sn}"),
+    ))
 }
 
 fn rr3_batch_fin(rest: &[String]) -> Result<String, Rr3Err> {
