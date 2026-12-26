@@ -50,8 +50,9 @@ pub(crate) fn rr3_art_path(m: &Rr3Manifest, art: &Rr3Artifact) -> PathBuf {
     }
 }
 
-fn rr3_esp_off(a: &Rr3Artifact, allow_none: bool, app: bool) -> Result<u64, Rr3Err> {
+fn rr3_esp_off(a: &Rr3Artifact, allow_none: bool, app_mode: bool) -> Result<u64, Rr3Err> {
     if let Some(o) = a.offset {
+        let app = app_mode | (a.kind == "app");
         if app && o == 0 {
             return Err(rr3_err(
                 RR3_MANIFEST,

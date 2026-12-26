@@ -209,6 +209,37 @@ fn esp_app_offset_fail_closed() {
 }
 
 #[test]
+fn esp_full_app_kind_offset_zero_rej() {
+    let dir = rr3_tmp("espfullapp0");
+    let mp = rr3_esp_arts(
+        &dir,
+        "esp32-s3",
+        &[
+            ("boot", "bootloader", "app.bin", Some("0x1000")),
+            ("app", "app", "app.bin", Some("0")),
+        ],
+    );
+    let log = dir.join("args.log");
+    let tool = rr3_fake(&dir, &log);
+    let a = rr3_args(&[
+        "flash",
+        "--target",
+        "esp32-s3",
+        "--artifact",
+        mp.to_str().unwrap(),
+        "--port",
+        "/dev/fake-esp",
+        "--yes",
+        "--insecure-skip-verify",
+    ]);
+    let p = rr3_plan_make(&a).unwrap();
+    let e = rr3_esp_flash_with(&tool, &p, &a).unwrap_err();
+    assert_eq!(e.code, RR3_MANIFEST);
+    assert!(e.msg.contains("不得为 0x0"), "{e:?}");
+    assert!(!log.exists(), "拒写前不得调用 esptool");
+}
+
+#[test]
 fn esp_app_mode_prefers_app_kind() {
     let dir = rr3_tmp("espapppref");
     std::fs::write(dir.join("app2.bin"), b"rockrobot3-app2-payload").unwrap();
