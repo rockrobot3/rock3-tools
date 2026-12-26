@@ -69,7 +69,7 @@ fn uart_hangup_closes_uds() {
         wait_eof(&mut conn, Duration::from_secs(10)),
         "10s 内 UDS 未关闭：旧写手仍攥着连接（UartDead 收口不全）"
     );
-    shutdown.store(true, Ordering::SeqCst);
+    shutdown.rr3_stop();
 }
 
 /// 短命链路退避（批667）：pty master 关闭后设备节点仍在位（slave 保活），
@@ -109,7 +109,7 @@ fn uart_hangup_backoff() {
         accepted <= 2,
         "2s 内重连 {accepted} 次：短命链路未退避（热自旋）"
     );
-    shutdown.store(true, Ordering::SeqCst);
+    shutdown.rr3_stop();
 }
 
 /// 三态之三：UDS 断链而 UART 存活——rrd 侧断开后，桥保住 UART 并重连，
@@ -151,5 +151,5 @@ fn uds_reconnect_keeps_new() {
     let mut conn2 = accept_timeout(&lis);
     rr3_wait_handoff(&mut master, &mut conn2);
     rr3_send_up(&mut master, &mut conn2, b"alive");
-    shutdown.store(true, Ordering::SeqCst);
+    shutdown.rr3_stop();
 }

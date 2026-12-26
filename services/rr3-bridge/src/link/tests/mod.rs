@@ -5,8 +5,10 @@
 //! 退避）、`slot`（交接槽语义）。本文件只放三册共用的夹具与带超时的读写，
 //! 不放断言——没有断言就没有"这一册测的是什么"的歧义。
 
-// 线程在测试结束后自然随进程回收；shutdown 标志让 run_link 里的退避循环
-// 不会空转（测试结束时置位即可）。
+// 被测桥线程由 [`Rr3LinkRun`] 的 Drop 收口：先置关停旗再等主线程退场。不这样
+// 收手，桥在用例结束、pty master 关闭后会在 `run` 主循环里重开同一设备路径
+// `/dev/pts/N`——内核随即把该号分配给下一个用例的 pty，而同进程排他账本按
+// 路径重入放行，两条桥便同读一条伪串口互偷字节（并行套件下的偶发丢块根因）。
 
 use super::conn::Rr3LinkSlot;
 use super::*;
@@ -73,22 +75,48 @@ fn sock_path(tag: &str) -> PathBuf {
     std::env::temp_dir().join(format!("rr3-bridge-test-{}-{tag}.sock", std::process::id()))
 }
 
-/// 起一条测试链路（后台线程跑 run 的单链面），返回关停标志。
-fn spawn_link(dev: PathBuf, sock: PathBuf) -> Arc<AtomicBool> {
-    let shutdown = Arc::new(AtomicBool::new(false));
+/// 起一条测试链路（后台线程跑 run 的单链面），返回收口守卫。
+fn spawn_link(dev: PathBuf, sock: PathBuf) -> Rr3LinkRun {
+    let stop = Arc::new(AtomicBool::new(false));
     let cfg = BridgeConfig {
         uart: dev,
         baud: RR3_BRIDGE_BAUD_DEFAULT,
         socket: sock,
     };
-    let flag = Arc::clone(&shutdown);
-    std::thread::Builder::new()
+    let flag = Arc::clone(&stop);
+    let join = std::thread::Builder::new()
         .name("bridge-under-test".into())
         .spawn(move || {
             let _ = run(cfg, flag);
         })
         .expect("起被测桥失败");
-    shutdown
+    Rr3LinkRun {
+        stop,
+        join: Some(join),
+    }
+}
+
+/// 被测桥的收口守卫：Drop 置关停旗并等主线程退场（局部量逆序析构，故守卫
+/// 先于 pty/UDS 句柄释放，桥不会在设备路径被回收后重开它）。
+struct Rr3LinkRun {
+    stop: Arc<AtomicBool>,
+    join: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Rr3LinkRun {
+    /// 用例中途显式收兵（断链用例验证收口后用）。
+    fn rr3_stop(&self) {
+        self.stop.store(true, Ordering::SeqCst);
+    }
+}
+
+impl Drop for Rr3LinkRun {
+    fn drop(&mut self) {
+        self.rr3_stop();
+        if let Some(h) = self.join.take() {
+            let _ = h.join();
+        }
+    }
 }
 
 /// 每用例看门狗：pty/UDS/桥任一环节挂死（master 是 File，没有读超时面，
