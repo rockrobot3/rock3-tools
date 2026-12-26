@@ -67,7 +67,10 @@ fn rr3_rk_read(p: &Path) -> Option<String> {
 fn rr3_rk_one(dir: &Path) -> Option<Rr3RkDev> {
     let vid = rr3_rk_read(&dir.join("idVendor"))?;
     let pid = rr3_rk_read(&dir.join("idProduct"))?;
-    if !rr3_rk_vid_ok(&vid) || !rr3_rk_pid_ok(&pid) {
+    if [rr3_rk_vid_ok(&vid), rr3_rk_pid_ok(&pid)]
+        .iter()
+        .any(|ok| !ok)
+    {
         return None;
     }
     let bus = rr3_rk_read(&dir.join("busnum"))?;
