@@ -90,6 +90,17 @@ pub(crate) fn rr3_write_atomic(path: &str, doc: &str) -> Result<(), Rr3Err> {
         let _ = std::fs::remove_file(&tmp);
         rr3_err("io", format!("原子写入失败 {path}: {e}"))
     })
+    .map(|()| rr3_sync_parent(path))
+}
+
+/// 父目录 fsync：rename 或新建条目后只刷文件不刷目录项，掉电可能回旧态或丢新条目
+/// （与 rr-ipc persist 同一落盘纪律；本工具独立工程不引 rr-ipc 故就地实现）。
+pub(crate) fn rr3_sync_parent(path: &str) {
+    let parent = std::path::Path::new(path)
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or_else(|| std::path::Path::new("."));
+    let _ = std::fs::File::open(parent).and_then(|d| d.sync_all());
 }
 
 fn rr3_fleet_entries(path: &str) -> Result<Vec<UnitRec>, Rr3Err> {

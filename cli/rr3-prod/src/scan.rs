@@ -76,6 +76,7 @@ pub(crate) fn rr3_append_line(path: &str, line: &str) -> Result<(), Rr3Err> {
     f.write_all(&buf)
         .and_then(|_| f.sync_all())
         .map_err(|e| rr3_err("io", format!("写记录失败 {path}: {e}")))
+        .map(|()| crate::fleet::rr3_sync_parent(path))
 }
 
 fn rr3_scan_seen(path: &str, sn: &str, action: &str) -> Result<bool, Rr3Err> {
