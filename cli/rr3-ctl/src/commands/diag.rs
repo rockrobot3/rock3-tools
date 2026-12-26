@@ -39,16 +39,15 @@ fn rr3_diag_out(args: &[String]) -> Result<PathBuf, String> {
 /// 输出目录准备：符号链接拒（不跟随、防诊断包落点越界）；已存在须为空目录，
 /// 不存在则新建；诊断包是证据，不覆盖已有现场。
 fn rr3_diag_prep(dir: &Path) -> Result<(), String> {
-    if let Ok(md) = std::fs::symlink_metadata(dir) {
-        if md.file_type().is_symlink() {
-            return Err(format!(
-                "输出目录 {} 是符号链接（拒绝跟随，防诊断包落点越界）",
-                dir.display()
-            ));
-        }
-        if !md.file_type().is_dir() {
-            return Err(format!("输出路径 {} 不是目录", dir.display()));
-        }
+    let md = std::fs::symlink_metadata(dir).ok();
+    if md.as_ref().is_some_and(|m| m.file_type().is_symlink()) {
+        return Err(format!(
+            "输出目录 {} 是符号链接（拒绝跟随，防诊断包落点越界）",
+            dir.display()
+        ));
+    }
+    if md.is_some_and(|m| !m.file_type().is_dir()) {
+        return Err(format!("输出路径 {} 不是目录", dir.display()));
     }
     std::fs::create_dir_all(dir).map_err(|e| format!("建输出目录 {} 失败: {e}", dir.display()))?;
     let mut rd =
