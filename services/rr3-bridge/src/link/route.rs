@@ -186,8 +186,10 @@ fn rr3_down_step(
             return None;
         }
         Ok(n) => n,
-        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => return Some(true),
         Err(e) => {
+            if e.kind() == std::io::ErrorKind::Interrupted {
+                return Some(true);
+            }
             rr3_down_report(gen, stop, format!("uds 下行读失败: {e}"), exit);
             return None;
         }

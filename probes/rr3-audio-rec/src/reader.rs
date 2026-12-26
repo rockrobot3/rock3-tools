@@ -48,14 +48,7 @@ pub(crate) fn reader_run(
             return;
         }
         match conn.rr3_read_timeout(&mut buf, READ_TIMEOUT_MS) {
-            Ok(n) if n > 0 => {
-                seen_data = true;
-                zeros = 0;
-                if tx.send(buf[..n].to_vec()).is_err() {
-                    return; // 解码面已亡（主线程先退），主线程/看门狗收口
-                }
-            }
-            Ok(_) => rr3_reader_gap(
+            Ok(0) => rr3_reader_gap(
                 &mut conn,
                 &mut seen_data,
                 &mut zeros,
@@ -64,6 +57,13 @@ pub(crate) fn reader_run(
                 &watch,
                 &out_path,
             ),
+            Ok(n) => {
+                seen_data = true;
+                zeros = 0;
+                if tx.send(buf[..n].to_vec()).is_err() {
+                    return; // 解码面已亡（主线程先退），主线程/看门狗收口
+                }
+            }
             Err(e) => {
                 // 读失败/挂断（批620：挂断是 BrokenPipe，不再是 Ok(0)）：零读计数
                 // 在"没见过数据"时不累加、挂断下 poll 又立即返回，会把重连拖到
@@ -126,7 +126,7 @@ fn rr3_gap_reconnect(
 /// 次、每轮重开 fd（宿主侧 USB RX 冻结唯一捅法）+ 防御停流握手。全败 false
 /// 交调用方 fail-honest 收场。
 fn reader_reconnect(conn: &mut Rr3UartConn, device: &str, baud: u32) -> bool {
-    let mut hs_err: Option<String> = None;
+    let mut hs_err = String::new();
     for attempt in 1..=HANDSHAKE_TRIES {
         if attempt > 1 {
             eprintln!(
@@ -139,7 +139,7 @@ fn reader_reconnect(conn: &mut Rr3UartConn, device: &str, baud: u32) -> bool {
             Ok(c) => *conn = c, // 赋值即 drop 旧 conn（close 旧 fd）
             Err(e) => {
                 eprintln!("[rec] 重连开口失败（第 {attempt} 次）: {e}");
-                hs_err = Some(format!("开口失败: {e}"));
+                hs_err = format!("开口失败: {e}");
                 continue;
             }
         }
@@ -147,15 +147,13 @@ fn reader_reconnect(conn: &mut Rr3UartConn, device: &str, baud: u32) -> bool {
             Ok(_) => return true,
             Err(e) => {
                 eprintln!("[rec] 重连握手失败（第 {attempt} 次）: {e}");
-                hs_err = Some(e);
+                hs_err = e;
                 // 尽力停板面流（下一轮重开还会再发防御 OFF；板死则无效）。
                 // 写预算见 crate::conn：板停读时这一手 1s 内显形，不拖死重连。
                 let _ = conn.write_all(b"AUDIO OFF\n");
             }
         }
     }
-    if let Some(e) = hs_err {
-        eprintln!("[rec] 重连握手 {HANDSHAKE_TRIES} 次全败: {e}");
-    }
+    eprintln!("[rec] 重连握手 {HANDSHAKE_TRIES} 次全败: {hs_err}");
     false
 }
