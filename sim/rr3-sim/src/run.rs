@@ -217,7 +217,7 @@ struct SimFx {
 
 /// 建工作目录与两份 manifest；`entry` 一律用 sim_peer 绝对路径。
 fn rr3_fixture(a: &crate::drill::Rr3SimArgs, peer: &Path) -> Result<SimFx, String> {
-    let workdir = rr3_workdir(a);
+    let workdir = rr3_workdir(a, "rr3-sim");
     std::fs::create_dir_all(&workdir).map_err(|e| format!("建 {workdir:?} 失败: {e}"))?;
     let socket = rr3_fixture_socket(a, &workdir);
     let m_a = workdir.join(format!("{RR3_DRILL_RESIDENT}.toml"));
@@ -257,10 +257,10 @@ fn rr3_fixture_socket(
 
 /// 夹具工作目录：显式 `--socket` 取其父目录，否则落 tmp 唯一目录（pid 可被
 /// 快速复用，单 pid 命名会撞上一轮遗留套接字/清单）。
-fn rr3_workdir(a: &crate::drill::Rr3SimArgs) -> std::path::PathBuf {
+pub(crate) fn rr3_workdir(a: &crate::drill::Rr3SimArgs, tag: &str) -> std::path::PathBuf {
     match &a.socket {
         Some(s) => s.parent().unwrap_or(Path::new(".")).to_path_buf(),
-        None => rr3_unique_dir("rr3-sim"),
+        None => rr3_unique_dir(tag),
     }
 }
 

@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use crate::brain::rr3_brain_cfg_text;
 use crate::drill::{
-    rr3_manifest_ext, rr3_require_bins, rr3_unique_dir, Rr3SimArgs, RR3_SIM_MODULE_A,
-    RR3_SIM_MODULE_B, RR3_SIM_MODULE_BRAIN,
+    rr3_manifest_ext, rr3_require_bins, Rr3SimArgs, RR3_SIM_MODULE_A, RR3_SIM_MODULE_B,
+    RR3_SIM_MODULE_BRAIN,
 };
 
 /// 全链第四个真模块：执行器（sim 舵机/继电器面）
@@ -281,18 +281,9 @@ fn rr3_chain_cfgs(workdir: &Path) -> Result<(), String> {
 
 /// 演练工作目录与套接字：`--socket` 显式给定则同目录，否则临时目录按进程号。
 fn rr3_chain_place(a: &Rr3SimArgs) -> Result<(PathBuf, PathBuf), String> {
-    let workdir = rr3_chain_dir(a);
+    let workdir = crate::run::rr3_workdir(a, "rr3-sim-chain");
     std::fs::create_dir_all(&workdir).map_err(|e| format!("建 {workdir:?} 失败: {e}"))?;
     let socket = a.socket.clone().unwrap_or_else(|| workdir.join("bus.sock"));
     let _ = std::fs::remove_file(&socket);
     Ok((workdir, socket))
-}
-
-/// 演练工作目录：`--socket` 显式给定取其父目录，否则落 tmp 唯一目录（pid 可被
-/// 快速复用，单 pid 命名会撞上一轮遗留套接字/清单）。
-fn rr3_chain_dir(a: &Rr3SimArgs) -> PathBuf {
-    match &a.socket {
-        Some(s) => s.parent().unwrap_or(Path::new(".")).to_path_buf(),
-        None => rr3_unique_dir("rr3-sim-chain"),
-    }
 }
