@@ -221,7 +221,7 @@ fn batch_lock_stale_takeover() {
     let dead = serde_json::json!({
         "schema": crate::batch::RR3_BATCH_LOCK_SCHEMA,
         "pid": u32::MAX,
-        "host": crate::batch::rr3_batch_host(),
+        "host": crate::batch::rr3_batch_host().unwrap(),
         "unix": 1u64,
     });
     std::fs::write(&lock, dead.to_string()).unwrap();
@@ -251,7 +251,7 @@ fn batch_lock_hb_expired() {
     let doc = serde_json::json!({
         "schema": crate::batch::RR3_BATCH_LOCK_SCHEMA,
         "pid": std::process::id(),
-        "host": crate::batch::rr3_batch_host(),
+        "host": crate::batch::rr3_batch_host().unwrap(),
         "unix": 1u64,
     });
     std::fs::write(&lock, doc.to_string()).unwrap();

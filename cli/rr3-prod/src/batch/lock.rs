@@ -3,6 +3,7 @@
 //! 领取侧按“同机 pid 不在世或心跳超租约”自动接管并落审计 `batch_lock_stolen`；
 //! `batch unlock --force --confirm <state>` 为人工逃生门。
 
+use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -57,25 +58,50 @@ fn rr3_batch_now() -> u64 {
         .unwrap_or(0)
 }
 
-pub(crate) fn rr3_batch_host() -> String {
-    let env = std::env::var("HOSTNAME").unwrap_or_default();
-    if !env.trim().is_empty() {
-        return env.trim().to_string();
-    }
-    std::fs::read_to_string("/etc/hostname")
-        .map(|s| s.trim().to_string())
-        .ok()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "unknown".to_string())
+/// 主机身份环境裁决（单一读点）：未设 → `Ok(None)`；空/空白或非 UTF-8 →
+/// 点名拒（不静默回落 /etc/hostname 猜主机身份，防锁归属判错）。
+fn rr3_host_env(raw: Option<OsString>) -> Result<Option<String>, Rr3Err> {
+    let Some(os) = raw else {
+        return Ok(None);
+    };
+    let Some(s) = os.to_str().map(str::trim).filter(|s| !s.is_empty()) else {
+        return Err(rr3_err(
+            "usage",
+            "环境变量 HOSTNAME 已设置但为空或非 UTF-8（拒绝回落 /etc/hostname 猜主机身份）",
+        ));
+    };
+    Ok(Some(s.to_string()))
 }
 
-fn rr3_lock_doc() -> LockDoc {
-    LockDoc {
+/// 主机身份文件回落：`/etc/hostname` 为空/不可读即拒（不用 "unknown" 占位——
+/// 跨机同名会让接管判定把别机的锁误当同机死 pid 立即抢走）。
+fn rr3_host_file() -> Result<String, Rr3Err> {
+    std::fs::read_to_string("/etc/hostname")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            rr3_err(
+                "io",
+                "主机身份不可判定：HOSTNAME 未设且 /etc/hostname 为空/不可读",
+            )
+        })
+}
+
+pub(crate) fn rr3_batch_host() -> Result<String, Rr3Err> {
+    let Some(host) = rr3_host_env(std::env::var_os("HOSTNAME"))? else {
+        return rr3_host_file();
+    };
+    Ok(host)
+}
+
+fn rr3_lock_doc() -> Result<LockDoc, Rr3Err> {
+    Ok(LockDoc {
         schema: RR3_BATCH_LOCK_SCHEMA.to_string(),
         pid: std::process::id(),
-        host: rr3_batch_host(),
+        host: rr3_batch_host()?,
         unix: rr3_batch_now(),
-    }
+    })
 }
 
 fn rr3_lock_read(path: &Path) -> Option<LockDoc> {
@@ -103,20 +129,20 @@ fn rr3_pid_alive(pid: u32) -> bool {
     Path::new(&format!("/proc/{pid}")).exists()
 }
 
-fn rr3_lock_stale(path: &Path, doc: &LockDoc, now: u64) -> bool {
-    let same_host = doc.host == rr3_batch_host();
+fn rr3_lock_stale(path: &Path, doc: &LockDoc, now: u64) -> Result<bool, Rr3Err> {
+    let same_host = doc.host == rr3_batch_host()?;
     let dead = same_host && !rr3_pid_alive(doc.pid);
     let hb_age = now.saturating_sub(rr3_lock_mtime(path));
-    dead || hb_age > RR3_BATCH_LEASE_SECS
+    Ok(dead || hb_age > RR3_BATCH_LEASE_SECS)
 }
 
 fn rr3_lock_dir(path: &Path, state: &str) -> Result<(), Rr3Err> {
     let parent = path.parent().filter(|p| !p.as_os_str().is_empty());
-    let made = parent.map(std::fs::create_dir_all).transpose();
-    match made {
-        Ok(_) => Ok(()),
-        Err(e) => Err(rr3_err("io", format!("创建批量锁目录失败 {state}: {e}"))),
-    }
+    let Some(parent) = parent else {
+        return Ok(());
+    };
+    std::fs::create_dir_all(parent)
+        .map_err(|e| rr3_err("io", format!("创建批量锁目录失败 {state}: {e}")))
 }
 
 fn rr3_lock_create(path: &Path, doc: &LockDoc) -> std::io::Result<BatchLock> {
@@ -160,10 +186,12 @@ fn rr3_hb_start(path: PathBuf, doc: LockDoc, hb: Duration) -> (Sender<()>, JoinH
     (tx, jh)
 }
 
-fn rr3_lock_takeover(path: &Path) -> Option<LockDoc> {
-    let doc = rr3_lock_read(path)?;
-    if !rr3_lock_stale(path, &doc, rr3_batch_now()) {
-        return None;
+fn rr3_lock_takeover(path: &Path) -> Result<Option<LockDoc>, Rr3Err> {
+    let Some(doc) = rr3_lock_read(path) else {
+        return Ok(None);
+    };
+    if !rr3_lock_stale(path, &doc, rr3_batch_now())? {
+        return Ok(None);
     }
     let seq = RR3_LOCK_SEQ.fetch_add(1, Ordering::Relaxed);
     let tmp = PathBuf::from(format!(
@@ -171,15 +199,17 @@ fn rr3_lock_takeover(path: &Path) -> Option<LockDoc> {
         path.display(),
         std::process::id()
     ));
-    std::fs::rename(path, &tmp).ok()?;
+    if std::fs::rename(path, &tmp).is_err() {
+        return Ok(None);
+    }
     if !rr3_lock_ours(&tmp, &doc) {
         if !path.exists() {
             let _ = std::fs::rename(&tmp, path);
         }
-        return None;
+        return Ok(None);
     }
     let _ = std::fs::remove_file(&tmp);
-    Some(doc)
+    Ok(Some(doc))
 }
 
 fn rr3_batch_audit(state: &str, event: &str, prev: Option<&LockDoc>) -> Result<(), Rr3Err> {
@@ -190,7 +220,7 @@ fn rr3_batch_audit(state: &str, event: &str, prev: Option<&LockDoc>) -> Result<(
         "event": event,
         "state": state,
         "pid": std::process::id(),
-        "host": rr3_batch_host(),
+        "host": rr3_batch_host()?,
         "prev": prev,
     })
     .to_string();
@@ -202,19 +232,18 @@ fn rr3_lock_attempt(
     doc: &LockDoc,
     stolen: &mut Option<LockDoc>,
 ) -> Result<Option<BatchLock>, Rr3Err> {
-    match rr3_lock_create(path, doc) {
-        Ok(lock) => Ok(Some(lock)),
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-            if let Some(prev) = rr3_lock_takeover(path) {
-                *stolen = Some(prev);
-            }
-            Ok(None)
-        }
-        Err(e) => Err(rr3_err(
+    let e = match rr3_lock_create(path, doc) {
+        Ok(lock) => return Ok(Some(lock)),
+        Err(e) => e,
+    };
+    if e.kind() != std::io::ErrorKind::AlreadyExists {
+        return Err(rr3_err(
             "io",
             format!("创建批量锁失败 {}: {e}", path.display()),
-        )),
+        ));
     }
+    *stolen = rr3_lock_takeover(path)?;
+    Ok(None)
 }
 
 fn rr3_lock_busy(path: &Path) -> Rr3Err {
@@ -233,29 +262,32 @@ fn rr3_lock_busy(path: &Path) -> Rr3Err {
 pub(crate) fn rr3_batch_lock(state: &str) -> Result<BatchLock, Rr3Err> {
     let path = PathBuf::from(format!("{state}.lock"));
     rr3_lock_dir(&path, state)?;
-    let doc = rr3_lock_doc();
+    let doc = rr3_lock_doc()?;
     let mut stolen: Option<LockDoc> = None;
     for _ in 0..5 {
-        if let Some(lock) = rr3_lock_attempt(&path, &doc, &mut stolen)? {
-            if let Some(prev) = stolen.take() {
-                rr3_batch_audit(state, "batch_lock_stolen", Some(&prev))?;
-            }
-            return Ok(lock);
+        let Some(lock) = rr3_lock_attempt(&path, &doc, &mut stolen)? else {
+            std::thread::sleep(Duration::from_millis(10));
+            continue;
+        };
+        if let Some(prev) = stolen.take() {
+            rr3_batch_audit(state, "batch_lock_stolen", Some(&prev))?;
         }
-        std::thread::sleep(Duration::from_millis(10));
+        return Ok(lock);
     }
     Err(rr3_lock_busy(&path))
 }
 
 fn rr3_unlock_rm(path: &Path) -> Result<bool, Rr3Err> {
-    match std::fs::remove_file(path) {
-        Ok(_) => Ok(true),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(rr3_err(
-            "io",
-            format!("删除批量锁失败 {}: {e}", path.display()),
-        )),
+    let Err(e) = std::fs::remove_file(path) else {
+        return Ok(true);
+    };
+    if e.kind() == std::io::ErrorKind::NotFound {
+        return Ok(false);
     }
+    Err(rr3_err(
+        "io",
+        format!("删除批量锁失败 {}: {e}", path.display()),
+    ))
 }
 
 fn rr3_unlock_reply(rest: &[String], state: &str, path: &Path, removed: bool) -> String {
@@ -292,60 +324,4 @@ pub(crate) fn rr3_batch_unlock(rest: &[String]) -> Result<String, Rr3Err> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn rr3_lock_tmp() -> PathBuf {
-        let n = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let d = std::env::temp_dir().join(format!("rr3-hb-{}-{n}", std::process::id()));
-        std::fs::create_dir_all(&d).unwrap();
-        d
-    }
-
-    fn rr3_set_old(path: &Path) -> u64 {
-        let old = SystemTime::UNIX_EPOCH + Duration::from_secs(946_684_800);
-        std::fs::OpenOptions::new()
-            .write(true)
-            .open(path)
-            .unwrap()
-            .set_modified(old)
-            .unwrap();
-        946_684_800
-    }
-
-    #[test]
-    fn heartbeat_stops_on_foreign_lock() {
-        let dir = rr3_lock_tmp();
-        let path = dir.join("s.lock");
-        let mine = rr3_lock_doc();
-        std::fs::write(
-            &path,
-            format!("{}\n", serde_json::to_string(&mine).unwrap()),
-        )
-        .unwrap();
-        let old = rr3_set_old(&path);
-        let (tx, jh) = rr3_hb_start(path.clone(), mine, Duration::from_millis(20));
-        std::thread::sleep(Duration::from_millis(100));
-        assert!(rr3_lock_mtime(&path) > old + 100, "持锁心跳须刷新 mtime");
-        let foreign = LockDoc {
-            schema: RR3_BATCH_LOCK_SCHEMA.to_string(),
-            pid: 999_999,
-            host: "other-host".to_string(),
-            unix: 1,
-        };
-        std::fs::write(
-            &path,
-            format!("{}\n", serde_json::to_string(&foreign).unwrap()),
-        )
-        .unwrap();
-        let old2 = rr3_set_old(&path);
-        std::thread::sleep(Duration::from_millis(100));
-        let _ = tx.send(());
-        let _ = jh.join();
-        assert_eq!(rr3_lock_mtime(&path), old2, "锁被他人接管后心跳须停手");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-}
+mod tests;
