@@ -209,8 +209,7 @@ pub fn rr3_blk_flash_with(
         return Ok(rr3_blk_erase_reply(a, &info, n));
     }
     let (raw, _) = rr3_blk_pick(&p.manifest)?;
-    let (sha, n) = rr3_blk_apply(&info, &raw, allow)?;
-    Ok(rr3_blk_reply(a, &info, &raw, n, &sha))
+    rr3_blk_apply(&info, &raw, allow).map(|(sha, n)| rr3_blk_reply(a, &info, &raw, n, &sha))
 }
 
 fn rr3_blk_bk_json(info: &Rr3BlockInfo, img: &Path, n: u64, sha: &str) -> Value {
