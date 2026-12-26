@@ -53,16 +53,16 @@ pub(super) fn upstream_loop(
         if n == 0 {
             continue; // 零读拍：此刻无数据（非 EOF），回环查收兵旗
         }
-        rr3_up_swap(&mut st, &new_sink);
+        rr3_slot_take(&new_sink, &mut st.cur);
         let ok = upstream_route(&mut st, &buf[..n], n, &dropped, &exit);
         bytes.up.fetch_add(ok as u64, Ordering::Relaxed);
     }
 }
 
 /// 换流：交接槽里的新连接顶掉当前句柄（无新连接则沿用旧句柄）。
-fn rr3_up_swap(st: &mut Rr3UpState, new_sink: &Rr3LinkSlot) {
-    if let Some(s) = new_sink.take() {
-        st.cur = Some(s);
+fn rr3_slot_take(slot: &Rr3LinkSlot, cur: &mut Option<(u64, UnixStream)>) {
+    if let Some(s) = slot.take() {
+        *cur = Some(s);
     }
 }
 
@@ -125,7 +125,7 @@ pub(super) fn downstream_loop(
     let mut buf = [0u8; CHUNK];
     let mut cur: Option<(u64, UnixStream)> = None;
     loop {
-        rr3_down_swap(&mut cur, &new_src);
+        rr3_slot_take(&new_src, &mut cur);
         if !rr3_down_drive(&mut cur, &mut buf, &mut tx, &stop, &bytes, &exit) {
             return;
         }
@@ -151,13 +151,6 @@ fn rr3_down_drive(
             *cur = None;
             true
         }
-    }
-}
-
-/// 换流：交接槽里的新连接顶掉当前句柄（无新连接则沿用旧句柄）。
-fn rr3_down_swap(cur: &mut Option<(u64, UnixStream)>, new_src: &Rr3LinkSlot) {
-    if let Some(s) = new_src.take() {
-        *cur = Some(s);
     }
 }
 
