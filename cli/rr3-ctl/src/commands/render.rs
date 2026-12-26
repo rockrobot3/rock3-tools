@@ -65,13 +65,22 @@ pub(super) fn rr3_cell_num(v: &Value) -> String {
         .unwrap_or_else(|| "?".to_string())
 }
 
+/// 布尔词单点：`true` → `yes`、`false` → `no`（所有布尔列的唯一措辞来源）。
+fn rr3_bool_word(b: bool) -> &'static str {
+    if b {
+        "yes"
+    } else {
+        "no"
+    }
+}
+
 /// 布尔渲染：`yes` / `no`；缺字段或非布尔显式 `?`（与数字口径同一条）。
 /// 批1167 起是**全工具唯一**的布尔口径（wiring/contracts 的原 `true`/`false` 副本
 /// 退场）——同一份输出里两种布尔词会让运维读错列。
 pub(super) fn cell_bool(v: &Value, key: &str) -> String {
-    v[key].as_bool().map_or("?".to_string(), |b| {
-        if b { "yes" } else { "no" }.to_string()
-    })
+    v[key]
+        .as_bool()
+        .map_or("?".to_string(), |b| rr3_bool_word(b).to_string())
 }
 
 /// `ctl.ota` 成功回执：message 全文人读（在线下载/验签/写槽/上膛/切引导四步）。
@@ -90,7 +99,7 @@ pub(super) fn format_ota(envelope: &Value) -> Result<String, String> {
 fn cell_val(v: &Value) -> String {
     match v {
         Value::Null => "-".to_string(),
-        Value::Bool(b) => if *b { "yes" } else { "no" }.to_string(),
+        Value::Bool(b) => rr3_bool_word(*b).to_string(),
         Value::Number(n) => n.to_string(),
         Value::String(s) => s.clone(),
         _ => "?".to_string(),
