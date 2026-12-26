@@ -37,36 +37,24 @@ pub struct Rr3Manifest {
     pub signature: String,
 }
 
-/// 带帽文本读：unix 侧 `O_NOFOLLOW|O_NONBLOCK` 单次 open（符号链接 open 即
-/// ELOOP、FIFO 不阻塞），随后用同一句柄 `fstat` 判普通文件——形制校验与读取
-/// 共用一个 fd，无「先 symlink_metadata 再按路径 open」的 TOCTOU 窗（条目1107
-/// 同族；清单/公钥/引导配置读面被换链即读穿）。
+/// 带帽文本读：形制门委托 rr-ipc [`rr_ipc::read::rr3_open_regular`]（Linux/macOS
+/// `O_NOFOLLOW|O_NONBLOCK` 单次 open + 同句柄 fstat 判普通文件，无「先
+/// symlink_metadata 再按路径 open」的 TOCTOU 窗；条目1107 同族：清单/公钥/引导
+/// 配置读面被换链即读穿），本处只做带帽读与文案折错。
 pub(crate) fn rr3_read_cap(path: &Path, cap: u64) -> Result<String, String> {
-    #[cfg(unix)]
-    let opened = {
-        use std::os::unix::fs::OpenOptionsExt;
-        std::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(path)
-    };
-    #[cfg(not(unix))]
-    let opened = std::fs::File::open(path);
-    let f = opened.map_err(|e| {
-        format!(
-            "打开 {} 失败: {e}（不是普通文件或为符号链接均拒，防读穿/FIFO/设备阻塞）",
-            path.display()
-        )
+    let f = rr_ipc::read::rr3_open_regular(path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::InvalidData {
+            format!(
+                "{} 不是普通文件或为符号链接（拒绝打开，防读穿/FIFO/设备阻塞）",
+                path.display()
+            )
+        } else {
+            format!(
+                "打开 {} 失败: {e}（不是普通文件或为符号链接均拒，防读穿/FIFO/设备阻塞）",
+                path.display()
+            )
+        }
     })?;
-    let md = f
-        .metadata()
-        .map_err(|e| format!("打开 {} 失败: {e}", path.display()))?;
-    if !md.is_file() {
-        return Err(format!(
-            "{} 不是普通文件或为符号链接（拒绝打开，防读穿/FIFO/设备阻塞）",
-            path.display()
-        ));
-    }
     let mut buf = Vec::new();
     f.take(cap.saturating_add(1))
         .read_to_end(&mut buf)
@@ -77,65 +65,48 @@ pub(crate) fn rr3_read_cap(path: &Path, cap: u64) -> Result<String, String> {
     String::from_utf8(buf).map_err(|e| format!("{} 非 UTF-8: {e}", path.display()))
 }
 
-/// 制品/镜像打开面（单 fd 形制门）：unix 侧 `O_NOFOLLOW|O_NONBLOCK` 单次 open
-/// （符号链接 open 即 ELOOP、FIFO 不阻塞）＋同句柄 `fstat` 判普通文件——形制
-/// 校验与后续读取/烧录/读回共用一个 fd，无「先 symlink_metadata 再按路径 open」
-/// 的 TOCTOU 窗（条目1117 同族；烧录面被换链即把非清单镜像写进块设备）。
+/// 制品/镜像打开面：形制门委托 rr-ipc [`rr_ipc::read::rr3_open_regular`]（单 fd
+/// 形制校验与后续读取/烧录/读回共用一个 fd，条目1117 同族：烧录面被换链即把
+/// 非清单镜像写进块设备），本处只按制品错误类型折文案。
 pub(crate) fn rr3_open_art(
     p: &Path,
     code: i32,
     what: &str,
     hint: &str,
 ) -> Result<std::fs::File, Rr3Err> {
-    #[cfg(unix)]
-    let opened = {
-        use std::os::unix::fs::OpenOptionsExt;
-        std::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(p)
-    };
-    #[cfg(not(unix))]
-    let opened = std::fs::File::open(p);
-    let f = opened.map_err(|e| {
-        rr3_err(
-            code,
+    rr_ipc::read::rr3_open_regular(p).map_err(|e| {
+        let msg = if e.kind() == std::io::ErrorKind::InvalidData {
+            format!(
+                "{what} {} 不是普通文件或为符号链接（拒绝打开，防读穿/FIFO/设备阻塞）",
+                p.display()
+            )
+        } else {
             format!(
                 "{what} {} 不可读: {e}（不是普通文件或为符号链接均拒，防读穿/FIFO/设备阻塞）",
                 p.display()
-            ),
-            hint,
-        )
-    })?;
-    if !f.metadata().is_ok_and(|m| m.is_file()) {
-        return Err(rr3_err(
-            code,
-            format!(
-                "{what} {} 不是普通文件或为符号链接（拒绝打开，防读穿/FIFO/设备阻塞）",
-                p.display()
-            ),
-            hint,
-        ));
-    }
-    Ok(f)
+            )
+        };
+        rr3_err(code, msg, hint)
+    })
 }
 
-/// 制品/镜像读面形制门：`symlink_metadata` 判普通文件（拒符号链接/FIFO/设备），
-/// 返回字节数；`what` 为调用方语义名（镜像/制品），失败文案点名路径。
+/// 制品/镜像读面形制门：同走 rr-ipc 单 fd 形制门后取 `fstat` 字节数（拒符号
+/// 链接/FIFO/设备）；`what` 为调用方语义名（镜像/制品），失败文案点名路径。
 pub(crate) fn rr3_art_len(p: &Path, code: i32, what: &str, hint: &str) -> Result<u64, Rr3Err> {
-    let md = std::fs::symlink_metadata(p)
-        .map_err(|e| rr3_err(code, format!("{what} {} 不可读: {e}", p.display()), hint))?;
-    if !md.file_type().is_file() {
-        return Err(rr3_err(
-            code,
+    let f = rr_ipc::read::rr3_open_regular(p).map_err(|e| {
+        let msg = if e.kind() == std::io::ErrorKind::InvalidData {
             format!(
                 "{what} {} 不是普通文件或为符号链接（拒绝打开，防读穿/FIFO/设备阻塞）",
                 p.display()
-            ),
-            hint,
-        ));
-    }
-    Ok(md.len())
+            )
+        } else {
+            format!("{what} {} 不可读: {e}", p.display())
+        };
+        rr3_err(code, msg, hint)
+    })?;
+    f.metadata()
+        .map(|m| m.len())
+        .map_err(|e| rr3_err(code, format!("{what} {} 不可读: {e}", p.display()), hint))
 }
 
 fn rr3_str(v: &Value, key: &str, ctx: &str) -> Result<String, Rr3Err> {
