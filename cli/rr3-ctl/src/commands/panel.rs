@@ -37,12 +37,20 @@ fn rr3_panel_path(rest: &[String]) -> Result<PathBuf, String> {
     if let Some(f) = file {
         return Ok(PathBuf::from(f));
     }
-    Ok(PathBuf::from(
-        std::env::var(RR3_PANEL_TOKEN_FILE_ENV)
-            .ok()
-            .filter(|p| !p.trim().is_empty())
-            .unwrap_or_else(|| RR3_PANEL_TOKEN_FILE_DEFAULT.to_string()),
-    ))
+    rr3_panel_env(std::env::var_os(RR3_PANEL_TOKEN_FILE_ENV))
+}
+
+/// 环境变量令牌路径：未设走缺省；已设但为空/非 UTF-8 点名拒（不回落缺省去轮换错文件）。
+fn rr3_panel_env(raw: Option<std::ffi::OsString>) -> Result<PathBuf, String> {
+    let Some(os) = raw else {
+        return Ok(PathBuf::from(RR3_PANEL_TOKEN_FILE_DEFAULT));
+    };
+    let Some(s) = os.to_str().map(str::trim).filter(|s| !s.is_empty()) else {
+        return Err(format!(
+            "环境变量 {RR3_PANEL_TOKEN_FILE_ENV} 已设置但为空或非 UTF-8（拒绝回落缺省令牌路径）"
+        ));
+    };
+    Ok(PathBuf::from(s))
 }
 
 fn rr3_panel_hex(n: usize) -> Result<String, String> {
@@ -224,6 +232,26 @@ mod tests {
             rr3_panel_run(&empty).unwrap_err().contains("--file 缺路径"),
             "空 --file 不得落到当前目录 tmp 去轮换"
         );
+    }
+
+    /// 环境变量令牌路径：未设走缺省；空白/非 UTF-8 点名拒，不回落缺省。
+    #[test]
+    fn panel_env_shape_rej() {
+        let def = rr3_panel_env(None).unwrap();
+        assert_eq!(def, PathBuf::from(RR3_PANEL_TOKEN_FILE_DEFAULT));
+        let ok = rr3_panel_env(Some(std::ffi::OsString::from(" /tmp/tok "))).unwrap();
+        assert_eq!(ok, PathBuf::from("/tmp/tok"));
+        let e = rr3_panel_env(Some(std::ffi::OsString::from("   "))).unwrap_err();
+        assert!(
+            e.contains(RR3_PANEL_TOKEN_FILE_ENV) && e.contains("拒绝回落"),
+            "{e}"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStringExt;
+            let bad = std::ffi::OsString::from_vec(vec![0xff, b'x']);
+            assert!(rr3_panel_env(Some(bad)).is_err());
+        }
     }
 
     /// 令牌路径为非普通文件（FIFO）时 --show 须立即拒，不得阻塞。
