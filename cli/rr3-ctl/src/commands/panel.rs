@@ -54,19 +54,6 @@ fn rr3_panel_env(raw: Option<std::ffi::OsString>) -> Result<PathBuf, String> {
     Ok(PathBuf::from(s))
 }
 
-fn rr3_panel_hex(n: usize) -> Result<String, String> {
-    let mut buf = vec![0u8; n];
-    let mut f =
-        std::fs::File::open("/dev/urandom").map_err(|e| format!("打开 /dev/urandom 失败: {e}"))?;
-    f.read_exact(&mut buf)
-        .map_err(|e| format!("读取 /dev/urandom 失败: {e}"))?;
-    let mut out = String::with_capacity(n * 2);
-    for b in buf {
-        out.push_str(&format!("{b:02x}"));
-    }
-    Ok(out)
-}
-
 fn rr3_panel_read(path: &Path) -> Result<String, String> {
     let mut f = super::rr3_open_regular(path)?;
     let mut buf = Vec::new();
@@ -150,7 +137,7 @@ fn rr3_panel_show(path: &Path) -> Result<String, String> {
 }
 
 fn rr3_panel_rotate(path: &Path) -> Result<String, String> {
-    let token = rr3_panel_hex(32)?;
+    let token = rr_ipc::rr3_rand_hex(32)?;
     rr3_panel_write(path, &token)?;
     Ok(format!(
         "已轮换面板令牌: {}（0600；重启 rrd 生效）",
