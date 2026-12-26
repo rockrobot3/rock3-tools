@@ -65,27 +65,27 @@ fn rt_echo_ok(v: &Value) -> bool {
 
 /// 收一帧并还原；读/还原失败点名后回 `None`。
 fn rt_recv(conn: &mut Rr3UartConn) -> Option<Rr3Frame> {
-    let buf = rt_buf(conn)?;
-    rt_parse(buf)
+    let buf = rr3_probe_buf(conn, "round-trip")?;
+    rr3_probe_parse(buf, "round-trip")
 }
 
-/// round-trip 应答读一帧（读失败点名后回 `None`）。
-fn rt_buf(conn: &mut Rr3UartConn) -> Option<Rr3FrameBuf> {
+/// 应答读一帧（读失败点名 `tag` 后回 `None`）。
+fn rr3_probe_buf(conn: &mut Rr3UartConn, tag: &str) -> Option<Rr3FrameBuf> {
     match conn.rr3_recv_buf() {
         Ok(b) => Some(b),
         Err(e) => {
-            eprintln!("FAIL  round-trip 应答读取失败: {e:?}");
+            eprintln!("FAIL  {tag} 应答读取失败: {e:?}");
             None
         }
     }
 }
 
-/// 裸帧还原（还原失败点名后回 `None`）。
-fn rt_parse(buf: Rr3FrameBuf) -> Option<Rr3Frame> {
+/// 裸帧还原（还原失败点名 `tag` 后回 `None`）。
+fn rr3_probe_parse(buf: Rr3FrameBuf, tag: &str) -> Option<Rr3Frame> {
     match Rr3Frame::try_from(buf) {
         Ok(f) => Some(f),
         Err(e) => {
-            eprintln!("FAIL  round-trip 应答还原失败: {e:?}");
+            eprintln!("FAIL  {tag} 应答还原失败: {e:?}");
             None
         }
     }
@@ -151,30 +151,8 @@ fn rr3_parity_recv(conn: &mut Rr3UartConn) -> Option<Value> {
 
 /// parity 单帧读取与还原（失败点名后返回 None——此面不 exit）。
 fn rr3_parity_frame(conn: &mut Rr3UartConn) -> Option<Rr3Frame> {
-    let buf = rr3_parity_buf(conn)?;
-    rr3_parity_parse(buf)
-}
-
-/// parity 应答读一帧（读失败点名后回 `None`——此面不 exit）。
-fn rr3_parity_buf(conn: &mut Rr3UartConn) -> Option<Rr3FrameBuf> {
-    match conn.rr3_recv_buf() {
-        Ok(b) => Some(b),
-        Err(e) => {
-            eprintln!("FAIL  parity 应答读取失败: {e:?}");
-            None
-        }
-    }
-}
-
-/// parity 裸帧还原（还原失败点名后回 `None`——此面不 exit）。
-fn rr3_parity_parse(buf: Rr3FrameBuf) -> Option<Rr3Frame> {
-    match Rr3Frame::try_from(buf) {
-        Ok(f) => Some(f),
-        Err(e) => {
-            eprintln!("FAIL  parity 应答还原失败: {e:?}");
-            None
-        }
-    }
+    let buf = rr3_probe_buf(conn, "parity")?;
+    rr3_probe_parse(buf, "parity")
 }
 
 /// parity 单帧裁决：id 匹配 Response = 命中；并发心跳 Request = 跳过；其余点名即失败。
