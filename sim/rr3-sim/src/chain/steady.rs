@@ -270,10 +270,11 @@ fn rr3_steady_line(
     if rr3_steady_counter(line, fd, wr, br)? {
         return Ok(());
     }
-    if let Some((max, s)) = rr3_steady_log_line(line)? {
-        *max_us = Some(max);
-        *slow = Some(s);
-    }
+    let Some((max, s)) = rr3_steady_log_line(line)? else {
+        return Ok(());
+    };
+    *max_us = Some(max);
+    *slow = Some(s);
     Ok(())
 }
 
