@@ -104,22 +104,22 @@ mod imp {
         secs: &mut Option<u64>,
     ) -> Result<usize, String> {
         match rest[i].as_str() {
-            "--count" => {
-                if count.is_some() {
-                    return Err("--count 重复".to_string());
-                }
-                *count = Some(rr3_tail_num(rest.get(i + 1), "--count")?);
-                Ok(2)
-            }
-            "--secs" => {
-                if secs.is_some() {
-                    return Err("--secs 重复".to_string());
-                }
-                *secs = Some(rr3_tail_num(rest.get(i + 1), "--secs")?);
-                Ok(2)
-            }
+            "--count" => rr3_tail_set(count, rest.get(i + 1), "--count"),
+            "--secs" => rr3_tail_set(secs, rest.get(i + 1), "--secs"),
             arg => rr3_tail_pos(arg, topic),
         }
+    }
+
+    fn rr3_tail_set<T: std::str::FromStr>(
+        slot: &mut Option<T>,
+        v: Option<&String>,
+        flag: &str,
+    ) -> Result<usize, String> {
+        if slot.is_some() {
+            return Err(format!("{flag} 重复"));
+        }
+        *slot = Some(rr3_tail_num(v, flag)?);
+        Ok(2)
     }
 
     /// 位置参数：首个即 topic；未知选项与多余参数分别点名（文案逐字保留）。
