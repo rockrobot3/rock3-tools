@@ -382,8 +382,10 @@ fn rr3_counter_row(k: &str, v: &Value) -> Result<(String, String, u64), String> 
 /// rrd 执行面已解锁时回执 `{"reboot": true}`，这里只渲染一行确认。
 pub(super) fn format_reboot(envelope: &Value) -> Result<String, String> {
     let result = rr3_ctl_result(envelope)?;
-    if result.get("reboot").and_then(Value::as_bool) == Some(true) {
-        return Ok("系统重启已发起（rrd 侧重启命令已执行）".to_string());
-    }
-    Err("reboot 应答缺 result.reboot 或非 true".to_string())
+    result
+        .get("reboot")
+        .and_then(Value::as_bool)
+        .filter(|ok| *ok)
+        .map(|_| "系统重启已发起（rrd 侧重启命令已执行）".to_string())
+        .ok_or_else(|| "reboot 应答缺 result.reboot 或非 true".to_string())
 }
