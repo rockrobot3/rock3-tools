@@ -207,8 +207,7 @@ mod imp {
         let mut seen = 0usize;
         while seen < opts.count {
             let left = rr3_tail_left(deadline, seen, opts.count)?;
-            let stop = rr3_tail_drain(client, opts, left.min(RR3_TAIL_SLICE), &mut seen)?;
-            if stop {
+            if rr3_tail_drain(client, opts, left.min(RR3_TAIL_SLICE), &mut seen)? {
                 return Ok(());
             }
             if seen < opts.count && !client.rr3_connected() {
@@ -227,14 +226,15 @@ mod imp {
         seen: &mut usize,
     ) -> Result<bool, String> {
         for frame in client.rr3_poll_wait(wait) {
-            if let Some(line) = rr3_tail_line(&frame, &opts.topic) {
-                if !rr3_tail_emit(&line)? {
-                    return Ok(true);
-                }
-                *seen += 1;
-                if *seen == opts.count {
-                    break;
-                }
+            let Some(line) = rr3_tail_line(&frame, &opts.topic) else {
+                continue;
+            };
+            if !rr3_tail_emit(&line)? {
+                return Ok(true);
+            }
+            *seen += 1;
+            if *seen == opts.count {
+                break;
             }
         }
         Ok(false)
