@@ -90,16 +90,24 @@ fn rr3_bus_value(v: Option<&String>) -> String {
 }
 
 /// 套接字路径优先级：命令行 > `RR3_BUS_PATH` > 契约默认值
-fn resolve_bus_path(override_path: Option<&str>) -> String {
-    override_path
-        .map(str::to_string)
-        .or_else(rr3_env_bus)
-        .unwrap_or_else(rr3_bus_default)
+fn resolve_bus_path(override_path: Option<&str>) -> Result<String, String> {
+    if let Some(p) = override_path {
+        return Ok(p.to_string());
+    }
+    Ok(rr3_bus_env(std::env::var_os(RR3_BUS_PATH_ENV))?.unwrap_or_else(rr3_bus_default))
 }
 
-/// `RR3_BUS_PATH` 环境变量（未设即 None）。
-fn rr3_env_bus() -> Option<String> {
-    std::env::var(RR3_BUS_PATH_ENV).ok()
+/// `RR3_BUS_PATH` 环境变量：未设 None；已设但空/非 UTF-8 点名拒（不回落缺省总线）。
+fn rr3_bus_env(raw: Option<std::ffi::OsString>) -> Result<Option<String>, String> {
+    let Some(os) = raw else {
+        return Ok(None);
+    };
+    let Some(s) = os.to_str().map(str::trim).filter(|s| !s.is_empty()) else {
+        return Err(format!(
+            "环境变量 {RR3_BUS_PATH_ENV} 已设置但为空或非 UTF-8（拒绝回落缺省总线路径）"
+        ));
+    };
+    Ok(Some(s.to_string()))
 }
 
 /// 契约默认总线路径。
@@ -113,7 +121,10 @@ fn main() {
     let Some(cmd) = parsed.cmd.as_deref() else {
         usage()
     };
-    let bus = resolve_bus_path(parsed.bus.as_deref());
+    let bus = resolve_bus_path(parsed.bus.as_deref()).unwrap_or_else(|e| {
+        eprintln!("rr3-ctl {cmd}: {e}");
+        std::process::exit(1);
+    });
     rr3_dispatch(cmd, &bus, &parsed.rest).map_or_else(
         |e| {
             eprintln!("rr3-ctl {cmd}: {e}");
@@ -205,9 +216,23 @@ mod tests {
 
     #[test]
     fn bus_beats_def() {
-        assert_eq!(resolve_bus_path(Some("/tmp/x.sock")), "/tmp/x.sock");
-        let expected =
-            std::env::var(RR3_BUS_PATH_ENV).unwrap_or_else(|_| RR3_UDS_PATH_DEFAULT.to_string());
-        assert_eq!(resolve_bus_path(None), expected);
+        assert_eq!(
+            resolve_bus_path(Some("/tmp/x.sock")).unwrap(),
+            "/tmp/x.sock"
+        );
+        assert_eq!(rr3_bus_env(None).unwrap(), None);
+        let ok = rr3_bus_env(Some(std::ffi::OsString::from(" /tmp/bus "))).unwrap();
+        assert_eq!(ok.as_deref(), Some("/tmp/bus"));
+        let e = rr3_bus_env(Some(std::ffi::OsString::from("   "))).unwrap_err();
+        assert!(
+            e.contains(RR3_BUS_PATH_ENV) && e.contains("拒绝回落"),
+            "{e}"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStringExt;
+            let bad = std::ffi::OsString::from_vec(vec![0xff]);
+            assert!(rr3_bus_env(Some(bad)).is_err());
+        }
     }
 }
