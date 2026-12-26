@@ -55,34 +55,39 @@ fn rr3_axis_row_into(path: &Path, errs: &mut Vec<String>, rows: &mut Vec<(String
 /// 档案目录读面（只取 `<prefix>` 开头的本机档案）：缺席与空表各是一条独立拒因
 /// （都属"行程真值点没有档案"的两种形状），缺一不可。
 fn axis_entries(dir: &Path, prefix: &str, errs: &mut Vec<String>) -> Option<Vec<PathBuf>> {
-    let Some(entries) = fs::read_dir(dir).ok().map(|rd| {
-        let mut es: Vec<_> = rd
-            .filter_map(Result::ok)
-            .map(|e| e.path())
-            .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("toml"))
-            .filter(|p| {
-                p.file_stem()
-                    .and_then(|s| s.to_str())
-                    .is_some_and(|s| s.starts_with(prefix))
-            })
-            .collect();
-        es.sort();
-        es
-    }) else {
+    let Ok(rd) = fs::read_dir(dir) else {
         errs.push(format!(
             "{} 缺席或不可读（板侧行程真值点必须有档案）",
             dir.display()
         ));
         return None;
     };
-    if entries.is_empty() {
+    let Ok(ents) = rd.collect::<Result<Vec<_>, _>>() else {
+        errs.push(format!(
+            "{} 目录条目读取失败（拒绝生成缺件行程表）",
+            dir.display()
+        ));
+        return None;
+    };
+    let mut es: Vec<PathBuf> = ents
+        .into_iter()
+        .map(|e| e.path())
+        .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("toml"))
+        .filter(|p| {
+            p.file_stem()
+                .and_then(|s| s.to_str())
+                .is_some_and(|s| s.starts_with(prefix))
+        })
+        .collect();
+    es.sort();
+    if es.is_empty() {
         errs.push(format!(
             "{} 无 {prefix}*.toml 档案（行程常量表拒绝生成空表——查无行程的轴在板侧 fail-closed）",
             dir.display()
         ));
         return None;
     }
-    Some(entries)
+    Some(es)
 }
 
 /// 单档案 → 一行 (stem, lo, hi, center)；不合规处逐条折 Err（可多条：三键各自
@@ -276,9 +281,31 @@ fn render_axes(axes: &[(String, u32, u32, u32)]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{axis_ident, axis_name_ok, render_axes};
+    use super::{axis_entries, axis_ident, axis_name_ok, render_axes};
     use std::path::Path;
     use toml::Value;
+
+    /// 目录读面 fail-closed：缺目录/空表各记拒因；只收本机前缀档案。
+    #[test]
+    fn axis_entries_fail_closed() {
+        let dir = std::env::temp_dir().join(format!("rr3-cg-axis-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut errs = Vec::new();
+        assert!(axis_entries(&dir, "esp32-mini-", &mut errs).is_none());
+        assert!(errs[0].contains("缺席或不可读"), "{}", errs[0]);
+        std::fs::create_dir_all(&dir).unwrap();
+        errs.clear();
+        assert!(axis_entries(&dir, "esp32-mini-", &mut errs).is_none());
+        assert!(errs[0].contains("无 esp32-mini-"), "{}", errs[0]);
+        std::fs::write(dir.join("esp32-mini-pan.toml"), "").unwrap();
+        std::fs::write(dir.join("esp32-mini-tilt.toml"), "").unwrap();
+        std::fs::write(dir.join("other.toml"), "").unwrap();
+        errs.clear();
+        let got = axis_entries(&dir, "esp32-mini-", &mut errs).unwrap();
+        assert_eq!(got.len(), 2);
+        assert!(errs.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// instance 必须是合法 Rust 标识符片段；带连字符的档案须在生成前红。
     #[test]
