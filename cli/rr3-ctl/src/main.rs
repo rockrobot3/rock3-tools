@@ -10,7 +10,7 @@
 
 mod commands;
 
-use rr_ipc::{RR3_BUS_PATH_ENV, RR3_UDS_PATH_DEFAULT};
+use rr_ipc::{rr3_bus_env, RR3_BUS_PATH_ENV, RR3_UDS_PATH_DEFAULT};
 
 fn usage() -> ! {
     eprintln!("用法: rr3-ctl [--bus-path <path>] <命令>");
@@ -95,19 +95,6 @@ fn resolve_bus_path(override_path: Option<&str>) -> Result<String, String> {
         return Ok(p.to_string());
     }
     Ok(rr3_bus_env(std::env::var_os(RR3_BUS_PATH_ENV))?.unwrap_or_else(rr3_bus_default))
-}
-
-/// `RR3_BUS_PATH` 环境变量：未设 None；已设但空/非 UTF-8 点名拒（不回落缺省总线）。
-fn rr3_bus_env(raw: Option<std::ffi::OsString>) -> Result<Option<String>, String> {
-    let Some(os) = raw else {
-        return Ok(None);
-    };
-    let Some(s) = os.to_str().map(str::trim).filter(|s| !s.is_empty()) else {
-        return Err(format!(
-            "环境变量 {RR3_BUS_PATH_ENV} 已设置但为空或非 UTF-8（拒绝回落缺省总线路径）"
-        ));
-    };
-    Ok(Some(s.to_string()))
 }
 
 /// 契约默认总线路径。
