@@ -121,14 +121,18 @@ impl Rr3SteadyAgg {
                 drops.join(" ")
             ));
         }
-        match (self.fan_dropped, self.fan_wr_timeout, self.log_slow) {
-            (Some(0), Some(0), Some(0)) => Ok(()),
-            (Some(fd), Some(wr), Some(slow)) => Err(format!(
-                "稳态阻塞面非零：fan_dropped={fd} fan_write_timeout={wr} log_sink_slow={slow}\
-                 （积压丢帧 / 对端不收 / 单次落盘 ≥50ms；按订阅者积压与磁盘抖动两条线归因）"
-            )),
-            _ => Err("稳态段未采到 status 阻塞面（判据缺失，不放行）".to_string()),
+        let (Some(fd), Some(wr), Some(slow)) =
+            (self.fan_dropped, self.fan_wr_timeout, self.log_slow)
+        else {
+            return Err("稳态段未采到 status 阻塞面（判据缺失，不放行）".to_string());
+        };
+        if (fd == 0) & (wr == 0) & (slow == 0) {
+            return Ok(());
         }
+        Err(format!(
+            "稳态阻塞面非零：fan_dropped={fd} fan_write_timeout={wr} log_sink_slow={slow}\
+             （积压丢帧 / 对端不收 / 单次落盘 ≥50ms；按订阅者积压与磁盘抖动两条线归因）"
+        ))
     }
 
     /// 报告文本（模块名字典序；列宽固定，便于回执对读）。
