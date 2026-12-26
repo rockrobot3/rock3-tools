@@ -34,10 +34,10 @@ fn rr3_panel_path(rest: &[String]) -> Result<PathBuf, String> {
             ));
         }
     }
-    if let Some(f) = file {
-        return Ok(PathBuf::from(f));
-    }
-    rr3_panel_env(std::env::var_os(RR3_PANEL_TOKEN_FILE_ENV))
+    let Some(f) = file else {
+        return rr3_panel_env(std::env::var_os(RR3_PANEL_TOKEN_FILE_ENV));
+    };
+    Ok(PathBuf::from(f))
 }
 
 /// 环境变量令牌路径：未设走缺省；已设但为空/非 UTF-8 点名拒（不回落缺省去轮换错文件）。
