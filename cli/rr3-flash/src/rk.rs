@@ -38,8 +38,8 @@ pub struct Rr3RkDev {
     pub kind: &'static str,
 }
 
-pub fn rr3_rk_tool() -> String {
-    std::env::var("RR3_RKDEV").unwrap_or_else(|_| "rkdeveloptool".to_string())
+pub fn rr3_rk_tool() -> Result<String, Rr3Err> {
+    crate::env::rr3_tool_env("RR3_RKDEV", std::env::var_os("RR3_RKDEV"), "rkdeveloptool")
 }
 
 fn rr3_rk_vid_ok(vid: &str) -> bool {
@@ -283,7 +283,7 @@ pub fn rr3_flash_dev(p: &Rr3Plan, a: &Rr3Args) -> Result<String, Rr3Err> {
         return crate::blk::rr3_blk_flash_with(&crate::block::Rr3SysView::default(), p, a);
     }
     if rr3_is_rk(&p.target.family) {
-        let tool = rr3_rk_tool();
+        let tool = rr3_rk_tool()?;
         return rr3_rk_flash_with(&tool, &RkUsbView::default(), p, a);
     }
     Err(rr3_err(

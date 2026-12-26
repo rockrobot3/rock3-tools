@@ -11,6 +11,7 @@ mod blk;
 mod block;
 mod boot;
 mod cmds;
+mod env;
 mod err;
 mod esp;
 mod inst;

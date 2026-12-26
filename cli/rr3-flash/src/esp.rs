@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! ESP32 classic/S3 烧录适配（S43-1/2）：esptool 参数装配、模式/制品校验与执行。
-//! 真实写设备必须 `--yes` 且显式/自动探测串口；工具路径可由 `RR3_ESPTOOL` 覆盖。
+//! 真实写设备必须 `--yes` 且显式/自动探测串口；工具路径可由 `RR3_ESPTOOL` 覆盖
+//! （非 UTF-8 点名拒，不回落缺省工具）。
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -23,8 +24,8 @@ pub struct Rr3EspOut {
     pub tool: String,
 }
 
-pub fn rr3_esp_tool() -> String {
-    std::env::var("RR3_ESPTOOL").unwrap_or_else(|_| "esptool".to_string())
+pub fn rr3_esp_tool() -> Result<String, Rr3Err> {
+    crate::env::rr3_tool_env("RR3_ESPTOOL", std::env::var_os("RR3_ESPTOOL"), "esptool")
 }
 
 pub(crate) fn rr3_esp_chip(target: &str) -> Result<&'static str, Rr3Err> {
@@ -51,28 +52,29 @@ pub(crate) fn rr3_art_path(m: &Rr3Manifest, art: &Rr3Artifact) -> PathBuf {
 }
 
 fn rr3_esp_off(a: &Rr3Artifact, allow_none: bool, app_mode: bool) -> Result<u64, Rr3Err> {
-    if let Some(o) = a.offset {
-        let app = app_mode | (a.kind == "app");
-        if app && o == 0 {
-            return Err(rr3_err(
+    let Some(o) = a.offset else {
+        return if allow_none {
+            Ok(0)
+        } else {
+            Err(rr3_err(
                 RR3_MANIFEST,
-                format!("app 制品 {} offset 不得为 0x0（会覆盖 bootloader）", a.name),
-                "在清单 artifacts 中声明 app 分区偏移并重新签名",
-            ));
-        }
-        return Ok(o);
+                format!(
+                    "制品 {}（kind={}）缺 offset，禁止缺省写 0x0",
+                    a.name, a.kind
+                ),
+                "在清单 artifacts 中声明 offset 并重新签名",
+            ))
+        };
+    };
+    let app = app_mode | (a.kind == "app");
+    if app && o == 0 {
+        return Err(rr3_err(
+            RR3_MANIFEST,
+            format!("app 制品 {} offset 不得为 0x0（会覆盖 bootloader）", a.name),
+            "在清单 artifacts 中声明 app 分区偏移并重新签名",
+        ));
     }
-    if allow_none {
-        return Ok(0);
-    }
-    Err(rr3_err(
-        RR3_MANIFEST,
-        format!(
-            "制品 {}（kind={}）缺 offset，禁止缺省写 0x0",
-            a.name, a.kind
-        ),
-        "在清单 artifacts 中声明 offset 并重新签名",
-    ))
+    Ok(o)
 }
 
 fn rr3_esp_pair(
@@ -92,21 +94,21 @@ fn rr3_esp_app(mode: &str) -> bool {
 
 fn rr3_esp_list<'a>(m: &'a Rr3Manifest, mode: &str) -> Vec<&'a Rr3Artifact> {
     if mode == "full" {
-        if let Some(a) = m.artifacts.iter().find(|a| a.kind == "merged") {
-            return vec![a];
-        }
-        return m.artifacts.iter().filter(|a| a.kind != "merged").collect();
+        let merged = m.artifacts.iter().find(|a| a.kind == "merged");
+        return merged
+            .map(|a| vec![a])
+            .unwrap_or_else(|| m.artifacts.iter().filter(|a| a.kind != "merged").collect());
     }
     if rr3_esp_app(mode) {
         let apps: Vec<&Rr3Artifact> = m.artifacts.iter().filter(|a| a.kind == "app").collect();
-        if !apps.is_empty() {
-            return apps;
-        }
-        return m
-            .artifacts
-            .iter()
-            .filter(|a| a.kind == "flash-bin")
-            .collect();
+        return if apps.is_empty() {
+            m.artifacts
+                .iter()
+                .filter(|a| a.kind == "flash-bin")
+                .collect()
+        } else {
+            apps
+        };
     }
     Vec::new()
 }
@@ -131,23 +133,26 @@ fn rr3_esp_pairs(m: &Rr3Manifest, mode: &str) -> Result<Vec<(u64, PathBuf)>, Rr3
 }
 
 fn rr3_esp_pick(cands: &[&str], exists: impl Fn(&str) -> bool) -> Result<String, Rr3Err> {
-    let hit: Vec<&str> = cands.iter().copied().filter(|c| exists(c)).collect();
-    if hit.len() == 1 {
-        return Ok(hit[0].to_string());
-    }
-    if hit.is_empty() {
+    let mut hit = cands.iter().copied().filter(|c| exists(c));
+    let Some(first) = hit.next() else {
         return Err(rr3_err(
             RR3_TARGET,
             "未探测到 ESP 串口设备",
             "连接开发板或显式传 --port <dev>",
         ));
+    };
+    let rest: Vec<&str> = hit.collect();
+    if rest.is_empty() {
+        return Ok(first.to_string());
     }
+    let mut all = vec![first];
+    all.extend(rest);
     Err(rr3_err(
         RR3_TARGET,
         format!(
             "发现 {} 个候选串口（{}），拒绝猜测写盘",
-            hit.len(),
-            hit.join("/")
+            all.len(),
+            all.join("/")
         ),
         "拔掉无关串口设备，或显式传 --port <dev> 指定目标",
     ))
@@ -159,18 +164,18 @@ pub(crate) fn rr3_esp_dev_ok(path: &str) -> bool {
 }
 
 pub(crate) fn rr3_esp_port(a: &Rr3Args) -> Result<String, Rr3Err> {
-    if let Some(p) = a.val("--port").filter(|p| !matches!(*p, "" | "auto")) {
-        if p.starts_with('-') {
-            return Err(rr3_err(
-                RR3_USAGE,
-                format!("串口路径非法（不得以 - 开头）: {p}"),
-                "传 --port /dev/ttyUSB0 等字符设备节点",
-            ));
-        }
-        return Ok(p.to_string());
+    let Some(p) = a.val("--port").filter(|p| !matches!(*p, "" | "auto")) else {
+        let cands = ["/dev/ttyUSB0", "/dev/ttyACM0", "/dev/ttyUSB1"];
+        return rr3_esp_pick(&cands, rr3_esp_dev_ok);
+    };
+    if p.starts_with('-') {
+        return Err(rr3_err(
+            RR3_USAGE,
+            format!("串口路径非法（不得以 - 开头）: {p}"),
+            "传 --port /dev/ttyUSB0 等字符设备节点",
+        ));
     }
-    let cands = ["/dev/ttyUSB0", "/dev/ttyACM0", "/dev/ttyUSB1"];
-    rr3_esp_pick(&cands, rr3_esp_dev_ok)
+    Ok(p.to_string())
 }
 
 fn rr3_esp_action(mode: &str) -> &'static str {

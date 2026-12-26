@@ -191,8 +191,8 @@ fn rr3_boot_report(p: &Rr3Plan, port: &str, markers: usize, baud: u32, ev: &Rr3B
     })
 }
 
-fn rr3_ssh_tool() -> String {
-    std::env::var("RR3_SSH").unwrap_or_else(|_| "ssh".to_string())
+fn rr3_ssh_tool() -> Result<String, Rr3Err> {
+    crate::env::rr3_tool_env("RR3_SSH", std::env::var_os("RR3_SSH"), "ssh")
 }
 
 fn rr3_ssh_read(host: &str) -> Result<String, Rr3Err> {
@@ -203,7 +203,7 @@ fn rr3_ssh_read(host: &str) -> Result<String, Rr3Err> {
             "传 user@host 形式的主机名，禁止把 ssh 选项当主机名",
         ));
     }
-    let tool = rr3_ssh_tool();
+    let tool = rr3_ssh_tool()?;
     let out = Command::new(&tool)
         .args([
             "-o",
@@ -232,25 +232,27 @@ fn rr3_ssh_read(host: &str) -> Result<String, Rr3Err> {
 }
 
 fn rr3_boot_src(a: &Rr3Args, timeout: u64, baud: u32) -> Result<(String, String), Rr3Err> {
-    if let Some(h) = a.val("--host") {
-        return Ok((h.to_string(), rr3_ssh_read(h)?));
-    }
-    let port = a.req("--port")?;
-    Ok((port.to_string(), rr3_read_port(port, timeout, baud)?))
+    let Some(h) = a.val("--host") else {
+        let port = a.req("--port")?;
+        return Ok((port.to_string(), rr3_read_port(port, timeout, baud)?));
+    };
+    Ok((h.to_string(), rr3_ssh_read(h)?))
 }
 
 fn rr3_boot_write(a: &Rr3Args, rep: &Value) -> Result<(), Rr3Err> {
-    if let Some(rp) = a.val("--report") {
-        let tmp = format!("{rp}.tmp");
-        rr_ipc::rr3_atomic_store(Path::new(rp), Path::new(&tmp), rep.to_string().as_bytes())
-            .map_err(|e| {
-                rr3_err(
-                    RR3_VERIFY_BOOT,
-                    format!("报告写入失败: {e}"),
-                    "检查 --report 目录/权限",
-                )
-            })?;
-    }
+    let Some(rp) = a.val("--report") else {
+        return Ok(());
+    };
+    let tmp = format!("{rp}.tmp");
+    rr_ipc::rr3_atomic_store(Path::new(rp), Path::new(&tmp), rep.to_string().as_bytes()).map_err(
+        |e| {
+            rr3_err(
+                RR3_VERIFY_BOOT,
+                format!("报告写入失败: {e}"),
+                "检查 --report 目录/权限",
+            )
+        },
+    )?;
     Ok(())
 }
 

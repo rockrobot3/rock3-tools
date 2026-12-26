@@ -333,7 +333,7 @@ pub fn rr3_cmd_flash(a: &Rr3Args) -> Result<String, Rr3Err> {
         ));
     }
     if p.target.family == "esp32" {
-        let tool = crate::esp::rr3_esp_tool();
+        let tool = crate::esp::rr3_esp_tool()?;
         let out = crate::esp::rr3_esp_flash_with(&tool, &p, a)?;
         return Ok(if a.has("--json") {
             crate::esp::rr3_esp_json(&out).to_string()
@@ -361,7 +361,7 @@ pub fn rr3_cmd_vboot(a: &Rr3Args) -> Result<String, Rr3Err> {
 pub fn rr3_cmd_backup(a: &Rr3Args) -> Result<String, Rr3Err> {
     let t = rr3_target_find(a.req("--target")?)?;
     if t.family == "esp32" {
-        let out = crate::backup::rr3_esp_backup_with(&crate::esp::rr3_esp_tool(), &t, a)?;
+        let out = crate::backup::rr3_esp_backup_with(&crate::esp::rr3_esp_tool()?, &t, a)?;
         return Ok(crate::backup::rr3_bk_reply(a, &out));
     }
     rr3_cmd_other("backup", a)
@@ -370,7 +370,7 @@ pub fn rr3_cmd_backup(a: &Rr3Args) -> Result<String, Rr3Err> {
 pub fn rr3_cmd_recover(a: &Rr3Args) -> Result<String, Rr3Err> {
     let t = rr3_target_find(a.req("--target")?)?;
     if t.family == "esp32" {
-        let out = crate::backup::rr3_esp_recover_with(&crate::esp::rr3_esp_tool(), &t, a)?;
+        let out = crate::backup::rr3_esp_recover_with(&crate::esp::rr3_esp_tool()?, &t, a)?;
         return Ok(crate::backup::rr3_bk_reply(a, &out));
     }
     if t.family == "block" {

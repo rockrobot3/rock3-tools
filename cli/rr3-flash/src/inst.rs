@@ -10,9 +10,12 @@ use serde_json::json;
 use crate::args::Rr3Args;
 use crate::err::{rr3_err, Rr3Err, RR3_FLASH, RR3_INTEGRITY, RR3_TARGET, RR3_USAGE};
 
-pub fn rr3_inst_sh() -> String {
-    std::env::var("RR3_INSTALL_SH")
-        .unwrap_or_else(|_| "rock3-tools/deploy/install-bundle.sh".to_string())
+pub fn rr3_inst_sh() -> Result<String, Rr3Err> {
+    crate::env::rr3_tool_env(
+        "RR3_INSTALL_SH",
+        std::env::var_os("RR3_INSTALL_SH"),
+        "rock3-tools/deploy/install-bundle.sh",
+    )
 }
 
 fn rr3_inst_target(a: &Rr3Args) -> Result<String, Rr3Err> {
@@ -129,7 +132,7 @@ pub fn rr3_cmd_install(a: &Rr3Args) -> Result<String, Rr3Err> {
     let target = rr3_inst_target(a)?;
     rr3_inst_confirm(a)?;
     let argv = rr3_inst_argv(a)?;
-    let sh = rr3_inst_sh();
+    let sh = rr3_inst_sh()?;
     let out = rr3_inst_exec(&sh, &argv)?;
     if a.has("--json") {
         return Ok(rr3_inst_json(&target, &sh, a, &out));
