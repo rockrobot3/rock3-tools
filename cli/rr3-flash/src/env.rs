@@ -22,6 +22,12 @@ pub(crate) fn rr3_tool_env(name: &str, raw: Option<OsString>, def: &str) -> Resu
     Ok(s.to_string())
 }
 
+/// 工具路径裁决（按变量名自查）：与 [`rr3_tool_env`] 同纪律；变量名只写一次，
+/// 杜绝「点名变量」与「读值变量」写岔。
+pub(crate) fn rr3_tool_of(name: &str, def: &str) -> Result<String, Rr3Err> {
+    rr3_tool_env(name, std::env::var_os(name), def)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

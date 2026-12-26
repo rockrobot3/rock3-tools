@@ -11,11 +11,7 @@ use crate::args::Rr3Args;
 use crate::err::{rr3_err, Rr3Err, RR3_FLASH, RR3_INTEGRITY, RR3_TARGET, RR3_USAGE};
 
 pub fn rr3_inst_sh() -> Result<String, Rr3Err> {
-    crate::env::rr3_tool_env(
-        "RR3_INSTALL_SH",
-        std::env::var_os("RR3_INSTALL_SH"),
-        "rock3-tools/deploy/install-bundle.sh",
-    )
+    crate::env::rr3_tool_of("RR3_INSTALL_SH", "rock3-tools/deploy/install-bundle.sh")
 }
 
 fn rr3_inst_target(a: &Rr3Args) -> Result<String, Rr3Err> {

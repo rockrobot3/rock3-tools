@@ -39,7 +39,7 @@ pub struct Rr3RkDev {
 }
 
 pub fn rr3_rk_tool() -> Result<String, Rr3Err> {
-    crate::env::rr3_tool_env("RR3_RKDEV", std::env::var_os("RR3_RKDEV"), "rkdeveloptool")
+    crate::env::rr3_tool_of("RR3_RKDEV", "rkdeveloptool")
 }
 
 fn rr3_rk_vid_ok(vid: &str) -> bool {

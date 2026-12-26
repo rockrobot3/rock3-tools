@@ -25,7 +25,7 @@ pub struct Rr3EspOut {
 }
 
 pub fn rr3_esp_tool() -> Result<String, Rr3Err> {
-    crate::env::rr3_tool_env("RR3_ESPTOOL", std::env::var_os("RR3_ESPTOOL"), "esptool")
+    crate::env::rr3_tool_of("RR3_ESPTOOL", "esptool")
 }
 
 pub(crate) fn rr3_esp_chip(target: &str) -> Result<&'static str, Rr3Err> {

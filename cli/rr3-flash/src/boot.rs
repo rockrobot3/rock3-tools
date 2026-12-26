@@ -192,7 +192,7 @@ fn rr3_boot_report(p: &Rr3Plan, port: &str, markers: usize, baud: u32, ev: &Rr3B
 }
 
 fn rr3_ssh_tool() -> Result<String, Rr3Err> {
-    crate::env::rr3_tool_env("RR3_SSH", std::env::var_os("RR3_SSH"), "ssh")
+    crate::env::rr3_tool_of("RR3_SSH", "ssh")
 }
 
 fn rr3_ssh_read(host: &str) -> Result<String, Rr3Err> {
