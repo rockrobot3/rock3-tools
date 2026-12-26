@@ -217,9 +217,10 @@ fn rr3_obs_pump(mut stream: UnixStream) -> Rr3ObsLink {
     std::thread::spawn(move || loop {
         match rr3_frame_read(&mut stream) {
             Ok(frame) => {
-                if let Some(v) = rr3_obs_event(&frame) {
-                    let _ = tx.send(v);
-                }
+                let Some(v) = rr3_obs_event(&frame) else {
+                    continue;
+                };
+                let _ = tx.send(v);
             }
             // 2s 读超时是常态（无帧可读）：小睡再读，别热转；对端关闭即收工。
             Err(Rr3FrameError::Closed) => return,
