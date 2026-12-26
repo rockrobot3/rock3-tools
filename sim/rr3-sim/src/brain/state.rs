@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! 会话与状态账：夹具、进程起停、有界等待与巡检报告。
 
+use std::ffi::OsString;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
@@ -21,31 +22,59 @@ use setup::*;
 mod procs;
 pub(crate) use procs::*;
 
-/// 演练就绪上界：冷启动 + 第一轮对话（max_utterance_ms=1500 判停）也要够用。
-/// 真板档（`--audio-backend esp32`）等真人说话，节奏不可预置——env
-/// `RR3_BRAIN_READY_DEADLINE_MS` 可拉长（解析失败/缺省回 60s，不动 sim 档节奏）。
-fn rr3_brain_ready_at() -> Duration {
+/// 演练就绪上界环境裁决（单一读点）：未设 → 60s；已设但非 UTF-8 或非法
+/// （须 ≥1000 的毫秒整数）→ 点名拒，不静默回落缺省（真板档拉长超时设错时，
+/// 静默回 60s 会让演练在等真人说话处莫名超时）。
+pub(crate) fn rr3_deadline_env(raw: Option<OsString>) -> Result<Duration, String> {
     const DEFAULT_S: u64 = 60;
-    Duration::from_secs(
-        std::env::var("RR3_BRAIN_READY_DEADLINE_MS")
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .map(|ms| ms / 1000)
-            .filter(|&s| s >= 1)
-            .unwrap_or(DEFAULT_S),
-    )
+    let Some(os) = raw else {
+        return Ok(Duration::from_secs(DEFAULT_S));
+    };
+    let Some(s) = os.to_str() else {
+        return Err(
+            "环境变量 RR3_BRAIN_READY_DEADLINE_MS 已设置但非 UTF-8（拒绝回落缺省 60s）".into(),
+        );
+    };
+    s.trim()
+        .parse::<u64>()
+        .ok()
+        .filter(|ms| *ms >= 1000)
+        .map(|ms| Duration::from_secs(ms / 1000))
+        .ok_or_else(|| {
+            format!(
+                "环境变量 RR3_BRAIN_READY_DEADLINE_MS 非法（收到 {s:?}，须为 ≥1000 的毫秒整数）"
+            )
+        })
+}
+
+/// 面板地址环境裁决（单一读点）：未设 → 演练缺省回环；已设但空/空白或
+/// 非 UTF-8 → 点名拒（手机/局域网面板面设错时，静默回回环会让人连不上面板）。
+pub(crate) fn rr3_panel_env(raw: Option<OsString>) -> Result<String, String> {
+    let Some(os) = raw else {
+        return Ok(crate::drill::RR3_SIM_PANEL_ADDR.to_string());
+    };
+    let Some(s) = os.to_str().map(str::trim).filter(|v| !v.is_empty()) else {
+        return Err(
+            "环境变量 RR3_PANEL_ADDR 已设置但为空或非 UTF-8（拒绝回落演练缺省回环）".into(),
+        );
+    };
+    Ok(s.to_string())
 }
 
 pub fn rr3_brain_drill(a: &Rr3SimArgs) -> Result<String, String> {
     let bins = rr3_brain_bins(a)?;
     let (audio_backend, sink_backend, cloud_real, brain_base_url) = rr3_brain_defaults(a);
     let fix = rr3_brain_fix(a, &bins, cloud_real, &brain_base_url)?;
+    let deadline = rr3_deadline_env(std::env::var_os("RR3_BRAIN_READY_DEADLINE_MS"))?;
+    let panel_addr = rr3_panel_env(std::env::var_os("RR3_PANEL_ADDR"))?;
     let ctx = Rr3BrainCtx {
         bins: &bins,
         fix: &fix,
         audio_backend: &audio_backend,
         sink_backend: &sink_backend,
         cloud_real,
+        deadline,
+        panel_addr: &panel_addr,
     };
     let mut children: Vec<(String, Child)> = Vec::new();
     let mut report = String::new();
@@ -107,13 +136,11 @@ fn rr3_brain_done(
     keep: bool,
     ok_line: &str,
 ) -> Result<String, String> {
-    match outcome {
-        Ok(()) => {
-            report.push_str(ok_line);
-            Ok(report)
-        }
-        Err(e) => Err(rr3_brain_fail(e, workdir, keep)),
+    if let Err(e) = outcome {
+        return Err(rr3_brain_fail(e, workdir, keep));
     }
+    report.push_str(ok_line);
+    Ok(report)
 }
 
 /// 失败面：`--keep` 原样带回；否则补现场日志位置。
@@ -131,6 +158,8 @@ struct Rr3BrainCtx<'a> {
     audio_backend: &'a str,
     sink_backend: &'a str,
     cloud_real: bool,
+    deadline: Duration,
+    panel_addr: &'a str,
 }
 
 /// 演练主体：起 rrd → 等 bind → 起外部两模块 → 有界等证据 → 状态巡检。
@@ -142,7 +171,7 @@ fn rr3_brain_run(
     rr3_brain_up_rrd(ctx, children)?;
     // 等 rrd bind 完套接字再起外部模块：sense 由 rrd spawn（bind 后），
     // interact/brain 是外部进程，抢跑会撞 ENOENT（模块按契约快速退，不重试）
-    wait_socket_exists(&ctx.fix.socket, rr3_brain_ready_at())?;
+    wait_socket_exists(&ctx.fix.socket, ctx.deadline)?;
     rr3_brain_up_ext(ctx, children)?;
     rr3_brain_wait(ctx, report)
 }
@@ -243,17 +272,9 @@ fn rr3_ic_cmd(ctx: &Rr3BrainCtx) -> Command {
         .env("RR3_HAL_BACKEND", ctx.sink_backend)
         // 面板地址：用户显式给的 RR3_PANEL_ADDR 优先（手机/局域网面板面），
         // 未给才落演练缺省回环 18080
-        .env("RR3_PANEL_ADDR", rr3_panel_addr())
+        .env("RR3_PANEL_ADDR", ctx.panel_addr)
         .env("RR3_INTERACT_CONFIG", &fix.interact_cfg);
     ic
-}
-
-/// 面板地址：环境变量 RR3_PANEL_ADDR 优先，未给才落演练缺省回环。
-fn rr3_panel_addr() -> String {
-    std::env::var("RR3_PANEL_ADDR")
-        .ok()
-        .filter(|v| !v.trim().is_empty())
-        .unwrap_or_else(|| crate::drill::RR3_SIM_PANEL_ADDR.to_string())
 }
 
 /// 有界等：三模块 running → brain 轮次完成 → interact 播放过 → 拒绝发布为 0。
@@ -266,7 +287,7 @@ fn rr3_brain_wait(ctx: &Rr3BrainCtx, report: &mut String) -> Result<(), String> 
             (RR3_SIM_MODULE_B, "running"),
             (RR3_SIM_MODULE_BRAIN, "running"),
         ],
-        rr3_brain_ready_at(),
+        ctx.deadline,
     )?;
     report.push_str("\n=== 三模块 running ===\n");
     rr3_brain_logs_wait(ctx, report)?;
@@ -288,7 +309,7 @@ fn rr3_brain_status(ctx: &Rr3BrainCtx, report: &mut String) -> Result<(), String
 /// 两处留痕：brain 轮次完成行 → interact TTS 播放行（各按演练 deadline 有界等）。
 fn rr3_brain_logs_wait(ctx: &Rr3BrainCtx, report: &mut String) -> Result<(), String> {
     let brain_log = ctx.fix.workdir.join("brain.log");
-    wait_log_contains(&brain_log, RR3_BRAIN_TURN_MARK, rr3_brain_ready_at())?;
+    wait_log_contains(&brain_log, RR3_BRAIN_TURN_MARK, ctx.deadline)?;
     report.push_str(&format!(
         "brain 日志出现「{RR3_BRAIN_TURN_MARK}」（云端 mock 的整轮 ASR→LLM→TTS 已走通）\n"
     ));
@@ -298,7 +319,7 @@ fn rr3_brain_logs_wait(ctx: &Rr3BrainCtx, report: &mut String) -> Result<(), Str
 /// interact 播放留痕（brain 的 rr3.call 播放点名已应答）。
 fn rr3_interact_trace(ctx: &Rr3BrainCtx, report: &mut String) -> Result<(), String> {
     let interact_log = ctx.fix.workdir.join("interact.log");
-    wait_log_contains(&interact_log, RR3_INTERACT_TTS_MARK, rr3_brain_ready_at())?;
+    wait_log_contains(&interact_log, RR3_INTERACT_TTS_MARK, ctx.deadline)?;
     report.push_str(&format!(
         "interact 日志出现「{RR3_INTERACT_TTS_MARK}」（brain 的 rr3.call 播放点名已应答）\n"
     ));

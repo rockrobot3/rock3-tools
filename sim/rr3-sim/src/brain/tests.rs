@@ -140,3 +140,38 @@ fn spawn_logged_shared_offset() {
     assert_eq!(std::fs::read_to_string(&log).unwrap(), "abc");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// 演练环境裁决：未设落缺省；合法值生效；非法/空白/unix 坏 UTF-8 点名拒。
+#[test]
+fn brain_env_bad_named() {
+    use std::ffi::OsString;
+    assert_eq!(
+        rr3_deadline_env(None).unwrap(),
+        std::time::Duration::from_secs(60)
+    );
+    assert_eq!(
+        rr3_deadline_env(Some(OsString::from("15000"))).unwrap(),
+        std::time::Duration::from_secs(15)
+    );
+    let e = rr3_deadline_env(Some(OsString::from("500"))).unwrap_err();
+    assert!(e.contains("RR3_BRAIN_READY_DEADLINE_MS"), "{e}");
+    assert_eq!(
+        rr3_panel_env(None).unwrap(),
+        crate::drill::RR3_SIM_PANEL_ADDR
+    );
+    assert_eq!(
+        rr3_panel_env(Some(OsString::from(" 0.0.0.0:18080 "))).unwrap(),
+        "0.0.0.0:18080"
+    );
+    let e = rr3_panel_env(Some(OsString::from("  "))).unwrap_err();
+    assert!(e.contains("RR3_PANEL_ADDR"), "{e}");
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        let bad = || OsString::from_vec(vec![0xff]);
+        assert!(rr3_deadline_env(Some(bad()))
+            .unwrap_err()
+            .contains("非 UTF-8"));
+        assert!(rr3_panel_env(Some(bad())).unwrap_err().contains("非 UTF-8"));
+    }
+}
