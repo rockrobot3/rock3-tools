@@ -132,9 +132,9 @@ fn rr3_arg_value<'a>(flag: &str, args: &'a [String], i: usize) -> Result<&'a str
     Ok(v)
 }
 
-/// 值不像开关（漏值/拼写错误都点名拒）。
+/// 值不像开关（仅 `--` 开头视作下一开关；负值留给数值解析点名，不误报缺参数）。
 fn rr3_arg_switch_ok(flag: &str, v: &str) -> Result<(), String> {
-    if v.starts_with('-') {
+    if v.starts_with("--") {
         return Err(format!("{flag} 缺参数：收到疑似开关的 {v}"));
     }
     Ok(())
@@ -143,7 +143,7 @@ fn rr3_arg_switch_ok(flag: &str, v: &str) -> Result<(), String> {
 /// 波特率数字面（档位白名单另在 parse_args 末尾统一裁决）。
 fn rr3_arg_baud(v: &str) -> Result<u32, String> {
     v.parse::<u32>()
-        .map_err(|_| format!("--baud 应为数字，实际 {v}"))
+        .map_err(|_| format!("--baud 应为非负整数，实际 {v}"))
 }
 
 #[cfg(test)]
@@ -182,6 +182,11 @@ mod tests {
             parse_args(&args(&["--uart", "--socket", "/tmp/s.sock"])).is_err(),
             "疑似开关的值必须报错"
         );
+        let e = parse_args(&args(&[
+            "--uart", "/dev/x", "--socket", "/tmp/s", "--baud", "-1",
+        ]))
+        .unwrap_err();
+        assert!(e.contains("非负整数"), "负值须报数值非法而非缺参数: {e}");
     }
 
     #[test]
