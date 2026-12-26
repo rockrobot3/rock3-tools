@@ -9,6 +9,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 pub const RR3_PANEL_TOKEN_FILE_ENV: &str = "RR3_PANEL_TOKEN_FILE";
+pub const RR3_PANEL_TOKEN_ENV: &str = "RR3_PANEL_TOKEN";
 pub const RR3_PANEL_TOKEN_FILE_DEFAULT: &str = "/etc/rockrobot3/panel-token";
 
 fn rr3_panel_path(rest: &[String]) -> Result<PathBuf, String> {
@@ -123,7 +124,9 @@ fn rr3_panel_tok_of(raw: Option<std::ffi::OsString>) -> Result<Option<String>, S
         return Ok(None);
     };
     let Some(s) = os.to_str() else {
-        return Err("环境变量 RR3_PANEL_TOKEN 已设置但非 UTF-8（拒绝当未设）".to_string());
+        return Err(format!(
+            "环境变量 {RR3_PANEL_TOKEN_ENV} 已设置但非 UTF-8（拒绝当未设）"
+        ));
     };
     let v = s.trim();
     if v.is_empty() {
@@ -134,8 +137,8 @@ fn rr3_panel_tok_of(raw: Option<std::ffi::OsString>) -> Result<Option<String>, S
 }
 
 fn rr3_panel_show(path: &Path) -> Result<String, String> {
-    if let Some(t) = rr3_panel_tok_of(std::env::var_os("RR3_PANEL_TOKEN"))? {
-        return Ok(format!("环境变量 RR3_PANEL_TOKEN（已配置）: {t}"));
+    if let Some(t) = rr3_panel_tok_of(std::env::var_os(RR3_PANEL_TOKEN_ENV))? {
+        return Ok(format!("环境变量 {RR3_PANEL_TOKEN_ENV}（已配置）: {t}"));
     }
     let t = rr3_panel_read(path)
         .map_err(|e| format!("读 {} 失败: {e}（需 sudo 或面板未初始化）", path.display()))?;
@@ -181,7 +184,7 @@ mod tests {
             let bad = OsString::from_vec(vec![0xff]);
             let e = rr3_panel_tok_of(Some(bad)).unwrap_err();
             assert!(
-                e.contains("RR3_PANEL_TOKEN") && e.contains("非 UTF-8"),
+                e.contains(RR3_PANEL_TOKEN_ENV) && e.contains("非 UTF-8"),
                 "{e}"
             );
         }
