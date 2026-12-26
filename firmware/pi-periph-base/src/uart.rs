@@ -18,11 +18,11 @@ pub(crate) struct UartIo<'a> {
 
 impl Rr3ByteStream for UartIo<'_> {
     fn rr3_read_into(&mut self, buf: &mut [u8]) -> usize {
-        if buf.is_empty() {
+        let Some(slot) = buf.first_mut() else {
             return 0;
-        }
+        };
         if let Some(b) = self.pre.take() {
-            buf[0] = b;
+            *slot = b;
             return 1;
         }
         // 帧内读与行面同一纪律：**字节间超时 + 无进展预算**。旧版直接走阻塞
