@@ -94,12 +94,14 @@ fn rr3_diag_mask_json(v: &Value) -> Value {
     v.clone()
 }
 
-fn rr3_diag_units(dir: &Path) -> Value {
-    let mut map = serde_json::Map::new();
+/// 单元日志目录清点：目录不可读或任一条目读失败即点名返回 Err（不得折成空表
+/// 冒充"无单元日志"——诊断包是现场证据，读不到与没有必须可区分）。
+fn rr3_diag_unit_list(dir: &Path) -> Result<Vec<(String, PathBuf)>, String> {
     let mut names: Vec<(String, PathBuf)> = std::fs::read_dir(dir)
+        .map_err(|e| format!("读单元日志目录 {} 失败: {e}", dir.display()))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("读单元日志目录 {} 条目失败: {e}", dir.display()))?
         .into_iter()
-        .flatten()
-        .flatten()
         .filter_map(|e| {
             let name = e.file_name().to_string_lossy().into_owned();
             name.strip_suffix(".log")
@@ -108,12 +110,24 @@ fn rr3_diag_units(dir: &Path) -> Value {
         })
         .collect();
     names.sort_by(|a, b| a.0.cmp(&b.0));
-    for (unit, path) in names {
-        let lines = rr3_tail_lines(&path, RR3_DIAG_UNIT_TAIL, RR3_DIAG_TAIL_BYTES)
-            .unwrap_or_else(|e| vec![format!("读日志失败: {e}")]);
-        map.insert(unit, json!(lines));
-    }
-    Value::Object(map)
+    Ok(names)
+}
+
+/// per-unit 日志尾部聚合（与 selftest/audit 同口径：`available` + `reason` + 体）。
+fn rr3_diag_units(dir: &Path) -> Value {
+    let names = match rr3_diag_unit_list(dir) {
+        Ok(names) => names,
+        Err(why) => return json!({ "available": false, "reason": why, "units": {} }),
+    };
+    let units = names
+        .into_iter()
+        .map(|(unit, path)| {
+            let lines = rr3_tail_lines(&path, RR3_DIAG_UNIT_TAIL, RR3_DIAG_TAIL_BYTES)
+                .unwrap_or_else(|e| vec![format!("读日志失败: {e}")]);
+            (unit, json!(lines))
+        })
+        .collect::<serde_json::Map<String, Value>>();
+    json!({ "available": true, "units": Value::Object(units) })
 }
 
 /// 自检尾（S41-2d）：面板最近一次自检结果落盘于总线日志目录，缺失如实申报

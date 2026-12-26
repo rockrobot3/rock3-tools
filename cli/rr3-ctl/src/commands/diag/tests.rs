@@ -43,13 +43,34 @@ fn diag_units_read_redacted() {
     std::fs::write(dir.join("rr3-act.log"), "a token=abc\nb\n").unwrap();
     std::fs::write(dir.join("other.log"), "ignore\n").unwrap();
     let v = rr3_diag_units(&dir);
-    let act = v["rr3-act"].as_array().expect("rr3-act 行集");
+    assert_eq!(v["available"], true);
+    let act = v["units"]["rr3-act"].as_array().expect("rr3-act 行集");
     assert_eq!(act.len(), 2);
     assert!(act[0].as_str().unwrap().contains("token=***"));
-    assert!(v.get("other").is_none(), "非 rr3-<小写> 文件不入包");
+    assert!(
+        v["units"].get("other").is_none(),
+        "非 rr3-<小写> 文件不入包"
+    );
     let _ = std::fs::remove_dir_all(&dir);
     let empty = rr3_diag_units(&dir.join("absent"));
-    assert!(empty.as_object().unwrap().is_empty());
+    assert_eq!(empty["available"], false, "目录读不到不得冒称无单元日志");
+    assert!(empty["reason"].as_str().unwrap().contains("读单元日志目录"));
+    assert!(empty["units"].as_object().unwrap().is_empty());
+}
+
+/// 日志路径不是目录（普通文件）时同样如实报不可读，不折成空表。
+#[test]
+fn diag_units_dir_err() {
+    let dir = std::env::temp_dir().join(format!("rr3-diag-notdir-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("notdir");
+    std::fs::write(&file, "x").unwrap();
+    let v = rr3_diag_units(&file);
+    assert_eq!(v["available"], false);
+    assert!(v["reason"].as_str().unwrap().contains("读单元日志目录"));
+    assert!(v["units"].as_object().unwrap().is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -163,6 +184,10 @@ fn diag_export_roundtrip() {
     let logs = std::fs::read_to_string(out.join("logs.json")).unwrap();
     assert!(logs.contains("token=***") && !logs.contains("token=abc"));
     assert!(out.join("unit_logs.json").exists());
+    let ul: Value =
+        serde_json::from_str(&std::fs::read_to_string(out.join("unit_logs.json")).unwrap())
+            .unwrap();
+    assert_eq!(ul["available"], false, "无单元日志目录须如实申报不可得");
     let st: Value =
         serde_json::from_str(&std::fs::read_to_string(out.join("selftest.json")).unwrap()).unwrap();
     assert_eq!(st["available"], false, "无自检落盘如实申报缺失");
