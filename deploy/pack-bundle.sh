@@ -16,7 +16,7 @@
 # payload 布局）。覆盖件写入 BUNDLE_VERSION 的 natives 行，装机后仍可追溯。
 set -euo pipefail
 
-ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+ROOT=$(cd "$(dirname "$0")/../.." && pwd -P)
 TARGET=${1:-aarch64-unknown-linux-musl}
 COMMIT=$(git -C "$ROOT" rev-parse --short=12 HEAD)
 OUT=${2:-/tmp/rockrobot3-$COMMIT-$TARGET.tar.gz}
@@ -32,6 +32,14 @@ die() { echo "FAIL  $*" >&2; exit 1; }
 # 意外退出必须可归因（批295）：`set -e` 下的裸命令失败不经过 die，只剩退出码与
 # 空树干——出包链是发布面载荷来源，卡住时必须能看到失败命令与产物路径。
 trap 'echo "FAIL  意外退出：${BASH_COMMAND}（行 ${LINENO}；产物 ${OUT}）" >&2' ERR
+
+# 产物路径形制门（S49-489）：先解链再判源码区前缀（规范 8a：仓内禁止产品构建产物）；
+# 父目录缺位先建，堵 tar 失败只剩 ERR 噪声。
+OUT=$(python3 -c 'import os,sys;print(os.path.realpath(sys.argv[1]))' "$OUT")
+case "$OUT" in
+"$ROOT" | "$ROOT"/*) die "产物路径不得写入 rock3 源码区: $OUT" ;;
+esac
+mkdir -p "$(dirname "$OUT")"
 
 mods=$(rr3_modules "$ROOT") || die "仓内没有任何 rock3-modules/rr3-*/module.toml（模块清单真值缺席）"
 
