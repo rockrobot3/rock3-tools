@@ -86,7 +86,11 @@ fn rk_full_writes_loader_image_reset() {
     let out = rr3_rk_flash_with(&tool, &view, &p, &a).unwrap();
     assert!(out.contains("\"adapter\":\"rkdeveloptool\""));
     let calls = std::fs::read_to_string(&log).unwrap();
-    assert!(calls.contains("db ") && calls.contains("wl 0 ") && calls.contains("reset"));
+    assert!(calls.contains("db ") && calls.contains("wl 0 "));
+    assert!(
+        calls.lines().any(|l| l == "rd"),
+        "须用 rkdeveloptool rd: {calls}"
+    );
 }
 
 #[test]
@@ -98,7 +102,11 @@ fn rk_full_loader_skips_db() {
     let a = rr3_rk_args(&["flash", "--target", "rk3566", "--yes"]);
     rr3_rk_flash_with(&tool, &view, &p, &a).unwrap();
     let calls = std::fs::read_to_string(&log).unwrap();
-    assert!(calls.contains("wl 0 ") && calls.contains("reset"));
+    assert!(calls.contains("wl 0 "));
+    assert!(
+        calls.lines().any(|l| l == "rd"),
+        "须用 rkdeveloptool rd: {calls}"
+    );
     assert!(!calls.contains("db "), "loader 模式不应重复 db: {calls}");
 }
 
@@ -130,7 +138,11 @@ fn rk_erase_maskrom_needs_loader() {
     let out = rr3_rk_flash_with(&tool, &view, &p, &a).unwrap();
     assert!(out.contains("action=erase"));
     let calls = std::fs::read_to_string(&log).unwrap();
-    assert!(calls.contains("db ") && calls.contains("ef") && calls.contains("reset"));
+    assert!(calls.contains("db ") && calls.contains("ef"));
+    assert!(
+        calls.lines().any(|l| l == "rd"),
+        "须用 rkdeveloptool rd: {calls}"
+    );
 
     let dir2 = rr3_tmp("rkerasemd2");
     let (mp, _) = rr3_fixture(&dir2, "rk3566", false);
@@ -215,5 +227,9 @@ fn rk_erase_without_image_kind() {
     let out = rr3_rk_flash_with(&tool, &view, &p, &f).unwrap();
     assert!(out.contains("action=erase"));
     let calls = std::fs::read_to_string(&log).unwrap();
-    assert!(calls.contains("ef") && calls.contains("reset"));
+    assert!(calls.contains("ef"));
+    assert!(
+        calls.lines().any(|l| l == "rd"),
+        "须用 rkdeveloptool rd: {calls}"
+    );
 }

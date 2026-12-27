@@ -264,7 +264,7 @@ fn rr3_rk_db(
 fn rr3_rk_do_erase(tool: &str, m: &Rr3Manifest, kind: &str) -> Result<(), Rr3Err> {
     rr3_rk_db(tool, m, kind, None)?;
     rr3_rk_run(tool, &["ef".into()])?;
-    rr3_rk_run(tool, &["reset".into()])
+    rr3_rk_run(tool, &["rd".into()])
 }
 
 fn rr3_rk_do_full(tool: &str, m: &Rr3Manifest, kind: &str) -> Result<PathBuf, Rr3Err> {
@@ -274,7 +274,7 @@ fn rr3_rk_do_full(tool: &str, m: &Rr3Manifest, kind: &str) -> Result<PathBuf, Rr
         tool,
         &["wl".into(), "0".into(), img.to_string_lossy().to_string()],
     )?;
-    rr3_rk_run(tool, &["reset".into()])?;
+    rr3_rk_run(tool, &["rd".into()])?;
     Ok(img)
 }
 
