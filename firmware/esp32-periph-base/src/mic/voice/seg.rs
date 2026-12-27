@@ -21,12 +21,22 @@ impl VoiceRun {
         rr3_expr_set(bus, if steered { "turn" } else { "listen" });
         let pre_ms = self.pre.len() * 1000 / (MIC_SR_HZ as usize * 2);
         let doa = if steered { "steer" } else { "center/none" };
-        let hold = lock_bus(bus).st.oled_hold;
-        if hold {
-            self.recording = false;
-            println!("[mic] VAD onset（预滚 {pre_ms}ms）doa={doa} hold=只判向不落段");
+        if self.onset_hold(bus, pre_ms, doa) {
             return;
         }
+        self.onset_open(bus, pre_ms, doa);
+    }
+
+    fn onset_hold(&mut self, bus: &Arc<Mutex<Bus>>, pre_ms: usize, doa: &str) -> bool {
+        if !lock_bus(bus).st.oled_hold {
+            return false;
+        }
+        self.recording = false;
+        println!("[mic] VAD onset（预滚 {pre_ms}ms）doa={doa} hold=只判向不落段");
+        true
+    }
+
+    fn onset_open(&mut self, bus: &Arc<Mutex<Bus>>, pre_ms: usize, doa: &str) {
         #[cfg(feature = "voice-local")]
         if self.mode == Rr3VoiceMode::Local {
             crate::dialog::rr3_local_wake(bus);
@@ -110,39 +120,52 @@ impl VoiceRun {
     pub(super) fn append(&mut self, bus: &Arc<Mutex<Bus>>, mono: &[i16; BLK_MONO], block: &[i16]) {
         #[cfg(feature = "voice-local")]
         if self.mode == Rr3VoiceMode::Local {
-            self.sent += mono.len();
-            if self.sent >= MAX_SEG_MONO {
-                self.finish(bus, "max-utterance");
-            }
+            self.append_local(bus, mono);
             return;
         }
         #[cfg(feature = "cloud")]
-        {
-            if self.mode == Rr3VoiceMode::Flash {
-                if !self.seg {
-                    self.recording = false;
-                    return;
-                }
-                if self.sent + mono.len() > MAX_SEG_MONO {
-                    self.finish(bus, "max-utterance");
-                    return;
-                }
-                self.flash_push(mono);
-                return;
-            }
-            let room = MAX_UTTER_SAMPLES.saturating_sub(self.utter.len());
-            if block.len() > room {
-                self.utter.extend_from_slice(&block[..room]);
-                self.finish(bus, "max-utterance");
-                return;
-            }
-            self.utter.extend_from_slice(block);
-            if self.utter.len() >= MAX_UTTER_SAMPLES {
-                self.finish(bus, "max-utterance");
-            }
-        }
+        self.append_cloud(bus, mono, block);
         #[cfg(not(feature = "cloud"))]
         let _ = (bus, mono, block);
+    }
+
+    #[cfg(feature = "voice-local")]
+    fn append_local(&mut self, bus: &Arc<Mutex<Bus>>, mono: &[i16; BLK_MONO]) {
+        self.sent += mono.len();
+        if self.sent >= MAX_SEG_MONO {
+            self.finish(bus, "max-utterance");
+        }
+    }
+
+    #[cfg(feature = "cloud")]
+    fn append_cloud(&mut self, bus: &Arc<Mutex<Bus>>, mono: &[i16; BLK_MONO], block: &[i16]) {
+        if self.mode == Rr3VoiceMode::Flash {
+            self.append_spool(bus, mono);
+            return;
+        }
+        let room = MAX_UTTER_SAMPLES.saturating_sub(self.utter.len());
+        if block.len() > room {
+            self.utter.extend_from_slice(&block[..room]);
+            self.finish(bus, "max-utterance");
+            return;
+        }
+        self.utter.extend_from_slice(block);
+        if self.utter.len() >= MAX_UTTER_SAMPLES {
+            self.finish(bus, "max-utterance");
+        }
+    }
+
+    #[cfg(feature = "cloud")]
+    fn append_spool(&mut self, bus: &Arc<Mutex<Bus>>, mono: &[i16; BLK_MONO]) {
+        if !self.seg {
+            self.recording = false;
+            return;
+        }
+        if self.sent + mono.len() > MAX_SEG_MONO {
+            self.finish(bus, "max-utterance");
+            return;
+        }
+        self.flash_push(mono);
     }
 
     /// 收段：按承载方式交 dialog（内存）或提交 spool（写线程入云队列）。
