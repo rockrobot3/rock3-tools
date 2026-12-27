@@ -120,21 +120,29 @@ grab_port_and_score() {
   [ -e "$port" ] || { echo "ERROR: 串口不存在: $port" >&2; exit 1; }
   command -v espflash >/dev/null 2>&1 || { echo "ERROR: espflash 未安装（复位依赖；cargo install espflash --locked）" >&2; exit 1; }
   command -v python3 >/dev/null 2>&1 || { echo "ERROR: python3 未安装（console-log.py 采集依赖）" >&2; exit 1; }
-  local here grab
+  local here grab err rc=0 why
   here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   grab="$(mktemp "${TMPDIR:-/tmp}/rr3-boot-report.XXXXXX")" \
     || { echo "ERROR: 建临时留档文件失败（TMPDIR 不可写？）" >&2; exit 1; }
+  err="${grab}.err"
   echo "== 抓取 boot 报告：${port}（${GRAB_SECONDS}s，波特率随固件 console）=="
   espflash reset --port "$port" >/dev/null 2>&1 \
     || echo "WARN: espflash reset 未成功（板可能不在可连态），按原样继续抓取" >&2
   if ! python3 "$here/console-log.py" -p "$port" -b 115200 -s "$GRAB_SECONDS" \
-      -o "$grab" >/dev/null 2>&1; then
-    echo "ERROR: 串口抓取失败（查占用/波特率/供电）" >&2
-    rm -f "$grab"
+      -o "$grab" >/dev/null 2>"$err"; then
+    why=$(tail -n 2 "$err" 2>/dev/null | tr '\n' ' ')
+    echo "ERROR: 串口抓取失败（${why:-console-log 无输出}；查占用/波特率/供电）" >&2
+    rm -f "$grab" "$err"
     exit 1
   fi
-  [ -s "$grab" ] || { echo "ERROR: 抓取窗口内零字节（板未复位或波特率不符）" >&2; rm -f "$grab"; exit 1; }
-  local rc=0
+  if [ ! -s "$grab" ]; then
+    why=$(tail -n 2 "$err" 2>/dev/null | tr '\n' ' ')
+    echo "ERROR: 抓取窗口内零字节（板未复位或波特率不符；${why:-无采集摘要}）" >&2
+    rm -f "$grab" "$err"
+    exit 1
+  fi
+  tail -n 2 "$err" 2>/dev/null | sed 's/^/  /' || true
+  rm -f "$err"
   score_boot_report "$grab" "$chip" || rc=1
   echo "boot 报告留档: $grab"
   return "$rc"
@@ -172,7 +180,7 @@ bv_case() { # <判过1|判红0> <报告文件> <chip> <通过文案> <未过文�
 self_test() {
   local tmp total=0
   tmp=$(mktemp)
-  trap 'rm -f "$tmp" "$tmp.neg1" "$tmp.neg2" "$tmp.neg3" "$tmp.pos2"' RETURN
+  trap 'rm -rf "$tmp" "$tmp.neg1" "$tmp.neg2" "$tmp.neg3" "$tmp.pos2" "$tmp.port" "$tmp.shim"' RETURN
 
   fixture_ok >"$tmp"
   bv_case 1 "$tmp" esp32 \
@@ -213,7 +221,29 @@ self_test() {
   echo "PASS  ⑥ 判据词形与固件源码在场对表（六词形全在场）"
   total=$((total + 1))
 
-  echo "PASS  boot-verify 自检 ${total}/6 例全过"
+  st_grab_case "$tmp" || return 1
+  total=$((total + 1))
+
+  echo "PASS  boot-verify 自检 ${total}/7 例全过"
+}
+
+# 抓取失败可归因用例（S49-478）：用普通文件冒充串口（非 tty，termios 即拒）+
+# PATH 垫片 espflash，无需真板；断言错误行带 console-log 的具体原因。
+st_grab_case() {
+  local tmp=$1 shim="$1.shim" gout grc=0
+  mkdir -p "$shim"
+  printf '#!/bin/sh\nexit 0\n' >"$shim/espflash"
+  chmod +x "$shim/espflash"
+  : >"$tmp.port"
+  gout=$( (port="$tmp.port" GRAB_SECONDS=1 chip=esp32 \
+    PATH="$shim:$PATH" grab_port_and_score) 2>&1 ) || grc=$?
+  if [ "$grc" -ne 1 ] || ! grep -q '打开串口失败' <<<"$gout" \
+    || ! grep -q '串口抓取失败' <<<"$gout"; then
+    echo "FAIL  自检⑦抓取失败未带 console-log 具体原因（rc=${grc}；输出=${gout}）" >&2
+    return 1
+  fi
+  echo "PASS  ⑦ 抓取失败带 console-log 具体原因（不再吞成通用一句）"
+  return 0
 }
 
 while [ $# -gt 0 ]; do
