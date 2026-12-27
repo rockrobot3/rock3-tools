@@ -23,10 +23,11 @@ use esp_idf_sys::{
     esp_wifi_set_config, esp_wifi_set_mode, esp_wifi_start, g_wifi_default_wpa_crypto_funcs,
     g_wifi_osi_funcs, http_method_HTTP_GET, http_method_HTTP_POST, httpd_err_code_t,
     httpd_err_code_t_HTTPD_400_BAD_REQUEST, httpd_err_code_t_HTTPD_401_UNAUTHORIZED,
-    httpd_err_code_t_HTTPD_404_NOT_FOUND, httpd_req_recv, httpd_req_t, httpd_resp_send,
-    httpd_resp_send_err, httpd_resp_set_type, wifi_auth_mode_t_WIFI_AUTH_WPA2_PSK, wifi_config_t,
-    wifi_init_config_t, wifi_interface_t_WIFI_IF_AP, wifi_interface_t_WIFI_IF_STA,
-    wifi_mode_t_WIFI_MODE_APSTA, ESP_OK, WIFI_INIT_CONFIG_MAGIC,
+    httpd_err_code_t_HTTPD_404_NOT_FOUND, httpd_err_code_t_HTTPD_429_TOO_MANY_REQUESTS,
+    httpd_req_recv, httpd_req_t, httpd_resp_send, httpd_resp_send_err, httpd_resp_set_type,
+    wifi_auth_mode_t_WIFI_AUTH_WPA2_PSK, wifi_config_t, wifi_init_config_t,
+    wifi_interface_t_WIFI_IF_AP, wifi_interface_t_WIFI_IF_STA, wifi_mode_t_WIFI_MODE_APSTA, ESP_OK,
+    WIFI_INIT_CONFIG_MAGIC,
 };
 
 use rr_ipc::Rr3BoardBindings;
@@ -51,17 +52,11 @@ const _: () = assert!(
     "缺少生产管理令牌：请设置 RR3_BOARD_ADMIN_TOKEN=<强随机值> 后重编；仅开发/CI 可设 RR3_ALLOW_DEV_ADMIN_TOKEN=1 使用公开缺省值"
 );
 
-/// 写口令牌校验：body JSON 须含 `token` 字段且等于 [`RR3_BOARD_ADMIN_TOKEN`]。
-/// 纯函数，单测可钉；不读 env、不碰全局。
-fn rr3_token_check(body: &[u8]) -> bool {
-    let Ok(v) = serde_json::from_slice::<serde_json::Value>(body) else {
-        return false;
-    };
-    v.get("token")
-        .and_then(|t| t.as_str())
-        .map(|t| t == RR3_BOARD_ADMIN_TOKEN)
-        .unwrap_or(false)
-}
+mod auth;
+pub(crate) use auth::{
+    rr3_auth_check, rr3_body_token, rr3_ct_eq, Rr3AuthLimiter, Rr3AuthRes, RR3_AUTH_FAIL_MAX,
+    RR3_AUTH_WIN_SECS,
+};
 
 // ---------------------------------------------------------------------------
 // 纯逻辑层：白名单路由表 + 路由纯函数 + 快照 JSON 组包（单测可钉）

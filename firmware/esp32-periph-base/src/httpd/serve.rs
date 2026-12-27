@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! unsafe 壳层：WiFi STA 起栈、httpd_start 与白名单 endpoint 注册。
 
-use esp_idf_sys::httpd_req_get_hdr_value_str;
+use esp_idf_sys::{esp_timer_get_time, httpd_req_get_hdr_value_str};
 
 use super::*;
 
@@ -42,26 +42,46 @@ pub(crate) unsafe fn handle_index(req: *mut httpd_req_t, _bus: &Arc<Mutex<Bus>>)
     )
 }
 
-/// 读口统一令牌门（P-08）：板载读口与写口同鉴权语义，缺失/错误一律 401。
+/// 鉴权单点（N-30）：读口与写口共用——令牌来源按端点取（头 `X-RR3-Token` 或
+/// JSON body `token`），恒时比较 + 5 次/60s 短锁；正确令牌不受锁定影响。
 ///
-/// # Safety: req 为有效请求指针；仅读请求头并写 401 应答。
-unsafe fn rr3_read_guard(req: *mut httpd_req_t, name: &str) -> Option<i32> {
-    if req_hdr_token_ok(req) {
-        return None;
+/// # Safety: req 为有效请求指针；仅读请求头并写 401/429 应答。
+unsafe fn rr3_auth_gate(req: *mut httpd_req_t, name: &str, body: Option<&[u8]>) -> Option<i32> {
+    let hdr = req_hdr_token(req);
+    let body_tok = body.and_then(rr3_body_token);
+    let token = hdr.as_deref().or(body_tok.as_deref());
+    match rr3_auth_check(token, rr3_auth_now()) {
+        Rr3AuthRes::Ok => None,
+        Rr3AuthRes::Locked => {
+            println!("[periph] {name} 拒收：令牌错误次数达阈值，锁定 {RR3_AUTH_WIN_SECS}s");
+            Some(resp_err(
+                req,
+                httpd_err_code_t_HTTPD_429_TOO_MANY_REQUESTS,
+                b"too many auth failures\0",
+            ))
+        }
+        Rr3AuthRes::Deny => {
+            println!("[periph] {name} 拒收：admin token 缺失或错误");
+            Some(resp_err(
+                req,
+                httpd_err_code_t_HTTPD_401_UNAUTHORIZED,
+                b"admin token missing or invalid\0",
+            ))
+        }
     }
-    println!("[periph] 读口 {name} 拒收：admin token 缺失或错误");
-    Some(resp_err(
-        req,
-        httpd_err_code_t_HTTPD_401_UNAUTHORIZED,
-        b"admin token missing or invalid\0",
-    ))
+}
+
+/// 单调秒（`esp_timer_get_time` µs → s；只作限速窗口时基）。
+fn rr3_auth_now() -> u64 {
+    // SAFETY: 无参只读 IDF 时钟，任意上下文可调用。
+    unsafe { esp_timer_get_time() }.unsigned_abs() / 1_000_000
 }
 
 /// GET /api/board/state——出锁组 JSON（快照取窗内不组串，模块文档纪律）。
 ///
 /// # Safety: req 为 esp_http_server 传入的非空有效指针，仅本次回调内使用。
 pub(crate) unsafe fn handle_state(req: *mut httpd_req_t, bus: &Arc<Mutex<Bus>>) -> i32 {
-    if let Some(r) = rr3_read_guard(req, "state") {
+    if let Some(r) = rr3_auth_gate(req, "读口 state", None) {
         return r;
     }
     resp_json(req, &rr3_state_json(&rr3_state_snapshot(bus)))
@@ -71,7 +91,7 @@ pub(crate) unsafe fn handle_state(req: *mut httpd_req_t, bus: &Arc<Mutex<Bus>>) 
 ///
 /// # Safety: req 为 esp_http_server 传入的非空有效指针，仅本次回调内使用。
 pub(crate) unsafe fn handle_health(req: *mut httpd_req_t, _bus: &Arc<Mutex<Bus>>) -> i32 {
-    if let Some(r) = rr3_read_guard(req, "health") {
+    if let Some(r) = rr3_auth_gate(req, "读口 health", None) {
         return r;
     }
     resp_json(req, &crate::autonomy::rr3_health_json())
@@ -81,7 +101,7 @@ pub(crate) unsafe fn handle_health(req: *mut httpd_req_t, _bus: &Arc<Mutex<Bus>>
 ///
 /// # Safety: req 为 esp_http_server 传入的非空有效指针，仅本次回调内使用。
 pub(crate) unsafe fn handle_bindings(req: *mut httpd_req_t, _bus: &Arc<Mutex<Bus>>) -> i32 {
-    if let Some(r) = rr3_read_guard(req, "bindings") {
+    if let Some(r) = rr3_auth_gate(req, "读口 bindings", None) {
         return r;
     }
     let snap = rr3_bindings_snap();
@@ -113,13 +133,8 @@ pub(crate) unsafe fn handle_wifi_write(req: *mut httpd_req_t, _bus: &Arc<Mutex<B
             );
         }
     };
-    if !rr3_token_check(&body) {
-        println!("[periph] 写口 wifi 拒收：admin token 缺失或错误");
-        return resp_err(
-            req,
-            httpd_err_code_t_HTTPD_401_UNAUTHORIZED,
-            b"admin token missing or invalid\0",
-        );
+    if let Some(r) = rr3_auth_gate(req, "写口 wifi", Some(&body)) {
+        return r;
     }
     // 阶段名保持契约词（"body"/"form"）：解析/形制错误各自映射，不把详细文案
     // 漏进 `stage` 字段（应答四字段是客户端判据）。
@@ -146,14 +161,9 @@ const RR3_PLAY_BODY_MAX: usize = 131_072;
 /// # Safety: req 为 esp_http_server 传入的非空有效指针，仅本次回调内使用。
 #[cfg(feature = "tts")]
 pub(crate) unsafe fn handle_play(req: *mut httpd_req_t, _bus: &Arc<Mutex<Bus>>) -> i32 {
-    let true = req_hdr_token_ok(req) else {
-        println!("[periph] 写口 play 拒收：admin token 缺失或错误");
-        return resp_err(
-            req,
-            httpd_err_code_t_HTTPD_401_UNAUTHORIZED,
-            b"admin token missing or invalid\0",
-        );
-    };
+    if let Some(r) = rr3_auth_gate(req, "写口 play", None) {
+        return r;
+    }
     let Ok(body) = req_body_read_max(req, RR3_PLAY_BODY_MAX) else {
         println!("[periph] 写口 play 拒收：body 空/超 {RR3_PLAY_BODY_MAX}B 或收包不完整");
         return resp_err(
@@ -188,14 +198,9 @@ pub(crate) unsafe fn handle_cloud(req: *mut httpd_req_t, _bus: &Arc<Mutex<Bus>>)
             b"cloud body out of bounds or recv failed\0",
         );
     };
-    let true = rr3_token_check(&body) else {
-        println!("[periph] 写口 cloud 拒收：admin token 缺失或错误");
-        return resp_err(
-            req,
-            httpd_err_code_t_HTTPD_401_UNAUTHORIZED,
-            b"admin token missing or invalid\0",
-        );
-    };
+    if let Some(r) = rr3_auth_gate(req, "写口 cloud", Some(&body)) {
+        return r;
+    }
     let reply = crate::cloud::rr3_cloud_write(&body).map_or_else(
         |e| format!("{{\"ok\":false,\"err\":\"{e}\"}}"),
         |()| "{\"ok\":true}".to_string(),
@@ -216,14 +221,9 @@ pub(crate) unsafe fn handle_say(req: *mut httpd_req_t, _bus: &Arc<Mutex<Bus>>) -
             b"say body out of bounds or recv failed\0",
         );
     };
-    let true = rr3_token_check(&body) else {
-        println!("[periph] 写口 say 拒收：admin token 缺失或错误");
-        return resp_err(
-            req,
-            httpd_err_code_t_HTTPD_401_UNAUTHORIZED,
-            b"admin token missing or invalid\0",
-        );
-    };
+    if let Some(r) = rr3_auth_gate(req, "写口 say", Some(&body)) {
+        return r;
+    }
     let reply = crate::cloud::rr3_say_body(&body).map_or_else(
         |e| format!("{{\"ok\":false,\"err\":\"{e}\"}}"),
         |text| match crate::cloud::rr3_say(text) {
@@ -245,14 +245,9 @@ const RR3_DIALOG_BODY_MAX: usize = 131_072;
 /// # Safety: req 为 esp_http_server 传入的非空有效指针，仅本次回调内使用。
 #[cfg(feature = "tts")]
 pub(crate) unsafe fn handle_dialog(req: *mut httpd_req_t, _bus: &Arc<Mutex<Bus>>) -> i32 {
-    let true = req_hdr_token_ok(req) else {
-        println!("[periph] 写口 dialog 拒收：admin token 缺失或错误");
-        return resp_err(
-            req,
-            httpd_err_code_t_HTTPD_401_UNAUTHORIZED,
-            b"admin token missing or invalid\0",
-        );
-    };
+    if let Some(r) = rr3_auth_gate(req, "写口 dialog", None) {
+        return r;
+    }
     let Ok(body) = req_body_read_max(req, RR3_DIALOG_BODY_MAX) else {
         println!("[periph] 写口 dialog 拒收：body 空/超 {RR3_DIALOG_BODY_MAX}B 或收包不完整");
         return resp_err(
@@ -282,14 +277,9 @@ pub(crate) unsafe fn handle_oled(req: *mut httpd_req_t, bus: &Arc<Mutex<Bus>>) -
             b"oled body out of bounds\0",
         );
     };
-    let true = rr3_token_check(&body) else {
-        println!("[periph] 写口 oled 拒收：admin token 缺失或错误");
-        return resp_err(
-            req,
-            httpd_err_code_t_HTTPD_401_UNAUTHORIZED,
-            b"admin token missing or invalid\0",
-        );
-    };
+    if let Some(r) = rr3_auth_gate(req, "写口 oled", Some(&body)) {
+        return r;
+    }
     let reply = match rr3_oled_body(&body) {
         Ok(w) => {
             {
@@ -307,10 +297,10 @@ pub(crate) unsafe fn handle_oled(req: *mut httpd_req_t, bus: &Arc<Mutex<Bus>>) -
     resp_json(req, &reply)
 }
 
-/// `X-RR3-Token` 头校验（读口与 raw body 端点共用；令牌上限 128 B，超长即拒）。
+/// `X-RR3-Token` 头读取（上限 128 B；缺失/非 UTF-8 → None）。
 ///
 /// # Safety: req 为有效请求指针；`httpd_req_get_hdr_value_str` 只读请求头。
-unsafe fn req_hdr_token_ok(req: *mut httpd_req_t) -> bool {
+unsafe fn req_hdr_token(req: *mut httpd_req_t) -> Option<String> {
     let mut buf = [0u8; 128];
     if httpd_req_get_hdr_value_str(
         req,
@@ -319,29 +309,27 @@ unsafe fn req_hdr_token_ok(req: *mut httpd_req_t) -> bool {
         buf.len(),
     ) != ESP_OK
     {
-        return false;
+        return None;
     }
     let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
-    std::str::from_utf8(&buf[..end])
-        .map(|s| s == RR3_BOARD_ADMIN_TOKEN)
-        .unwrap_or(false)
+    std::str::from_utf8(&buf[..end]).ok().map(str::to_string)
 }
 
 /// POST /api/board/reboot——动作面：应答先行落链再重启（`esp_restart` 不返回；
-/// 重启即断链，故先 send 后 restart）。鉴权失败一律 401。
+/// 重启即断链，故先 send 后 restart）。鉴权失败一律 401/429。
 ///
 /// # Safety: req 为有效请求指针；esp_restart 不返回，调用后不再依赖本次请求。
 pub(crate) unsafe fn handle_reboot(req: *mut httpd_req_t, _bus: &Arc<Mutex<Bus>>) -> i32 {
-    let authed = req_body_read(req)
-        .map(|b| rr3_token_check(&b))
-        .unwrap_or(false);
-    if !authed {
+    let Ok(body) = req_body_read(req) else {
         println!("[periph] 写口 reboot 拒收：admin token 缺失或错误");
         return resp_err(
             req,
             httpd_err_code_t_HTTPD_401_UNAUTHORIZED,
             b"admin token missing or invalid\0",
         );
+    };
+    if let Some(r) = rr3_auth_gate(req, "写口 reboot", Some(&body)) {
+        return r;
     }
     let _ = resp_json(req, "{\"ok\":true}");
     println!("[periph] 写口 reboot 应答已发——esp_restart");

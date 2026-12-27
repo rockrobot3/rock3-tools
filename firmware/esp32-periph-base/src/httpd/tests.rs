@@ -3,15 +3,57 @@
 
 use super::*;
 
-/// P1-3 写口令牌校验：合法 token 通过、缺/错/坏 JSON 拒绝。
+/// P1-3 / N-30 令牌校验：body 取 token、恒时比较、5 次/60s 短锁。
 #[test]
 fn admin_token_check() {
-    let ok = format!("{{\"token\":\"{}\"}}", RR3_BOARD_ADMIN_TOKEN);
-    assert!(rr3_token_check(ok.as_bytes()), "合法 token 应通过");
-    assert!(!rr3_token_check(b"{\"token\":\"wrong\"}"), "错 token 应拒");
-    assert!(!rr3_token_check(b"{}"), "缺 token 应拒");
-    assert!(!rr3_token_check(b"not json"), "坏 JSON 应拒");
-    assert!(!rr3_token_check(br#"{"token":123}"#), "非串 token 应拒");
+    assert!(rr3_ct_eq(RR3_BOARD_ADMIN_TOKEN, RR3_BOARD_ADMIN_TOKEN));
+    assert!(!rr3_ct_eq(RR3_BOARD_ADMIN_TOKEN, "wrong"));
+    assert!(!rr3_ct_eq("secret", "secr"), "前缀截断应拒");
+    assert!(!rr3_ct_eq("secret", "secretX"), "超长应拒");
+    assert_eq!(
+        rr3_body_token(format!("{{\"token\":\"{}\"}}", RR3_BOARD_ADMIN_TOKEN).as_bytes())
+            .as_deref(),
+        Some(RR3_BOARD_ADMIN_TOKEN)
+    );
+    assert!(rr3_body_token(b"{}").is_none(), "缺 token 应拒");
+    assert!(rr3_body_token(b"not json").is_none(), "坏 JSON 应拒");
+    assert!(
+        rr3_body_token(br#"{"token":123}"#).is_none(),
+        "非串 token 应拒"
+    );
+    let mut lim = Rr3AuthLimiter::new();
+    for _ in 0..(RR3_AUTH_FAIL_MAX - 1) {
+        assert_eq!(lim.rr3_check(false, 100), Rr3AuthRes::Deny);
+    }
+    assert_eq!(
+        lim.rr3_check(false, 100),
+        Rr3AuthRes::Locked,
+        "错令牌达 {RR3_AUTH_FAIL_MAX} 次即锁定"
+    );
+    assert_eq!(
+        lim.rr3_check(false, 100),
+        Rr3AuthRes::Locked,
+        "锁定期间继续 429"
+    );
+    assert_eq!(
+        lim.rr3_check(true, 100),
+        Rr3AuthRes::Ok,
+        "正确令牌不受锁定影响并清零"
+    );
+    assert_eq!(
+        lim.rr3_check(false, 100),
+        Rr3AuthRes::Deny,
+        "清零后重新计数"
+    );
+    for _ in 0..RR3_AUTH_FAIL_MAX {
+        lim.rr3_check(false, 200);
+    }
+    assert_eq!(lim.rr3_check(false, 200), Rr3AuthRes::Locked);
+    assert_eq!(
+        lim.rr3_check(false, 200 + RR3_AUTH_WIN_SECS),
+        Rr3AuthRes::Deny,
+        "窗口过期解锁并重新计数"
+    );
 }
 
 /// 表即分派真值：表内每行可查、method/path 交叉必拒（防"GET 走写口"的
