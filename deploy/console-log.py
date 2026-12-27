@@ -51,7 +51,7 @@ def open_raw(port, baud):
     """raw 8N1 + 清 DTR/RTS（关键：否则芯片可能被按在复位/下载态）。"""
     fd = -1
     try:
-        fd = os.open(port, os.O_RDONLY | os.O_NONBLOCK)
+        fd = os.open(port, os.O_RDONLY | os.O_NOCTTY | os.O_NONBLOCK)
         a = termios.tcgetattr(fd)
         a[0] = 0
         a[1] = 0
