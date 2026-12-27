@@ -33,23 +33,54 @@ EOF
   exit "${1:-2}"
 }
 
-self_test() {
-  local t bin last
-  t="$(mktemp -d "${TMPDIR:-/tmp}/rr3-flash-st.XXXXXX")"
-  trap '[ -n "${t:-}" ] && rm -rf "$t"' EXIT
-  bin="$t/bin"
+st_shim() { # <临时根>：垫片 espflash（--version 4.x；reset 过；flash 记 argv 并复制末参）
+  local bin="$1/bin"
   mkdir -p "$bin"
   cat >"$bin/espflash" <<'EOF'
 #!/usr/bin/env bash
 if [ "${1:-}" = "--version" ]; then echo "espflash 4.0.0"; exit 0; fi
+[ "${1:-}" = "reset" ] && exit 0
 printf '%s\n' "$@" >"$RR3_ST/argv"
 last="${!#}"
 cp -- "$last" "$RR3_ST/seen"
 EOF
   chmod +x "$bin/espflash"
+}
+
+st_neg() { # <临时根>：固件目录缺位归因 + --verify 失败归因（不得落"意外退出"噪声）
+  local t="$1" rc=0 out
+  mkdir -p "$t/tree/deploy"
+  cp "$0" "$t/tree/deploy/flash-artifact.sh"
+  if out=$(bash "$t/tree/deploy/flash-artifact.sh" "$t/elf.bin" --check-only 2>&1); then
+    echo "FAIL  self-test：固件目录缺位仍放行" >&2
+    return 1
+  else
+    rc=$?
+  fi
+  if [ "$rc" -ne 1 ] || ! grep -q '固件目录缺位' <<<"$out"; then
+    printf 'FAIL  self-test：固件目录缺位未点名（rc=%s；输出=%s）\n' "$rc" "$out" >&2
+    return 1
+  fi
+  : >"$t/port"
+  rc=0
+  out=$(RR3_ST="$t" PATH="$t/bin:$PATH" bash "$0" "$t/elf.bin" --chip esp32 \
+    --port "$t/port" --verify 2>&1) || rc=$?
+  if [ "$rc" -ne 1 ] || ! grep -q 'boot 自证未过' <<<"$out" || grep -q '意外退出' <<<"$out"; then
+    printf 'FAIL  self-test：--verify 失败归因不清（rc=%s；输出=%s）\n' "$rc" "${out:0:300}" >&2
+    return 1
+  fi
+  echo "PASS  self-test：固件目录缺位与 --verify 失败均点名归因（无'意外退出'噪声）"
+  return 0
+}
+
+self_test() {
+  local t last
+  t="$(mktemp -d "${TMPDIR:-/tmp}/rr3-flash-st.XXXXXX")"
+  trap '[ -n "${t:-}" ] && rm -rf "$t"' EXIT
+  st_shim "$t"
   printf '\177ELF\002\001\001\000' >"$t/elf.bin"
   printf '\351\000\000\000' >"$t/boot.bin"
-  RR3_ST="$t" PATH="$bin:$PATH" bash "$0" "$t/elf.bin" --chip esp32 \
+  RR3_ST="$t" PATH="$t/bin:$PATH" bash "$0" "$t/elf.bin" --chip esp32 \
     --bootloader "$t/boot.bin" >/dev/null || {
     echo "FAIL  self-test：正例烧录失败" >&2
     return 1
@@ -64,6 +95,7 @@ EOF
     return 1
   }
   echo "PASS  self-test：烧录走校验过的私有副本（同源），清理后无残留"
+  st_neg "$t" || return 1
   return 0
 }
 
@@ -106,13 +138,16 @@ case "$chip" in esp32|esp32s3) ;; *) echo "ERROR: --chip 只支持 esp32/esp32s3
 # 分区表与判分件与本脚本同叶（批950）：路径锚脚本自身而非 git toplevel——
 # toplevel 随调用目录漂移（伞仓根 vs 叶根），脚本相对锚两种上下文同解。
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+die() { echo "ERROR: $*" >&2; exit 1; }
 # 打印面用规范化路径（`deploy/../firmware` 这种形状在板侧日志里看着像另一个目录）。
+# 固件目录缺位（部分检出）在 cd 处点名归因（S49-485），不落"意外退出：cd"。
+fw_dir="$(cd "$here/../firmware/esp32-periph-base" 2>/dev/null && pwd)" \
+  || die "固件目录缺位（分区表真值所在）: $here/../firmware/esp32-periph-base"
 case "$chip" in
   esp32) csv_name=partitions_classic.csv ;;
   *) csv_name=partitions_s3.csv ;;
 esac
-csv="$(cd "$here/../firmware/esp32-periph-base" && pwd)/${csv_name}"
-die() { echo "ERROR: $*" >&2; exit 1; }
+csv="$fw_dir/${csv_name}"
 
 echo "== ① 输入校验（制品 + 工具链，不构建）=="
 [ -f "$elf" ] || die "ELF 不存在: ${elf}（先下载 release 资产或 Actions 固件制品）"
@@ -167,5 +202,6 @@ echo "PASS  烧录完成；看门狗/monitor 输出以 [spool]/[mic]/[mem] 行�
 
 if [ "$verify" = 1 ]; then
   echo "== ③ boot 自证（#28：串口抓取 + 判据打分，替代人工盯串口）=="
-  bash "$here/boot-verify.sh" --port "$port" --chip "$chip"
+  bash "$here/boot-verify.sh" --port "$port" --chip "$chip" \
+    || { rc=$?; echo "FAIL  boot 自证未过（rc=${rc}；判据与抓取原因见上）" >&2; exit "$rc"; }
 fi
