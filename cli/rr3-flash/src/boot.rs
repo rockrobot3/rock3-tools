@@ -114,6 +114,10 @@ fn rr3_ssh_tool() -> Result<String, Rr3Err> {
     crate::env::rr3_tool_of("RR3_SSH", "ssh")
 }
 
+fn rr3_ssh_probe() -> &'static str {
+    "if command -v systemctl >/dev/null 2>&1; then systemctl is-active rrd; else pidof rrd >/dev/null; fi && rr3-ctl status && cat /proc/version"
+}
+
 fn rr3_ssh_read(host: &str) -> Result<String, Rr3Err> {
     if host.is_empty() || host.starts_with('-') {
         return Err(rr3_err(
@@ -130,7 +134,7 @@ fn rr3_ssh_read(host: &str) -> Result<String, Rr3Err> {
             "-o",
             "ConnectTimeout=5",
             host,
-            "systemctl is-active rrd && rr3-ctl status && cat /proc/version",
+            rr3_ssh_probe(),
         ])
         .output()
         .map_err(|e| {

@@ -9,6 +9,9 @@ use std::time::Duration;
 
 mod baud;
 mod diag;
+mod ssh;
+
+pub(super) static RR3_SSH_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn rr3_args(xs: &[&str]) -> Rr3Args {
     let argv: Vec<String> = xs.iter().map(|s| s.to_string()).collect();
@@ -304,6 +307,7 @@ fn boot_pty_waits_markers() {
 #[test]
 fn boot_ssh_health() {
     use std::os::unix::fs::PermissionsExt;
+    let _g = RR3_SSH_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = rr3_tmp("sshboot");
     let (mp, pubhex) = rr3_fixture(&dir, "pi4b", false);
     let ssh = dir.join("ssh");

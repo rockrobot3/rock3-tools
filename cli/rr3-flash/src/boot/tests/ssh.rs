@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: Apache-2.0
+//! SSH 健康检查测试（S49-407）：BusyBox init 镜像（无 systemctl）与 systemd 双形态。
+
+use super::*;
+use std::os::unix::fs::PermissionsExt;
+
+fn rr3_ssh_stub(path: &std::path::Path, body: &str) {
+    std::fs::write(path, body).unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn rr3_ssh_bin(dir: &std::path::Path, name: &str, body: &str) {
+    let d = dir.join("bin");
+    std::fs::create_dir_all(&d).unwrap();
+    rr3_ssh_stub(&d.join(name), body);
+}
+
+fn rr3_ssh_run(dir: &std::path::Path, pidof_rc: i32) -> Result<String, Rr3Err> {
+    let _g = RR3_SSH_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (mp, pubhex) = rr3_fixture(dir, "rk3566", false);
+    rr3_ssh_bin(
+        dir,
+        "pidof",
+        &format!("#!/bin/sh\necho 123\nexit {pidof_rc}\n"),
+    );
+    rr3_ssh_bin(dir, "rr3-ctl", "#!/bin/sh\necho status-ok\nexit 0\n");
+    rr3_ssh_bin(
+        dir,
+        "cat",
+        "#!/bin/sh\necho 'Linux version 6.6.0-rockrobot3'\necho 'RockRobot3 boot'\nexit 0\n",
+    );
+    let bin = dir.join("bin");
+    let ssh = dir.join("ssh");
+    rr3_ssh_stub(
+        &ssh,
+        &format!(
+            "#!/bin/sh\nfor last; do :; done\nPATH='{}' exec /bin/sh -c \"$last\"\n",
+            bin.display()
+        ),
+    );
+    let old = std::env::var("RR3_SSH").ok();
+    std::env::set_var("RR3_SSH", &ssh);
+    let a = rr3_args(&[
+        "plan",
+        "--target",
+        "rk3566",
+        "--artifact",
+        mp.to_str().unwrap(),
+        "--pubkey",
+        &pubhex,
+    ]);
+    let p = rr3_plan_make(&a).unwrap();
+    let vb = rr3_args(&["verify-boot", "--host", "root@rk3566", "--json"]);
+    let out = rr3_esp_vboot(&p, &vb);
+    match old {
+        Some(v) => std::env::set_var("RR3_SSH", v),
+        None => std::env::remove_var("RR3_SSH"),
+    }
+    out
+}
+
+#[test]
+fn boot_ssh_busybox_without_systemctl() {
+    let dir = rr3_tmp("sshbusybox");
+    let out = rr3_ssh_run(&dir, 0).expect("无 systemctl 的 BusyBox 镜像应能通过 SSH 健康检查");
+    assert!(out.contains("\"ok\":true"), "{out}");
+}
+
+#[test]
+fn boot_ssh_busybox_rrd_down() {
+    let dir = rr3_tmp("sshbusyboxdown");
+    let e = rr3_ssh_run(&dir, 1).unwrap_err();
+    assert_eq!(e.code, RR3_VERIFY_BOOT);
+    assert!(e.msg.contains("SSH 健康检查失败"), "{}", e.msg);
+}
