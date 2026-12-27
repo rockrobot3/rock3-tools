@@ -55,6 +55,13 @@ fn rr3_art(name: &str, kind: &str, size: u64, offset: Option<u64>) -> Rr3Artifac
     }
 }
 
+fn rr3_merged(dir: &Path, file: &str, offset: Option<u64>) -> Rr3Artifact {
+    let (h, s) = rr_ota::sign::rr3_image_digest(&dir.join(file)).unwrap();
+    let mut a = rr3_art(file, "merged", s, offset);
+    a.sha256 = rr_ota::sign::rr3_hex_encode(&h);
+    a
+}
+
 fn rr3_man(dir: &Path, arts: Vec<Rr3Artifact>, pp: Option<&str>, ps: Option<&str>) -> Rr3Manifest {
     Rr3Manifest {
         raw: String::new(),
@@ -160,7 +167,7 @@ fn csv_image_match() {
     std::fs::write(dir.join("merged.bin"), rr3_table(&rr3_std_rows())).unwrap();
     let m = rr3_man(
         &dir,
-        vec![rr3_art("merged.bin", "merged", 0x9000, Some(0))],
+        vec![rr3_merged(&dir, "merged.bin", Some(0))],
         Some("partitions.csv"),
         Some(&sha),
     );
@@ -169,6 +176,29 @@ fn csv_image_match() {
     assert_eq!(rows.len(), 4);
     assert_eq!(rows[2].name, "factory");
     assert_eq!(rows[2].offset, 0x10000);
+}
+
+/// 整片镜像同 fd 摘要绑定（S49-449）：清单验过后换包，即使 0x8000 分区表
+/// 未变也须在分区表读取前点名拒（旧实现只读 0x8000 表、不核摘要）。
+#[test]
+fn part_full_tamper_rej() {
+    let dir = rr3_tmp("part-tamper");
+    let sha = rr3_csv_sha(&dir);
+    let img = dir.join("merged.bin");
+    std::fs::write(&img, rr3_table(&rr3_std_rows())).unwrap();
+    let m = rr3_man(
+        &dir,
+        vec![rr3_merged(&dir, "merged.bin", Some(0))],
+        Some("partitions.csv"),
+        Some(&sha),
+    );
+    rr3_esp_part_check(&m, "full").unwrap();
+    let mut bytes = std::fs::read(&img).unwrap();
+    bytes[0] ^= 0xff;
+    std::fs::write(&img, &bytes).unwrap();
+    let e = rr3_esp_part_check(&m, "full").unwrap_err();
+    assert_eq!(e.code, RR3_INTEGRITY);
+    assert!(e.msg.contains("校验失败"), "{}", e.msg);
 }
 
 #[test]
@@ -180,7 +210,7 @@ fn image_drift_rej() {
     std::fs::write(dir.join("merged.bin"), rr3_table(&rows)).unwrap();
     let m = rr3_man(
         &dir,
-        vec![rr3_art("merged.bin", "merged", 0x9000, Some(0))],
+        vec![rr3_merged(&dir, "merged.bin", Some(0))],
         Some("partitions.csv"),
         Some(&sha),
     );
@@ -195,7 +225,7 @@ fn csv_sha_rej() {
     std::fs::write(dir.join("merged.bin"), rr3_table(&rr3_std_rows())).unwrap();
     let m = rr3_man(
         &dir,
-        vec![rr3_art("merged.bin", "merged", 0x9000, Some(0))],
+        vec![rr3_merged(&dir, "merged.bin", Some(0))],
         Some("partitions.csv"),
         Some(&"a".repeat(64)),
     );
@@ -244,7 +274,7 @@ fn full_needs_table() {
     std::fs::write(dir.join("merged.bin"), rr3_table(&rr3_std_rows())).unwrap();
     let m = rr3_man(
         &dir,
-        vec![rr3_art("merged.bin", "merged", 0x9000, Some(0))],
+        vec![rr3_merged(&dir, "merged.bin", Some(0))],
         None,
         None,
     );

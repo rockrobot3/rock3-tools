@@ -10,6 +10,7 @@ use crate::err::{rr3_err, Rr3Err, RR3_INTEGRITY, RR3_MANIFEST};
 use crate::manifest::{rr3_open_art, rr3_rel_name_ok, Rr3Artifact, Rr3Manifest};
 
 mod img;
+#[cfg(test)]
 pub use img::rr3_part_img;
 
 const RR3_PART_MAGIC: u16 = 0xAA50;
@@ -354,7 +355,10 @@ fn rr3_part_full(
     art: &Rr3Artifact,
     csv: Option<&Vec<Rr3Part>>,
 ) -> Result<(), Rr3Err> {
-    let tab = rr3_part_img(&m.dir.join(&art.path))?;
+    let p = m.dir.join(&art.path);
+    let mut f = rr3_open_art(&p, RR3_INTEGRITY, "整片镜像", "确认制品路径可读")?;
+    crate::verify::rr3_art_match(&mut f, art, "整片镜像")?;
+    let tab = img::rr3_part_img_fd(&mut f)?;
     let Some(want) = csv else {
         return Err(rr3_err(
             RR3_MANIFEST,

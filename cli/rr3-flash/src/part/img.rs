@@ -2,6 +2,7 @@
 //! ESP32 整片镜像 0x8000 内嵌分区表读取（S43）：32 字节条目解析与 MD5 终止。
 
 use std::io::{Read, Seek, SeekFrom};
+#[cfg(test)]
 use std::path::Path;
 
 use super::{Rr3Part, RR3_PART_MAGIC, RR3_PART_MAX, RR3_PART_MD5, RR3_PART_OFF};
@@ -37,8 +38,7 @@ fn rr3_part_row(chunk: &[u8]) -> Result<Rr3Part, Rr3Err> {
     })
 }
 
-fn rr3_open_at(path: &Path) -> Result<std::fs::File, Rr3Err> {
-    let mut f = crate::manifest::rr3_open_art(path, RR3_INTEGRITY, "整片镜像", "确认制品路径可读")?;
+fn rr3_read_rows(f: &mut std::fs::File) -> Result<Vec<Rr3Part>, Rr3Err> {
     f.seek(SeekFrom::Start(RR3_PART_OFF)).map_err(|e| {
         rr3_err(
             RR3_INTEGRITY,
@@ -46,12 +46,9 @@ fn rr3_open_at(path: &Path) -> Result<std::fs::File, Rr3Err> {
             "镜像过短或损坏",
         )
     })?;
-    Ok(f)
-}
-
-fn rr3_take_all(f: std::fs::File) -> Result<Vec<u8>, Rr3Err> {
     let mut buf = Vec::with_capacity(RR3_PART_MAX);
-    f.take(RR3_PART_MAX as u64)
+    (&mut *f)
+        .take(RR3_PART_MAX as u64)
         .read_to_end(&mut buf)
         .map_err(|e| {
             rr3_err(
@@ -60,11 +57,11 @@ fn rr3_take_all(f: std::fs::File) -> Result<Vec<u8>, Rr3Err> {
                 "确认制品完整",
             )
         })?;
-    Ok(buf)
+    rr3_scan_rows(&buf).and_then(rr3_rows_done)
 }
 
-fn rr3_part_raw(path: &Path) -> Result<Vec<u8>, Rr3Err> {
-    rr3_open_at(path).and_then(rr3_take_all)
+pub(super) fn rr3_part_img_fd(f: &mut std::fs::File) -> Result<Vec<Rr3Part>, Rr3Err> {
+    rr3_read_rows(f)
 }
 
 fn rr3_is_end(chunk: &[u8]) -> bool {
@@ -102,8 +99,8 @@ fn rr3_rows_done(out: Vec<Rr3Part>) -> Result<Vec<Rr3Part>, Rr3Err> {
     Ok(out)
 }
 
+#[cfg(test)]
 pub fn rr3_part_img(path: &Path) -> Result<Vec<Rr3Part>, Rr3Err> {
-    rr3_part_raw(path)
-        .and_then(|b| rr3_scan_rows(&b))
-        .and_then(rr3_rows_done)
+    let mut f = crate::manifest::rr3_open_art(path, RR3_INTEGRITY, "整片镜像", "确认制品路径可读")?;
+    rr3_read_rows(&mut f)
 }
