@@ -3,7 +3,6 @@
 //! 只接受 Rockchip VID 2207 的 maskrom/loader PID；多设备拒绝猜测写盘。
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use serde_json::json;
 
@@ -14,6 +13,7 @@ use crate::err::{
 };
 use crate::manifest::Rr3Manifest;
 
+mod exec;
 mod hold;
 use hold::{rr3_rk_find, rr3_rk_hold, Rr3RkHold};
 
@@ -179,38 +179,19 @@ fn rr3_rk_img(m: &Rr3Manifest) -> Result<Rr3RkHold, Rr3Err> {
     rr3_rk_hold(m, "merged", "RK 镜像")
 }
 
-fn rr3_rk_exec(tool: &str, args: &[String]) -> Result<std::process::Output, Rr3Err> {
-    for attempt in 0..5 {
-        match Command::new(tool).args(args).output() {
-            Ok(out) => return Ok(out),
-            Err(e) if attempt < 4 && e.raw_os_error() == Some(26) => {
-                std::thread::sleep(std::time::Duration::from_millis(10));
-            }
-            Err(e) => {
-                return Err(rr3_err(
-                    RR3_TARGET,
-                    format!("无法启动 {tool}: {e}"),
-                    "安装 rkdeveloptool 或使用 flasher 容器",
-                ));
-            }
-        }
-    }
-    Err(rr3_err(
-        RR3_TARGET,
-        format!("无法启动 {tool}: 可执行文件持续忙"),
-        "检查是否有并发写入或安装进程占用该工具",
-    ))
-}
-
 pub(crate) fn rr3_rk_run(tool: &str, args: &[String]) -> Result<(), Rr3Err> {
-    let out = rr3_rk_exec(tool, args)?;
+    let out = exec::rr3_rk_exec(tool, args)?;
     if out.status.success() {
         return Ok(());
     }
     let err = String::from_utf8_lossy(&out.stderr);
     Err(rr3_err(
         RR3_FLASH,
-        format!("{tool} 退出 {:?}: {}", out.status.code(), err.trim()),
+        format!(
+            "{tool} 退出 {:?}: {}",
+            out.status.code(),
+            exec::rr3_rk_excerpt(&err)
+        ),
         "检查 maskrom 状态/USB 权限/loader 后重试",
     ))
 }
