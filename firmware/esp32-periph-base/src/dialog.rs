@@ -37,12 +37,17 @@ pub(super) static S3_WAKE_CFG: LazyLock<Rr3WakeCfg> = LazyLock::new(|| Rr3WakeCf
 /// `/api/board/dialog` body → 单声道 PCM：接受 16 kHz mono WAV 或裸 s16le；
 /// 立体声/异采样率显式拒（板侧不做重采样，避免把错误输入送云端）。
 #[cfg(feature = "cloud")]
+fn rr3_dialog_wav(body: &[u8]) -> Result<(u32, u16, &[u8]), String> {
+    match rr_audio_mech::rr3_wav_pcm(body) {
+        Ok(Some(wav)) => Ok((wav.sample_rate, wav.channels, wav.data)),
+        Ok(None) => Ok((MIC_SR_HZ, 1u16, body)),
+        Err(e) => Err(format!("WAV 不合法: {e}")),
+    }
+}
+
+#[cfg(feature = "cloud")]
 pub(crate) fn rr3_dialog_body(body: &[u8]) -> Result<Vec<i16>, String> {
-    let (rate, channels, data) = match rr_audio_mech::rr3_wav_pcm(body) {
-        Ok(Some(wav)) => (wav.sample_rate, wav.channels, wav.data),
-        Ok(None) => (MIC_SR_HZ, 1u16, body),
-        Err(e) => return Err(format!("WAV 不合法: {e}")),
-    };
+    let (rate, channels, data) = rr3_dialog_wav(body)?;
     if rate != MIC_SR_HZ {
         return Err(format!("采样率 {rate} ≠ {MIC_SR_HZ}"));
     }

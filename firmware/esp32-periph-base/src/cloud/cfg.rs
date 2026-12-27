@@ -212,15 +212,27 @@ fn rr3_cloud_body(body: &[u8]) -> Result<Rr3CloudWrite, &'static str> {
 }
 
 /// 写口字段面：三必填 + 四可选（缺席保留旧值）。
+fn rr3_cloud_opts(v: &Value) -> Result<[Option<String>; 4], &'static str> {
+    let mut out: [Option<String>; 4] = Default::default();
+    for (i, k) in ["key", "asr_model", "llm_model", "llm_base"]
+        .iter()
+        .enumerate()
+    {
+        out[i] = rr3_opt_field(v, k)?.map(str::to_string);
+    }
+    Ok(out)
+}
+
 fn rr3_cloud_fields(v: &Value) -> Result<Rr3CloudWrite, &'static str> {
+    let [key, asr_model, llm_model, llm_base] = rr3_cloud_opts(v)?;
     Ok(Rr3CloudWrite {
         base: rr3_field(v, "base")?.to_string(),
         model: rr3_field(v, "model")?.to_string(),
         voice: rr3_field(v, "voice")?.to_string(),
-        key: rr3_opt_field(v, "key")?.map(str::to_string),
-        asr_model: rr3_opt_field(v, "asr_model")?.map(str::to_string),
-        llm_model: rr3_opt_field(v, "llm_model")?.map(str::to_string),
-        llm_base: rr3_opt_field(v, "llm_base")?.map(str::to_string),
+        key,
+        asr_model,
+        llm_model,
+        llm_base,
     })
 }
 

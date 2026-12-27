@@ -157,7 +157,7 @@ pub fn rr3_cmd_targets(a: &Rr3Args) -> Result<String, Rr3Err> {
     Ok(out.trim_end().to_string())
 }
 
-fn rr3_checks_json(checks: &[Rr3Check]) -> Vec<Value> {
+pub(super) fn rr3_checks_json(checks: &[Rr3Check]) -> Vec<Value> {
     checks
         .iter()
         .map(|c| {
@@ -205,95 +205,8 @@ pub fn rr3_cmd_verify(a: &Rr3Args) -> Result<String, Rr3Err> {
     Ok(rr3_verify_text(&m, &checks, &sign))
 }
 
-pub struct Rr3Plan {
-    pub target: Rr3Target,
-    pub manifest: Rr3Manifest,
-    pub checks: Vec<Rr3Check>,
-    pub signing: Option<String>,
-    pub mode: String,
-    pub steps: Vec<Value>,
-}
-
-fn rr3_plan_steps(
-    target: &Rr3Target,
-    m: &Rr3Manifest,
-    checks: &[Rr3Check],
-    mode: &str,
-) -> Vec<Value> {
-    let mut steps = Vec::new();
-    let mut order = 1u32;
-    let mut push = |action: &str, detail: String| {
-        steps.push(json!({"order": order, "action": action, "detail": detail}));
-        order += 1;
-    };
-    if mode == "preserve-nvs" {
-        push("backup", format!("backup={} 到宿主备份目录", target.backup));
-    }
-    if mode == "full" || mode == "erase" {
-        push("erase", format!("按目标 {} 擦除/清分区表", target.id));
-    }
-    if mode != "erase" {
-        for (c, art) in checks.iter().zip(m.artifacts.iter()) {
-            let off = art
-                .offset
-                .map(|o| format!(" offset=0x{o:x}"))
-                .unwrap_or_default();
-            push(
-                "write",
-                format!(
-                    "{} kind={} {}B{off} sha={}",
-                    c.name, art.kind, c.size, c.sha256
-                ),
-            );
-        }
-        push(
-            "verify-boot",
-            format!(
-                "markers={} baud={} timeout_s={}",
-                target.verify_boot, target.verify_baud, 90
-            ),
-        );
-    }
-    steps
-}
-
-pub(crate) fn rr3_plan_make(a: &Rr3Args) -> Result<Rr3Plan, Rr3Err> {
-    let id = a.req("--target")?;
-    let artifact = a.req("--artifact")?;
-    let mode = a.val("--mode").unwrap_or("full");
-    let target = rr3_target_find(id)?;
-    let manifest = rr3_manifest_load(Path::new(artifact))?;
-    plan::rr3_plan_match(&target, &manifest, mode)?;
-    let (checks, signing) = rr3_manifest_verify(
-        &manifest,
-        a.has("--insecure-skip-verify"),
-        a.val("--pubkey"),
-    )?;
-    plan::rr3_plan_part(&target, &manifest, mode)?;
-    let steps = rr3_plan_steps(&target, &manifest, &checks, mode);
-    Ok(Rr3Plan {
-        target,
-        manifest,
-        checks,
-        signing,
-        mode: mode.to_string(),
-        steps,
-    })
-}
-
-fn rr3_plan_json(p: &Rr3Plan, cmd: &str) -> Value {
-    json!({
-        "ok": true,
-        "command": cmd,
-        "target": p.target.id,
-        "manifest_target": p.manifest.target,
-        "version": p.manifest.version,
-        "mode": p.mode,
-        "signing": p.signing,
-        "artifacts": rr3_checks_json(&p.checks),
-        "steps": p.steps,
-    })
-}
+use plan::rr3_plan_json;
+pub(crate) use plan::{rr3_plan_make, Rr3Plan};
 
 pub fn rr3_cmd_plan(a: &Rr3Args) -> Result<String, Rr3Err> {
     let p = rr3_plan_make(a)?;
@@ -320,28 +233,36 @@ pub fn rr3_cmd_plan(a: &Rr3Args) -> Result<String, Rr3Err> {
 pub fn rr3_cmd_flash(a: &Rr3Args) -> Result<String, Rr3Err> {
     let p = rr3_plan_make(a)?;
     if a.has("--check-only") {
-        if a.has("--json") {
-            let mut v = rr3_plan_json(&p, "flash");
-            v["check_only"] = json!(true);
-            return Ok(v.to_string());
-        }
-        return Ok(format!(
-            "预检 PASS（--check-only 未写设备）: target={} mode={} steps={}",
-            p.target.id,
-            p.mode,
-            p.steps.len()
-        ));
+        return Ok(rr3_flash_preview(a, &p));
     }
     if p.target.family == "esp32" {
-        let tool = crate::esp::rr3_esp_tool()?;
-        let out = crate::esp::rr3_esp_flash_with(&tool, &p, a)?;
-        return Ok(if a.has("--json") {
-            crate::esp::rr3_esp_json(&out).to_string()
-        } else {
-            crate::esp::rr3_esp_text(&out)
-        });
+        return rr3_esp_flash_cmd(a, &p);
     }
     crate::rk::rr3_flash_dev(&p, a)
+}
+
+fn rr3_flash_preview(a: &Rr3Args, p: &Rr3Plan) -> String {
+    if a.has("--json") {
+        let mut v = rr3_plan_json(p, "flash");
+        v["check_only"] = json!(true);
+        return v.to_string();
+    }
+    format!(
+        "预检 PASS（--check-only 未写设备）: target={} mode={} steps={}",
+        p.target.id,
+        p.mode,
+        p.steps.len()
+    )
+}
+
+fn rr3_esp_flash_cmd(a: &Rr3Args, p: &Rr3Plan) -> Result<String, Rr3Err> {
+    let tool = crate::esp::rr3_esp_tool()?;
+    let out = crate::esp::rr3_esp_flash_with(&tool, p, a)?;
+    Ok(if a.has("--json") {
+        crate::esp::rr3_esp_json(&out).to_string()
+    } else {
+        crate::esp::rr3_esp_text(&out)
+    })
 }
 
 const RR3_VB_FAMILIES: [&str; 3] = ["esp32", "block", "rockchip"];
