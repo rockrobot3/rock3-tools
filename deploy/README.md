@@ -41,6 +41,28 @@ S3 16MB `full` 档 = 单板自治全链（`esp32s3,voice-local,face,playout,auto
   与可执行面），再看 `run` 段（六模块注册与拒绝计数）。
 
 
+
+### S3 full OTA 推送（N-33，UART2 桥）
+
+S3 16MB 分区表含 `factory + ota_0 + ota_1 + spool`，升级不再线下重烧：宿主经
+UART2 桥（板侧 GPIO41/42，默认 1.5 Mbps）用 `rr3-flash ota-push` 把 app 镜像
+推到下一 OTA 槽并切槽复位；新镜像首次启动为 PENDING_VERIFY，板侧装配通过后
+标记有效，若启动失败则 bootloader 自动回滚到上一槽。
+
+```bash
+# 1) 从发布 ELF 生成 app-only 镜像（OTA 只收 app，不传整片 merged 镜像）
+espflash save-image --chip esp32s3 rr3-periph-base-esp32s3-full-dev.elf app.bin
+# 2) 预检（不触串口：校验长度/分片/CRC32）
+rr3-flash ota-push --image app.bin --check-only --json
+# 3) 经 UART2 桥推送：BEGIN → DATA 分片（≤256B/片，丢 ACK 自动重发幂等）→ END 切槽 → REBOOT
+rr3-flash ota-push --image app.bin --port /dev/ttyUSB1 --baud 1500000 --json
+```
+
+板侧日志：`[ota] BEGIN/END/REBOOT`、`[ota] 运行分区 ota_N 待验证 → 标记有效（取消回滚）`；
+宿主 `ota-push` 失败会点名板侧 `ERR` 原文并尽力 `OTA ABORT` 清理会话。
+宿主侧演练：`cargo test -p rr3-flash ota_` 用假板复用共享接收状态机（含 PTY 串口
+端到端链路、丢 ACK 重发、CRC/序号拒收）验证推送全链；真板串口验证按门 ⑧ 待实板背书。
+
 ## 旧脚本 → rr3-flash 映射（S42-5）
 
 旧入口保留一版，能力逐项登记在 [`legacy-flash-map.toml`](../../rock3-contracts/deploy/legacy-flash-map.toml)，
@@ -63,8 +85,8 @@ S3 16MB `full` 档 = 单板自治全链（`esp32s3,voice-local,face,playout,auto
 
 | 链 | 已跑（可回查的证据） | 待实板 | 命令来源 |
 |---|---|---|---|
-| ESP32 基本功能档（classic `safe`） | 烧录链本身跑过：S3 首烧（`espflash flash`，三平台验证计划 §6.6，见闭源 0.0.8 唯一任务方案）；classic 真板复烧后 60s 零复位（[证据 0014](../../rock3-docs/docs-closed/evidence/实测/0014.md)）；S3 侧此后 0018/0019/0021/0022 四份真板复验 | classic **safe 整片**（`rr3-esp32-safe-merged.bin`）单条命令的产线式实烧回执；S3 外设接线后的复验 | `rock3-tools/deploy/image-esp32.sh` 装配整片 → `esptool.py write_flash 0x0`；单件走 `rock3-tools/deploy/flash-artifact.sh`（校验 sha 后烧，缺 `spool` 分区即拒） |
-| RK3566 maskrom（Buildroot 保底轨） | 构建面全绿：全量 make + 六分区/内容断言（run `44035094772`，详见 status 能力表"Buildroot OS 层"行）；操作序文档在册 | **全链未跑**：目标板 Radxa ZERO 3 未采购，`rkdeveloptool` 实烧与串口出 shell 均未发生 | [`flash-maskrom.md`](../../rock3-base/os/buildroot/board/radxa-zero3/flash-maskrom.md)（idbloader 32K / itb 6M / boot.vfat 16M）+ `buildroot.yml` 的 image job 产物 |
+| ESP32 基本功能档（classic `safe`） | 烧录链本身跑过：S3 首烧（`espflash flash`，三平台验证计划 §6.6，见闭源 0.0.8 唯一任务方案）；classic 真板复烧后 60s 零复位（[证据 0014](../../rock3-docs/docs-closed/evidence/实测/0014.md)）；S3 侧此后 0018/0019/0021/0022 四份真板复验 | classic **safe 整片**（`rr3-esp32-safe-merged.bin`）单条命令的产线式实烧回执；S3 外设接线后的复验 | `rock3-tools/deploy/image-esp32.sh` 装配整片 → `esptool.py write_flash 0x0`；单件走 `rock3-tools/deploy/flash-artifact.sh`（校验 sha 后烧，按芯片校验分区标签：classic 无 spool / S3 含 OTA 双槽与 spool） |
+| RK3566 maskrom（Buildroot 实验轨） | 构建面全绿：全量 make + 六分区/内容断言（run `44035094772`，详见 status 能力表"Buildroot OS 层"行）；操作序文档在册 | **全链未跑**：目标板 Radxa ZERO 3 未采购，`rkdeveloptool` 实烧与串口出 shell 均未发生 | [`flash-maskrom.md`](../../rock3-base/os/buildroot/board/radxa-zero3/flash-maskrom.md)（idbloader 32K / itb 6M / boot.vfat 16M）+ `buildroot.yml` 的 image job 产物 |
 
 ## 版本化部署包契约（A10，主机档）
 

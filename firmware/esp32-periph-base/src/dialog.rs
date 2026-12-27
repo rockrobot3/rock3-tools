@@ -11,12 +11,13 @@
 //! [`rr_cloud_proto`] 共享纯函数，传输走 [`crate::cloud`] 的 `esp_http_client` 面
 //! （不引第二份 HTTP 栈）。
 
+#[cfg(feature = "voice-local")]
 use std::sync::LazyLock;
 use std::sync::{Arc, Mutex};
 
 #[cfg(feature = "cloud")]
 use rr_autonomy::Rr3Task;
-#[cfg(feature = "cloud")]
+#[cfg(feature = "voice-local")]
 use rr_intent_mech::wake::Rr3WakeCfg;
 
 #[cfg(feature = "cloud")]
@@ -25,6 +26,7 @@ use crate::state::{rr3_expr_set, Bus};
 
 /// 唤醒配置：与 classic `rock3-modules/rr3-brain/config.toml` 的 `[rr3-brain.wake]`
 /// 同值（enable=true、短语表、ack、30s 跟进窗）；本地闭环与云全链共用。
+#[cfg(feature = "voice-local")]
 pub(super) static S3_WAKE_CFG: LazyLock<Rr3WakeCfg> = LazyLock::new(|| Rr3WakeCfg {
     enable: true,
     phrases: vec!["你好洛克".to_string(), "你好老师".to_string()],
@@ -80,7 +82,9 @@ pub(super) fn rr3_cap_text(text: &str, max: usize) -> String {
     out
 }
 
+#[cfg(feature = "voice-local")]
 mod local;
+#[cfg(feature = "voice-local")]
 mod local_plan;
 mod mech;
 #[cfg(feature = "cloud")]
@@ -89,6 +93,7 @@ mod speak;
 mod stage;
 #[cfg(feature = "cloud")]
 mod turn;
+#[cfg(feature = "voice-local")]
 pub(crate) use local::{rr3_local_end, rr3_local_text, rr3_local_wake};
 #[cfg(feature = "cloud")]
 pub(crate) use turn::{rr3_turn, rr3_turn_spool};

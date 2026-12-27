@@ -12,7 +12,9 @@ mod start;
 pub(crate) use start::rr3_httpd_spawn;
 
 mod req;
-use req::{req_body_read, req_body_read_max, req_method, req_uri, resp_err, resp_json, BodyErr};
+#[cfg(feature = "cloud")]
+use req::req_body_read_max;
+use req::{req_body_read, req_method, req_uri, resp_429, resp_err, resp_json, BodyErr};
 
 // ---------------------------------------------------------------------------
 // HTTP 原语与 endpoint 处理臂；配置腿起栈面在 `start.rs`
@@ -54,11 +56,7 @@ unsafe fn rr3_auth_gate(req: *mut httpd_req_t, name: &str, body: Option<&[u8]>) 
         Rr3AuthRes::Ok => None,
         Rr3AuthRes::Locked => {
             println!("[periph] {name} 拒收：令牌错误次数达阈值，锁定 {RR3_AUTH_WIN_SECS}s");
-            Some(resp_err(
-                req,
-                httpd_err_code_t_HTTPD_429_TOO_MANY_REQUESTS,
-                b"too many auth failures\0",
-            ))
+            Some(resp_429(req, "too many auth failures"))
         }
         Rr3AuthRes::Deny => {
             println!("[periph] {name} 拒收：admin token 缺失或错误");

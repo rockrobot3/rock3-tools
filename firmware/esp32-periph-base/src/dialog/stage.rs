@@ -85,8 +85,9 @@ pub(super) fn rr3_llm_stage(text: &str) -> Result<String, Rr3TransportError> {
         "application/json",
         crate::cloud::MAX_JSON,
     )?;
-    rr_cloud_proto::rr3_reply_text(&resp)
-        .ok_or_else(|| Rr3TransportError::rr3_new(Rr3ErrKind::BadJson, 0, "大模型应答形状不符"))
+    rr_cloud_proto::rr3_reply_text(&resp).ok_or_else(|| {
+        Rr3TransportError::rr3_new(Rr3ErrKind::BadJson, 0, "大模型应答形状不符".to_string())
+    })
 }
 
 /// 意图动作执行：servo → 推 pan 移动作业；relay 在 S3 无执行面，如实点名跳过。

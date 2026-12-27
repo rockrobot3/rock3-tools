@@ -26,6 +26,7 @@ use rr_autonomy::{
 mod lease;
 
 use lease::{rr3_beat_bits, rr3_lease_busy};
+#[cfg(feature = "cloud")]
 pub(crate) use lease::{rr3_lease_enter, rr3_lease_exit};
 
 /// SNTP 状态（未知/已同步/失败）。

@@ -259,6 +259,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rr-periph-proto"
+version = "0.0.8"
+dependencies = [
+ "rr-ipc",
+ "serde_json",
+]
+
+[[package]]
 name = "rr3-flash"
 version = "0.1.0"
 dependencies = [
@@ -267,6 +275,7 @@ dependencies = [
  "libc",
  "rr-ipc",
  "rr-ota",
+ "rr-periph-proto",
  "serde_json",
  "toml",
 ]

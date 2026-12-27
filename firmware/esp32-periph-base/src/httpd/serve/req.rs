@@ -16,6 +16,15 @@ pub(super) unsafe fn resp_err(
     httpd_resp_send_err(req, code, msg.as_ptr() as *const _)
 }
 
+/// 429 应答（IDF v5.2.2 的 `httpd_err_code_t` 无 429 枚举，自定义状态行）。
+///
+/// # Safety: req 为 esp_http_server 传入的非空有效指针，仅本次回调内使用。
+pub(super) unsafe fn resp_429(req: *mut httpd_req_t, msg: &'static str) -> i32 {
+    httpd_resp_set_status(req, c"429 Too Many Requests".as_ptr());
+    httpd_resp_set_type(req, c"text/plain".as_ptr());
+    httpd_resp_send(req, msg.as_ptr() as *const _, msg.len() as _)
+}
+
 /// JSON 应答（`application/json`；body 由调用点组好，出锁纪律在调用点）。
 ///
 /// # Safety: req 为 esp_http_server 传入的非空有效指针，仅本次回调内使用。

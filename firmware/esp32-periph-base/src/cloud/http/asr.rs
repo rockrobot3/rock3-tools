@@ -106,12 +106,7 @@ impl Rr3Transport for Rr3AsrT<'_> {
         self.attempts = req.attempt;
         crate::cloud::rr3_cloud_beat();
         let rc = rr3_asr_once(
-            self.url,
-            self.key,
-            self.ctype,
-            self.plan,
-            &mut *self.src,
-            self.max_body,
+            self,
             rr_cloud_proto::rr3_retry_timeout_ms(u64::from(req.timeout_ms), req.attempt) as u32,
             &req.interface,
         );
@@ -156,20 +151,15 @@ pub(crate) fn rr3_post_asr(
 
 /// 单次 ASR 尝试：源复位 → init → 分段写 → 状态码/应答；cleanup 成对。
 fn rr3_asr_once(
-    url: &str,
-    key: &str,
-    content_type: &str,
-    plan: &rr_cloud_proto::Rr3AsrPlan,
-    src: &mut dyn Rr3PcmSrc,
-    max_body: usize,
+    t: &mut Rr3AsrT<'_>,
     timeout_ms: u32,
     interface: &str,
 ) -> Result<Rr3CloudResp, Rr3TransportError> {
-    src.rr3_reset();
-    let (url_c, auth, ctype) = rr3_cstrs(url, key, content_type)?;
+    t.src.rr3_reset();
+    let (url_c, auth, ctype) = rr3_cstrs(t.url, t.key, t.ctype)?;
     let client = rr3_client(&url_c, auth.as_deref(), &ctype, timeout_ms as i32)?;
     crate::mem::rr3_heap_mark(interface, "http-open");
-    let rc = rr3_asr_do(client, plan, src, interface, max_body);
+    let rc = rr3_asr_do(client, t.plan, &mut *t.src, interface, t.max_body);
     crate::mem::rr3_heap_mark(interface, "http-done");
     // SAFETY：client 由刚 init 且只在此处 cleanup。
     unsafe { esp_http_client_cleanup(client) };

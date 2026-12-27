@@ -2,12 +2,14 @@
 //! 语音段承载方式选择与缓冲分配（N-33）：云档 PSRAM/spool，classic safe
 //! voice-local 走本地闭环（只做 VAD 唤醒应答，不驻留语音段）。
 
-use super::{BLOCK_SAMPLES, MAX_UTTER_SAMPLES, PRE_ROLL_MEM, PRE_ROLL_SPOOL};
+#[cfg(feature = "cloud")]
+use super::MAX_UTTER_SAMPLES;
+use super::{BLOCK_SAMPLES, PRE_ROLL_MEM, PRE_ROLL_SPOOL};
 
 /// 段承载方式：PSRAM 内存（S3 云全链）/ flash spool（无 PSRAM 云档）/
 /// Local（classic safe voice-local：只做 VAD 唤醒应答，不驻留语音段）/ 停用。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Rr3VoiceMode {
+pub(crate) enum Rr3VoiceMode {
     Off,
     Mem,
     Flash,
@@ -50,6 +52,9 @@ pub(super) fn rr3_bufs(
             Vec::new(),
         ),
         Rr3VoiceMode::Off => (Vec::new(), Vec::new(), Vec::new(), Vec::new()),
+        // 非云档探测面只会返回 Local/Off；Mem/Flash 为云档承载方式，不分配缓冲。
+        #[cfg(not(feature = "cloud"))]
+        Rr3VoiceMode::Mem | Rr3VoiceMode::Flash => (Vec::new(), Vec::new(), Vec::new(), Vec::new()),
     }
 }
 
@@ -68,16 +73,20 @@ pub(super) fn rr3_voice_mode() -> Rr3VoiceMode {
     #[cfg(feature = "cloud")]
     {
         if crate::psram::rr3_psram_total() > 0 {
-            return Rr3VoiceMode::Mem;
+            Rr3VoiceMode::Mem
+        } else if crate::spool::rr3_spool_avail() {
+            Rr3VoiceMode::Flash
+        } else {
+            Rr3VoiceMode::Off
         }
-        if crate::spool::rr3_spool_avail() {
-            return Rr3VoiceMode::Flash;
-        }
-        return Rr3VoiceMode::Off;
     }
-    #[cfg(not(feature = "cloud"))]
+    #[cfg(all(not(feature = "cloud"), feature = "voice-local"))]
     {
         Rr3VoiceMode::Local
+    }
+    #[cfg(all(not(feature = "cloud"), not(feature = "voice-local")))]
+    {
+        Rr3VoiceMode::Off
     }
 }
 

@@ -81,6 +81,8 @@ fn frame_round(io: &mut CtlUart, bus: &Arc<Mutex<Bus>>, ctl: &mut CtlState, firs
 pub(crate) fn cmd_loop(mut io: CtlUart, bus: Arc<Mutex<Bus>>) {
     let mut ctl = CtlState {
         prev_expr: String::from("none"),
+        #[cfg(feature = "cloud")]
+        ota: None,
         frame_drop: Default::default(),
         line_fail: Default::default(),
         uart_fail: Default::default(),
@@ -211,6 +213,10 @@ fn rr3_cmd_exec(
     if let Some(r) = rr3_cmd_text(head, line, bus) {
         return r;
     }
+    #[cfg(feature = "cloud")]
+    if head == "OTA" {
+        return crate::ota::rr3_ota_exec(line, ctl);
+    }
     Err(format!("unknown cmd \"{head}\"（HELP 看指令表）"))
 }
 
@@ -274,7 +280,10 @@ fn rr3_cmd_text(head: &str, line: &str, bus: &Arc<Mutex<Bus>>) -> Option<Result<
 }
 
 fn cmd_help() -> Result<String, String> {
-    Ok(format!("CMDS: OLED <text> | FACE <idle|blink|talk|think|happy|listen|turn|sleepy|surprised|angry|sad|confused|focus|love|dizzy|scared> | PAN <deg> | TILT <deg> | SERVO <pan> <tilt> | SCAN | WANDER [STOP] | RAIL | AUDIO ON|OFF | INFO | HELP  (行程 pan 60-120 / tilt 80-100，中位 90；SERVO/SCAN 串行先左右后俯仰；RAIL 采一次 5V 轨压；AUDIO ON 起双麦 16k 双声道分片上行@{UART2_BAUD_HZ}，宿主 rr3-audio-rec 收流落 wav；开机默认表情 idle + 姿态 P060 T093)"))
+    let help = format!("CMDS: OLED <text> | FACE <idle|blink|talk|think|happy|listen|turn|sleepy|surprised|angry|sad|confused|focus|love|dizzy|scared> | PAN <deg> | TILT <deg> | SERVO <pan> <tilt> | SCAN | WANDER [STOP] | RAIL | AUDIO ON|OFF | INFO | HELP  (行程 pan 60-120 / tilt 80-100，中位 90；SERVO/SCAN 串行先左右后俯仰；RAIL 采一次 5V 轨压；AUDIO ON 起双麦 16k 双声道分片上行@{UART2_BAUD_HZ}，宿主 rr3-audio-rec 收流落 wav；开机默认表情 idle + 姿态 P060 T093)");
+    #[cfg(feature = "cloud")]
+    let help = format!("{help} | OTA BEGIN <len> <crc32> | OTA DATA <seq> <hex> | OTA END | OTA ABORT | OTA STATUS | OTA REBOOT（S3 full 经 UART2 桥推送升级，宿主 rr3-flash ota-push）");
+    Ok(help)
 }
 
 /// `OLED <text>`：参数取原始行去指令头，保留内嵌空格（≤63 字符 = 3 行 × 21 列，

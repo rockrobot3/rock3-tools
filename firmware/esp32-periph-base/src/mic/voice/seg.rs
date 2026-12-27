@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! voice 分段落盘/入队：起音开段、内存/spool 累积、收段交 dialog。
 
+#[cfg(feature = "cloud")]
 use rr_audio_mech::rr3_pcm_best_channel;
 
 use crate::state::{lock_bus, rr3_expr_set};
@@ -26,6 +27,7 @@ impl VoiceRun {
             println!("[mic] VAD onset（预滚 {pre_ms}ms）doa={doa} hold=只判向不落段");
             return;
         }
+        #[cfg(feature = "voice-local")]
         if self.mode == Rr3VoiceMode::Local {
             crate::dialog::rr3_local_wake(bus);
             return;
@@ -106,6 +108,7 @@ impl VoiceRun {
 
     /// 录音累积 + 超长强制收段；spool 路径逐块落盘，不驻留整段。
     pub(super) fn append(&mut self, bus: &Arc<Mutex<Bus>>, mono: &[i16; BLK_MONO], block: &[i16]) {
+        #[cfg(feature = "voice-local")]
         if self.mode == Rr3VoiceMode::Local {
             self.sent += mono.len();
             if self.sent >= MAX_SEG_MONO {
@@ -147,6 +150,7 @@ impl VoiceRun {
         self.track.rr3_reset();
         self.last_bin = None;
         self.doa_blocks = 0;
+        #[cfg(feature = "voice-local")]
         if self.mode == Rr3VoiceMode::Local {
             self.recording = false;
             self.sent = 0;

@@ -218,6 +218,9 @@ pub(crate) enum Job {
 /// 串行化，故 previous 记账在控制面即真值（无需随 `st` 跨线程）。
 pub(crate) struct CtlState {
     pub(crate) prev_expr: String,
+    /// S3 full OTA 会话（N-33）：行面 `OTA BEGIN/DATA/END` 期间的写句柄与状态机。
+    #[cfg(feature = "cloud")]
+    pub(crate) ota: Option<crate::ota::Rr3OtaSess>,
     /// 稳态错误打点限流（批684，与 pi/桥同一纪律）：帧面丢弃、收行失败、
     /// UART 读失败三条各自计数、成功即复位；判据在 `periph_mech::log_gate`。
     pub(crate) frame_drop: Rr3LogCount,

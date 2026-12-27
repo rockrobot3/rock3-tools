@@ -25,7 +25,7 @@ description = "0.0.5 增补轮五 批B 外设底座档 + 批C 帧执行面 + 批
 #   voice-local = audio.capture/vad → 本地 VAD 分段与离线应答闭环；
 #   face = ui.face → 胶囊表情面；playout = audio.playback → I2S1 播放面；
 #   autonomy = net.wifi/cognition → SNTP/监督壳；cloud = cognition.* → 云认知全链。
-default = ["esp32", "face"]
+default = ["esp32", "voice-local", "face"]
 esp32 = []
 esp32s3 = []
 # W4-1 I2S TX 仪式档：仅用于功放/扬声器上板验收（编译期开，不影响默认固件）。

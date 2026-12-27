@@ -71,20 +71,20 @@ fn cap_char_boundary() {
 #[test]
 fn dlg_mech_code_map() {
     assert_eq!(
-        rr3_mech_code("asr", Rr3ErrKind::NetworkTimeout),
+        rr3_mech_code("asr", Rr3ErrKind::Timeout),
         Rr3ErrorCode::AsrTimeout
     );
     assert_eq!(
-        rr3_mech_code("llm", Rr3ErrKind::NetworkTimeout),
+        rr3_mech_code("llm", Rr3ErrKind::Timeout),
         Rr3ErrorCode::LlmTimeout
     );
     assert_eq!(
-        rr3_mech_code("tts", Rr3ErrKind::NetworkTimeout),
+        rr3_mech_code("tts", Rr3ErrKind::Timeout),
         Rr3ErrorCode::TtsTimeout
     );
     assert_eq!(rr3_mech_code("asr", Rr3ErrKind::Quota), Rr3ErrorCode::Quota);
     assert_eq!(
-        rr3_mech_code("llm", Rr3ErrKind::Server5xx),
+        rr3_mech_code("llm", Rr3ErrKind::Server),
         Rr3ErrorCode::Server5xx
     );
     assert_eq!(

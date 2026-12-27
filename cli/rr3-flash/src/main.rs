@@ -16,6 +16,7 @@ mod err;
 mod esp;
 mod inst;
 mod manifest;
+mod ota;
 mod part;
 mod prov;
 mod prov_img;
@@ -65,8 +66,11 @@ fn rr3_cmd_prov_img(a: &Rr3Args) -> Result<String, Rr3Err> {
 fn rr3_cmd_inst(a: &Rr3Args) -> Result<String, Rr3Err> {
     inst::rr3_cmd_install(a)
 }
+fn rr3_cmd_ota(a: &Rr3Args) -> Result<String, Rr3Err> {
+    ota::rr3_cmd_ota(a)
+}
 
-const RR3_CMDS: [(&str, Rr3CmdFn); 12] = [
+const RR3_CMDS: [(&str, Rr3CmdFn); 13] = [
     ("doctor", cmds::rr3_cmd_doctor),
     ("targets", cmds::rr3_cmd_targets),
     ("verify", cmds::rr3_cmd_verify),
@@ -79,6 +83,7 @@ const RR3_CMDS: [(&str, Rr3CmdFn); 12] = [
     ("provision", rr3_cmd_prov),
     ("provision-image", rr3_cmd_prov_img),
     ("install-distro", rr3_cmd_inst),
+    ("ota-push", rr3_cmd_ota),
 ];
 
 fn rr3_dispatch(a: &Rr3Args) -> Result<String, Rr3Err> {

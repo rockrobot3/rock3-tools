@@ -50,12 +50,8 @@ impl Rr3Transport for Rr3StreamT<'_> {
         self.sink.rr3_reset();
         crate::cloud::rr3_cloud_beat();
         let rc = rr3_stream_once(
-            self.url,
-            self.key,
-            self.ctype,
+            self,
             &req.body,
-            self.max_body,
-            &mut *self.sink,
             rr_cloud_proto::rr3_retry_timeout_ms(u64::from(req.timeout_ms), req.attempt) as u32,
             &req.interface,
         );
@@ -125,19 +121,15 @@ pub(crate) fn rr3_http_post_stream(
 
 /// 单次流式尝试：init → send → 读块 → sink；cleanup 成对。
 fn rr3_stream_once(
-    url: &str,
-    key: &str,
-    content_type: &str,
+    t: &mut Rr3StreamT<'_>,
     body: &[u8],
-    max_body: usize,
-    sink: &mut dyn Rr3StreamSink,
     timeout_ms: u32,
     interface: &str,
 ) -> Result<(i32, usize), Rr3TransportError> {
-    let (url_c, auth, ctype) = rr3_cstrs(url, key, content_type)?;
+    let (url_c, auth, ctype) = rr3_cstrs(t.url, t.key, t.ctype)?;
     let client = rr3_client(&url_c, auth.as_deref(), &ctype, timeout_ms as i32)?;
     crate::mem::rr3_heap_mark(interface, "http-open");
-    let rc = rr3_stream_read(client, body, interface, max_body, sink);
+    let rc = rr3_stream_read(client, body, interface, t.max_body, &mut *t.sink);
     crate::mem::rr3_heap_mark(interface, "http-done");
     // SAFETY：client 由刚 init 且只在此处 cleanup。
     unsafe { esp_http_client_cleanup(client) };

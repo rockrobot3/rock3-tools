@@ -6,6 +6,7 @@
 #[cfg(not(feature = "no-http"))]
 use std::ffi::CString;
 use std::sync::{Arc, Mutex};
+#[cfg(feature = "autonomy")]
 use std::time::Duration;
 
 #[cfg(not(feature = "no-http"))]
@@ -15,7 +16,9 @@ use esp_idf_sys::{
 };
 use esp_idf_sys::{nvs_flash_init, ESP_OK};
 
-use super::wifi::{self, wifi_bringup};
+#[cfg(feature = "autonomy")]
+use super::wifi;
+use super::wifi::wifi_bringup;
 #[cfg(not(feature = "no-http"))]
 use super::{rr3_httpd_dispatch, HTTPD_BUS, HTTPD_SERVER_PORT, HTTPD_STACK_SIZE};
 #[cfg(not(feature = "no-http"))]

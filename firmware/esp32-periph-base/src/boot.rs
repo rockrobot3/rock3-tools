@@ -304,6 +304,10 @@ fn rr3_boot_try() -> Result<(), String> {
     start_services(&bus);
     spawn_planes(ctl, rt, bus.clone())?;
     spawn_audio(audio, &bus);
+    // N-33：S3 full 启动期回滚确认——OTA 新镜像首次启动为 PENDING_VERIFY，
+    // 通过外设/运行面装配后标记有效（取消自动回滚）；factory 只打印运行槽。
+    #[cfg(feature = "cloud")]
+    crate::ota::rr3_ota_boot_confirm();
     status_loop()
 }
 

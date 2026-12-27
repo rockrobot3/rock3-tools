@@ -6,6 +6,7 @@
 //! `mech_fail`；失败路径统一 `on_fail` 落 Failed；超 deadline/阶段预算落
 //! Cancelled/Failed 并计 `mech_timeout`。
 
+#[cfg(feature = "cloud")]
 pub(super) use rr_cloud_proto::rr3_mech_code;
 use rr_dialog_mech::{
     Rr3CancelReason, Rr3ErrorCode, Rr3Turn, Rr3TurnEvent, Rr3TurnRecord, Rr3TurnState, Rr3TurnTick,
@@ -15,8 +16,8 @@ use rr_dialog_mech::{
 pub(super) struct Rr3EspMech {
     turn: Rr3Turn,
     aborted: bool,
+    #[cfg(test)]
     fail: u32,
-    timeout: u32,
 }
 
 impl Rr3EspMech {
@@ -25,8 +26,8 @@ impl Rr3EspMech {
         let mut m = Self {
             turn: Rr3Turn::new(now),
             aborted: false,
+            #[cfg(test)]
             fail: 0,
-            timeout: 0,
         };
         for ev in [
             Rr3TurnEvent::Wake,
@@ -54,7 +55,10 @@ impl Rr3EspMech {
             }
             Err(e) => {
                 self.aborted = true;
-                self.fail = self.fail.saturating_add(1);
+                #[cfg(test)]
+                {
+                    self.fail = self.fail.saturating_add(1);
+                }
                 println!("[dialog] 机制迁移拒绝 {}（{e:?}）", ev.name());
                 false
             }
@@ -70,13 +74,11 @@ impl Rr3EspMech {
             Rr3TurnTick::Idle | Rr3TurnTick::Retry => true,
             Rr3TurnTick::Cancelled(r) => {
                 self.aborted = true;
-                self.timeout = self.timeout.saturating_add(1);
                 println!("[dialog] 机制取消（{}）", r.name());
                 false
             }
             Rr3TurnTick::Failed(code) => {
                 self.aborted = true;
-                self.timeout = self.timeout.saturating_add(1);
                 println!("[dialog] 机制阶段超时（{}）", code.name());
                 false
             }
@@ -89,7 +91,7 @@ impl Rr3EspMech {
             return;
         }
         match self.turn.on_fail(code, now) {
-            Ok(state) if matches!(state, Rr3TurnState::Cancelled | Rr3TurnState::Failed) => {
+            Ok(Rr3TurnState::Cancelled | Rr3TurnState::Failed) => {
                 self.aborted = true;
             }
             Ok(_) => {}
@@ -97,23 +99,14 @@ impl Rr3EspMech {
         }
     }
 
-    pub(super) fn rr3_cancel(&mut self, reason: Rr3CancelReason, now: u64) {
-        if !self.aborted {
-            self.aborted = true;
-            let _ = self.turn.cancel_with(reason, now);
-        }
-    }
-
+    #[cfg(test)]
     pub(super) fn rr3_aborted(&self) -> bool {
         self.aborted
     }
 
+    #[cfg(test)]
     pub(super) fn rr3_fail_count(&self) -> u32 {
         self.fail
-    }
-
-    pub(super) fn rr3_timeout_count(&self) -> u32 {
-        self.timeout
     }
 
     pub(super) fn rr3_record(&self, now: u64) -> Rr3TurnRecord {

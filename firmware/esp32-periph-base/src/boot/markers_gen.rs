@@ -3,7 +3,9 @@
 // 真值点：[[target]].boot_markers/negative_markers（与清单默认 image-manifest-defaults_gen.toml 同源）。
 
 pub(crate) const RR3_BOOT_SURFACE: &str = "[periph] surface=esp-rs-std";
+#[cfg(feature = "esp32")]
 pub(crate) const RR3_BOOT_CHIP_CLASSIC: &str = "[periph] chip=esp32 ";
+#[cfg(feature = "esp32s3")]
 pub(crate) const RR3_BOOT_CHIP_S3: &str = "[periph] chip=esp32s3 ";
 pub(crate) const RR3_BOOT_FAIL: &str = "启动失败";
 pub(crate) const RR3_BOOT_HALT: &str = "显式停机";
