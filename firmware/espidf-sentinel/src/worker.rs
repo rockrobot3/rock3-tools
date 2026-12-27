@@ -104,13 +104,13 @@ fn next_frame(rx: &mut UartRxHalf, sh: &Shared) -> Option<(Rr3PayloadType, Rr3Fr
     }
 }
 
-/// 应答帧：按 JSON-RPC id 路由到等待者（std 驱动器 reader 同构）。
-fn deliver_pending(body: &[u8], sh: &Shared) {
+/// 应答帧解析：JSON 体 + 可选 u32 等待者 id；非法体/越界 id 记录后丢弃。
+fn rr3_resp_parse(body: &[u8]) -> Option<(Value, Option<u32>)> {
     let v: Value = match serde_json::from_slice(body) {
         Ok(v) => v,
         Err(e) => {
             eprintln!("[sentinel] 应答体非 JSON: {e}");
-            return;
+            return None;
         }
     };
     let raw = v.get("id").and_then(Value::as_u64);
@@ -118,9 +118,17 @@ fn deliver_pending(body: &[u8], sh: &Shared) {
         Some(Ok(id)) => Some(id),
         Some(Err(_)) => {
             eprintln!("[sentinel] 应答 id={raw:?} 超 u32 范围，丢弃");
-            return;
+            return None;
         }
         None => None,
+    };
+    Some((v, id))
+}
+
+/// 应答帧：按 JSON-RPC id 路由到等待者（std 驱动器 reader 同构）。
+fn deliver_pending(body: &[u8], sh: &Shared) {
+    let Some((v, id)) = rr3_resp_parse(body) else {
+        return;
     };
     let waiter = id.and_then(|i| {
         sh.pending

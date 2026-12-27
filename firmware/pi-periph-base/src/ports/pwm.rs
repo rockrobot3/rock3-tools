@@ -36,20 +36,29 @@ impl PwmPort {
         }
         let dir = self.root.join(PWM_CHANNELS[idx]);
         if !dir.exists() {
-            let export = self.root.join("export");
-            rr_ipc::attr::rr3_attr_write(&export, format!("{idx}\n").as_bytes()).map_err(|e| {
-                format!(
-                    "pwm export 通道 {idx} 写 {} 失败（dtoverlay=pwm-2chan 未开或权限不足）: {e}",
-                    export.display()
-                )
-            })?;
-            wait_dir(&dir)?;
+            self.ensure_export(idx, &dir)?;
         }
+        self.ensure_period(&dir)?;
+        self.ensured[idx] = true;
+        Ok(())
+    }
+
+    fn ensure_export(&self, idx: usize, dir: &Path) -> Result<(), String> {
+        let export = self.root.join("export");
+        rr_ipc::attr::rr3_attr_write(&export, format!("{idx}\n").as_bytes()).map_err(|e| {
+            format!(
+                "pwm export 通道 {idx} 写 {} 失败（dtoverlay=pwm-2chan 未开或权限不足）: {e}",
+                export.display()
+            )
+        })?;
+        wait_dir(dir)
+    }
+
+    fn ensure_period(&self, dir: &Path) -> Result<(), String> {
         if read_u64(&dir.join("period")).unwrap_or(0) != PWM_PERIOD_NS as u64 {
             write_u64(&dir.join("duty_cycle"), 0)?;
             write_u64(&dir.join("period"), PWM_PERIOD_NS as u64)?;
         }
-        self.ensured[idx] = true;
         Ok(())
     }
 }

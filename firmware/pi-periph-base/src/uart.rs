@@ -191,6 +191,39 @@ impl Board {
         }
     }
 
+    fn rr3_line_read(&mut self) -> Result<Option<u8>, String> {
+        let mut byte = [0u8; 1];
+        let n = self
+            .uart
+            .rr3_read_timeout(&mut byte, LINE_BYTE_TIMEOUT_MS)
+            .map_err(|e| format!("uart read 失败: {e}"))?;
+        Ok(if n == 0 { None } else { Some(byte[0]) })
+    }
+
+    fn rr3_line_next(
+        &mut self,
+        buf: &mut Vec<u8>,
+        idle: &mut u32,
+    ) -> Result<Option<String>, String> {
+        let Some(b) = self.rr3_line_read()? else {
+            *idle += 1;
+            if *idle >= 2 {
+                return Err("line timeout（半行无进展丢弃）".into());
+            }
+            return Ok(None);
+        };
+        *idle = 0;
+        if b == b'\n' {
+            return Ok(Some(Self::rr3_line_take(buf)));
+        }
+        if buf.len() >= LINE_MAX {
+            self.drain_line_tail();
+            return Err("line too long".into());
+        }
+        buf.push(b);
+        Ok(None)
+    }
+
     /// 收一行（半行超时丢弃；'\\r' 剥离；超长吞尾）。
     fn read_line(&mut self, first: u8) -> Result<String, String> {
         if first == b'\n' {
@@ -200,27 +233,9 @@ impl Board {
         buf.push(first);
         let mut idle = 0u32;
         loop {
-            let mut byte = [0u8; 1];
-            let n = self
-                .uart
-                .rr3_read_timeout(&mut byte, LINE_BYTE_TIMEOUT_MS)
-                .map_err(|e| format!("uart read 失败: {e}"))?;
-            if n == 0 {
-                idle += 1;
-                if idle >= 2 {
-                    return Err("line timeout（半行无进展丢弃）".into());
-                }
-                continue;
+            if let Some(line) = self.rr3_line_next(&mut buf, &mut idle)? {
+                return Ok(line);
             }
-            idle = 0;
-            if byte[0] == b'\n' {
-                return Ok(Self::rr3_line_take(&mut buf));
-            }
-            if buf.len() >= LINE_MAX {
-                self.drain_line_tail();
-                return Err("line too long".into());
-            }
-            buf.push(byte[0]);
         }
     }
 

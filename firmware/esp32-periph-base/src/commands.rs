@@ -247,19 +247,29 @@ fn rr3_cmd_face(
     Some(r)
 }
 
+fn rr3_ui_bus(head: &str, bus: &Arc<Mutex<Bus>>) -> Option<Result<String, String>> {
+    let r = match head {
+        "HELP" => cmd_help(),
+        "RAIL" => cmd_rail(bus),
+        "INFO" => cmd_info(bus),
+        "FONT" => cmd_font(),
+        _ => return None,
+    };
+    Some(r)
+}
+
 fn rr3_cmd_ui(
     head: &str,
     parts: &mut std::str::SplitWhitespace<'_>,
     line: &str,
     bus: &Arc<Mutex<Bus>>,
 ) -> Option<Result<String, String>> {
+    if let Some(r) = rr3_ui_bus(head, bus) {
+        return Some(r);
+    }
     let r = match head {
-        "HELP" => cmd_help(),
         "OLED" => cmd_oled(head, line, bus),
-        "RAIL" => cmd_rail(bus),
         "AUDIO" => cmd_audio(parts, bus),
-        "INFO" => cmd_info(bus),
-        "FONT" => cmd_font(),
         _ => return None,
     };
     Some(r)
