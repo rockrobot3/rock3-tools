@@ -10,6 +10,7 @@
 //! 之后不再重试（重放音频比失败更糟），首块之前按契约生成常量重试。
 
 use rr_audio_mech::{rr3_pcm_ms, rr3_wav_info, Rr3PcmStream, Rr3WavInfo};
+use rr_cloud_proto::Rr3ErrKind;
 
 use super::cfg::rr3_cloud_cfg;
 use super::http::{rr3_http_post_stream, Rr3StreamSink};
@@ -224,11 +225,45 @@ impl Rr3StreamSink for Rr3TtsSink {
     }
 }
 
-/// TTS 一条：流式收包并播放；返回 `(PCM 字节, 应播毫秒)`。
-///
-/// 由 `cloud` / `dialog` 共用；失败已点名（含阶段），调用方只做策略降级。
+/// TTS 流式失败分类（N-19）：传输层结构化 kind / 播放整形失败 / 配置缺席。
+pub(crate) enum Rr3TtsErr {
+    Cloud(Rr3ErrKind, String),
+    Playback(String),
+    Config(String),
+}
+
+impl Rr3TtsErr {
+    pub(crate) fn text(&self) -> &str {
+        match self {
+            Self::Cloud(_, s) | Self::Playback(s) | Self::Config(s) => s,
+        }
+    }
+}
+
+impl std::fmt::Display for Rr3TtsErr {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.text())
+    }
+}
+
+impl From<Rr3TtsErr> for String {
+    fn from(e: Rr3TtsErr) -> Self {
+        e.text().to_string()
+    }
+}
+
+/// TTS 一条（兼容面）：失败折字符串，供 `/say` 等只做点名的调用方。
 pub(crate) fn rr3_tts_stream(text: &str, beat: Option<fn()>) -> Result<(usize, u64), String> {
-    let cfg = rr3_cloud_cfg().map_err(|e| format!("云配置缺席: {e}"))?;
+    rr3_tts_stream_kind(text, beat).map_err(String::from)
+}
+
+/// TTS 一条（结构化面）：流式收包并播放；返回 `(PCM 字节, 应播毫秒)`，失败带
+/// 分类供对话机制核按 kind 映射契约错误码（N-19）。
+pub(crate) fn rr3_tts_stream_kind(
+    text: &str,
+    beat: Option<fn()>,
+) -> Result<(usize, u64), Rr3TtsErr> {
+    let cfg = rr3_cloud_cfg().map_err(|e| Rr3TtsErr::Config(format!("云配置缺席: {e}")))?;
     let body = rr_cloud_proto::rr3_tts_body(&cfg.model, text, &cfg.voice, TTS_RATE);
     let mut sink = Rr3TtsSink::new(beat.unwrap_or(RR3_NO_BEAT));
     let sent = rr3_http_post_stream(
@@ -239,13 +274,16 @@ pub(crate) fn rr3_tts_stream(text: &str, beat: Option<fn()>) -> Result<(usize, u
         "application/json",
         &mut sink,
         MAX_PCM,
-    )?;
+    )
+    .map_err(|e| Rr3TtsErr::Cloud(e.kind, e.raw))?;
     match sink.finish() {
         Ok((src, want_ms)) if sent >= src => Ok((src, want_ms)),
-        Ok((src, _)) => Err(format!("TTS 回包与 PCM 长度不符 sent={sent} pcm={src}")),
+        Ok((src, _)) => Err(Rr3TtsErr::Playback(format!(
+            "TTS 回包与 PCM 长度不符 sent={sent} pcm={src}"
+        ))),
         Err(e) => {
             sink.rr3_abort();
-            Err(e)
+            Err(Rr3TtsErr::Playback(e))
         }
     }
 }

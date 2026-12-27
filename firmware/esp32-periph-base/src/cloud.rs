@@ -30,7 +30,7 @@ pub(crate) use cfg::{rr3_cloud_write, rr3_dialog_cfg, rr3_say_body};
 pub(crate) use http::{
     rr3_post_asr, rr3_post_retry, Rr3PcmSrc, Rr3SliceSrc, Rr3SpoolSrc, MAX_JSON,
 };
-pub(crate) use tts::rr3_tts_stream;
+pub(crate) use tts::{rr3_tts_stream, rr3_tts_stream_kind, Rr3TtsErr};
 
 /// TTS 流式接收上限：512 KB ≈ 16 s @16k mono s16（2026-11-20 真板实锤：LLM
 /// 45 字回复的 CosyVoice PCM ≈9 s/288 KB）。流式路径不再整段驻留，此值只做
