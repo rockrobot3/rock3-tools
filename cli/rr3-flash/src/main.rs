@@ -14,6 +14,7 @@ mod cmds;
 mod env;
 mod err;
 mod esp;
+mod hold;
 mod inst;
 mod manifest;
 mod ota;

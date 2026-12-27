@@ -54,6 +54,10 @@ fn esp_flash_full_and_erase() {
     assert!(logged.contains("--chip esp32s3"));
     assert!(logged.contains("write_flash"));
     assert!(logged.contains("0x0"));
+    assert!(
+        logged.contains("/proc/self/fd/"),
+        "工具须读同 inode fd 路径（防换包）: {logged}"
+    );
     let a2 = rr3_args(&[
         "flash",
         "--target",
@@ -92,6 +96,36 @@ fn esp_port_char_device_and_dash_rej() {
     let e = rr3_esp_port(&a).unwrap_err();
     assert_eq!(e.code, RR3_USAGE);
     assert!(e.msg.contains("不得以 - 开头"), "{}", e.msg);
+}
+
+/// 清单验过后制品被换包：esptool 调用前同 fd 摘要复核须拒且零调用（旧实现只过形制门）。
+#[test]
+fn esp_tampered_art_rejected() {
+    let dir = rr3_tmp("esptamper");
+    let (mp, pubhex) = rr3_fixture(&dir, "esp32-s3", false);
+    let log = dir.join("args.log");
+    let tool = rr3_fake(&dir, &log);
+    let a = rr3_args(&[
+        "flash",
+        "--target",
+        "esp32-s3",
+        "--artifact",
+        mp.to_str().unwrap(),
+        "--port",
+        "/dev/fake-esp",
+        "--yes",
+        "--pubkey",
+        &pubhex,
+    ]);
+    let p = rr3_plan_make(&a).unwrap();
+    let img = crate::esp::rr3_art_path(&p.manifest, &p.manifest.artifacts[0]);
+    let mut bytes = std::fs::read(&img).unwrap();
+    bytes[0] ^= 0xff;
+    std::fs::write(&img, &bytes).unwrap();
+    let e = rr3_esp_flash_with(&tool, &p, &a).unwrap_err();
+    assert_eq!(e.code, crate::err::RR3_INTEGRITY);
+    assert!(e.msg.contains("校验失败"), "{}", e.msg);
+    assert!(!log.exists(), "摘要不符拒前不得调用 esptool");
 }
 
 #[test]

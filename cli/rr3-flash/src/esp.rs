@@ -10,8 +10,9 @@ use serde_json::{json, Value};
 
 use crate::args::Rr3Args;
 use crate::cmds::Rr3Plan;
-use crate::err::{rr3_err, Rr3Err, RR3_FLASH, RR3_INTEGRITY, RR3_MANIFEST, RR3_TARGET, RR3_USAGE};
-use crate::manifest::{rr3_art_len, Rr3Artifact, Rr3Manifest};
+use crate::err::{rr3_err, Rr3Err, RR3_FLASH, RR3_MANIFEST, RR3_TARGET, RR3_USAGE};
+use crate::hold::{rr3_hold_open, Rr3Hold};
+use crate::manifest::{Rr3Artifact, Rr3Manifest};
 
 const CHIPS: [(&str, &str); 2] = [("esp32-classic", "esp32"), ("esp32-s3", "esp32s3")];
 
@@ -77,15 +78,16 @@ fn rr3_esp_off(a: &Rr3Artifact, allow_none: bool, app_mode: bool) -> Result<u64,
     Ok(o)
 }
 
-fn rr3_esp_pair(
+/// 单件制品持有（S49-448）：同 fd 核摘要/尺寸后交 `/proc/self/fd/N` 给 esptool。
+fn rr3_esp_hold(
     m: &Rr3Manifest,
     a: &Rr3Artifact,
     allow_none: bool,
     app: bool,
-) -> Result<(u64, PathBuf), Rr3Err> {
+) -> Result<(u64, Rr3Hold), Rr3Err> {
     let p = rr3_art_path(m, a);
-    rr3_art_len(&p, RR3_INTEGRITY, "制品", "重新拉取完整制品并核对清单")?;
-    Ok((rr3_esp_off(a, allow_none, app)?, p))
+    let h = rr3_hold_open(&p, a, "制品")?;
+    Ok((rr3_esp_off(a, allow_none, app)?, h))
 }
 
 fn rr3_esp_app(mode: &str) -> bool {
@@ -113,7 +115,7 @@ fn rr3_esp_list<'a>(m: &'a Rr3Manifest, mode: &str) -> Vec<&'a Rr3Artifact> {
     Vec::new()
 }
 
-fn rr3_esp_pairs(m: &Rr3Manifest, mode: &str) -> Result<Vec<(u64, PathBuf)>, Rr3Err> {
+fn rr3_esp_pairs(m: &Rr3Manifest, mode: &str) -> Result<Vec<(u64, Rr3Hold)>, Rr3Err> {
     if mode == "erase" {
         return Ok(Vec::new());
     }
@@ -128,7 +130,7 @@ fn rr3_esp_pairs(m: &Rr3Manifest, mode: &str) -> Result<Vec<(u64, PathBuf)>, Rr3
     let merged = mode == "full" && list.len() == 1 && list[0].kind == "merged";
     let app = rr3_esp_app(mode);
     list.into_iter()
-        .map(|a| rr3_esp_pair(m, a, merged, app))
+        .map(|a| rr3_esp_hold(m, a, merged, app))
         .collect()
 }
 
@@ -198,11 +200,11 @@ pub(crate) fn rr3_esp_head(chip: &str, port: &str, action: &str) -> Vec<String> 
     ]
 }
 
-fn rr3_esp_args(chip: &str, port: &str, action: &str, pairs: &[(u64, PathBuf)]) -> Vec<String> {
+fn rr3_esp_args(chip: &str, port: &str, action: &str, pairs: &[(u64, Rr3Hold)]) -> Vec<String> {
     let mut args = rr3_esp_head(chip, port, action);
-    for (off, p) in pairs {
+    for (off, h) in pairs {
         args.push(format!("0x{off:x}"));
-        args.push(p.display().to_string());
+        args.push(h.arg.clone());
     }
     args
 }
