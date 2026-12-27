@@ -104,11 +104,14 @@ fn rr3_lock_doc() -> Result<LockDoc, Rr3Err> {
     })
 }
 
-fn rr3_lock_read(path: &Path) -> Option<LockDoc> {
-    let text = std::fs::read_to_string(path).ok()?;
-    let doc: LockDoc = serde_json::from_str(&text).ok()?;
+fn rr3_lock_parse(text: &str) -> Option<LockDoc> {
+    let doc: LockDoc = serde_json::from_str(text).ok()?;
     let ok = doc.schema == RR3_BATCH_LOCK_SCHEMA && doc.pid > 0 && !doc.host.is_empty();
     ok.then_some(doc)
+}
+
+fn rr3_lock_read(path: &Path) -> Option<LockDoc> {
+    rr3_lock_parse(&std::fs::read_to_string(path).ok()?)
 }
 
 fn rr3_lock_ours(path: &Path, mine: &LockDoc) -> bool {
@@ -168,17 +171,38 @@ fn rr3_lock_create(path: &Path, doc: &LockDoc) -> std::io::Result<BatchLock> {
     })
 }
 
+/// 心跳刷新（单 fd 形制门）：同句柄读锁档、核对归属、再刷 mtime，消除
+/// 「先按路径核归属、再按路径 open 刷时戳」之间被他人接管的 TOCTOU 窗。
+fn rr3_hb_touch(path: &Path, doc: &LockDoc) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut f) = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)
+    else {
+        return false;
+    };
+    if f.seek(SeekFrom::Start(0)).is_err() {
+        return false;
+    }
+    let mut text = String::new();
+    if f.read_to_string(&mut text).is_err() {
+        return false;
+    }
+    let Some(ours) = rr3_lock_parse(&text) else {
+        return false;
+    };
+    if ours.pid != doc.pid || ours.host != doc.host || ours.unix != doc.unix {
+        return false;
+    }
+    f.set_modified(SystemTime::now()).is_ok()
+}
+
 fn rr3_hb_start(path: PathBuf, doc: LockDoc, hb: Duration) -> (Sender<()>, JoinHandle<()>) {
     let (tx, rx) = mpsc::channel::<()>();
     let jh = std::thread::spawn(move || {
         while let Err(RecvTimeoutError::Timeout) = rx.recv_timeout(hb) {
-            if !rr3_lock_ours(&path, &doc) {
-                break;
-            }
-            let Ok(f) = std::fs::OpenOptions::new().write(true).open(&path) else {
-                break;
-            };
-            if f.set_modified(SystemTime::now()).is_err() {
+            if !rr3_hb_touch(&path, &doc) {
                 break;
             }
         }
