@@ -90,7 +90,7 @@ fn rr3_batch_init(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(state) = rr3_req(rest, "--state") else {
         return Err(rr3_err("usage", "缺少 --state"));
     };
-    let _lock = rr3_batch_lock(state)?;
+    let lock = rr3_batch_lock(state)?;
     let Some(()) = (!Path::new(state).exists()).then_some(()) else {
         return Err(rr3_err("usage", "批量状态已存在，拒绝覆盖"));
     };
@@ -120,6 +120,7 @@ fn rr3_batch_init(rest: &[String]) -> Result<String, Rr3Err> {
         schema: "rock3.batch.v1".into(),
         items,
     };
+    lock.rr3_verify(state)?;
     rr3_batch_save(state, &doc)?;
     Ok(rr3_batch_reply(rest, &doc, "批量初始化 PASS"))
 }
@@ -136,7 +137,7 @@ fn rr3_batch_next(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(state) = rr3_req(rest, "--state") else {
         return Err(rr3_err("usage", "缺少 --state"));
     };
-    let _lock = rr3_batch_lock(state)?;
+    let lock = rr3_batch_lock(state)?;
     let mut doc = rr3_batch_load(state)?;
     let Some(it) = doc
         .items
@@ -165,6 +166,7 @@ fn rr3_batch_next(rest: &[String]) -> Result<String, Rr3Err> {
     it.running_since_unix = Some(rr3_ts()?);
     let sn = it.sn.clone();
     let attempts = it.attempts;
+    lock.rr3_verify(state)?;
     rr3_batch_save(state, &doc)?;
     Ok(rr3_batch_out(
         rest,
@@ -194,7 +196,7 @@ fn rr3_batch_fin(rest: &[String]) -> Result<String, Rr3Err> {
             "batch finish 仅支持 passed/failed/quarantined",
         ));
     };
-    let _lock = rr3_batch_lock(state)?;
+    let lock = rr3_batch_lock(state)?;
     let mut doc = rr3_batch_load(state)?;
     let Some(it) = doc.items.iter_mut().find(|i| i.sn == sn) else {
         return Err(rr3_err("usage", "批量状态无此 SN"));
@@ -205,6 +207,7 @@ fn rr3_batch_fin(rest: &[String]) -> Result<String, Rr3Err> {
     it.status = status;
     it.note = rr3_req(rest, "--note").map(str::to_string);
     it.running_since_unix = None;
+    lock.rr3_verify(state)?;
     rr3_batch_save(state, &doc)?;
     Ok(rr3_batch_reply(rest, &doc, "批量回写 PASS"))
 }
@@ -216,7 +219,7 @@ fn rr3_batch_retry(rest: &[String]) -> Result<String, Rr3Err> {
     let Some(sn) = rr3_req(rest, "--sn") else {
         return Err(rr3_err("usage", "缺少 --sn"));
     };
-    let _lock = rr3_batch_lock(state)?;
+    let lock = rr3_batch_lock(state)?;
     let mut doc = rr3_batch_load(state)?;
     let Some(it) = doc.items.iter_mut().find(|i| i.sn == sn) else {
         return Err(rr3_err("usage", "批量状态无此 SN"));
@@ -231,6 +234,7 @@ fn rr3_batch_retry(rest: &[String]) -> Result<String, Rr3Err> {
     it.status = ItemStatus::Pending;
     it.note = None;
     it.running_since_unix = None;
+    lock.rr3_verify(state)?;
     rr3_batch_save(state, &doc)?;
     Ok(rr3_batch_reply(rest, &doc, "批量重试 PASS"))
 }

@@ -7,7 +7,7 @@ use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::sync::mpsc::Sender;
 use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -15,6 +15,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::args::{rr3_err, rr3_req, Rr3Err};
+
+mod hb;
+use hb::rr3_hb_start;
+#[cfg(test)]
+use hb::rr3_hb_step;
 
 pub(crate) const RR3_BATCH_LOCK_SCHEMA: &str = "rock3.batchlock.v1";
 pub(crate) const RR3_BATCH_LEASE_SECS: u64 = 30;
@@ -48,6 +53,21 @@ impl Drop for BatchLock {
         if rr3_lock_ours(&self.path, &self.doc) {
             let _ = std::fs::remove_file(&self.path);
         }
+    }
+}
+
+impl BatchLock {
+    /// 关键提交前复核锁归属（N-29）：失锁拒写并落审计 `batch_lock_lost`。
+    pub(crate) fn rr3_verify(&self, state: &str) -> Result<(), Rr3Err> {
+        if rr3_lock_ours(&self.path, &self.doc) {
+            return Ok(());
+        }
+        let prev = rr3_lock_read(&self.path);
+        let _ = rr3_batch_audit(state, "batch_lock_lost", prev.as_ref());
+        Err(rr3_err(
+            "io",
+            format!("批量锁已丢失（被接管/清除），拒绝写入 {state}（须重新领取）"),
+        ))
     }
 }
 
@@ -169,45 +189,6 @@ fn rr3_lock_create(path: &Path, doc: &LockDoc) -> std::io::Result<BatchLock> {
         stop: Some(stop),
         join: Some(join),
     })
-}
-
-/// 心跳刷新（单 fd 形制门）：同句柄读锁档、核对归属、再刷 mtime，消除
-/// 「先按路径核归属、再按路径 open 刷时戳」之间被他人接管的 TOCTOU 窗。
-fn rr3_hb_touch(path: &Path, doc: &LockDoc) -> bool {
-    use std::io::{Read, Seek, SeekFrom};
-    let Ok(mut f) = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(path)
-    else {
-        return false;
-    };
-    if f.seek(SeekFrom::Start(0)).is_err() {
-        return false;
-    }
-    let mut text = String::new();
-    if f.read_to_string(&mut text).is_err() {
-        return false;
-    }
-    let Some(ours) = rr3_lock_parse(&text) else {
-        return false;
-    };
-    if ours.pid != doc.pid || ours.host != doc.host || ours.unix != doc.unix {
-        return false;
-    }
-    f.set_modified(SystemTime::now()).is_ok()
-}
-
-fn rr3_hb_start(path: PathBuf, doc: LockDoc, hb: Duration) -> (Sender<()>, JoinHandle<()>) {
-    let (tx, rx) = mpsc::channel::<()>();
-    let jh = std::thread::spawn(move || {
-        while let Err(RecvTimeoutError::Timeout) = rx.recv_timeout(hb) {
-            if !rr3_hb_touch(&path, &doc) {
-                break;
-            }
-        }
-    });
-    (tx, jh)
 }
 
 fn rr3_lock_takeover(path: &Path) -> Result<Option<LockDoc>, Rr3Err> {

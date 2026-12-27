@@ -80,6 +80,46 @@ fn heartbeat_stops_on_foreign_lock() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// N-29：心跳失败计数策略——单次失败累加不弃租、成功清零、连续达阈值才停手。
+#[test]
+fn heartbeat_fail_threshold_policy() {
+    assert_eq!(rr3_hb_step(0, true), 0, "成功清零");
+    assert_eq!(rr3_hb_step(0, false), 1, "首次失败累加（不弃租）");
+    assert_eq!(rr3_hb_step(1, false), 2);
+    assert_eq!(rr3_hb_step(2, true), 0, "抖动后恢复清零");
+    let last = rr3_hb_step(2, false);
+    assert_eq!(last, 3, "连续三次失败达阈值");
+    assert!(last >= super::hb::RR3_HB_FAIL_MAX, "阈值停手判据");
+}
+
+/// N-29：持锁进程提交前复核——锁被接管后拒写并落审计 `batch_lock_lost`。
+#[test]
+fn verify_refuses_after_lock_lost() {
+    let dir = rr3_lock_tmp();
+    let state = dir.join("batch-state.json").to_string_lossy().to_string();
+    let lock = rr3_batch_lock(&state).unwrap();
+    lock.rr3_verify(&state).expect("持锁期间提交应放行");
+    let foreign = LockDoc {
+        schema: RR3_BATCH_LOCK_SCHEMA.to_string(),
+        pid: 999_999,
+        host: "other-host".to_string(),
+        unix: 1,
+    };
+    let lock_path = PathBuf::from(format!("{state}.lock"));
+    std::fs::write(
+        &lock_path,
+        format!("{}\n", serde_json::to_string(&foreign).unwrap()),
+    )
+    .unwrap();
+    let e = lock.rr3_verify(&state).unwrap_err();
+    assert!(e.msg.contains("拒绝写入"), "{}", e.msg);
+    let audit = std::fs::read_to_string(format!("{state}.audit.jsonl")).unwrap();
+    assert!(audit.contains("batch_lock_lost"), "失锁须落审计: {audit}");
+    drop(lock);
+    assert!(lock_path.exists(), "失锁后 Drop 不得误删他人锁");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn takeover_kept_when_retry_sees_live_lock() {
     let dir = rr3_lock_tmp();
