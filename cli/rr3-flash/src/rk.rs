@@ -13,7 +13,7 @@ use crate::err::{
     rr3_err, Rr3Err, RR3_FLASH, RR3_MANIFEST, RR3_TARGET, RR3_UNSUPPORTED, RR3_USAGE,
 };
 use crate::esp::rr3_art_path;
-use crate::manifest::{rr3_open_art, Rr3Artifact, Rr3Manifest};
+use crate::manifest::{rr3_open_art, Rr3Manifest};
 
 const ROCKCHIP_VID: &str = "2207";
 const ROCKCHIP_PIDS: [&str; 2] = ["330c", "350a"];
@@ -161,9 +161,20 @@ pub fn rr3_rk_pick(view: &RkUsbView) -> Result<Rr3RkDev, Rr3Err> {
     Ok(devs.remove(0))
 }
 
+fn rr3_rk_one_art(m: &Rr3Manifest, kind: &str) -> Option<PathBuf> {
+    m.artifacts
+        .iter()
+        .find(|a| a.kind == kind)
+        .map(|a| rr3_art_path(m, a))
+}
+
+/// 制品同 fd 普通文件形制门（符号链接/FIFO/设备拒，防读穿与阻塞）。
+fn rr3_rk_gate(p: &Path, what: &str) -> Result<(), Rr3Err> {
+    rr3_open_art(p, crate::err::RR3_INTEGRITY, what, "重新拉取制品").map(|_| ())
+}
+
 fn rr3_rk_art(m: &Rr3Manifest) -> Result<(PathBuf, Option<PathBuf>), Rr3Err> {
-    let loader = m.artifacts.iter().find(|a| a.kind == "loader");
-    let Some(image) = m.artifacts.iter().find(|a| a.kind == "merged") else {
+    let Some(img) = rr3_rk_one_art(m, "merged") else {
         let kinds: Vec<&str> = m.artifacts.iter().map(|a| a.kind.as_str()).collect();
         return Err(rr3_err(
             RR3_MANIFEST,
@@ -174,14 +185,12 @@ fn rr3_rk_art(m: &Rr3Manifest) -> Result<(PathBuf, Option<PathBuf>), Rr3Err> {
             "maskrom 整盘烧录只接受 kind=merged 镜像；distro-bundle 请走安装路径，禁止写入板卡",
         ));
     };
-    let img = rr3_art_path(m, image);
-    drop(rr3_open_art(
-        &img,
-        crate::err::RR3_INTEGRITY,
-        "RK 镜像",
-        "重新拉取制品",
-    )?);
-    Ok((img, loader.map(|a: &Rr3Artifact| rr3_art_path(m, a))))
+    let loader = rr3_rk_one_art(m, "loader");
+    rr3_rk_gate(&img, "RK 镜像")?;
+    if let Some(ld) = &loader {
+        rr3_rk_gate(ld, "RK loader")?;
+    }
+    Ok((img, loader))
 }
 
 fn rr3_rk_exec(tool: &str, args: &[String]) -> Result<std::process::Output, Rr3Err> {
@@ -256,14 +265,15 @@ fn rr3_rk_erase_reply(a: &Rr3Args, dev: &Rr3RkDev) -> String {
 }
 
 fn rr3_rk_loader(m: &Rr3Manifest) -> Result<PathBuf, Rr3Err> {
-    let Some(ld) = m.artifacts.iter().find(|a| a.kind == "loader") else {
+    let Some(ld) = rr3_rk_one_art(m, "loader") else {
         return Err(rr3_err(
             RR3_MANIFEST,
             "RK 清单缺少 loader 制品",
             "maskrom 模式需先 db 下载 loader 才能写盘/擦除",
         ));
     };
-    Ok(rr3_art_path(m, ld))
+    rr3_rk_gate(&ld, "RK loader")?;
+    Ok(ld)
 }
 
 fn rr3_rk_db(

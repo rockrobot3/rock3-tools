@@ -314,6 +314,31 @@ fn rk_kind_by_bcdusb_not_pid() {
     );
 }
 
+/// maskrom 的 loader 制品在 db 前须过同 fd 普通文件形制门：符号链接拒且零调用。
+#[test]
+fn rk_loader_symlink_rejected() {
+    let dir = rr3_tmp("rkldlink");
+    let mut p = rr3_rk_plan(&dir);
+    let real = dir.join("real-loader.bin");
+    std::fs::write(&real, b"loader").unwrap();
+    let link = dir.join("loader-link.bin");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let lart = p
+        .manifest
+        .artifacts
+        .iter_mut()
+        .find(|a| a.kind == "loader")
+        .unwrap();
+    lart.path = "loader-link.bin".into();
+    let view = rr3_rk_view(&dir, &[("350a", "2.00")]);
+    let (tool, log) = rr3_rk_tool(&dir);
+    let a = rr3_rk_args(&["flash", "--target", "rk3566", "--yes"]);
+    let e = rr3_rk_flash_with(&tool, &view, &p, &a).unwrap_err();
+    assert_eq!(e.code, crate::err::RR3_INTEGRITY);
+    assert!(e.msg.contains("RK loader"), "{}", e.msg);
+    assert!(!log.exists(), "loader 符号链接拒前不得调用 rkdeveloptool");
+}
+
 /// bcdUSB 缺失/非法不得猜模式（跳过 db 的代价是 maskrom 写盘必败）。
 #[test]
 fn rk_missing_bcdusb_rejected() {
