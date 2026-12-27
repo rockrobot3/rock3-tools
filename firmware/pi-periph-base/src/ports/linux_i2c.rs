@@ -44,10 +44,7 @@ pub struct LinuxI2c {
 
 impl LinuxI2c {
     pub fn open(path: &str) -> Result<Self, String> {
-        let file = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(path)
+        let file = rr_ipc::attr::rr3_open_char(std::path::Path::new(path))
             .map_err(|e| format!("打开 {path} 失败: {e}"))?;
         Ok(Self {
             file,

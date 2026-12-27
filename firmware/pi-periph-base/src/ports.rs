@@ -45,7 +45,7 @@ fn rr3_read_text(path: &Path) -> Option<String> {
 }
 
 fn write_u64(path: &Path, val: u64) -> Result<(), String> {
-    std::fs::write(path, format!("{val}\n"))
+    rr_ipc::attr::rr3_attr_write(path, format!("{val}\n").as_bytes())
         .map_err(|e| format!("写 {} = {val} 失败: {e}", path.display()))
 }
 

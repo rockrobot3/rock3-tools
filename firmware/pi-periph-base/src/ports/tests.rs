@@ -318,3 +318,58 @@ fn read_cap_oversize() {
     assert_eq!(read_u64(&link), None, "符号链接拒跟随（单 fd 形制门）");
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// 写面形制门（N-35）：符号链接拒写穿、FIFO 拒写不阻塞。
+#[test]
+fn write_form_gate() {
+    let dir = std::env::temp_dir().join(format!("rr3-pi-pwm-wr-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let target = dir.join("target");
+    fs::write(&target, "keep").unwrap();
+    let link = dir.join("link");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    let e = write_u64(&link, 7).expect_err("符号链接必须拒写");
+    assert!(e.contains("不是普通文件"), "{e}");
+    assert_eq!(
+        fs::read_to_string(&target).unwrap(),
+        "keep",
+        "目标不得被写穿"
+    );
+    let fifo = dir.join("fifo");
+    let made = std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if made {
+        let t0 = std::time::Instant::now();
+        assert!(write_u64(&fifo, 7).is_err(), "FIFO 必须拒写");
+        assert!(t0.elapsed() < Duration::from_secs(1), "不得阻塞");
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// I2C 开口形制门（N-35）：符号链接与普通文件拒，错误点名路径。
+#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+#[test]
+fn i2c_open_form_gate() {
+    let dir = std::env::temp_dir().join(format!("rr3-pi-i2c-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let reg = dir.join("not-a-dev");
+    fs::write(&reg, b"").unwrap();
+    let e = match linux_i2c::LinuxI2c::open(reg.to_str().unwrap()) {
+        Ok(_) => panic!("普通文件必须拒开"),
+        Err(e) => e,
+    };
+    assert!(e.contains("不是字符设备"), "{e}");
+    let link = dir.join("i2c-link");
+    std::os::unix::fs::symlink("/dev/null", &link).unwrap();
+    let e = match linux_i2c::LinuxI2c::open(link.to_str().unwrap()) {
+        Ok(_) => panic!("符号链接必须拒开"),
+        Err(e) => e,
+    };
+    assert!(e.contains("不是字符设备"), "{e}");
+    let _ = fs::remove_dir_all(&dir);
+}

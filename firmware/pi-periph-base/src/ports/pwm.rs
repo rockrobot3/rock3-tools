@@ -37,7 +37,7 @@ impl PwmPort {
         let dir = self.root.join(PWM_CHANNELS[idx]);
         if !dir.exists() {
             let export = self.root.join("export");
-            std::fs::write(&export, format!("{idx}\n")).map_err(|e| {
+            rr_ipc::attr::rr3_attr_write(&export, format!("{idx}\n").as_bytes()).map_err(|e| {
                 format!(
                     "pwm export 通道 {idx} 写 {} 失败（dtoverlay=pwm-2chan 未开或权限不足）: {e}",
                     export.display()
