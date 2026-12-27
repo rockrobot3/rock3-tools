@@ -55,7 +55,78 @@ fn rr3_blk_tmp(out: &Path) -> Result<std::fs::File, Rr3Err> {
     })
 }
 
-fn rr3_blk_decomp(img: &Path) -> Result<(PathBuf, bool), Rr3Err> {
+fn rr3_blk_stop(child: &mut std::process::Child) {
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+fn rr3_blk_spawn(tool: &str, img: &Path) -> Result<std::process::Child, Rr3Err> {
+    use std::process::Stdio;
+    Command::new(tool)
+        .arg("-dc")
+        .arg("--")
+        .arg(img)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| {
+            rr3_err(
+                RR3_FLASH,
+                format!("无法启动 {tool}: {e}"),
+                "安装 xz/gzip 或使用未压缩镜像",
+            )
+        })
+}
+
+fn rr3_blk_unpack(tool: &str, img: &Path, f: &mut std::fs::File, max: u64) -> Result<(), Rr3Err> {
+    use std::io::Read;
+    let mut child = rr3_blk_spawn(tool, img)?;
+    let Some(mut out) = child.stdout.take() else {
+        rr3_blk_stop(&mut child);
+        return Err(rr3_err(
+            RR3_FLASH,
+            format!("{tool} 未提供解压输出管道"),
+            "检查工具版本后重试",
+        ));
+    };
+    let mut reader = (&mut out).take(max.saturating_add(1));
+    let total = match std::io::copy(&mut reader, f) {
+        Ok(n) => n,
+        Err(e) => {
+            rr3_blk_stop(&mut child);
+            return Err(rr3_err(
+                RR3_FLASH,
+                format!("镜像解压写入失败: {e}"),
+                "检查 /tmp 空间与压缩镜像完整性",
+            ));
+        }
+    };
+    if total > max {
+        rr3_blk_stop(&mut child);
+        return Err(rr3_err(
+            RR3_FLASH,
+            format!("解压镜像超过目标设备容量上限 {max}B"),
+            "核对目标设备容量与镜像来源，拒绝写盘",
+        ));
+    }
+    let st = child.wait().map_err(|e| {
+        rr3_err(
+            RR3_FLASH,
+            format!("等待 {tool} 退出失败: {e}"),
+            "检查系统进程状态后重试",
+        )
+    })?;
+    if !st.success() {
+        return Err(rr3_err(
+            RR3_FLASH,
+            format!("镜像解压失败: {}", img.display()),
+            "检查压缩镜像完整性",
+        ));
+    }
+    Ok(())
+}
+
+fn rr3_blk_decomp(img: &Path, max: u64) -> Result<(PathBuf, bool), Rr3Err> {
     rr3_img_reg(img)?;
     let Some(tool) = rr3_blk_ext(img) else {
         return Ok((img.to_path_buf(), false));
@@ -65,27 +136,12 @@ fn rr3_blk_decomp(img: &Path) -> Result<(PathBuf, bool), Rr3Err> {
         std::process::id(),
         rr3_blk_stamp()
     ));
-    let f = rr3_blk_tmp(&out)?;
-    let st = Command::new(tool)
-        .arg("-dc")
-        .arg(img)
-        .stdout(f)
-        .status()
-        .map_err(|e| {
-            let _ = std::fs::remove_file(&out);
-            rr3_err(
-                RR3_FLASH,
-                format!("无法启动 {tool}: {e}"),
-                "安装 xz/gzip 或使用未压缩镜像",
-            )
-        })?;
-    if !st.success() {
+    let mut f = rr3_blk_tmp(&out)?;
+    let res = rr3_blk_unpack(tool, img, &mut f, max);
+    drop(f);
+    if let Err(e) = res {
         let _ = std::fs::remove_file(&out);
-        return Err(rr3_err(
-            RR3_FLASH,
-            format!("镜像解压失败: {}", img.display()),
-            "检查压缩镜像完整性",
-        ));
+        return Err(e);
     }
     Ok((out, true))
 }
@@ -175,7 +231,7 @@ fn rr3_blk_go(
 }
 
 fn rr3_blk_apply(info: &Rr3BlockInfo, src: &Path, allow: bool) -> Result<(String, u64), Rr3Err> {
-    let (img, tmp) = rr3_blk_decomp(src)?;
+    let (img, tmp) = rr3_blk_decomp(src, info.size)?;
     let res = rr3_blk_len(&img).and_then(|len| rr3_blk_go(info, &img, len, allow));
     rr3_blk_cleanup(&img, tmp);
     res
