@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::args::{rr3_err, rr3_now, rr3_req, Rr3Err};
+use crate::args::{rr3_err, rr3_now, rr3_req, rr3_sub_cmd, Rr3Err};
 use crate::factory::{rr3_tests_load, Overall, TestRec};
 use crate::fleet::rr3_write_atomic;
 use crate::provision::{rr3_batch_ok, rr3_clen, rr3_mac_ok, rr3_prov_all, Prov};
@@ -163,11 +163,5 @@ type PackCmd = fn(&[String]) -> Result<String, Rr3Err>;
 /// `pack list|scan`（S47-5）
 pub fn rr3_pack_cmd(argv: &[String]) -> Result<String, Rr3Err> {
     let table: [(&str, PackCmd); 2] = [("list", rr3_pack_list), ("scan", rr3_pack_scan)];
-    let Some((_, run)) = table
-        .iter()
-        .find(|(name, _)| Some(*name) == argv.get(1).map(String::as_str))
-    else {
-        return Err(rr3_err("usage", "pack 仅支持 list/scan"));
-    };
-    run(&argv[2..])
+    rr3_sub_cmd(argv, &table, "pack 仅支持 list/scan")
 }

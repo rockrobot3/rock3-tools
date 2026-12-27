@@ -19,6 +19,21 @@ pub fn rr3_err(code: &'static str, msg: impl Into<String>) -> Rr3Err {
     }
 }
 
+/// 子命令表分派（各子命令共用机制）：按 `argv[1]` 查表，命中后把剩余参数
+/// `argv[2..]` 交给子命令；未命中回调用方给的 usage 文案。表与文案仍归各子命令。
+pub fn rr3_sub_cmd<F>(argv: &[String], table: &[(&str, F)], usage: &str) -> Result<String, Rr3Err>
+where
+    F: Fn(&[String]) -> Result<String, Rr3Err>,
+{
+    let Some((_, run)) = table
+        .iter()
+        .find(|(name, _)| Some(*name) == argv.get(1).map(String::as_str))
+    else {
+        return Err(rr3_err("usage", usage));
+    };
+    run(&argv[2..])
+}
+
 /// 当前 Unix 秒；时钟异常时回退 0（调用方按契约判非法）。
 pub(crate) fn rr3_now() -> u64 {
     std::time::SystemTime::now()

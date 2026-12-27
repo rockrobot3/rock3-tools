@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::args::{rr3_err, Rr3Err};
+use crate::args::{rr3_err, rr3_sub_cmd, Rr3Err};
 use crate::scan::{rr3_code_ok, rr3_sn_ok};
 use crate::station::{RR3_CHANNELS, RR3_SKUS};
 
@@ -355,11 +355,5 @@ pub fn rr3_unit_cmd(argv: &[String]) -> Result<String, Rr3Err> {
         ("event", rr3_unit_event),
         ("lookup", rr3_unit_lookup_cmd),
     ];
-    let Some((_, run)) = table
-        .iter()
-        .find(|(name, _)| Some(*name) == argv.get(1).map(String::as_str))
-    else {
-        return Err(rr3_err("usage", "unit 仅支持 check/add/event/lookup"));
-    };
-    run(&argv[2..])
+    rr3_sub_cmd(argv, &table, "unit 仅支持 check/add/event/lookup")
 }

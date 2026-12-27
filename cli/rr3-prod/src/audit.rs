@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::args::{rr3_err, rr3_req, rr3_ts, Rr3Err};
+use crate::args::{rr3_err, rr3_req, rr3_sub_cmd, rr3_ts, Rr3Err};
 use crate::scan::rr3_append_line;
 use crate::station::rr3_station_id_ok;
 use crate::unit::rr3_hw_ok;
@@ -373,11 +373,5 @@ pub fn rr3_audit_cmd(argv: &[String]) -> Result<String, Rr3Err> {
         ("permit", rr3_audit_permit),
         ("verify", rr3_audit_verify),
     ];
-    let Some((_, run)) = table
-        .iter()
-        .find(|(name, _)| Some(*name) == argv.get(1).map(String::as_str))
-    else {
-        return Err(rr3_err("usage", "audit 仅支持 check/add/permit/verify"));
-    };
-    run(&argv[2..])
+    rr3_sub_cmd(argv, &table, "audit 仅支持 check/add/permit/verify")
 }

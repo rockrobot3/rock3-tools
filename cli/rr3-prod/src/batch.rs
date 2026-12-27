@@ -7,7 +7,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::args::{rr3_err, rr3_req, rr3_ts, Rr3Err};
+use crate::args::{rr3_err, rr3_req, rr3_sub_cmd, rr3_ts, Rr3Err};
 use crate::fleet::rr3_write_atomic;
 use crate::scan::rr3_sn_ok;
 
@@ -373,14 +373,9 @@ pub fn rr3_batch_cmd(argv: &[String]) -> Result<String, Rr3Err> {
         ("list", rr3_batch_list),
         ("unlock", rr3_batch_unlock),
     ];
-    let Some((_, run)) = table
-        .iter()
-        .find(|(name, _)| Some(*name) == argv.get(1).map(String::as_str))
-    else {
-        return Err(rr3_err(
-            "usage",
-            "batch 仅支持 init/next/finish/retry/summary/list/unlock",
-        ));
-    };
-    run(&argv[2..])
+    rr3_sub_cmd(
+        argv,
+        &table,
+        "batch 仅支持 init/next/finish/retry/summary/list/unlock",
+    )
 }

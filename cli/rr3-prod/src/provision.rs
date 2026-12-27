@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::args::{rr3_err, rr3_req, Rr3Err};
+use crate::args::{rr3_err, rr3_req, rr3_sub_cmd, Rr3Err};
 use crate::scan::rr3_sn_ok;
 use crate::station::{RR3_CHANNELS, RR3_SKUS};
 use crate::unit::{rr3_hw_ok, rr3_ver_ok};
@@ -347,14 +347,9 @@ pub fn rr3_provision_cmd(argv: &[String]) -> Result<String, Rr3Err> {
         ("export", rr3_prov_export),
         ("restore", rr3_prov_restore),
     ];
-    let Some((_, run)) = table
-        .iter()
-        .find(|(name, _)| Some(*name) == argv.get(1).map(String::as_str))
-    else {
-        return Err(rr3_err(
-            "usage",
-            "provision 仅支持 check/add/show/export/restore",
-        ));
-    };
-    run(&argv[2..])
+    rr3_sub_cmd(
+        argv,
+        &table,
+        "provision 仅支持 check/add/show/export/restore",
+    )
 }

@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::args::{rr3_err, rr3_req, rr3_ts, Rr3Err};
+use crate::args::{rr3_err, rr3_req, rr3_sub_cmd, rr3_ts, Rr3Err};
 use crate::rma_rec::rr3_id_ok;
 use crate::unit::{rr3_sha_ok, rr3_ver_ok};
 
@@ -319,11 +319,5 @@ type UpgCmd = fn(&[String]) -> Result<String, Rr3Err>;
 
 pub fn rr3_upgrade_cmd(argv: &[String]) -> Result<String, Rr3Err> {
     let table: [(&str, UpgCmd); 2] = [("check", rr3_upg_check), ("step", rr3_upg_step)];
-    let Some((_, run)) = table
-        .iter()
-        .find(|(name, _)| Some(*name) == argv.get(1).map(String::as_str))
-    else {
-        return Err(rr3_err("usage", "upgrade 仅支持 check/step"));
-    };
-    run(&argv[2..])
+    rr3_sub_cmd(argv, &table, "upgrade 仅支持 check/step")
 }

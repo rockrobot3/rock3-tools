@@ -3,7 +3,7 @@
 
 use serde_json::json;
 
-use crate::args::{rr3_err, rr3_req, rr3_ts, Rr3Err};
+use crate::args::{rr3_err, rr3_req, rr3_sub_cmd, rr3_ts, Rr3Err};
 use crate::rma_rec::{
     rr3_rma_fault, rr3_rma_find, rr3_rma_mut, rr3_rma_ok, rr3_rma_read, rr3_rma_save,
     rr3_rma_swapped, RmaAction, RmaHist, RmaReason, RmaRec, RmaResult, RmaStatus,
@@ -244,14 +244,9 @@ pub fn rr3_rma_cmd(argv: &[String]) -> Result<String, Rr3Err> {
         ("swap", rr3_rma_swap),
         ("fault", rr3_rma_fault_cmd),
     ];
-    let Some((_, run)) = table
-        .iter()
-        .find(|(name, _)| Some(*name) == argv.get(1).map(String::as_str))
-    else {
-        return Err(rr3_err(
-            "usage",
-            "rma 仅支持 check/add/show/close/list/swap/fault",
-        ));
-    };
-    run(&argv[2..])
+    rr3_sub_cmd(
+        argv,
+        &table,
+        "rma 仅支持 check/add/show/close/list/swap/fault",
+    )
 }

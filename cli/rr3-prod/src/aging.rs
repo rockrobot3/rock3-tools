@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::args::{rr3_err, rr3_req, Rr3Err};
+use crate::args::{rr3_err, rr3_req, rr3_sub_cmd, Rr3Err};
 use crate::factory::{rr3_slug_ok, Overall};
 use crate::scan::{rr3_append_line, rr3_line_has, rr3_sn_ok};
 use crate::station::{rr3_station_id_ok, RR3_SKUS};
@@ -269,11 +269,5 @@ pub fn rr3_aging_cmd(argv: &[String]) -> Result<String, Rr3Err> {
         ("add", rr3_aging_add),
         ("report", rr3_aging_report_cmd),
     ];
-    let Some((_, run)) = table
-        .iter()
-        .find(|(name, _)| Some(*name) == argv.get(1).map(String::as_str))
-    else {
-        return Err(rr3_err("usage", "aging 仅支持 check/add/report"));
-    };
-    run(&argv[2..])
+    rr3_sub_cmd(argv, &table, "aging 仅支持 check/add/report")
 }
