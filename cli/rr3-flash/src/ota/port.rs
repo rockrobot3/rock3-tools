@@ -46,6 +46,8 @@ fn rr3_is_resp(line: &str) -> bool {
     line.starts_with("OK") || line.starts_with("ERR")
 }
 
+const RR3_OTA_BUF_MAX: usize = 64 * 1024;
+
 fn rr3_read_more(
     file: &mut std::fs::File,
     buf: &mut Vec<u8>,
@@ -54,6 +56,11 @@ fn rr3_read_more(
     match file.read(chunk) {
         Ok(n) => {
             buf.extend_from_slice(&chunk[..n]);
+            if buf.len() > RR3_OTA_BUF_MAX {
+                return Err(format!(
+                    "串口响应行超长（>{RR3_OTA_BUF_MAX}B 未见换行；检查波特率/设备）"
+                ));
+            }
             Ok(())
         }
         Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => Ok(()),
@@ -145,5 +152,30 @@ impl Rr3OtaPort {
     pub(super) fn rr3_xfer(&mut self, line: &str) -> Result<String, String> {
         self.rr3_write_line(line)?;
         self.rr3_read_resp()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 响应行无换行持续涌入须封顶拒（S49-463），不无限涨缓冲。
+    #[test]
+    fn resp_buf_cap_rej() {
+        let p = std::env::temp_dir().join(format!("rr3-port-cap-{}", std::process::id()));
+        std::fs::write(&p, vec![b'x'; RR3_OTA_BUF_MAX + 1]).unwrap();
+        let mut f = std::fs::File::open(&p).unwrap();
+        let mut buf = Vec::new();
+        let mut chunk = [0u8; 512];
+        let mut err = None;
+        for _ in 0..200 {
+            if let Err(e) = rr3_read_more(&mut f, &mut buf, &mut chunk) {
+                err = Some(e);
+                break;
+            }
+        }
+        let _ = std::fs::remove_file(&p);
+        let e = err.expect("超限必须拒读");
+        assert!(e.contains("超长"), "{e}");
     }
 }
