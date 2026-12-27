@@ -5,6 +5,7 @@ use super::*;
 use crate::args::rr3_parse;
 use crate::cmds::rr3_plan_make;
 use crate::tests::{rr3_fixture, rr3_tmp};
+use std::time::Duration;
 
 mod baud;
 mod diag;
@@ -291,10 +292,13 @@ fn boot_pty_waits_markers() {
         &pubhex,
     ]);
     let p = rr3_plan_make(&a).unwrap();
-    let vb = rr3_args(&["verify-boot", "--port", &pts, "--timeout", "1"]);
+    let vb = rr3_args(&["verify-boot", "--port", &pts, "--timeout", "8"]);
+    let t0 = std::time::Instant::now();
     let out = rr3_esp_vboot(&p, &vb);
+    let dt = t0.elapsed();
     writer.join().unwrap();
     assert!(out.unwrap().contains("PASS"));
+    assert!(dt < Duration::from_secs(3), "命中标记应提前收尾: {dt:?}");
 }
 
 #[test]

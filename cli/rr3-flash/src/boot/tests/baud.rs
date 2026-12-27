@@ -2,6 +2,7 @@
 //! 启动验证串口波特率测试（S49-110）：目标契约缺省、`--baud` 覆盖与坏值拒绝。
 
 use super::*;
+use crate::boot::port::rr3_port_open;
 
 /// 串口读面配置（unix）：pty 从端（字符设备）经 rr3_port_open 配成 raw 8N1 +
 /// 指定波特率（裸 open 的 tty 停在规范模式与缺省速率，启动日志只会读成乱码）；
