@@ -203,7 +203,6 @@ fn rr3_load(argv: &[String]) -> Result<Station, Rr3Err> {
 /// 文件再读——形制校验与读取共用一个 fd，无「先 symlink_metadata 再按路径读」
 /// 的 TOCTOU 窗（条目1111 同族）。
 pub(crate) fn rr3_read_text(path: &str) -> Result<String, std::io::Error> {
-    use std::io::Read;
     let mut opt = std::fs::OpenOptions::new();
     opt.read(true);
     #[cfg(unix)]
@@ -211,7 +210,7 @@ pub(crate) fn rr3_read_text(path: &str) -> Result<String, std::io::Error> {
         use std::os::unix::fs::OpenOptionsExt;
         opt.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
-    let mut f = opt.open(path).map_err(|e| {
+    let f = opt.open(path).map_err(|e| {
         std::io::Error::new(
             e.kind(),
             format!("{e}（路径不是普通文件或为符号链接时拒读，防读穿/FIFO/设备阻塞）"),
@@ -223,9 +222,27 @@ pub(crate) fn rr3_read_text(path: &str) -> Result<String, std::io::Error> {
             "不是普通文件或为符号链接（拒绝打开，防读穿/FIFO/设备阻塞）",
         ));
     }
-    let mut text = String::new();
-    f.read_to_string(&mut text)?;
-    Ok(text)
+    let buf = rr3_read_cap(f)?;
+    String::from_utf8(buf).map_err(|e| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("非 UTF-8 文本：{e}"),
+        )
+    })
+}
+
+fn rr3_read_cap(mut f: std::fs::File) -> Result<Vec<u8>, std::io::Error> {
+    use std::io::Read;
+    const CAP: u64 = 64 * 1024 * 1024;
+    let mut buf = Vec::new();
+    f.by_ref().take(CAP + 1).read_to_end(&mut buf)?;
+    if buf.len() as u64 > CAP {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("文件超过 {} MiB 上限，拒整读（防内存耗尽）", CAP / 1048576),
+        ));
+    }
+    Ok(buf)
 }
 
 fn rr3_station_cmd(argv: &[String]) -> Result<String, Rr3Err> {

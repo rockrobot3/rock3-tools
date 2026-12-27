@@ -18,6 +18,22 @@ fn rr3_args(items: &[&str]) -> Vec<String> {
     items.iter().map(|s| s.to_string()).collect()
 }
 
+/// 整读上限（S49-458）：超大文件须拒且不整读入内存，小文件照常读出。
+#[test]
+fn read_text_over_cap_rej() {
+    use std::io::Write;
+    let dir = rr3_tmp("bigread");
+    let p = dir.join("huge.jsonl");
+    let f = std::fs::File::create(&p).unwrap();
+    f.set_len(64 * 1024 * 1024 + 1).unwrap();
+    let s = p.to_string_lossy().into_owned();
+    let e = crate::args::rr3_read_text(&s).unwrap_err();
+    assert!(e.to_string().contains("上限"), "{e}");
+    let mut small = std::fs::File::create(&p).unwrap();
+    small.write_all(b"abc").unwrap();
+    assert_eq!(crate::args::rr3_read_text(&s).unwrap(), "abc");
+}
+
 #[test]
 fn opt_missing_scan_audit() {
     let dir = rr3_tmp("optscan");
