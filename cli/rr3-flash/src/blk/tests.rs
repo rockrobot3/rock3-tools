@@ -29,6 +29,8 @@ fn rr3_view(dir: &Path, removable: bool) -> (Rr3SysView<'static>, PathBuf) {
     let view = Rr3SysView {
         sys_root: Box::leak(sys.into_boxed_path()),
         mounts: Box::leak(mounts.into_boxed_path()),
+        mountinfo: Box::leak(dir.join("mountinfo").into_boxed_path()),
+        dev_block: Box::leak(dir.join("dev/block").into_boxed_path()),
     };
     (view, dev)
 }

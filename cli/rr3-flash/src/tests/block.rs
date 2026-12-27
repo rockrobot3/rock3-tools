@@ -25,9 +25,12 @@ fn rr3_fake(root: &Path, name: &str, sectors: u64, removable: bool) -> (PathBuf,
 }
 
 fn rr3_view<'a>(sys: &'a Path, mounts: &'a Path) -> Rr3SysView<'a> {
+    let root = mounts.parent().unwrap();
     Rr3SysView {
         sys_root: sys,
         mounts,
+        mountinfo: Box::leak(root.join("mountinfo").into_boxed_path()),
+        dev_block: Box::leak(root.join("dev/block").into_boxed_path()),
     }
 }
 
@@ -86,6 +89,25 @@ fn block_write() {
     let back = std::fs::read(&dev).unwrap();
     assert_eq!(&back[..100], &data[..]);
     assert_eq!(back[100], 0xAA);
+}
+
+#[cfg(unix)]
+#[test]
+fn block_dev_root_resolves_system() {
+    let root = rr3_btmp("devroot");
+    let (dev, sys, mounts) = rr3_fake(&root, "mmcblk0p2", 8, true);
+    std::fs::write(&mounts, "/dev/root / ext4 rw 0 0\n").unwrap();
+    let mi = root.join("mountinfo");
+    std::fs::write(&mi, "36 29 179:2 / / rw,relatime - ext4 /dev/root rw\n").unwrap();
+    let db = root.join("dev/block");
+    std::fs::create_dir_all(&db).unwrap();
+    std::os::unix::fs::symlink("../../devices/mmcblk0/mmcblk0p2", db.join("179:2")).unwrap();
+    let info = rr3_block_probe(&dev, &rr3_view(&sys, &mounts)).unwrap();
+    assert!(
+        info.system,
+        "挂载源 /dev/root 须经 mountinfo 主次号反查为系统盘"
+    );
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]

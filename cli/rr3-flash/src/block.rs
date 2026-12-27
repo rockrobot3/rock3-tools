@@ -13,6 +13,7 @@ use crate::manifest::{rr3_art_len, rr3_open_art, rr3_read_cap};
 
 mod dev;
 mod erase;
+mod mount;
 pub use erase::rr3_block_erase;
 
 pub const RR3_CHUNK_BYTES: usize = 1_048_576;
@@ -20,6 +21,8 @@ pub const RR3_CHUNK_BYTES: usize = 1_048_576;
 pub struct Rr3SysView<'a> {
     pub sys_root: &'a Path,
     pub mounts: &'a Path,
+    pub mountinfo: &'a Path,
+    pub dev_block: &'a Path,
 }
 
 impl Default for Rr3SysView<'_> {
@@ -27,6 +30,8 @@ impl Default for Rr3SysView<'_> {
         Self {
             sys_root: Path::new("/sys/class/block"),
             mounts: Path::new("/proc/self/mounts"),
+            mountinfo: Path::new("/proc/self/mountinfo"),
+            dev_block: Path::new("/sys/dev/block"),
         }
     }
 }
@@ -91,29 +96,6 @@ pub fn rr3_base_name(path: &Path) -> String {
     }
 }
 
-fn rr3_mount_hit(src: &str, mnt: &str, base: &str) -> bool {
-    if !src.starts_with("/dev/") || !matches!(mnt, "/" | "/boot" | "/boot/firmware") {
-        return false;
-    }
-    rr3_base_name(Path::new(src)) == base
-}
-
-fn rr3_is_system(dev: &Path, mounts: &Path) -> bool {
-    let Ok(text) = rr3_read_cap(mounts, 1_048_576) else {
-        return true;
-    };
-    let base = rr3_base_name(dev);
-    for line in text.lines() {
-        let mut it = line.split_whitespace();
-        let src = it.next().unwrap_or("");
-        let mnt = it.next().unwrap_or("");
-        if rr3_mount_hit(src, mnt, &base) {
-            return true;
-        }
-    }
-    false
-}
-
 pub(crate) fn rr3_dev_ok(dev: &Path) -> bool {
     let Ok(m) = std::fs::metadata(dev) else {
         return false;
@@ -159,7 +141,7 @@ pub fn rr3_block_probe(dev: &Path, view: &Rr3SysView<'_>) -> Result<Rr3BlockInfo
         size,
         logical,
         removable,
-        system: rr3_is_system(&dev, view.mounts),
+        system: mount::rr3_is_system(&dev, view),
         path: dev,
     })
 }
