@@ -85,7 +85,14 @@ fn block_write() {
     std::fs::write(&img, &data).unwrap();
     let (sha, len) = rr3_block_write(&info, &img, 0, false, true).unwrap();
     assert_eq!(len, 100);
-    assert_eq!(sha.len(), 64);
+    let want: String = {
+        use sha2::{Digest, Sha256};
+        Sha256::digest(&data)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    };
+    assert_eq!(sha, want, "回执摘要须与实际写入字节同源");
     let back = std::fs::read(&dev).unwrap();
     assert_eq!(&back[..100], &data[..]);
     assert_eq!(back[100], 0xAA);

@@ -8,6 +8,8 @@
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
+use sha2::{Digest, Sha256};
+
 use crate::err::{rr3_err, Rr3Err, RR3_FLASH, RR3_PERMISSION, RR3_TARGET};
 use crate::manifest::{rr3_art_len, rr3_open_art, rr3_read_cap};
 
@@ -196,9 +198,17 @@ pub fn rr3_block_check(
     rr3_capacity_gate(info, image_len)
 }
 
-fn rr3_copy_in(src: &mut std::fs::File, dst: &mut std::fs::File, len: u64) -> Result<(), Rr3Err> {
+/// 写入与摘要同流（S49-429）：边写边喂 SHA-256，回执摘要即实际写入字节的摘要
+/// （旧实现先整文件读一遍算摘要再重开写盘：镜像被并发替换时回执与实际落盘脱钩，
+/// 且大镜像多读一整遍）。
+fn rr3_copy_in(
+    src: &mut std::fs::File,
+    dst: &mut std::fs::File,
+    len: u64,
+) -> Result<[u8; 32], Rr3Err> {
     let mut left = len;
     let mut buf = vec![0u8; RR3_CHUNK_BYTES];
+    let mut hasher = Sha256::new();
     while left > 0 {
         let want = usize::try_from(left.min(buf.len() as u64)).unwrap_or(buf.len());
         let n = src
@@ -211,6 +221,7 @@ fn rr3_copy_in(src: &mut std::fs::File, dst: &mut std::fs::File, len: u64) -> Re
                 "重新获取完整镜像",
             ));
         }
+        hasher.update(&buf[..n]);
         dst.write_all(&buf[..n]).map_err(|e| {
             rr3_err(
                 RR3_FLASH,
@@ -220,7 +231,7 @@ fn rr3_copy_in(src: &mut std::fs::File, dst: &mut std::fs::File, len: u64) -> Re
         })?;
         left -= n as u64;
     }
-    Ok(())
+    Ok(hasher.finalize().into())
 }
 
 fn rr3_cmp_chunk(
@@ -319,12 +330,6 @@ fn rr3_block_span(
     Ok(len)
 }
 
-fn rr3_block_digest(image: &Path) -> Result<[u8; 32], Rr3Err> {
-    let (hash, _) = rr_ota::sign::rr3_image_digest(image)
-        .map_err(|e| rr3_err(RR3_FLASH, format!("镜像摘要失败: {e}"), "检查镜像"))?;
-    Ok(hash)
-}
-
 fn rr3_block_open(
     info: &Rr3BlockInfo,
     image: &Path,
@@ -353,12 +358,13 @@ fn rr3_block_stream(
     image: &Path,
     offset: u64,
     len: u64,
-) -> Result<(), Rr3Err> {
+) -> Result<[u8; 32], Rr3Err> {
     let (mut src, mut dst) = rr3_block_open(info, image)?;
     dst.seek(SeekFrom::Start(offset))
         .map_err(|e| rr3_err(RR3_FLASH, format!("设备定位失败: {e}"), "检查设备"))?;
-    rr3_copy_in(&mut src, &mut dst, len)?;
-    rr3_block_sync(&mut dst)
+    let hash = rr3_copy_in(&mut src, &mut dst, len)?;
+    rr3_block_sync(&mut dst)?;
+    Ok(hash)
 }
 
 pub fn rr3_block_write(
@@ -369,8 +375,7 @@ pub fn rr3_block_write(
     verify: bool,
 ) -> Result<(String, u64), Rr3Err> {
     let len = rr3_block_span(info, image, offset, allow_fixed)?;
-    let hash = rr3_block_digest(image)?;
-    rr3_block_stream(info, image, offset, len)?;
+    let hash = rr3_block_stream(info, image, offset, len)?;
     if verify {
         rr3_verify_back(&info.path, image, offset, len)?;
     }
