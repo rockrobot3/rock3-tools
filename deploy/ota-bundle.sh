@@ -92,6 +92,22 @@ st_case() { # <标签> <权限> <期望码> <关键词> [第二关键词]
 	printf 'PASS  ota-bundle self-test/%s（rc=%s）\n' "$label" "$rc"
 }
 
+st_out() { # <标签> <out 参数> <期望关键词>
+	local label="$1" outarg="$2" needle="$3" rc=0 out
+	if out=$(RR3_OTA_CTL="$td/ctl" bash "$self" --image "$td/img" \
+		--version 0.0.8 --key-file "$td/key" --out "$outarg" 2>&1); then
+		rc=0
+	else
+		rc=$?
+	fi
+	if [ "$rc" -ne 1 ] || ! grep -qF -- "$needle" <<<"$out"; then
+		printf 'FAIL  ota-bundle self-test/%s（rc=%s；未点名 %s）\n' "$label" "$rc" "$needle" >&2
+		printf '%s\n' "$out" >&2
+		return 1
+	fi
+	printf 'PASS  ota-bundle self-test/%s\n' "$label"
+}
+
 self_test() {
 	local td self
 	td=$(mktemp -d "${TMPDIR:-/tmp}/rr3-ota-key.XXXXXX") || return 1
@@ -103,7 +119,13 @@ self_test() {
 	st_case '0644 拒' 0644 1 '权限过宽' '须 chmod 600' || return 1
 	st_case '0640 拒' 0640 1 '权限过宽' '须 chmod 600' || return 1
 	st_case '0600 过权限门' 0600 1 '找不到 rr3-ota-ctl' || return 1
-	echo "PASS  ota-bundle 自检 3/3（group/other 位拒并点名 chmod 600；0600 通过权限门）"
+	printf '#!/bin/sh\nexit 0\n' >"$td/ctl"
+	chmod +x "$td/ctl"
+	mkdir -p "$td/empty"
+	ln -s "$td/empty" "$td/outlink"
+	st_out '符号链接 --out 拒' "$td/outlink" '符号链接' || return 1
+	st_out '根目录 --out 拒' '/' '根目录' || return 1
+	echo "PASS  ota-bundle 自检 5/5（权限门三例 + --out 符号链接/根目录拒）"
 }
 
 if [ "${1:-}" = "--self-test" ]; then
@@ -148,6 +170,11 @@ key_mode_ok "$KEY_MODE" ||
 command -v "$CTL" >/dev/null 2>&1 || die "找不到 rr3-ota-ctl（RR3_OTA_CTL=${CTL}）"
 
 # 输出目录 fail-closed：既有目录必须为空，避免把上一版制品混进本版 bundle。
+# --out 形制门（S49-484）：去尾斜杠归一（否则 mv 到 "dir/" 失败）；根目录/符号链接
+# 在签名前就拒——符号链接会被 `ls -A`/`rmdir` 跟链，失败还拖到签完才报。
+while [ "${OUT%/}" != "$OUT" ]; do OUT="${OUT%/}"; done
+[ -n "$OUT" ] || die "--out 不得为 /（根目录）: ${OUT:-/}"
+[ -L "$OUT" ] && die "--out 是符号链接（拒跟链写穿）: $OUT"
 OUT_EXISTED=0
 if [ -e "$OUT" ]; then
 	[ -d "$OUT" ] || die "--out 已存在且不是目录: $OUT"
