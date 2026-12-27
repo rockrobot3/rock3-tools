@@ -161,12 +161,25 @@ fn rr3_ssh_host(host: &str) -> Result<(), Rr3Err> {
     ))
 }
 
-fn rr3_ssh_read(host: &str, secs: u64) -> Result<String, Rr3Err> {
+const RR3_SSH_CAP: u64 = 256 * 1024;
+
+fn rr3_ssh_read_cap(so: std::process::ChildStdout) -> Result<String, String> {
     use std::io::Read;
+    let mut buf = Vec::new();
+    so.take(RR3_SSH_CAP + 1)
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("读取 SSH 输出失败: {e}"))?;
+    if buf.len() as u64 > RR3_SSH_CAP {
+        return Err(format!(
+            "SSH 输出超长（>{RR3_SSH_CAP}B；远端状态输出异常，检查 rrd/日志面）"
+        ));
+    }
+    String::from_utf8(buf).map_err(|_| "SSH 输出非 UTF-8（检查远端 locale/终端设置）".to_string())
+}
+
+fn rr3_ssh_spawn(host: &str, tool: &str) -> Result<std::process::Child, Rr3Err> {
     use std::process::Stdio;
-    rr3_ssh_host(host)?;
-    let tool = rr3_ssh_tool()?;
-    let mut child = Command::new(&tool)
+    Command::new(tool)
         .args([
             "-o",
             "BatchMode=yes",
@@ -184,18 +197,20 @@ fn rr3_ssh_read(host: &str, secs: u64) -> Result<String, Rr3Err> {
                 format!("无法启动 {tool}: {e}"),
                 "安装 ssh 客户端或使用 --port 串口日志",
             )
-        })?;
+        })
+}
+
+fn rr3_ssh_read(host: &str, secs: u64) -> Result<String, Rr3Err> {
+    rr3_ssh_host(host)?;
+    let tool = rr3_ssh_tool()?;
+    let mut child = rr3_ssh_spawn(host, &tool)?;
+    let so = child.stdout.take();
+    let rd = std::thread::spawn(move || so.map(rr3_ssh_read_cap).unwrap_or(Ok(String::new())));
     let status = rr3_ssh_wait(&mut child, host, secs)?;
-    let mut text = String::new();
-    if let Some(mut so) = child.stdout.take() {
-        so.read_to_string(&mut text).map_err(|e| {
-            rr3_err(
-                RR3_VERIFY_BOOT,
-                format!("读取 SSH 输出失败: {e}"),
-                "重试或改用 --port 串口日志",
-            )
-        })?;
-    }
+    let text = rd
+        .join()
+        .unwrap_or_else(|_| Err("SSH 输出读取线程异常退出".to_string()))
+        .map_err(|m| rr3_err(RR3_VERIFY_BOOT, m, "检查远端状态输出/改用 --port 串口日志"))?;
     rr3_ssh_reply(host, status, text)
 }
 
