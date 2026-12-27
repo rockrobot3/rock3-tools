@@ -3,7 +3,7 @@
 
 use serde_json::json;
 
-use crate::args::{rr3_err, rr3_req, rr3_sub_cmd, rr3_ts, Rr3Err};
+use crate::args::{rr3_err, rr3_out, rr3_req, rr3_sub_cmd, rr3_ts, Rr3Err};
 use crate::rma_rec::{
     rr3_rma_fault, rr3_rma_find, rr3_rma_mut, rr3_rma_ok, rr3_rma_read, rr3_rma_save,
     rr3_rma_swapped, RmaAction, RmaHist, RmaReason, RmaRec, RmaResult, RmaStatus,
@@ -62,6 +62,15 @@ fn rr3_rma_new(id: &str, sn: &str, reason_s: &str, op: &str) -> Result<RmaRec, R
 }
 
 fn rr3_rma_add(rest: &[String]) -> Result<String, Rr3Err> {
+    let rec = rr3_rma_add_rec(rest)?;
+    Ok(rr3_out(
+        rest,
+        json!({"ok": true, "command": "rma", "record": &rec}),
+        format!("返修登记 PASS: id={} sn={} status=open", rec.rma_id, rec.sn),
+    ))
+}
+
+fn rr3_rma_add_rec(rest: &[String]) -> Result<RmaRec, Rr3Err> {
     let Some(records) = rr3_req(rest, "--records") else {
         return Err(rr3_err("usage", "缺少 --records"));
     };
@@ -85,11 +94,7 @@ fn rr3_rma_add(rest: &[String]) -> Result<String, Rr3Err> {
     let line = serde_json::to_string(&rec)
         .map_err(|e| rr3_err("config", format!("返修记录序列化失败: {e}")))?;
     rr3_append_line(records, &line)?;
-    Ok(if rest.iter().any(|a| a == "--json") {
-        json!({"ok": true, "command": "rma", "record": rec}).to_string()
-    } else {
-        format!("返修登记 PASS: id={} sn={} status=open", rec.rma_id, rec.sn)
-    })
+    Ok(rec)
 }
 
 fn rr3_rma_close(rest: &[String]) -> Result<String, Rr3Err> {

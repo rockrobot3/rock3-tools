@@ -23,6 +23,7 @@ mod station;
 mod stats;
 mod unit;
 mod upgrade;
+mod usage;
 
 #[cfg(test)]
 mod tests;

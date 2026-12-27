@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashSet};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
-use crate::args::{rr3_err, rr3_req, rr3_sub_cmd, Rr3Err};
+use crate::args::{rr3_err, rr3_out, rr3_req, rr3_sub_cmd, Rr3Err};
 use crate::provision::{rr3_prov_all, Cal, Prov};
 use crate::scan::{rr3_append_line, rr3_code_ok, rr3_line_has, rr3_sn_ok};
 use crate::station::{rr3_station_id_ok, RR3_SKUS};
@@ -141,6 +141,15 @@ fn rr3_test_check(rest: &[String]) -> Result<String, Rr3Err> {
 }
 
 fn rr3_test_add(rest: &[String]) -> Result<String, Rr3Err> {
+    let rec = rr3_test_save(rest)?;
+    Ok(rr3_out(
+        rest,
+        json!({"ok": true, "command": "test", "record": &rec}),
+        format!("产测登记 PASS: sn={} items={}", rec.sn, rec.items.len()),
+    ))
+}
+
+fn rr3_test_save(rest: &[String]) -> Result<TestRec, Rr3Err> {
     let Some(records) = rr3_req(rest, "--records") else {
         return Err(rr3_err("usage", "缺少 --records"));
     };
@@ -155,11 +164,7 @@ fn rr3_test_add(rest: &[String]) -> Result<String, Rr3Err> {
     let line = serde_json::to_string(&rec)
         .map_err(|e| rr3_err("config", format!("产测记录序列化失败: {e}")))?;
     rr3_append_line(records, &line)?;
-    Ok(if rest.iter().any(|a| a == "--json") {
-        json!({"ok": true, "command": "test", "record": rec}).to_string()
-    } else {
-        format!("产测登记 PASS: sn={} items={}", rec.sn, rec.items.len())
-    })
+    Ok(rec)
 }
 
 pub(crate) fn rr3_tests_load(path: &str) -> Result<Vec<TestRec>, Rr3Err> {

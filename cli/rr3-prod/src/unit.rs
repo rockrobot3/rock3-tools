@@ -258,6 +258,20 @@ fn rr3_unit_check(rest: &[String]) -> Result<String, Rr3Err> {
 }
 
 fn rr3_unit_add(rest: &[String]) -> Result<String, Rr3Err> {
+    let rec = rr3_unit_save(rest)?;
+    Ok(crate::args::rr3_out(
+        rest,
+        json!({"ok": true, "command": "unit", "record": &rec}),
+        format!(
+            "履历登记 PASS: sn={} status={} events={}",
+            rec.sn,
+            rec.status,
+            rec.events.len()
+        ),
+    ))
+}
+
+fn rr3_unit_save(rest: &[String]) -> Result<UnitRec, Rr3Err> {
     let Some(records) = crate::args::rr3_req(rest, "--records") else {
         return Err(rr3_err("usage", "缺少 --records"));
     };
@@ -277,16 +291,7 @@ fn rr3_unit_add(rest: &[String]) -> Result<String, Rr3Err> {
         return Err(rr3_err("config", "履历记录序列化失败"));
     };
     crate::scan::rr3_append_line(records, &line)?;
-    Ok(if rest.iter().any(|a| a == "--json") {
-        json!({"ok": true, "command": "unit", "record": rec}).to_string()
-    } else {
-        format!(
-            "履历登记 PASS: sn={} status={} events={}",
-            rec.sn,
-            rec.status,
-            rec.events.len()
-        )
-    })
+    Ok(rec)
 }
 
 fn rr3_unit_event(rest: &[String]) -> Result<String, Rr3Err> {

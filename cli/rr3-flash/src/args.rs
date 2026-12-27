@@ -91,6 +91,18 @@ fn rr3_known_flag(raw: &str) -> bool {
 
 fn rr3_parse_one(argv: &[String], i: usize, out: &mut Rr3Args) -> Result<usize, Rr3Err> {
     let a = &argv[i];
+    rr3_dup_guard(out, a)?;
+    if VALUE_FLAGS.contains(&a.as_str()) {
+        return rr3_take_val(argv, i, a, out);
+    }
+    if BOOL_FLAGS.contains(&a.as_str()) {
+        out.flags.push((a.clone(), String::new()));
+        return Ok(i + 1);
+    }
+    rr3_take_pos(i, a, out)
+}
+
+fn rr3_dup_guard(out: &Rr3Args, a: &str) -> Result<(), Rr3Err> {
     if out.has(a) && rr3_known_flag(a) {
         return Err(rr3_err(
             RR3_USAGE,
@@ -98,24 +110,25 @@ fn rr3_parse_one(argv: &[String], i: usize, out: &mut Rr3Args) -> Result<usize, 
             "同一参数只给一次，避免脚本拼接时静默取错值",
         ));
     }
-    if VALUE_FLAGS.contains(&a.as_str()) {
-        let Some(v) = argv
-            .get(i + 1)
-            .filter(|v| !v.is_empty() && !v.starts_with("--"))
-        else {
-            return Err(rr3_err(
-                RR3_USAGE,
-                format!("{a} 缺参数值"),
-                "值参数后必须紧跟参数值",
-            ));
-        };
-        out.flags.push((a.clone(), v.clone()));
-        return Ok(i + 2);
-    }
-    if BOOL_FLAGS.contains(&a.as_str()) {
-        out.flags.push((a.clone(), String::new()));
-        return Ok(i + 1);
-    }
+    Ok(())
+}
+
+fn rr3_take_val(argv: &[String], i: usize, a: &str, out: &mut Rr3Args) -> Result<usize, Rr3Err> {
+    let Some(v) = argv
+        .get(i + 1)
+        .filter(|v| !v.is_empty() && !v.starts_with("--"))
+    else {
+        return Err(rr3_err(
+            RR3_USAGE,
+            format!("{a} 缺参数值"),
+            "值参数后必须紧跟参数值",
+        ));
+    };
+    out.flags.push((a.to_owned(), v.clone()));
+    Ok(i + 2)
+}
+
+fn rr3_take_pos(i: usize, a: &str, out: &mut Rr3Args) -> Result<usize, Rr3Err> {
     if a.starts_with("--") {
         return Err(rr3_err(
             RR3_USAGE,
@@ -124,9 +137,9 @@ fn rr3_parse_one(argv: &[String], i: usize, out: &mut Rr3Args) -> Result<usize, 
         ));
     }
     if out.cmd.is_none() {
-        out.cmd = Some(a.clone());
+        out.cmd = Some(a.to_owned());
     } else {
-        out.rest.push(a.clone());
+        out.rest.push(a.to_owned());
     }
     Ok(i + 1)
 }
