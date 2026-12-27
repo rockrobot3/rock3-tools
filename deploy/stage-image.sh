@@ -30,6 +30,18 @@ st_expect() { # <标签> <期望码> <关键词> -- <参数...>
   fi
   printf 'PASS  stage-image self-test/%s（rc=%s）\n' "$label" "$rc"
 }
+# 产物树换位（S49-482）：先拷到同盘临时名，成功后再删旧树换位——拷贝失败旧树原样，
+# 不留半成品目录（旧实现先 rm 后 cp，失败即旧树丢失且留半成品）。
+rr3_out_put() {
+  local tmp="${2}.new.$$"
+  rm -rf "$tmp"
+  if ! cp -a "$1" "$tmp"; then
+    rm -rf "$tmp"
+    return 1
+  fi
+  rm -rf "$2"
+  mv -T "$tmp" "$2"
+}
 self_test() {
   local td link
   td=$(mktemp -d "${TMPDIR:-/tmp}/rr3-stage-st.XXXXXX") || return 1
@@ -38,7 +50,19 @@ self_test() {
   ln -s "$td" "$link"
   st_expect '符号链接拒' 1 '符号链接' -- "$link/" amd64 || return 1
   st_expect '.. 段拒' 1 '.. 路径段' -- "$td/a/../b" amd64 || return 1
-  echo "PASS  stage-image 自检 2/2（符号链接/.. 段在产物检查前拒）"
+  st_expect '版本号非 X.Y.Z 拒' 1 '不是 X.Y.Z' -- "$td/out" amd64 1.2 || return 1
+  mkdir -p "$td/old" "$td/stage"
+  printf 'old\n' >"$td/old/keep"
+  if rr3_out_put "$td/nosuch" "$td/old" 2>/dev/null || [ ! -f "$td/old/keep" ]; then
+    echo "FAIL  stage-image self-test/换位失败旧树被清空" >&2
+    return 1
+  fi
+  rr3_out_put "$td/stage" "$td/old" || return 1
+  if [ ! -d "$td/old" ] || [ -e "$td/old/keep" ]; then
+    echo "FAIL  stage-image self-test/换位未替换旧树" >&2
+    return 1
+  fi
+  echo "PASS  stage-image 自检 4/4（符号链接/.. 段/版本形制拒；换位失败旧树保留）"
 }
 if [ "${1:-}" = "--self-test" ]; then
   self_test
@@ -57,6 +81,7 @@ arch="${2:-}"
 # shellcheck source=../ci/lib/release-tag.sh
 . ci/lib/release-tag.sh
 ver="${3:-$(rr3_version_value)}"
+ver="$(rr3_version_check "$ver")" || exit 1
 if [ -z "$out" ] || [ -z "$arch" ]; then
   echo "用法: $0 <stage-out> <arch> [version]" >&2
   exit 1
@@ -117,7 +142,7 @@ export RR3_DEB_VERSION="$ver"
 
 stage="$pkg.stage"
 [ -d "$stage" ] || { echo "rr3-pack 未产出 stage 树: $stage" >&2; exit 1; }
-rm -rf "$out"
-cp -a "$stage" "$out"
+rr3_out_put "$stage" "$out" \
+  || { echo "ERROR: stage 树换位失败（旧树保留）：${out}" >&2; exit 1; }
 rm -rf "$stage" "$pkgdir"
 echo "PASS  镜像根就位: ${out}（arch=${arch}，version=${ver}）"
