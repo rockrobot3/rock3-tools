@@ -47,6 +47,20 @@ fn host_env_bad_named() {
     }
 }
 
+/// 锁档读口形制门（S49-459）：符号链接不得跟随读，正例照常解析。
+#[cfg(unix)]
+#[test]
+fn lock_read_symlink_rej() {
+    let dir = rr3_lock_tmp();
+    let real = dir.join("real.lock");
+    let doc = rr3_lock_doc().unwrap();
+    std::fs::write(&real, format!("{}\n", serde_json::to_string(&doc).unwrap())).unwrap();
+    let link = dir.join("link.lock");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    assert!(rr3_lock_read(&link).is_none(), "符号链接锁档必须拒读");
+    assert!(rr3_lock_read(&real).is_some());
+}
+
 #[test]
 fn heartbeat_stops_on_foreign_lock() {
     let dir = rr3_lock_tmp();

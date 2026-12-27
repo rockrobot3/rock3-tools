@@ -16,21 +16,16 @@ pub(crate) const RR3_HB_FAIL_MAX: u32 = 3;
 /// 心跳刷新（单 fd 形制门）：同句柄读锁档、核对归属、再刷 mtime，消除
 /// 「先按路径核归属、再按路径 open 刷时戳」之间被他人接管的 TOCTOU 窗。
 fn rr3_hb_touch(path: &Path, doc: &LockDoc) -> bool {
-    use std::io::{Read, Seek, SeekFrom};
-    let Ok(mut f) = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(path)
-    else {
+    use std::io::{Seek, SeekFrom};
+    let Some(mut f) = super::rr3_lock_open(path, true) else {
         return false;
     };
     if f.seek(SeekFrom::Start(0)).is_err() {
         return false;
     }
-    let mut text = String::new();
-    if f.read_to_string(&mut text).is_err() {
+    let Some(text) = super::rr3_lock_text(&mut f) else {
         return false;
-    }
+    };
     let Some(ours) = rr3_lock_parse(&text) else {
         return false;
     };

@@ -130,8 +130,36 @@ fn rr3_lock_parse(text: &str) -> Option<LockDoc> {
     ok.then_some(doc)
 }
 
+/// 锁档形制门（S49-459）：`O_NOFOLLOW|O_NONBLOCK` + 普通文件判，防符号链接读穿/FIFO 阻塞。
+pub(crate) fn rr3_lock_open(path: &Path, write: bool) -> Option<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut opt = std::fs::OpenOptions::new();
+    opt.read(true);
+    if write {
+        opt.write(true);
+    }
+    let f = opt
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .ok()?;
+    f.metadata().ok()?.is_file().then_some(f)
+}
+
+/// 锁档文本整读封顶 64 KiB（S49-459）：异常膨胀/异形件不整读入内存。
+pub(crate) fn rr3_lock_text(f: &mut std::fs::File) -> Option<String> {
+    use std::io::Read;
+    const CAP: u64 = 64 * 1024;
+    let mut buf = Vec::new();
+    (&mut *f).take(CAP + 1).read_to_end(&mut buf).ok()?;
+    if buf.len() as u64 > CAP {
+        return None;
+    }
+    String::from_utf8(buf).ok()
+}
+
 fn rr3_lock_read(path: &Path) -> Option<LockDoc> {
-    rr3_lock_parse(&std::fs::read_to_string(path).ok()?)
+    let mut f = rr3_lock_open(path, false)?;
+    rr3_lock_parse(&rr3_lock_text(&mut f)?)
 }
 
 fn rr3_lock_ours(path: &Path, mine: &LockDoc) -> bool {
