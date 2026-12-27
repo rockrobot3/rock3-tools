@@ -56,6 +56,35 @@ fn rr3_rk_plan(dir: &Path) -> Rr3Plan {
     p
 }
 
+/// RK full 计划步骤须与实际 wire 动作一致：db → wl 0 merged → rd → verify-boot。
+#[test]
+fn plan_rk_steps_match_wire() {
+    let dir = rr3_tmp("planrk");
+    let (mp, pubhex) = rr3_fixture(&dir, "rk3566", false);
+    let a = rr3_rk_args(&[
+        "plan",
+        "--target",
+        "rk3566",
+        "--artifact",
+        mp.to_str().unwrap(),
+        "--pubkey",
+        &pubhex,
+    ]);
+    let p = rr3_plan_make(&a).unwrap();
+    let acts: Vec<&str> = p
+        .steps
+        .iter()
+        .map(|s| s["action"].as_str().unwrap())
+        .collect();
+    assert_eq!(acts, ["db", "write", "reset", "verify-boot"]);
+    let d = p.steps[1]["detail"].as_str().unwrap();
+    assert!(
+        d.contains("rkdeveloptool wl 0") && d.contains("kind=merged"),
+        "{d}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// USB 设备目录不可读须点名扫描失败，不得误报"未发现设备"。
 #[test]
 fn rk_dir_err_reported() {
