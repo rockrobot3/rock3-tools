@@ -215,14 +215,33 @@ fn rr3_ota_serial(port: &str, baud: u32, timeout: u64, _img: &[u8]) -> Result<Rr
 }
 
 /// `rr3-flash ota-push --image <app.bin> --port <dev> [--baud <n>] [--timeout <s>] [--check-only] [--json]`
+/// 有界读 + 普通文件形制门（S49-421）：`std::fs::read` 无上界且跟链/可阻塞，
+/// `--image` 误指整盘镜像、稀疏大文件、符号链接或 FIFO 时先整文件吃内存/挂死，
+/// 之后才轮到 `rr3_ota_size_ok` 拒。上限 +1 字节交给 `rr3_ota_size_ok` 点名超界。
 fn rr3_ota_read(path: &Path) -> Result<Vec<u8>, Rr3Err> {
-    std::fs::read(path).map_err(|e| {
+    use std::io::Read;
+    let mut f = rr_ipc::read::rr3_open_regular(path).map_err(|e| {
         rr3_err(
             RR3_INTEGRITY,
-            format!("OTA 镜像读取失败 {}: {e}", path.display()),
-            "确认 --image 指向 S3 app .bin 且可读",
+            format!(
+                "OTA 镜像 {} 不可读或不是普通文件: {e}（拒绝符号链接/FIFO/设备，防读穿与阻塞）",
+                path.display()
+            ),
+            "确认 --image 指向 S3 app .bin 普通文件",
         )
-    })
+    })?;
+    let mut img = Vec::new();
+    f.by_ref()
+        .take(RR3_OTA_MAX_BYTES as u64 + 1)
+        .read_to_end(&mut img)
+        .map_err(|e| {
+            rr3_err(
+                RR3_INTEGRITY,
+                format!("OTA 镜像读取失败 {}: {e}", path.display()),
+                "确认 --image 指向 S3 app .bin 且可读",
+            )
+        })?;
+    Ok(img)
 }
 
 enum Rr3OtaPrep {

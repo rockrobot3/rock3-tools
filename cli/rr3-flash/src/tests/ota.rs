@@ -178,6 +178,33 @@ fn ota_cli_check_only() {
     assert_eq!(e.code, RR3_USAGE);
 }
 
+/// 有界读与普通文件形制门（S49-421）：超上限稀疏大文件须只读上限 +1 即拒，
+/// 符号链接须拒且不跟随（旧实现 `std::fs::read` 整文件分配且跟链/阻塞）。
+#[test]
+fn ota_read_bounded_and_regular() {
+    let dir = super::rr3_tmp("ota-bound");
+    let big = dir.join("big.bin");
+    let f = std::fs::File::create(&big).unwrap();
+    f.set_len(1 << 30).unwrap();
+    let e = rr3_run(&["ota-push", "--image", big.to_str().unwrap(), "--check-only"]).unwrap_err();
+    assert_eq!(e.code, RR3_INTEGRITY);
+    assert!(e.msg.contains("OTA 镜像长度非法"), "{e:?}");
+
+    let ok = dir.join("app.bin");
+    std::fs::write(&ok, [1u8; 64]).unwrap();
+    let link = dir.join("link.bin");
+    std::os::unix::fs::symlink(&ok, &link).unwrap();
+    let e = rr3_run(&[
+        "ota-push",
+        "--image",
+        link.to_str().unwrap(),
+        "--check-only",
+    ])
+    .unwrap_err();
+    assert_eq!(e.code, RR3_INTEGRITY);
+    assert!(e.msg.contains("不是普通文件"), "{e:?}");
+}
+
 /// 串口层端到端演练（Linux PTY 假板）：走真实 `Rr3OtaPort`（raw/非阻塞/行读写）
 /// + 共享 `Rr3OtaRx` 假板，验证宿主 `ota-push` 全链在串口传输下也成立。
 #[cfg(target_os = "linux")]
