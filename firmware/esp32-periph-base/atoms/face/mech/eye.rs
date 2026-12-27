@@ -47,18 +47,26 @@ fn paint_ring(buf: &mut [u8; 128], bit: u8, p: &EyePaint) {
         return;
     }
     let hw = hw_at(py, p.rc, p.straight);
+    paint_ring_row(buf, bit, p, py, hw);
+    // 中心瞳孔（5×5）：空心环里的小黑点
+    let pupil = if p.half_h >= 8 { 2 } else { 1 };
+    if py <= pupil {
+        paint_span(buf, bit, p.cx - pupil, p.cx + pupil);
+    }
+}
+
+fn paint_ring_row(buf: &mut [u8; 128], bit: u8, p: &EyePaint, py: i32, hw: i32) {
     let lid = py > p.half_h - 3;
     for x in (p.cx - hw)..=(p.cx + hw) {
         if lid || (x - p.cx).abs() > hw - 3 {
             put_px(buf, x, bit);
         }
     }
-    // 中心瞳孔（5×5）：空心环里的小黑点
-    let pupil = if p.half_h >= 8 { 2 } else { 1 };
-    if py <= pupil {
-        for x in (p.cx - pupil)..=(p.cx + pupil) {
-            put_px(buf, x, bit);
-        }
+}
+
+fn paint_span(buf: &mut [u8; 128], bit: u8, from: i32, to: i32) {
+    for x in from..=to {
+        put_px(buf, x, bit);
     }
 }
 

@@ -175,42 +175,49 @@ impl VoiceRun {
         self.doa_blocks = 0;
         #[cfg(feature = "voice-local")]
         if self.mode == Rr3VoiceMode::Local {
-            self.recording = false;
-            self.sent = 0;
-            self.utter.clear();
-            self.vad = Rr3VadState::rr3_vad_new(self.vad_cfg, FRAME_MS);
-            crate::dialog::rr3_local_end(bus);
+            self.finish_local(bus);
             return;
         }
         #[cfg(feature = "cloud")]
-        {
-            if self.mode == Rr3VoiceMode::Flash {
-                return self.finish_flash(bus, why);
-            }
-            let mono = rr3_pcm_best_channel(&self.utter, 2);
-            let ms = mono.len() * 1000 / MIC_SR_HZ as usize;
-            self.recording = false;
-            self.utter.clear();
-            self.vad = Rr3VadState::rr3_vad_new(self.vad_cfg, FRAME_MS);
-            if mono.is_empty() {
-                return;
-            }
-            match crate::cloud::rr3_turn(mono) {
-                Ok(()) => println!("[mic] 语音段入队 {ms}ms（{why}）"),
-                Err(e) => {
-                    self.dropped = self.dropped.saturating_add(1);
-                    if self.dropped == 1 || self.dropped % 20 == 0 {
-                        println!(
-                            "[mic] 语音段入队失败 {ms}ms（{why}）: {e}（累计 {}）",
-                            self.dropped
-                        );
-                    }
-                }
-            }
-            rr3_expr_set(bus, "think");
-        }
+        self.finish_cloud(bus, why);
         #[cfg(not(feature = "cloud"))]
         let _ = why;
+    }
+
+    #[cfg(feature = "voice-local")]
+    fn finish_local(&mut self, bus: &Arc<Mutex<Bus>>) {
+        self.recording = false;
+        self.sent = 0;
+        self.utter.clear();
+        self.vad = Rr3VadState::rr3_vad_new(self.vad_cfg, FRAME_MS);
+        crate::dialog::rr3_local_end(bus);
+    }
+
+    #[cfg(feature = "cloud")]
+    fn finish_cloud(&mut self, bus: &Arc<Mutex<Bus>>, why: &str) {
+        if self.mode == Rr3VoiceMode::Flash {
+            return self.finish_flash(bus, why);
+        }
+        let mono = rr3_pcm_best_channel(&self.utter, 2);
+        let ms = mono.len() * 1000 / MIC_SR_HZ as usize;
+        self.recording = false;
+        self.utter.clear();
+        self.vad = Rr3VadState::rr3_vad_new(self.vad_cfg, FRAME_MS);
+        if mono.is_empty() {
+            return;
+        }
+        if let Err(e) = crate::cloud::rr3_turn(mono) {
+            self.dropped = self.dropped.saturating_add(1);
+            if self.dropped == 1 || self.dropped % 20 == 0 {
+                println!(
+                    "[mic] 语音段入队失败 {ms}ms（{why}）: {e}（累计 {}）",
+                    self.dropped
+                );
+            }
+        } else {
+            println!("[mic] 语音段入队 {ms}ms（{why}）");
+        }
+        rr3_expr_set(bus, "think");
     }
 
     /// spool 收段：提交记录（写线程校 CRC 后入云队列），本线程立即可录下一段。

@@ -202,28 +202,26 @@ fn rr3_play_claim(state: &Mutex<Rr3PlayState>, wait_ms: u64) -> Result<(), &'sta
     }
 }
 
+fn rr3_ring_push(state: &Arc<Mutex<Rr3PlayState>>, data: &[u8]) -> Result<usize, &'static str> {
+    let mut st = state.lock().map_err(|_| "播放面锁中毒")?;
+    if !st.alive {
+        return Err("播放线程已退出");
+    }
+    if st.abort {
+        return Err("播放已中止");
+    }
+    let room = PLAY_RING_BYTES.saturating_sub(st.bytes.len());
+    let n = room.min(data.len());
+    st.bytes.extend(data[..n].iter().copied());
+    Ok(n)
+}
+
 /// 生产者塞一块**已成形的立体声**字节：环满时阻塞（播放线程按 32 KB/s 消费）。
 pub(crate) fn rr3_play_feed(data: &[u8]) -> Result<(), &'static str> {
     let state = play_state()?;
     let mut data = data;
     while !data.is_empty() {
-        let n = {
-            let mut st = state.lock().map_err(|_| "播放面锁中毒")?;
-            if !st.alive {
-                return Err("播放线程已退出");
-            }
-            if st.abort {
-                return Err("播放已中止");
-            }
-            let room = PLAY_RING_BYTES.saturating_sub(st.bytes.len());
-            if room == 0 {
-                0
-            } else {
-                let n = room.min(data.len());
-                st.bytes.extend(data[..n].iter().copied());
-                n
-            }
-        };
+        let n = rr3_ring_push(&state, data)?;
         if n == 0 {
             std_thread::sleep(Duration::from_millis(2));
             continue;

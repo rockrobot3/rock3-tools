@@ -147,29 +147,35 @@ pub(crate) fn rr3_cloud_beat() {
     }
 }
 
+fn rr3_cloud_job(job: Rr3CloudJob, bus: &Arc<Mutex<Bus>>, turn: Rr3TurnFn, spool: Rr3SpoolFn) {
+    match job {
+        Rr3CloudJob::Say(text) => {
+            RR3_DIALOG_BEAT.store(false, Ordering::Relaxed);
+            tts_say(&text);
+        }
+        Rr3CloudJob::Turn(pcm) => {
+            RR3_DIALOG_BEAT.store(true, Ordering::Relaxed);
+            crate::autonomy::rr3_beat(rr_autonomy::Rr3Task::Dialog);
+            turn(bus, pcm);
+        }
+        Rr3CloudJob::Spool(info) => {
+            RR3_DIALOG_BEAT.store(true, Ordering::Relaxed);
+            crate::autonomy::rr3_beat(rr_autonomy::Rr3Task::Dialog);
+            spool(bus, info);
+        }
+        Rr3CloudJob::Play(pcm) => {
+            RR3_DIALOG_BEAT.store(false, Ordering::Relaxed);
+            rr3_play(&pcm);
+        }
+    }
+}
+
 /// worker 主体：Say → 流式 TTS → 播放环；Turn/Spool → 注入的整轮策略；
 /// Play → 整段喂环；空转续 dialog 心跳。
 fn cloud_run(rx: Receiver<Rr3CloudJob>, bus: Arc<Mutex<Bus>>, turn: Rr3TurnFn, spool: Rr3SpoolFn) {
     loop {
         match rx.recv_timeout(Duration::from_millis(IDLE_MS)) {
-            Ok(Rr3CloudJob::Say(text)) => {
-                RR3_DIALOG_BEAT.store(false, Ordering::Relaxed);
-                tts_say(&text);
-            }
-            Ok(Rr3CloudJob::Turn(pcm)) => {
-                RR3_DIALOG_BEAT.store(true, Ordering::Relaxed);
-                crate::autonomy::rr3_beat(rr_autonomy::Rr3Task::Dialog);
-                turn(&bus, pcm);
-            }
-            Ok(Rr3CloudJob::Spool(info)) => {
-                RR3_DIALOG_BEAT.store(true, Ordering::Relaxed);
-                crate::autonomy::rr3_beat(rr_autonomy::Rr3Task::Dialog);
-                spool(&bus, info);
-            }
-            Ok(Rr3CloudJob::Play(pcm)) => {
-                RR3_DIALOG_BEAT.store(false, Ordering::Relaxed);
-                rr3_play(&pcm);
-            }
+            Ok(job) => rr3_cloud_job(job, &bus, turn, spool),
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                 crate::autonomy::rr3_beat(rr_autonomy::Rr3Task::Dialog);
             }

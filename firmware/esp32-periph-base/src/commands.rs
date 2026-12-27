@@ -132,6 +132,17 @@ fn peek_byte(io: &mut CtlUart) -> Result<Option<u8>, ()> {
     }
 }
 
+fn rr3_reply(io: &mut CtlUart, bus: &Arc<Mutex<Bus>>, result: Result<String, String>) {
+    let dropped = match result {
+        Ok(line) => !reply(&mut io.uart, &line),
+        Err(e) => !reply(&mut io.uart, &format!("ERR {e}")),
+    };
+    if dropped {
+        let mut b = lock_bus(bus);
+        b.st.reply_drop = b.st.reply_drop.saturating_add(1);
+    }
+}
+
 /// 一轮命令服务：首字节定面（0x31 帧面 / 其余行面），行面解析 → 分派 → 应答。
 fn serve(io: &mut CtlUart, bus: &Arc<Mutex<Bus>>, ctl: &mut CtlState, first: u8) {
     if first == RR3_MAGIC_FIRST {
@@ -157,14 +168,7 @@ fn serve(io: &mut CtlUart, bus: &Arc<Mutex<Bus>>, ctl: &mut CtlState, first: u8)
     let head = parts.next().unwrap_or("");
     let result = rr3_cmd_exec(head, &mut parts, line, bus, ctl); // 应答回写并计丢应答（TX 环满/写错时 `reply` 回 false）：宿主等的是这一
                                                                  // 行，丢了必须留痕（`INFO reply_drop`），不再静默。
-    let dropped = match result {
-        Ok(line) => !reply(&mut io.uart, &line),
-        Err(e) => !reply(&mut io.uart, &format!("ERR {e}")),
-    };
-    if dropped {
-        let mut b = lock_bus(bus);
-        b.st.reply_drop = b.st.reply_drop.saturating_add(1);
-    }
+    rr3_reply(io, bus, result);
 }
 
 /// 收行失败的一拍（批684 自 `serve` 拆出，降 CC）：限流打点 + ERR 回包。

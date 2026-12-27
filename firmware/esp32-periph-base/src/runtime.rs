@@ -191,26 +191,31 @@ fn job_frame(ph: &mut RtPeriph, frame: &[u8; 8]) {
 /// [`AXIS_SETTLE_MS`] → 再 tilt**——任一时刻只驱动一轴，把两轴并行的峰值电流摊开
 /// （适配板载 5V 直供、无 UBEC 场景）。pan 失败则不动 tilt（fail-closed，绝不留
 /// 两轴同时拉电）。
+fn rt_axis(ph: &mut RtPeriph, axis: Axis, target: u32, what: &str) -> bool {
+    match ph.servo_set(axis, target) {
+        Ok(_) => {
+            ph.servo_log.reset();
+            true
+        }
+        Err(e) => {
+            rr3_note(&mut ph.servo_log, what, &e);
+            false
+        }
+    }
+}
+
 fn rt_move(ph: &mut RtPeriph, pan: Option<u32>, tilt: Option<u32>) -> bool {
     if let Some(p) = pan {
-        match ph.servo_set(Axis::Pan, p) {
-            Ok(_) => ph.servo_log.reset(),
-            Err(e) => {
-                rr3_note(&mut ph.servo_log, "pan 移动失败", &e);
-                return false;
-            }
+        if !rt_axis(ph, Axis::Pan, p, "pan 移动失败") {
+            return false;
         }
     }
     if let Some(t) = tilt {
         if pan.is_some() {
             thread::sleep(Duration::from_millis(AXIS_SETTLE_MS)); // 先左右到位再俯仰
         }
-        match ph.servo_set(Axis::Tilt, t) {
-            Ok(_) => ph.servo_log.reset(),
-            Err(e) => {
-                rr3_note(&mut ph.servo_log, "tilt 移动失败", &e);
-                return false;
-            }
+        if !rt_axis(ph, Axis::Tilt, t, "tilt 移动失败") {
+            return false;
         }
     }
     true

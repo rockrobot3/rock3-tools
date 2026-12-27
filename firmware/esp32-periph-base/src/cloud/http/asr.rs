@@ -166,6 +166,21 @@ fn rr3_asr_once(
     rc
 }
 
+fn rr3_asr_send(
+    client: esp_http_client_handle_t,
+    plan: &rr_cloud_proto::Rr3AsrPlan,
+    src: &mut dyn Rr3PcmSrc,
+) -> Result<(), Rr3TransportError> {
+    let expect = plan
+        .content_len
+        .saturating_sub(plan.head.len() + plan.wav.len() + plan.tail.len());
+    rr3_open(client, plan.content_len)?;
+    rr3_write(client, &plan.head)?;
+    rr3_write(client, &plan.wav)?;
+    rr3_write_src(client, src, expect)?;
+    rr3_write(client, &plan.tail)
+}
+
 /// 分段写请求体 → 取状态码 → 2xx 读应答；非 2xx 原样回状态。
 fn rr3_asr_do(
     client: esp_http_client_handle_t,
@@ -174,14 +189,7 @@ fn rr3_asr_do(
     interface: &str,
     max_body: usize,
 ) -> Result<Rr3CloudResp, Rr3TransportError> {
-    let expect = plan
-        .content_len
-        .saturating_sub(plan.head.len() + plan.wav.len() + plan.tail.len());
-    rr3_open(client, plan.content_len)?;
-    rr3_write(client, &plan.head)?;
-    rr3_write(client, &plan.wav)?;
-    rr3_write_src(client, src, expect)?;
-    rr3_write(client, &plan.tail)?;
+    rr3_asr_send(client, plan, src)?;
     let status = rr3_status(client);
     if !(200..300).contains(&status) {
         return Ok(Rr3CloudResp {
