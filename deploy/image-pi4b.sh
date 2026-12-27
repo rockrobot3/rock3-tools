@@ -52,6 +52,7 @@ sha256:*) want="${digest#sha256:}" ;;
 *) die "--base-digest 形制须为 sha256:<64hex>" 3 ;;
 esac
 [ "${#want}" -eq 64 ] || die "--base-digest 长度须为 64 hex" 3
+case "$want" in *[!0-9a-f]*) die "--base-digest 形制须为 sha256:<64hex>（含非 hex 字符）" 3 ;; esac
 
 sha256_of() {
   if command -v sha256sum >/dev/null 2>&1; then
@@ -125,7 +126,7 @@ ptab_args=()
   --key-file "$key" --out . \
   --artifact "$(basename "$out"):merged:$(basename "$out")" "${ptab_args[@]}" \
   --boot-marker "Linux version" --negative-marker "Kernel panic" \
-  --verify-bin "$flash" >/dev/null)
+  --verify-bin "$flash" >/dev/null) || die "签名清单生成失败（rc=$?；见上）" 5
 mp="$(dirname "$out")/image-manifest-pi4b.toml"
 [ -f "$mp" ] || die "清单未生成: $mp" 5
 echo "PASS  签名清单: $mp"
