@@ -72,7 +72,7 @@ fn rr3_panel_write(path: &Path, token: &str) -> Result<(), String> {
         std::fs::create_dir_all(parent)
             .map_err(|e| format!("建目录 {} 失败: {e}", parent.display()))?;
     }
-    let tmp = path.with_extension("tmp");
+    let tmp = rr_ipc::persist::rr3_tmp_of(path, "tmp");
     rr_ipc::persist::rr3_store_perm(path, &tmp, token.as_bytes(), 0o600)
 }
 
@@ -154,6 +154,16 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d.join("panel-token")
+    }
+
+    /// 固定 `.tmp` 残留（目录）不得卡死轮换（S49-455）。
+    #[test]
+    fn panel_rotate_stale_tmp_dir() {
+        let path = tmp("stale");
+        std::fs::create_dir(path.with_extension("tmp")).unwrap();
+        let msg = rr3_panel_rotate(&path).unwrap();
+        assert!(msg.contains("已轮换"), "{msg}");
+        assert_eq!(rr3_panel_show(&path).unwrap().len(), 64);
     }
 
     #[test]
