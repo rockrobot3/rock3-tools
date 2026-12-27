@@ -148,6 +148,68 @@ fn image_inject_mbr_fat_readback() {
     assert_eq!(back, RR3_VALID_PROV);
 }
 
+/// MBR 分区越界（镜像截断）须拒且不得扩展镜像（S49-425）。
+#[test]
+fn image_inject_rejects_truncated_mbr() {
+    let dir = rr3_tmp("provitrunc");
+    let img = rr3_disk_img(&dir);
+    let f = OpenOptions::new().write(true).open(&img).unwrap();
+    f.set_len(4096).unwrap();
+    drop(f);
+    let prov = dir.join("rr3-provision.toml");
+    std::fs::write(&prov, RR3_VALID_PROV).unwrap();
+    let a = rr3_args(&[
+        "provision-image",
+        "--target",
+        "pi4b",
+        "--image",
+        img.to_str().unwrap(),
+        "--from",
+        prov.to_str().unwrap(),
+    ]);
+    let e = rr3_cmd_prov_img(&a).unwrap_err();
+    assert_eq!(e.code, RR3_FLASH);
+    assert!(e.msg.contains("超出镜像长度"), "须点名分区越界: {}", e.msg);
+    assert_eq!(
+        fs::metadata(&img).unwrap().len(),
+        4096,
+        "拒绝路径不得扩展镜像"
+    );
+}
+
+/// 整文件 vfat 截断（BPB 声明 8MiB、实际 2MiB）须拒，不得当完好镜像注入（S49-425）。
+#[test]
+fn image_inject_rejects_truncated_vfat() {
+    let dir = rr3_tmp("proviftrunc");
+    let img = rr3_fat_img(&dir);
+    let f = OpenOptions::new().write(true).open(&img).unwrap();
+    f.set_len(2 * 1024 * 1024).unwrap();
+    drop(f);
+    let prov = dir.join("rr3-provision.toml");
+    std::fs::write(&prov, RR3_VALID_PROV).unwrap();
+    let a = rr3_args(&[
+        "provision-image",
+        "--target",
+        "pi4b",
+        "--image",
+        img.to_str().unwrap(),
+        "--from",
+        prov.to_str().unwrap(),
+    ]);
+    let e = rr3_cmd_prov_img(&a).unwrap_err();
+    assert_eq!(e.code, RR3_FLASH);
+    assert!(
+        e.msg.contains("vfat 镜像截断"),
+        "须点名 BPB 截断: {}",
+        e.msg
+    );
+    assert_eq!(
+        fs::metadata(&img).unwrap().len(),
+        2 * 1024 * 1024,
+        "拒绝路径不得扩展镜像"
+    );
+}
+
 #[test]
 fn image_inject_rejects_bad_prov() {
     let dir = rr3_tmp("provibad");

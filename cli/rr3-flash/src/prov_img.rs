@@ -124,6 +124,13 @@ struct Rr3Slice {
 impl Rr3Slice {
     fn new(img: &Path, base: u64, len: u64) -> std::io::Result<Self> {
         let f = OpenOptions::new().read(true).write(true).open(img)?;
+        let flen = f.metadata()?.len();
+        if base.checked_add(len).is_none_or(|end| end > flen) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("区间 [{base}, +{len}) 超出镜像长度 {flen}（镜像截断或分区表损坏）"),
+            ));
+        }
         Ok(Self {
             f,
             base,
@@ -210,13 +217,37 @@ fn rr3_img_cmp(back: Vec<u8>, doc: &[u8]) -> Result<(), Rr3Err> {
         .ok_or_else(|| rr3_img_err("供给分区回读不一致"))
 }
 
+/// vfat BPB 声明容量（字节）：整文件 vfat 镜像截断而 BPB 仍称完整时，写入落在
+/// 文件内会假 PASS；须先核对声明容量不超实际文件长度（S49-425）。
+fn rr3_img_bpb_need(f: &mut File) -> std::io::Result<u64> {
+    let mut b = [0u8; 64];
+    f.seek(SeekFrom::Start(0))?;
+    f.read_exact(&mut b)?;
+    let bps = u16::from_le_bytes([b[11], b[12]]) as u64;
+    let t16 = u16::from_le_bytes([b[19], b[20]]) as u64;
+    let tot = if t16 != 0 {
+        t16
+    } else {
+        u32::from_le_bytes([b[32], b[33], b[34], b[35]]) as u64
+    };
+    Ok(bps.saturating_mul(tot))
+}
+
 fn rr3_img_vfat(img: &Path, doc: &[u8]) -> Result<(), Rr3Err> {
-    let file = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(img)
-        .map_err(|e| rr3_img_err(format!("vfat 镜像打开失败: {e}")))?;
-    rr3_img_fat_write(file, doc)
+    let len = fs::metadata(img)
+        .map_err(|e| rr3_img_err(format!("vfat 镜像元数据失败: {e}")))?
+        .len();
+    let mut probe = File::open(img).map_err(|e| rr3_img_err(format!("vfat 镜像打开失败: {e}")))?;
+    let need = rr3_img_bpb_need(&mut probe)
+        .map_err(|e| rr3_img_err(format!("vfat 镜像 BPB 读取失败: {e}")))?;
+    if need > len {
+        return Err(rr3_img_err(format!(
+            "vfat 镜像截断（BPB 声明 {need}B > 实际 {len}B）"
+        )));
+    }
+    let slice =
+        Rr3Slice::new(img, 0, len).map_err(|e| rr3_img_err(format!("vfat 镜像打开失败: {e}")))?;
+    rr3_img_fat_write(slice, doc)
         .and_then(|_| rr3_img_sync(img))
         .and_then(|_| File::open(img).map_err(|e| rr3_img_err(format!("vfat 回读打开失败: {e}"))))
         .and_then(rr3_img_fat_read)
