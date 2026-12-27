@@ -105,21 +105,11 @@ pub const ENV_RAIL_CAL: &str = "RR3_PI_RAIL_CAL";
 
 /// 5V 轨标定表装载（Pi 档，装配数据注入）：env 覆盖路径缺省 [`RAIL_CAL_PATH`]；
 /// 表缺/读失败/坏表 → 不武装并点名（fail-closed），返回 `None`。
-/// 带帽读（64 KiB 上界；标定表为个位数字节 JSON，超界按不可读处理）。
+/// 带帽读走 `rr_ipc::read::rr3_text_read`（64 KiB 上界 + 单 fd 形制门：符号链接/
+/// FIFO/设备拒打开——旧写法 `File::open` 遇 FIFO 会在上电面永久阻塞）。
 pub fn rr3_rail_cal_load() -> Option<crate::rail_cal::Rr3RailCal> {
-    use std::io::Read;
     let path = env_str(ENV_RAIL_CAL, RAIL_CAL_PATH);
-    let mut buf = Vec::new();
-    let text = std::fs::File::open(&path)
-        .and_then(|f| f.take(64 * 1024 + 1).read_to_end(&mut buf))
-        .map_err(|e| e.to_string())
-        .and_then(|n| {
-            if n as u64 > 64 * 1024 {
-                Err("超过 64 KiB 上界".into())
-            } else {
-                String::from_utf8(buf).map_err(|e| e.to_string())
-            }
-        });
+    let text = rr_ipc::read::rr3_text_read(std::path::Path::new(&path), 64 * 1024);
     let label = text
         .as_ref()
         .err()
@@ -188,5 +178,42 @@ mod tests {
         std::env::remove_var(key);
         assert_eq!(env_u32(key, 7), 7);
         assert_eq!(env_str(key, "dflt"), "dflt");
+    }
+
+    /// 标定表读面形制门：普通文件合法表可装载；超 64 KiB 拒；符号链接拒跟随；
+    /// FIFO 拒打开不阻塞（旧 `File::open` 遇 FIFO 在上电面永久挂死）。
+    #[test]
+    fn rail_cal_read_form_gate() {
+        let n = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("rr3-railcal-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let good = dir.join("good.json");
+        let text = r#"{"schema":"rr3.rail_cal.v1","divider_num":2,"divider_den":1,"mild_mv":4600,"severe_mv":4400}"#;
+        std::fs::write(&good, text).unwrap();
+        std::env::set_var(ENV_RAIL_CAL, &good);
+        assert!(rr3_rail_cal_load().is_some(), "普通文件合法表应装载");
+        let big = dir.join("big.json");
+        std::fs::write(&big, format!("{text}{}", " ".repeat(64 * 1024))).unwrap();
+        std::env::set_var(ENV_RAIL_CAL, &big);
+        assert!(rr3_rail_cal_load().is_none(), "超 64 KiB 上界按坏档拒");
+        let link = dir.join("link.json");
+        std::os::unix::fs::symlink(&good, &link).unwrap();
+        std::env::set_var(ENV_RAIL_CAL, &link);
+        assert!(rr3_rail_cal_load().is_none(), "符号链接拒跟随");
+        let fifo = dir.join("cal.fifo");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if made {
+            std::env::set_var(ENV_RAIL_CAL, &fifo);
+            assert!(rr3_rail_cal_load().is_none(), "FIFO 拒打开不阻塞");
+        }
+        std::env::remove_var(ENV_RAIL_CAL);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
