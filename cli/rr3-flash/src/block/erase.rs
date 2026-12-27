@@ -3,23 +3,10 @@
 //! 门禁失败零写入；系统盘不可绕过；非可移动盘需显式 `--allow-fixed`。
 
 use std::io::{Read, Seek, SeekFrom};
-use std::path::Path;
 
+use super::dev::rr3_dev_open;
 use crate::block::{rr3_block_gate, Rr3BlockInfo, RR3_CHUNK_BYTES};
-use crate::err::{rr3_err, Rr3Err, RR3_FLASH, RR3_PERMISSION};
-
-fn rr3_erase_open(info: &Rr3BlockInfo) -> Result<std::fs::File, Rr3Err> {
-    std::fs::OpenOptions::new()
-        .write(true)
-        .open(&info.path)
-        .map_err(|e| {
-            rr3_err(
-                RR3_PERMISSION,
-                format!("打开设备写失败: {e}"),
-                "检查设备写权限（通常需 root/udev 规则）",
-            )
-        })
-}
+use crate::err::{rr3_err, Rr3Err, RR3_FLASH};
 
 fn rr3_erase_zero(dst: &mut std::fs::File, size: u64) -> Result<(), Rr3Err> {
     let mut src = std::io::repeat(0).take(size);
@@ -36,14 +23,9 @@ fn rr3_erase_zero(dst: &mut std::fs::File, size: u64) -> Result<(), Rr3Err> {
         .map_err(|e| rr3_err(RR3_FLASH, format!("设备刷盘失败: {e}"), "检查设备连接"))
 }
 
-fn rr3_erase_scan(dev: &Path, size: u64) -> Result<(), Rr3Err> {
-    let mut f = std::fs::File::open(dev).map_err(|e| {
-        rr3_err(
-            RR3_FLASH,
-            format!("擦除校验打开设备失败: {e}"),
-            "检查设备读权限",
-        )
-    })?;
+fn rr3_erase_scan(f: &mut std::fs::File, size: u64) -> Result<(), Rr3Err> {
+    f.seek(SeekFrom::Start(0))
+        .map_err(|e| rr3_err(RR3_FLASH, format!("擦除校验定位失败: {e}"), "检查设备"))?;
     let mut buf = vec![0u8; RR3_CHUNK_BYTES];
     let mut left = size;
     while left > 0 {
@@ -76,9 +58,8 @@ pub fn rr3_block_erase(info: &Rr3BlockInfo, allow_fixed: bool) -> Result<u64, Rr
             "确认设备已连接且 sysfs 可读",
         ));
     }
-    let mut dst = rr3_erase_open(info)?;
-    rr3_erase_zero(&mut dst, info.size)?;
-    drop(dst);
-    rr3_erase_scan(&info.path, info.size)?;
+    let mut f = rr3_dev_open(info)?;
+    rr3_erase_zero(&mut f, info.size)?;
+    rr3_erase_scan(&mut f, info.size)?;
     Ok(info.size)
 }

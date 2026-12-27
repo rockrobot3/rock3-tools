@@ -79,7 +79,11 @@ fn block_write() {
     let info = rr3_block_probe(&dev, &rr3_view(&sys, &mounts)).unwrap();
     assert_eq!(info.size, 4096);
     assert!(info.removable && !info.system);
-    assert!(rr3_dev_ok(&dev) && !rr3_dev_ok(&root) && !rr3_dev_ok(&root.join("nope")));
+    assert!(
+        rr3_dev_meta(&dev).is_some()
+            && rr3_dev_meta(&root).is_none()
+            && rr3_dev_meta(&root.join("nope")).is_none()
+    );
     let img = root.join("app.bin");
     let data: Vec<u8> = (0..100u8).collect();
     std::fs::write(&img, &data).unwrap();
@@ -198,4 +202,36 @@ fn block_symlink_img_rejected() {
 fn default_mounts_regular() {
     let md = std::fs::symlink_metadata(Rr3SysView::default().mounts).unwrap();
     assert!(md.file_type().is_file(), "默认挂载表须为普通文件");
+}
+
+/// 探测后设备被替换须拒写/拒擦（S49-466）：门禁核过的对象与写盘/读回对象
+/// 须同一 inode，不能在 gate 后按路径重开被换掉的设备。
+#[test]
+fn block_dev_swap_rejected() {
+    let root = rr3_btmp("swap");
+    let (dev, sys, mounts) = rr3_fake(&root, "sdz1", 8, true);
+    let info = rr3_block_probe(&dev, &rr3_view(&sys, &mounts)).unwrap();
+    let img = root.join("app.bin");
+    std::fs::write(&img, b"payload").unwrap();
+    let other = root.join("other.bin");
+    std::fs::write(&other, vec![0xBBu8; 4096]).unwrap();
+    std::fs::rename(&other, &dev).unwrap();
+    let e = rr3_block_write(&info, &img, 0, false, true).unwrap_err();
+    assert_eq!(e.code, RR3_PERMISSION);
+    assert!(e.msg.contains("探测后被替换"), "{}", e.msg);
+    assert_eq!(std::fs::read(&dev).unwrap(), vec![0xBBu8; 4096]);
+    let e = rr3_block_erase(&info, false).unwrap_err();
+    assert_eq!(e.code, RR3_PERMISSION);
+    assert!(e.msg.contains("探测后被替换"), "{}", e.msg);
+    assert_eq!(std::fs::read(&dev).unwrap(), vec![0xBBu8; 4096]);
+    #[cfg(unix)]
+    {
+        let victim = root.join("victim.bin");
+        std::fs::write(&victim, b"untouched").unwrap();
+        std::fs::remove_file(&dev).unwrap();
+        std::os::unix::fs::symlink(&victim, &dev).unwrap();
+        let e = rr3_block_write(&info, &img, 0, false, true).unwrap_err();
+        assert_eq!(e.code, RR3_PERMISSION);
+        assert_eq!(std::fs::read(&victim).unwrap(), b"untouched");
+    }
 }

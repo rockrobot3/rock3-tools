@@ -16,6 +16,8 @@ use crate::manifest::{rr3_art_len, rr3_open_art, rr3_read_cap};
 mod dev;
 mod erase;
 mod mount;
+pub(crate) use dev::rr3_dev_meta;
+use dev::{rr3_dev_id, rr3_dev_open};
 pub use erase::rr3_block_erase;
 
 pub const RR3_CHUNK_BYTES: usize = 1_048_576;
@@ -46,6 +48,7 @@ pub struct Rr3BlockInfo {
     pub logical: u64,
     pub removable: bool,
     pub system: bool,
+    dev_id: (u64, u64, u64),
 }
 
 fn rr3_read_u64(path: &Path, ctx: &str) -> Result<u64, Rr3Err> {
@@ -98,18 +101,6 @@ pub fn rr3_base_name(path: &Path) -> String {
     }
 }
 
-pub(crate) fn rr3_dev_ok(dev: &Path) -> bool {
-    let Ok(m) = std::fs::metadata(dev) else {
-        return false;
-    };
-    let ft = m.file_type();
-    #[cfg(unix)]
-    if std::os::unix::fs::FileTypeExt::is_block_device(&ft) {
-        return true;
-    }
-    ft.is_file()
-}
-
 pub fn rr3_block_probe(dev: &Path, view: &Rr3SysView<'_>) -> Result<Rr3BlockInfo, Rr3Err> {
     let dev = dev::rr3_dev_path(dev);
     let Some(name) = dev
@@ -124,13 +115,13 @@ pub fn rr3_block_probe(dev: &Path, view: &Rr3SysView<'_>) -> Result<Rr3BlockInfo
             "传 --device /dev/sdX 或块设备路径",
         ));
     };
-    if !rr3_dev_ok(&dev) {
+    let Some(meta) = rr3_dev_meta(&dev) else {
         return Err(rr3_err(
             RR3_TARGET,
             format!("设备不存在或非块设备/普通文件: {}", dev.display()),
             "确认设备已连接并具备读权限",
         ));
-    }
+    };
     let sys = view.sys_root.join(&name);
     let sectors = rr3_read_u64(&sys.join("size"), "sysfs size")?;
     let logical = rr3_read_u64(&sys.join("queue/logical_block_size"), "logical_block_size")
@@ -145,6 +136,7 @@ pub fn rr3_block_probe(dev: &Path, view: &Rr3SysView<'_>) -> Result<Rr3BlockInfo
         removable,
         system: mount::rr3_is_system(&dev, view),
         path: dev,
+        dev_id: rr3_dev_id(&meta),
     })
 }
 
@@ -254,24 +246,22 @@ fn rr3_cmp_chunk(
 
 /// 读回校验源为写入时的同一 fd（S49-446）：先回到 0 再与设备逐块比对，不再按
 /// 路径重开镜像（否则写入/读回之间换包会让"读回一致"只证明设备=新文件）。
-fn rr3_back_src(dev: &Path, src: &mut std::fs::File, offset: u64, len: u64) -> Result<(), Rr3Err> {
+fn rr3_back_src(
+    dst: &mut std::fs::File,
+    src: &mut std::fs::File,
+    offset: u64,
+    len: u64,
+) -> Result<(), Rr3Err> {
     src.seek(SeekFrom::Start(0))
         .map_err(|e| rr3_err(RR3_FLASH, format!("镜像定位失败: {e}"), "检查镜像"))?;
-    let mut out = std::fs::File::open(dev).map_err(|e| {
-        rr3_err(
-            RR3_FLASH,
-            format!("读回校验打开设备失败: {e}"),
-            "检查设备读权限",
-        )
-    })?;
-    out.seek(SeekFrom::Start(offset))
+    dst.seek(SeekFrom::Start(offset))
         .map_err(|e| rr3_err(RR3_FLASH, format!("设备定位失败: {e}"), "检查设备"))?;
     let mut left = len;
     let mut a = vec![0u8; RR3_CHUNK_BYTES];
     let mut b = vec![0u8; RR3_CHUNK_BYTES];
     while left > 0 {
         let want = usize::try_from(left.min(a.len() as u64)).unwrap_or(a.len());
-        if !rr3_cmp_chunk(src, &mut out, &mut a[..want], &mut b[..want])? {
+        if !rr3_cmp_chunk(src, dst, &mut a[..want], &mut b[..want])? {
             return Err(rr3_err(
                 RR3_FLASH,
                 "读回校验不一致，写入未通过",
@@ -344,24 +334,15 @@ fn rr3_stream_src(
     src: &mut std::fs::File,
     offset: u64,
     len: u64,
-) -> Result<[u8; 32], Rr3Err> {
+) -> Result<([u8; 32], std::fs::File), Rr3Err> {
     src.seek(SeekFrom::Start(0))
         .map_err(|e| rr3_err(RR3_FLASH, format!("镜像定位失败: {e}"), "检查镜像"))?;
-    let mut dst = std::fs::OpenOptions::new()
-        .write(true)
-        .open(&info.path)
-        .map_err(|e| {
-            rr3_err(
-                RR3_PERMISSION,
-                format!("打开设备写失败: {e}"),
-                "检查设备写权限（通常需 root/udev 规则）",
-            )
-        })?;
+    let mut dst = rr3_dev_open(info)?;
     dst.seek(SeekFrom::Start(offset))
         .map_err(|e| rr3_err(RR3_FLASH, format!("设备定位失败: {e}"), "检查设备"))?;
     let hash = rr3_copy_in(src, &mut dst, len)?;
     rr3_block_sync(&mut dst)?;
-    Ok(hash)
+    Ok((hash, dst))
 }
 
 /// 以已打开源 fd 写盘并读回校验（S49-446）：长度取自同 fd fstat，写入与读回
@@ -375,9 +356,9 @@ pub fn rr3_block_write_src(
 ) -> Result<(String, u64), Rr3Err> {
     let len = rr3_src_len(src)?;
     rr3_span_chk(info, len, offset, allow_fixed)?;
-    let hash = rr3_stream_src(info, src, offset, len)?;
+    let (hash, mut dst) = rr3_stream_src(info, src, offset, len)?;
     if verify {
-        rr3_back_src(&info.path, src, offset, len)?;
+        rr3_back_src(&mut dst, src, offset, len)?;
     }
     Ok((rr_ota::sign::rr3_hex_encode(&hash), len))
 }
