@@ -90,6 +90,19 @@ fn rk_full_writes_loader_image_reset() {
 }
 
 #[test]
+fn rk_full_loader_skips_db() {
+    let dir = rr3_tmp("rkfullld");
+    let p = rr3_rk_plan(&dir);
+    let view = rr3_rk_view(&dir, &["350a"]);
+    let (tool, log) = rr3_rk_tool(&dir);
+    let a = rr3_rk_args(&["flash", "--target", "rk3566", "--yes"]);
+    rr3_rk_flash_with(&tool, &view, &p, &a).unwrap();
+    let calls = std::fs::read_to_string(&log).unwrap();
+    assert!(calls.contains("wl 0 ") && calls.contains("reset"));
+    assert!(!calls.contains("db "), "loader 模式不应重复 db: {calls}");
+}
+
+#[test]
 fn rk_erase_and_refuse_multi() {
     let dir = rr3_tmp("rkerase");
     let mut p = rr3_rk_plan(&dir);
@@ -104,6 +117,46 @@ fn rk_erase_and_refuse_multi() {
     let one = rr3_rk_view(&dir.join("one"), &["350a"]);
     let out = rr3_rk_flash_with(&tool, &one, &p, &a).unwrap();
     assert!(out.contains("action=erase"));
+}
+
+#[test]
+fn rk_erase_maskrom_needs_loader() {
+    let dir = rr3_tmp("rkerasemd");
+    let mut p = rr3_rk_plan(&dir);
+    p.mode = "erase".into();
+    let view = rr3_rk_view(&dir, &["330c"]);
+    let (tool, log) = rr3_rk_tool(&dir);
+    let a = rr3_rk_args(&["flash", "--target", "rk3566", "--mode", "erase", "--yes"]);
+    let out = rr3_rk_flash_with(&tool, &view, &p, &a).unwrap();
+    assert!(out.contains("action=erase"));
+    let calls = std::fs::read_to_string(&log).unwrap();
+    assert!(calls.contains("db ") && calls.contains("ef") && calls.contains("reset"));
+
+    let dir2 = rr3_tmp("rkerasemd2");
+    let (mp, _) = rr3_fixture(&dir2, "rk3566", false);
+    let text = std::fs::read_to_string(&mp)
+        .unwrap()
+        .replace("kind = \"merged\"", "kind = \"distro-bundle\"");
+    std::fs::write(&mp, text).unwrap();
+    let a2 = rr3_rk_args(&[
+        "plan",
+        "--target",
+        "rk3566",
+        "--artifact",
+        mp.to_str().unwrap(),
+        "--mode",
+        "erase",
+        "--insecure-skip-verify",
+    ]);
+    let mut p2 = rr3_plan_make(&a2).unwrap();
+    p2.mode = "erase".into();
+    let view2 = rr3_rk_view(&dir2, &["330c"]);
+    let (tool2, log2) = rr3_rk_tool(&dir2);
+    let f2 = rr3_rk_args(&["flash", "--target", "rk3566", "--mode", "erase", "--yes"]);
+    let e = rr3_rk_flash_with(&tool2, &view2, &p2, &f2).unwrap_err();
+    assert_eq!(e.code, RR3_MANIFEST);
+    assert!(e.msg.contains("loader"), "{}", e.msg);
+    assert!(!log2.exists(), "缺 loader 拒写前不得调用 rkdeveloptool");
 }
 
 /// 非磁盘镜像制品（distro-bundle）不得喂给 rkdeveloptool wl（拒写且零调用）。
@@ -156,7 +209,7 @@ fn rk_erase_without_image_kind() {
         "--insecure-skip-verify",
     ]);
     let p = rr3_plan_make(&a).unwrap();
-    let view = rr3_rk_view(&dir, &["330c"]);
+    let view = rr3_rk_view(&dir, &["350a"]);
     let (tool, log) = rr3_rk_tool(&dir);
     let f = rr3_rk_args(&["flash", "--target", "rk3566", "--mode", "erase", "--yes"]);
     let out = rr3_rk_flash_with(&tool, &view, &p, &f).unwrap();

@@ -234,28 +234,47 @@ fn rr3_rk_erase_reply(a: &Rr3Args, dev: &Rr3RkDev) -> String {
     }
 }
 
-fn rr3_rk_do_erase(tool: &str) -> Result<(), Rr3Err> {
+fn rr3_rk_loader(m: &Rr3Manifest) -> Result<PathBuf, Rr3Err> {
+    let Some(ld) = m.artifacts.iter().find(|a| a.kind == "loader") else {
+        return Err(rr3_err(
+            RR3_MANIFEST,
+            "RK 清单缺少 loader 制品",
+            "maskrom 模式需先 db 下载 loader 才能写盘/擦除",
+        ));
+    };
+    Ok(rr3_art_path(m, ld))
+}
+
+fn rr3_rk_db(
+    tool: &str,
+    m: &Rr3Manifest,
+    kind: &str,
+    loader: Option<PathBuf>,
+) -> Result<(), Rr3Err> {
+    if kind != "maskrom" {
+        return Ok(());
+    }
+    let ld = match loader {
+        Some(ld) => ld,
+        None => rr3_rk_loader(m)?,
+    };
+    rr3_rk_run(tool, &["db".into(), ld.to_string_lossy().to_string()])
+}
+
+fn rr3_rk_do_erase(tool: &str, m: &Rr3Manifest, kind: &str) -> Result<(), Rr3Err> {
+    rr3_rk_db(tool, m, kind, None)?;
     rr3_rk_run(tool, &["ef".into()])?;
     rr3_rk_run(tool, &["reset".into()])
 }
 
-fn rr3_rk_do_full(tool: &str, m: &Rr3Manifest) -> Result<PathBuf, Rr3Err> {
+fn rr3_rk_do_full(tool: &str, m: &Rr3Manifest, kind: &str) -> Result<PathBuf, Rr3Err> {
     let (img, loader) = rr3_rk_art(m)?;
-    let Some(ld) = loader else {
-        return Err(rr3_err(
-            RR3_MANIFEST,
-            "RK 清单缺少 loader 制品",
-            "full 模式需要 loader",
-        ));
-    };
-    let steps = [
-        vec!["db".into(), ld.to_string_lossy().to_string()],
-        vec!["wl".into(), "0".into(), img.to_string_lossy().to_string()],
-        vec!["reset".into()],
-    ];
-    for args in &steps {
-        rr3_rk_run(tool, args)?;
-    }
+    rr3_rk_db(tool, m, kind, loader)?;
+    rr3_rk_run(
+        tool,
+        &["wl".into(), "0".into(), img.to_string_lossy().to_string()],
+    )?;
+    rr3_rk_run(tool, &["reset".into()])?;
     Ok(img)
 }
 
@@ -274,10 +293,10 @@ pub fn rr3_rk_flash_with(
     }
     let dev = rr3_rk_pick(view)?;
     if p.mode == "erase" {
-        rr3_rk_do_erase(tool)?;
+        rr3_rk_do_erase(tool, &p.manifest, dev.kind)?;
         return Ok(rr3_rk_erase_reply(a, &dev));
     }
-    let img = rr3_rk_do_full(tool, &p.manifest)?;
+    let img = rr3_rk_do_full(tool, &p.manifest, dev.kind)?;
     Ok(rr3_rk_reply(a, &dev, &p.mode, &img))
 }
 
