@@ -294,6 +294,7 @@ pub(crate) fn rr3_post_retry(
     content_type: &str,
     max_body: usize,
 ) -> Result<Vec<u8>, Rr3TransportError> {
+    let _lease = crate::cloud::rr3_cloud_lease();
     let mut transport = Rr3HttpT {
         url,
         key,

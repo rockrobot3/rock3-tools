@@ -90,6 +90,7 @@ pub(crate) fn rr3_http_post_stream(
     sink: &mut dyn Rr3StreamSink,
     max_body: usize,
 ) -> Result<usize, Rr3TransportError> {
+    let _lease = crate::cloud::rr3_cloud_lease();
     let mut transport = Rr3StreamT {
         url,
         key,

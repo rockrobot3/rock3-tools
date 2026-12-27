@@ -117,7 +117,30 @@ fn rr3_enqueue(job: Rr3CloudJob) -> Result<(), &'static str> {
 /// dialog 心跳（否则慢速 TTS 会掩盖 dialog 真死），仅整轮/空闲时续拍。
 static RR3_DIALOG_BEAT: AtomicBool = AtomicBool::new(true);
 
-/// 云端 HTTP/ASR 读块统一心跳出口：按当前作业归属决定是否续 dialog 心跳。
+/// 云调用心跳租约守卫（N-34）：传输层进入云调用即登记，Drop 自动清除；租约在途
+/// 时监督壳自动续 dialog 心跳，新增阻塞路径不必记得手动 `rr3_cloud_beat`。
+/// 仅受监督的 dialog 作业登记（`/say`、`/play` 不续，避免慢 TTS 掩盖 dialog 真死）。
+pub(crate) struct Rr3CloudLease(bool);
+
+/// 登记一次云调用租约（RAII；非 dialog 作业回惰性守卫）。
+pub(crate) fn rr3_cloud_lease() -> Rr3CloudLease {
+    let on = RR3_DIALOG_BEAT.load(Ordering::Relaxed);
+    if on {
+        crate::autonomy::rr3_lease_enter();
+    }
+    Rr3CloudLease(on)
+}
+
+impl Drop for Rr3CloudLease {
+    fn drop(&mut self) {
+        if self.0 {
+            crate::autonomy::rr3_lease_exit();
+        }
+    }
+}
+
+/// 云端 HTTP/ASR 读块心跳出口（细粒度补拍；N-34 起主通道是传输层租约自动续拍，
+/// 本函数保留兼容，作业归属门与租约一致）。
 pub(crate) fn rr3_cloud_beat() {
     if RR3_DIALOG_BEAT.load(Ordering::Relaxed) {
         crate::autonomy::rr3_beat(rr_autonomy::Rr3Task::Dialog);

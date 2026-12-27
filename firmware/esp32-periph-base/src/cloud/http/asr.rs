@@ -130,6 +130,7 @@ pub(crate) fn rr3_post_asr(
     src: &mut dyn Rr3PcmSrc,
     max_body: usize,
 ) -> Result<Vec<u8>, Rr3TransportError> {
+    let _lease = crate::cloud::rr3_cloud_lease();
     let mut transport = Rr3AsrT {
         url,
         key,

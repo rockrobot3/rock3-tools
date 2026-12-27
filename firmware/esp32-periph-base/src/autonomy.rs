@@ -23,6 +23,11 @@ use rr_autonomy::{
     Rr3RestartGate, Rr3SupCfg, Rr3SupHealth, Rr3Supervisor, Rr3Task, Rr3TaskState, RR3_TASK_COUNT,
 };
 
+mod lease;
+
+use lease::{rr3_beat_bits, rr3_lease_busy};
+pub(crate) use lease::{rr3_lease_enter, rr3_lease_exit};
+
 /// SNTP 状态（未知/已同步/失败）。
 pub(crate) const SNTP_UNKNOWN: i8 = 0;
 pub(crate) const SNTP_SYNCED: i8 = 1;
@@ -152,10 +157,12 @@ fn rr3_tick_loop(mut sup: Rr3Supervisor) {
     }
 }
 
-/// 心跳排空：位图一次性取走、逐位续命；`Dead → Running` 打恢复行（每次停摆
-/// 恰一行，不刷屏）。
+/// 心跳排空：位图一次性取走、逐位续命；云调用租约在途时自动补 dialog 位
+/// （N-34：阻塞云调用由传输层租约续拍，不靠调用点手动 beat）；`Dead → Running`
+/// 打恢复行（每次停摆恰一行，不刷屏）。
 fn rr3_drain(sup: &mut Rr3Supervisor, ever: &mut [bool; RR3_TASK_COUNT]) {
-    let bits = BEATS.swap(0, Ordering::AcqRel);
+    let raw = BEATS.swap(0, Ordering::AcqRel);
+    let bits = rr3_beat_bits(raw, rr3_lease_busy(), 1 << Rr3Task::Dialog.index());
     if bits == 0 {
         return;
     }
@@ -340,6 +347,22 @@ mod tests {
         assert_eq!(rr3_dead_bits(&h, &ever), want);
         let running = health_with(Rr3TaskState::Running, 0);
         assert_eq!(rr3_dead_bits(&running, &ever), 0);
+    }
+
+    #[test]
+    fn lease_renews_dialog_bit() {
+        let dialog = 1 << Rr3Task::Dialog.index();
+        assert_eq!(rr3_beat_bits(0, false, dialog), 0, "无租约不补位");
+        assert_eq!(
+            rr3_beat_bits(0, true, dialog),
+            dialog,
+            "租约在途补 dialog 位"
+        );
+        assert_eq!(
+            rr3_beat_bits(1 << Rr3Task::Net.index(), true, dialog),
+            (1 << Rr3Task::Net.index()) | dialog,
+            "原拍位图不丢"
+        );
     }
 
     #[test]
