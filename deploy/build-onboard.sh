@@ -27,8 +27,8 @@ cd "$(dirname "$0")/../.." # 仓根
 # 板侧 target 根不得落在源码同步树内（S49-442，规范 8a：源码区不落构建产物；
 # rsync 的 `--exclude target/` 还会让树内旧产物永久残留）。判据单点，供自检与主流程共用。
 rr3_tgt_chk() { # <target 根> <源码根>
-  case "$1/" in
-    "$2"/*) echo "FAIL  板侧 target 根 $1 落在源码区 $2 内（规范 8a：源码区不落构建产物）" >&2; return 1 ;;
+  case "${1%/}/" in
+    "${2%/}"/*) echo "FAIL  板侧 target 根 $1 落在源码区 $2 内（规范 8a：源码区不落构建产物）" >&2; return 1 ;;
   esac
 }
 if [ "${1:-}" = "--self-test" ]; then
@@ -37,7 +37,11 @@ if [ "${1:-}" = "--self-test" ]; then
     echo "FAIL  build-onboard self-test/源码区内 target 未拒" >&2
     exit 1
   fi
-  echo "PASS  build-onboard 自检 2/2（源码区内 target 拒；区外放行）"
+  if rr3_tgt_chk '~/rockrobot3-src/target/' '~/rockrobot3-src/' 2>/dev/null; then
+    echo "FAIL  build-onboard self-test/尾斜杠源码区内 target 未拒" >&2
+    exit 1
+  fi
+  echo "PASS  build-onboard 自检 3/3（源码区内 target 拒；区外放行；尾斜杠同拒）"
   exit 0
 fi
 
