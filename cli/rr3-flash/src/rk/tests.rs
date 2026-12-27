@@ -143,9 +143,31 @@ fn rk_full_writes_loader_image_reset() {
     let calls = std::fs::read_to_string(&log).unwrap();
     assert!(calls.contains("db ") && calls.contains("wl 0 "));
     assert!(
+        calls.contains("/proc/self/fd/"),
+        "工具须读同 inode fd 路径（防换包）: {calls}"
+    );
+    assert!(
         calls.lines().any(|l| l == "rd"),
         "须用 rkdeveloptool rd: {calls}"
     );
+}
+
+/// 清单验过后制品被换包：烧录前同 fd 摘要复核须拒且零调用（旧实现只过普通文件门）。
+#[test]
+fn rk_tampered_image_rejected() {
+    let dir = rr3_tmp("rktamper");
+    let p = rr3_rk_plan(&dir);
+    let img = crate::esp::rr3_art_path(&p.manifest, &p.manifest.artifacts[0]);
+    let mut bytes = std::fs::read(&img).unwrap();
+    bytes[0] ^= 0xff;
+    std::fs::write(&img, &bytes).unwrap();
+    let view = rr3_rk_view(&dir, &[("350a", "2.00")]);
+    let (tool, log) = rr3_rk_tool(&dir);
+    let a = rr3_rk_args(&["flash", "--target", "rk3566", "--yes"]);
+    let e = rr3_rk_flash_with(&tool, &view, &p, &a).unwrap_err();
+    assert_eq!(e.code, crate::err::RR3_INTEGRITY);
+    assert!(e.msg.contains("校验失败"), "{}", e.msg);
+    assert!(!log.exists(), "摘要不符拒前不得调用 rkdeveloptool");
 }
 
 #[test]

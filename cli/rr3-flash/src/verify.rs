@@ -148,7 +148,7 @@ fn rr3_sign_check(
 /// 制品摘要与尺寸同 fd 现算（S49-430）：形制门 `rr3_open_art` 拿到的句柄直接读到尾，
 /// 不再丢句柄后按路径重开——否则校验与读摘要之间被换链/FIFO 会读穿或挂死
 /// （与 manifest.rs「形制校验与后续读取共用一个 fd」同纪律）。
-fn rr3_art_digest(mut f: std::fs::File) -> std::io::Result<([u8; 32], u64)> {
+pub(crate) fn rr3_art_digest(f: &mut std::fs::File) -> std::io::Result<([u8; 32], u64)> {
     let mut h = Sha256::new();
     let mut buf = vec![0u8; 1 << 20];
     let mut total = 0u64;
@@ -169,13 +169,13 @@ fn rr3_art_check(m: &Rr3Manifest) -> Result<Vec<Rr3Check>, Rr3Err> {
     for a in &m.artifacts {
         let path = m.dir.join(&a.path);
         let what = format!("制品 {}", a.name);
-        let f = rr3_open_art(
+        let mut f = rr3_open_art(
             &path,
             RR3_INTEGRITY,
             &what,
             "确认制品随清单同目录存在且为普通文件",
         )?;
-        let (hash, size) = rr3_art_digest(f).map_err(|e| {
+        let (hash, size) = rr3_art_digest(&mut f).map_err(|e| {
             rr3_err(
                 RR3_INTEGRITY,
                 format!("制品 {} 不可读: {e}", a.name),
