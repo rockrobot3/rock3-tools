@@ -9,11 +9,13 @@
 # 打分单点；无板机器（CI）用 `--self-test` 验判据本体，判据词形与固件源码
 # 逐条对表，固件改横幅/就绪行措辞时自检当场红。
 #
-# 判据词形真值源（esp32-periph-base/src，改词形须同批对表）：
-#   [periph] surface=esp-rs-std …      ← boot/report.rs boot_banner（横幅 1 行）
-#   [periph] chip=esp32|esp32s3 …      ← boot/report.rs 芯片点名行
-#   READY periph-base …                ← commands.rs 控制面就绪行
-#   [periph] 启动失败：/ 显式停机：     ← boot.rs fail-honest 臂（fail-closed 判红）
+# 判据词形真值源（N-32 单源）：rock3-contracts/deploy/image-manifest.toml [[target]] →
+# rr3-codegen 生成 image-manifest-defaults_gen.toml 与固件 boot/markers_gen.rs；本脚本
+# 常量由门 ⑬c（flash-legacy-check.sh）与契约逐字对表，改词形须同批改契约并重生成：
+#   M_SURFACE      ← 横幅 1 行（boot/report.rs boot_banner）
+#   M_CHIP_*       ← 芯片点名行（boot/report.rs）
+#   READY periph-base … ← commands.rs 控制面就绪行
+#   M_FAIL / M_HALT ← boot.rs fail-honest 臂（fail-closed 判红）
 #
 # 自检样本是词形 fixture（逐行注明源码出处），不是真板实录。真板首批回执
 # （2026-12-12 DevKitC-1 S3）实证：控制面 READY 独占 UART2（commands.rs），
@@ -33,6 +35,13 @@ score_file=""
 port=""
 selftest=0
 
+# 启动标记词形（与 rock3-contracts/deploy/image-manifest.toml 同源，门 ⑬c 对表）。
+M_SURFACE='[periph] surface=esp-rs-std'
+M_CHIP_ESP32='[periph] chip=esp32 '
+M_CHIP_ESP32S3='[periph] chip=esp32s3 '
+M_FAIL='启动失败'
+M_HALT='显式停机'
+
 usage() {
   cat <<'EOF'
 用法:
@@ -51,13 +60,19 @@ EOF
 score_boot_report() {
   local file="$1" want="$2" ok=0 total=3
   [ -f "$file" ] || { echo "ERROR: boot 报告不存在: $file" >&2; return 1; }
+  local chip_mark
+  case "$want" in
+    esp32) chip_mark="$M_CHIP_ESP32" ;;
+    esp32s3) chip_mark="$M_CHIP_ESP32S3" ;;
+    *) echo "ERROR: 未知芯片档: ${want}（仅 esp32|esp32s3）" >&2; return 2 ;;
+  esac
   echo "== boot 报告判分（#28）：report=$file chip=$want =="
   local line cmdface
-  if line=$(grep -m1 '\[periph\] surface=esp-rs-std' "$file"); then
+  if line=$(grep -m1 -F "$M_SURFACE" "$file"); then
     echo "✓ boot 横幅在场: $line"
     ok=$((ok + 1))
   else
-    echo "✗ boot 横幅缺席（surface=esp-rs-std；固件 boot_banner 未打出）"
+    echo "✗ boot 横幅缺席（${M_SURFACE}；固件 boot_banner 未打出）"
   fi
   cmdface=$(grep -m1 '\[periph\] surface=' "$file" \
     | sed -n 's/.*[ ,;]cmd=\(uart[0-9]*\)@.*/\1/p' || true)
@@ -73,16 +88,16 @@ score_boot_report() {
       echo "✗ 控制面就绪行缺席（READY periph-base；命令面未起）"
     fi
   fi
-  if line=$(grep -m1 "\[periph\] chip=${want} " "$file"); then
+  if line=$(grep -m1 -F "$chip_mark" "$file"); then
     echo "✓ 芯片点名与 --chip 一致: $line"
     ok=$((ok + 1))
   else
     echo "✗ 芯片点名缺席或与 --chip=${want} 不符（烧错芯片固件即在此红）"
   fi
-  if grep -q '启动失败\|显式停机' "$file"; then
-    grep -m2 '启动失败\|显式停机' "$file" | sed 's/^/✗ 失败面行: /'
+  if grep -qF -e "$M_FAIL" -e "$M_HALT" "$file"; then
+    grep -m2 -F -e "$M_FAIL" -e "$M_HALT" "$file" | sed 's/^/✗ 失败面行: /'
   else
-    echo "✓ 失败面零命中（无 启动失败/显式停机 行）"
+    echo "✓ 失败面零命中（无 ${M_FAIL}/${M_HALT} 行）"
     ok=$((ok + 1))
   fi
   if [ "$ok" -eq "$total" ]; then
@@ -125,17 +140,16 @@ grab_port_and_score() {
   return "$rc"
 }
 
-# 自检六例（判据本体，CI 可跑）：fixture 行逐条出自固件源码词形——
-#   surface 行 ← boot/report.rs:34；chip 行 ← report.rs:44（esp32 特征）；
-#   READY 行 ← commands.rs:91；运行面行 ← runtime.rs:37；
-#   启动失败行 ← boot.rs:295。例②⑥把 READY 拓扑裁定（cmd=uart2 SKIP /
-# cmd=uart0 执法）双向锁住，例⑤把"词形改须对表"从纪律升级为机制执法。
+# 自检六例（判据本体，CI 可跑）：fixture 行逐条出自固件生成词形——
+#   surface/chip/失败面行 ← boot/markers_gen.rs（契约生成）+ boot.rs；READY 行 ← commands.rs；
+#   运行面行 ← runtime.rs。例②⑥把 READY 拓扑裁定（cmd=uart2 SKIP / cmd=uart0 执法）
+#   双向锁住，例⑤把"词形改须对表"从纪律升级为机制执法。
 fixture_ok() {
   local cmd="${1:-uart2@230400}"
   cat <<EOF
-[periph] surface=esp-rs-std crate=esp32-periph-base oled=i2c0 servo=ledc rail=adc1 cmd=${cmd} line+frame planes=ctrl+runtime serial-servo n20-live
+${M_SURFACE} crate=esp32-periph-base oled=i2c0 servo=ledc rail=adc1 cmd=${cmd} line+frame planes=ctrl+runtime serial-servo n20-live
 [periph] console=uart0@115200 secondary=none（读到本行即日志口正确）
-[periph] chip=esp32 pins=classic
+${M_CHIP_ESP32}pins=classic
 [periph] 运行面线程起（独占 I2C0 + LEDC；表情/舵机/扫描全在此面）
 READY periph-base v0.4.0 ctrl/runtime split + serial-servo + baud230400 (type HELP for commands)
 EOF
@@ -175,7 +189,7 @@ self_test() {
     "③ 同口拓扑（cmd=uart0）就绪行在场判 PASS 4/4" \
     "自检③同口拓扑 READY 在场竞判红（执法臂正例误伤）" && total=$((total + 1)) || return 1
 
-  { fixture_ok; echo '[periph] 启动失败：oled_init'; } >"$tmp.neg2"
+  { fixture_ok; echo "[periph] ${M_FAIL}：oled_init"; } >"$tmp.neg2"
   bv_case 0 "$tmp.neg2" esp32 \
     "④ 含启动失败行判红（fail-honest 臂进判据）" \
     "自检④含启动失败行竞判 PASS（失败面失明）" && total=$((total + 1)) || return 1
@@ -191,9 +205,9 @@ self_test() {
   # 本脚本同叶，git toplevel 随调用目录漂移（叶内跑会拼出双路径，把锚定断裂
   # 误报成"词形漂移"——首拍实证）。
   fw="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/firmware/esp32-periph-base/src"
-  for w in "surface=esp-rs-std" "READY periph-base" "chip=esp32 " "chip=esp32s3 " \
-    "启动失败" "显式停机"; do
-    grep -rqF "$w" "$fw/boot/report.rs" "$fw/boot.rs" "$fw/commands.rs" \
+  for w in "$M_SURFACE" "READY periph-base" "$M_CHIP_ESP32" "$M_CHIP_ESP32S3" \
+    "$M_FAIL" "$M_HALT"; do
+    grep -rqF "$w" "$fw/boot/markers_gen.rs" "$fw/boot.rs" "$fw/commands.rs" \
       || { echo "FAIL  自检⑥判据词形『${w}』在固件源码缺席（词形漂移，须同批对表）" >&2; return 1; }
   done
   echo "PASS  ⑥ 判据词形与固件源码在场对表（六词形全在场）"

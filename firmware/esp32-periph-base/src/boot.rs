@@ -13,6 +13,7 @@
 
 mod diag;
 mod hw;
+mod markers_gen;
 mod oled;
 mod report;
 
@@ -47,6 +48,7 @@ use crate::runtime::runtime_loop;
 use crate::speaker;
 use crate::state::{lock_bus, push_job, Bus, Job, PeriphState};
 
+use markers_gen::{RR3_BOOT_FAIL, RR3_BOOT_HALT};
 use oled::open_oled;
 use report::{boot_banner, ram_point};
 
@@ -308,7 +310,7 @@ fn rr3_boot_try() -> Result<(), String> {
 /// 启动失败的统一停机：先把诊断打完整，再 abort——不进入半装配态。
 /// 不用 panic/expect：`immediate-abort` 档下 panic 文案不打印。
 fn halt(e: String) -> ! {
-    eprintln!("[periph] 启动失败：{e}");
-    eprintln!("[periph] 显式停机：不进入半装配态（查上一条诊断；复位键/BOD 重启）");
+    eprintln!("[periph] {RR3_BOOT_FAIL}：{e}");
+    eprintln!("[periph] {RR3_BOOT_HALT}：不进入半装配态（查上一条诊断；复位键/BOD 重启）");
     std::process::abort()
 }

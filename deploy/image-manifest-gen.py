@@ -18,6 +18,7 @@ import tomllib
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CONTRACT = ROOT / "rock3-contracts" / "deploy" / "image-manifest.toml"
+DEFAULTS = ROOT / "rock3-tools" / "deploy" / "image-manifest-defaults_gen.toml"
 DER_HEAD = bytes.fromhex("302e020100300506032b657004220420")
 ZERO = "0" * 64
 
@@ -60,6 +61,26 @@ def parse_artifact(text):
 def load_targets():
     doc = tomllib.loads(CONTRACT.read_text(encoding="utf-8"))
     return {t["id"]: t for t in doc.get("target", [])}
+
+
+def load_defaults():
+    if not DEFAULTS.is_file():
+        die(f"目标启动标记默认缺位: {DEFAULTS}（在仓根跑 cd rock3-tools/cli/rr3-codegen && cargo run 重生成）")
+    doc = tomllib.loads(DEFAULTS.read_text(encoding="utf-8"))
+    if doc.get("schema_version") != 1 or doc.get("schema") != "image-manifest-defaults":
+        die("image-manifest-defaults_gen.toml schema 不符（先重跑 rr3-codegen）")
+    return doc.get("target", {})
+
+
+def resolve_markers(args, tdoc, dflt, verify):
+    tid = tdoc.get("id")
+    bm = args.boot_marker or dflt.get("boot_markers") or verify.get("boot_markers") or []
+    nm = args.negative_marker or dflt.get("negative_markers") or verify.get("negative_markers") or []
+    if not bm:
+        die(f"目标 {tid} 启动标记缺失（契约 [[target]].boot_markers 为空且未传 --boot-marker）")
+    if not nm:
+        die(f"目标 {tid} 负向标记缺失（契约 [[target]].negative_markers 为空且未传 --negative-marker）")
+    return bm, nm
 
 
 def read_seed(path):
@@ -108,10 +129,6 @@ def art_block(arts):
     return "\n\n".join(rows)
 
 
-def marker_list(xs, default):
-    return xs if xs else [default]
-
-
 def marker_error(tdoc, xs):
     vb = tdoc.get("verify_boot", "")
     if xs or vb not in ("serial", "serial-ssh"):
@@ -122,10 +139,10 @@ def marker_error(tdoc, xs):
     )
 
 
-def render(args, arts, kid, part):
+def render(args, arts, kid, part, bm_list, nm_list):
     feats = ", ".join(f'"{x}"' for x in args.feature)
-    bm = ", ".join(f'"{x}"' for x in marker_list(args.boot_marker, "Linux version"))
-    nm = ", ".join(f'"{x}"' for x in marker_list(args.negative_marker, "Kernel panic"))
+    bm = ", ".join(f'"{x}"' for x in bm_list)
+    nm = ", ".join(f'"{x}"' for x in nm_list)
     return (
         "schema_version = 1\nschema = \"image-manifest\"\nproduct = \"rockrobot3\"\n"
         f"target = \"{args.target}\"\nsku = \"{args.sku}\"\nversion = \"{args.version}\"\n"
@@ -153,7 +170,10 @@ def generate(args):
     targets = load_targets()
     if args.target not in targets:
         die(f"未知目标: {args.target}")
-    err = marker_error(targets[args.target], args.boot_marker)
+    tdoc = targets[args.target]
+    verify = tomllib.loads(CONTRACT.read_text(encoding="utf-8")).get("verify", {})
+    bm, nm = resolve_markers(args, tdoc, load_defaults().get(args.target, {}), verify)
+    err = marker_error(tdoc, bm)
     if err:
         die(err)
     if not args.artifact:
@@ -165,7 +185,7 @@ def generate(args):
         der = key_der(seed, tmp)
         pub = pub_hex(der)
         kid = hashlib.sha256(bytes.fromhex(pub)).hexdigest()[:16]
-        raw = render(args, arts, kid, make_part(args, tmp)).encode()
+        raw = render(args, arts, kid, make_part(args, tmp), bm, nm).encode()
         sig = sign_hex(der, raw, tmp)
         signed = raw.decode().replace('signature = ""', f'signature = "{sig}"', 1)
         out = pathlib.Path(args.out)
@@ -208,8 +228,22 @@ def self_test():
             die(f"自检显式 boot_marker 未替换缺省（实得 {doc['verify']['boot_markers']}）")
         if doc["verify"]["negative_markers"] != args.negative_marker:
             die(f"自检显式 negative_marker 未替换缺省（实得 {doc['verify']['negative_markers']}）")
-        if marker_list(None, "D") != ["D"] or marker_list([], "D") != ["D"] or marker_list(["X"], "D") != ["X"]:
-            die("自检 marker_list 缺省/覆盖语义错误")
+        defaults = load_defaults()
+        targets = load_targets()
+        for tid, tdoc in targets.items():
+            d = defaults.get(tid, {})
+            if (d.get("boot_markers") != tdoc.get("boot_markers")
+                    or d.get("negative_markers") != tdoc.get("negative_markers")):
+                die(f"自检 {tid} 生成默认标记与契约不一致（先重跑 rr3-codegen）")
+        args2 = argparse.Namespace(
+            **{**vars(args), "out": str(tmp / "out2"), "boot_marker": None, "negative_marker": None}
+        )
+        mp2, _ = generate(args2)
+        doc2 = tomllib.loads(mp2.read_text(encoding="utf-8"))
+        if doc2["verify"]["boot_markers"] != defaults["esp32-s3"]["boot_markers"]:
+            die(f"自检未用契约默认 boot_markers（实得 {doc2['verify']['boot_markers']}）")
+        if doc2["verify"]["negative_markers"] != defaults["esp32-s3"]["negative_markers"]:
+            die(f"自检未用契约默认 negative_markers（实得 {doc2['verify']['negative_markers']}）")
         if not marker_error({"id": "rk3566", "verify_boot": "serial"}, None):
             die("自检未拦截 serial 目标缺 --boot-marker")
         if marker_error({"id": "rk3566", "verify_boot": "serial"}, ["Linux version"]):
@@ -229,7 +263,7 @@ def self_test():
             (p2 / "sig.bin").write_bytes(bytes.fromhex(sig))
             run(["openssl", "pkeyutl", "-verify", "-pubin", "-inkey", str(p2 / "pub.der"), "-keyform", "DER",
                  "-rawin", "-in", str(p2 / "canon.toml"), "-sigfile", str(p2 / "sig.bin")])
-        print("PASS  image-manifest-gen 自检（字段/key_id/Ed25519 验签）")
+        print("PASS  image-manifest-gen 自检（字段/契约默认标记/key_id/Ed25519 验签）")
 
 
 def main():

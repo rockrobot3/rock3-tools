@@ -8,6 +8,7 @@
 use esp_idf_sys::{esp_get_free_heap_size, esp_get_minimum_free_heap_size};
 
 use crate::board::UART2_BAUD_HZ;
+use crate::boot::markers_gen::RR3_BOOT_SURFACE;
 
 /// 三点堆采样观测行（批D 三点 RAM 复测沿用本法，批B 先落观测面）。
 pub(super) fn ram_point(point: &str) {
@@ -31,7 +32,7 @@ pub(super) fn ram_point(point: &str) {
 /// 重烧保留实证（升级即重烧语义）。
 pub(super) fn boot_banner() {
     println!(
-        "[periph] surface=esp-rs-std crate=esp32-periph-base oled=i2c0 servo=ledc rail=adc1 cmd=uart2@{UART2_BAUD_HZ} line+frame planes=ctrl+runtime serial-servo n20-live"
+        "{RR3_BOOT_SURFACE} crate=esp32-periph-base oled=i2c0 servo=ledc rail=adc1 cmd=uart2@{UART2_BAUD_HZ} line+frame planes=ctrl+runtime serial-servo n20-live"
     );
     // 控制台自证（W7 现场收口）：本行本身经 UART0 输出——能读到即证明"日志口 =
     // UART0"且终端 baud 与固件一致；波特率取自 sdkconfig defaults（build.rs 注入），
@@ -41,11 +42,17 @@ pub(super) fn boot_banner() {
         env!("RR3_CONSOLE_BAUD")
     );
     #[cfg(feature = "esp32")]
-    println!("[periph] chip=esp32 pins=classic");
+    println!(
+        "{}pins=classic",
+        crate::boot::markers_gen::RR3_BOOT_CHIP_CLASSIC
+    );
     #[cfg(feature = "esp32s3")]
     {
         psram_point();
-        println!("[periph] chip=esp32s3 pins=s3 flash=16MB psram=8MB-octal");
+        println!(
+            "{}pins=s3 flash=16MB psram=8MB-octal",
+            crate::boot::markers_gen::RR3_BOOT_CHIP_S3
+        );
     }
     ram_point("1-boot");
 }
