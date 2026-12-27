@@ -58,18 +58,24 @@ where
 {
     let mut last = String::new();
     for _ in 0..3 {
-        match xfer(line) {
-            Ok(r) if r.starts_with("OK") => return Ok(r),
-            Ok(r) if r.starts_with("ERR") => {
-                return Err(rr3_err(
-                    RR3_FLASH,
-                    format!("板侧拒绝 OTA DATA seq={seq}: {r}"),
-                    "板侧会话已失效或被拒；重新执行 ota-push",
-                ));
+        let r = match xfer(line) {
+            Ok(r) => r,
+            Err(e) => {
+                last = e;
+                continue;
             }
-            Ok(r) => last = r,
-            Err(e) => last = e,
+        };
+        if r.starts_with("OK") {
+            return Ok(r);
         }
+        if r.starts_with("ERR") {
+            return Err(rr3_err(
+                RR3_FLASH,
+                format!("板侧拒绝 OTA DATA seq={seq}: {r}"),
+                "板侧会话已失效或被拒；重新执行 ota-push",
+            ));
+        }
+        last = r;
     }
     Err(rr3_err(
         RR3_FLASH,
@@ -237,6 +243,11 @@ fn rr3_ota_prep(a: &Rr3Args) -> Result<Rr3OtaPrep, Rr3Err> {
     if a.has("--check-only") {
         return Ok(Rr3OtaPrep::Checked(rr3_ota_check_only(a, path, &img)));
     }
+    rr3_ota_run(a, img)
+}
+
+/// 真推送参数（镜像已读并校验）：串口/波特率/超时三键。
+fn rr3_ota_run(a: &Rr3Args, img: Vec<u8>) -> Result<Rr3OtaPrep, Rr3Err> {
     let port = a.req("--port")?.to_string();
     let baud = rr3_ota_baud(a)?;
     let timeout = rr3_ota_timeout(a)?;
