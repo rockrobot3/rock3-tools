@@ -5,7 +5,9 @@
 # 私钥纪律：只读 32 字节种子文件（0600），不打印、不复制、不写入产物。
 
 import argparse
+import contextlib
 import hashlib
+import io
 import os
 import pathlib
 import secrets
@@ -44,18 +46,47 @@ def sha_file(path):
     return h.hexdigest()
 
 
-def parse_artifact(text):
+def tok_ok(s):
+    """TOML 标量令牌门（S49-432）：直出无转义，禁引号/反斜杠/控制字符（含换行）；
+    非 ASCII 标记词（如中文负向标记）允许。"""
+    return bool(s) and all(ord(c) >= 0x20 and ord(c) != 0x7F and c not in '"\\' for c in s)
+
+
+def rel_ok(s):
+    """制品/分区表文件名门：单一路径分量，与 rr3-flash rr3_rel_name_ok 同形。"""
+    return (
+        tok_ok(s)
+        and len(s) <= 128
+        and ".." not in s
+        and s[0].isascii()
+        and s[0].isalnum()
+        and all(c.isascii() and (c.isalnum() or c in "._-") for c in s)
+    )
+
+
+def chk_tok(what, s):
+    if not tok_ok(s):
+        die(f"{what} 非法（须非空、无引号/反斜杠/控制字符）: {s!r}")
+
+
+def parse_artifact(text, out_dir):
     parts = text.split(":")
     if len(parts) not in (3, 4) or not all(parts[:3]):
         die(f"artifact 形制应为 name:kind:path[:offset]: {text}")
     off = int(parts[3], 0) if len(parts) == 4 else None
-    p = pathlib.Path(parts[2])
-    if not p.is_file():
-        die(f"制品不存在: {p}")
+    name, kind, rel = parts[0], parts[1], parts[2]
+    if not (rel_ok(name) and rel_ok(kind) and rel_ok(rel)):
+        die(
+            "artifact 字段非法（name/kind/path 须单一路径分量、可打印 ASCII 且不含引号/反斜杠）: "
+            f"{text}"
+        )
+    p = pathlib.Path(out_dir) / rel
+    if p.is_symlink() or not p.is_file():
+        die(f"制品不存在或非普通文件（须位于 --out 目录内）: {p}")
     size = p.stat().st_size
     if size == 0:
         die(f"制品为空: {p}")
-    return parts[0], parts[1], parts[2], sha_file(p), size, off
+    return name, kind, rel, sha_file(p), size, off
 
 
 def load_targets():
@@ -157,13 +188,30 @@ def render(args, arts, kid, part, bm_list, nm_list):
     )
 
 
-def make_part(args, tmp):
+def make_part(args, out_dir):
     if not args.partition_table:
         return "none", ZERO
     p = pathlib.Path(args.partition_table)
-    if not p.is_file():
-        die(f"分区表不存在: {p}")
-    return p.name, sha_file(p)
+    if not rel_ok(p.name):
+        die(f"分区表文件名非法（须单一路径分量、可打印 ASCII 且不含引号/反斜杠）: {p.name}")
+    q = pathlib.Path(out_dir) / p.name
+    if p.resolve() != q.resolve() or q.is_symlink() or not q.is_file():
+        die(f"分区表须位于 --out 目录内且为普通文件: {p}（清单按同目录相对名解析）")
+    return p.name, sha_file(q)
+
+
+def check_tokens(args, bm, nm):
+    for what, s in (
+        ("--version", args.version),
+        ("--commit", args.commit),
+        ("--built-at", args.built_at),
+        ("--sku", args.sku),
+        ("--flasher", args.flasher),
+        ("--flasher-version", args.flasher_version),
+    ):
+        chk_tok(what, s)
+    for s in list(args.feature) + list(bm) + list(nm):
+        chk_tok("feature/标记", s)
 
 
 def generate(args):
@@ -176,20 +224,22 @@ def generate(args):
     err = marker_error(tdoc, bm)
     if err:
         die(err)
+    check_tokens(args, bm, nm)
     if not args.artifact:
         die("至少需要一个 --artifact")
-    arts = [parse_artifact(x) for x in args.artifact]
+    out = pathlib.Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    arts = [parse_artifact(x, out) for x in args.artifact]
+    part = make_part(args, out)
     seed = read_seed(args.key_file)
     with tempfile.TemporaryDirectory(prefix="rr3-manifest-") as td:
         tmp = pathlib.Path(td)
         der = key_der(seed, tmp)
         pub = pub_hex(der)
         kid = hashlib.sha256(bytes.fromhex(pub)).hexdigest()[:16]
-        raw = render(args, arts, kid, make_part(args, tmp), bm, nm).encode()
+        raw = render(args, arts, kid, part, bm, nm).encode()
         sig = sign_hex(der, raw, tmp)
         signed = raw.decode().replace('signature = ""', f'signature = "{sig}"', 1)
-        out = pathlib.Path(args.out)
-        out.mkdir(parents=True, exist_ok=True)
         mp = out / f"image-manifest-{args.target}.toml"
         mp.write_text(signed, encoding="utf-8")
         print(f"PASS  清单生成并签名: {mp} key_id={kid} artifacts={len(arts)}")
@@ -199,6 +249,62 @@ def generate(args):
         return mp, pub
 
 
+def self_neg(args, out1, kf):
+    """S49-432 负例集：非法字段/越界路径须拒（吞掉 FAIL 噪声只判是否拒绝）。"""
+
+    def bad(label, **kw):
+        ns = argparse.Namespace(**{**vars(args), **kw})
+        try:
+            with contextlib.redirect_stderr(io.StringIO()):
+                generate(ns)
+        except SystemExit:
+            return
+        die(f"自检负例未拒: {label}")
+
+    bad("绝对路径制品", artifact=[f"app:flash-bin:{out1 / 'app.bin'}:0"])
+    bad("路径穿越制品", artifact=["app:flash-bin:../app.bin:0"])
+    bad("标记含引号", boot_marker=['x" y'])
+    bad("版本含换行", version="0.0.8\n[signing]")
+    bad("分区表在 --out 外", partition_table=str(kf))
+
+
+def self_defaults(args, tmp):
+    out2 = tmp / "out2"
+    out2.mkdir()
+    (out2 / "app.bin").write_bytes(b"rockrobot3-selftest-app")
+    (out2 / "partitions.csv").write_text(
+        "nvs,data,nvs,0x9000,0x6000\nspool,data,spool,0x2f0000,0x100000\n"
+    )
+    args2 = argparse.Namespace(
+        **{
+            **vars(args),
+            "out": str(out2),
+            "partition_table": str(out2 / "partitions.csv"),
+            "boot_marker": None,
+            "negative_marker": None,
+        }
+    )
+    mp2, _ = generate(args2)
+    return tomllib.loads(mp2.read_text(encoding="utf-8"))
+
+
+def self_contract():
+    """契约↔生成默认一致性 + 启动标记拦截面自检，返回生成默认表。"""
+    defaults = load_defaults()
+    for tid, tdoc in load_targets().items():
+        d = defaults.get(tid, {})
+        if (d.get("boot_markers") != tdoc.get("boot_markers")
+                or d.get("negative_markers") != tdoc.get("negative_markers")):
+            die(f"自检 {tid} 生成默认标记与契约不一致（先重跑 rr3-codegen）")
+    if not marker_error({"id": "rk3566", "verify_boot": "serial"}, None):
+        die("自检未拦截 serial 目标缺 --boot-marker")
+    if marker_error({"id": "rk3566", "verify_boot": "serial"}, ["Linux version"]):
+        die("自检误拦显式 --boot-marker")
+    if marker_error({"id": "host-distro", "verify_boot": "health"}, None):
+        die("自检误拦 health 目标")
+    return defaults
+
+
 def self_test():
     with tempfile.TemporaryDirectory(prefix="rr3-mgen-test-") as td:
         tmp = pathlib.Path(td)
@@ -206,12 +312,15 @@ def self_test():
         kf = tmp / "seed.hex"
         kf.write_text(seed + "\n", encoding="utf-8")
         kf.chmod(0o600)
-        (tmp / "app.bin").write_bytes(b"rockrobot3-selftest-app")
-        (tmp / "partitions.csv").write_text("nvs,data,nvs,0x9000,0x6000\nspool,data,spool,0x2f0000,0x100000\n")
+        out1 = tmp / "out"
+        out1.mkdir()
+        (out1 / "app.bin").write_bytes(b"rockrobot3-selftest-app")
+        (out1 / "partitions.csv").write_text("nvs,data,nvs,0x9000,0x6000\nspool,data,spool,0x2f0000,0x100000\n")
         args = argparse.Namespace(
             target="esp32-s3", version="0.0.8", commit="selftest", built_at="2026-12-23T00:00:00Z",
-            sku="selftest", key_file=str(kf), out=str(tmp / "out"), partition_table=str(tmp / "partitions.csv"),
-            artifact=[f"app:flash-bin:{tmp / 'app.bin'}:0"], feature=["dialog"],
+            sku="selftest", key_file=str(kf), out=str(out1),
+            partition_table=str(out1 / "partitions.csv"),
+            artifact=["app:flash-bin:app.bin:0"], feature=["dialog"],
             boot_marker=["[periph] surface=esp-rs-std", "[periph] chip=esp32s3 "],
             negative_marker=["启动失败", "显式停机"], flasher="esptool", flasher_version="4.8.1",
             verify_bin=None,
@@ -228,28 +337,15 @@ def self_test():
             die(f"自检显式 boot_marker 未替换缺省（实得 {doc['verify']['boot_markers']}）")
         if doc["verify"]["negative_markers"] != args.negative_marker:
             die(f"自检显式 negative_marker 未替换缺省（实得 {doc['verify']['negative_markers']}）")
-        defaults = load_defaults()
-        targets = load_targets()
-        for tid, tdoc in targets.items():
-            d = defaults.get(tid, {})
-            if (d.get("boot_markers") != tdoc.get("boot_markers")
-                    or d.get("negative_markers") != tdoc.get("negative_markers")):
-                die(f"自检 {tid} 生成默认标记与契约不一致（先重跑 rr3-codegen）")
-        args2 = argparse.Namespace(
-            **{**vars(args), "out": str(tmp / "out2"), "boot_marker": None, "negative_marker": None}
-        )
-        mp2, _ = generate(args2)
-        doc2 = tomllib.loads(mp2.read_text(encoding="utf-8"))
+        defaults = self_contract()
+        self_neg(args, out1, kf)
+        if doc["artifacts"][0]["path"] != "app.bin":
+            die("自检制品 path 须落单一路径分量")
+        doc2 = self_defaults(args, tmp)
         if doc2["verify"]["boot_markers"] != defaults["esp32-s3"]["boot_markers"]:
             die(f"自检未用契约默认 boot_markers（实得 {doc2['verify']['boot_markers']}）")
         if doc2["verify"]["negative_markers"] != defaults["esp32-s3"]["negative_markers"]:
             die(f"自检未用契约默认 negative_markers（实得 {doc2['verify']['negative_markers']}）")
-        if not marker_error({"id": "rk3566", "verify_boot": "serial"}, None):
-            die("自检未拦截 serial 目标缺 --boot-marker")
-        if marker_error({"id": "rk3566", "verify_boot": "serial"}, ["Linux version"]):
-            die("自检误拦显式 --boot-marker")
-        if marker_error({"id": "host-distro", "verify_boot": "health"}, None):
-            die("自检误拦 health 目标")
         if doc["signing"]["key_id"] != hashlib.sha256(bytes.fromhex(pub)).hexdigest()[:16]:
             die("自检 key_id 不一致")
         canon = mp.read_text(encoding="utf-8")
