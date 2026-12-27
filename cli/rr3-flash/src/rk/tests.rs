@@ -85,6 +85,31 @@ fn plan_rk_steps_match_wire() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 块设备目标未实现 NVS 保留，preserve-nvs 须在计划门即拒，不得按整盘覆盖执行。
+#[test]
+fn plan_pi4b_preserve_rej() {
+    let dir = rr3_tmp("planpi");
+    let (mp, pubhex) = rr3_fixture(&dir, "pi4b", false);
+    let a = rr3_rk_args(&[
+        "plan",
+        "--target",
+        "pi4b",
+        "--mode",
+        "preserve-nvs",
+        "--artifact",
+        mp.to_str().unwrap(),
+        "--pubkey",
+        &pubhex,
+    ]);
+    let e = match rr3_plan_make(&a) {
+        Ok(_) => panic!("preserve-nvs 须在计划门即拒"),
+        Err(e) => e,
+    };
+    assert_eq!(e.code, crate::err::RR3_TARGET);
+    assert!(e.msg.contains("preserve-nvs"), "{}", e.msg);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// USB 设备目录不可读须点名扫描失败，不得误报"未发现设备"。
 #[test]
 fn rk_dir_err_reported() {
