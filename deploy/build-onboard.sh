@@ -24,6 +24,23 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.." # 仓根
 
+# 板侧 target 根不得落在源码同步树内（S49-442，规范 8a：源码区不落构建产物；
+# rsync 的 `--exclude target/` 还会让树内旧产物永久残留）。判据单点，供自检与主流程共用。
+rr3_tgt_chk() { # <target 根> <源码根>
+  case "$1/" in
+    "$2"/*) echo "FAIL  板侧 target 根 $1 落在源码区 $2 内（规范 8a：源码区不落构建产物）" >&2; return 1 ;;
+  esac
+}
+if [ "${1:-}" = "--self-test" ]; then
+  rr3_tgt_chk /tmp/rr3-build '~/rockrobot3-src' || exit 1
+  if rr3_tgt_chk '~/rockrobot3-src/target' '~/rockrobot3-src' 2>/dev/null; then
+    echo "FAIL  build-onboard self-test/源码区内 target 未拒" >&2
+    exit 1
+  fi
+  echo "PASS  build-onboard 自检 2/2（源码区内 target 拒；区外放行）"
+  exit 0
+fi
+
 HOST="${1:-}"
 PROFILE="${4:-}"
 OUT="${2:-/tmp/rr3-arm64-deploy}"
@@ -88,8 +105,9 @@ echo "== ④ 板上原生构建（sense/interact 带 alsa feature；brain 带 TL
 # 仓根 .cargo/config.toml 把 target-dir 移出源码区（/tmp/rr3-build）；板上同步会
 # 带上该配置，若沿用各模块 target/ 路径会读到**陈旧产物**（2026-11-09 实录：
 # 取回的是 10-31 的 interact，缺 periph_uart 键，真机拒启）。这里显式指定
-# 板侧 target 根，让产物路径可预期且不落源码区。
-RMT_TARGET="$RMT_SRC/target"
+# 板侧 target 根（源码区外，S49-442）：产物路径可预期、不落源码树。
+RMT_TARGET="/tmp/rr3-build"
+rr3_tgt_chk "$RMT_TARGET" "$RMT_SRC" || exit 1
 rrun "cd $RMT_SRC && CARGO_TARGET_DIR=$RMT_TARGET cargo build --locked --release --manifest-path rock3-modules/rr3-brain/Cargo.toml"
 for m in sense interact; do
   echo "-- rr3-$m"
