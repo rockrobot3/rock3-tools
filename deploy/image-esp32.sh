@@ -13,12 +13,13 @@ set -euo pipefail
 self_path="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 cd "$(dirname "$0")/../.."
 . ci/lib/cargo-artifact.sh
+. ci/lib/esp-plan.sh
 
 BUILD=debug
 ELF=""
 OUT=""
 BOOT=""
-PARTS="rock3-tools/firmware/esp32-periph-base/partitions.csv"
+PARTS=""
 CHIP=esp32
 FLASH=4mb
 trap 'echo "FAIL  意外退出：${BASH_COMMAND}（行 ${LINENO}；镜像 ${OUT:-未定}；芯片 ${CHIP}）" >&2' ERR
@@ -74,6 +75,25 @@ case "$CHIP" in
   esp32s3) BOOT_OFF=0 ;;
   *) die "chip 只支持 esp32 / esp32s3: ${CHIP}" ;;
 esac
+[ -n "$PARTS" ] || PARTS="$(rr3_fw_part "$CHIP")"
+
+# 分区表按芯片形态校验（N-33）：classic safe = factory 且无 spool；S3 = factory +
+# ota_0 + ota_1 + spool（OTA 双槽与存储承载缺一即拒装配）。
+rr3_img_parts_ok() { # <chip> <csv>
+  local chip="$1" csv="$2" need
+  [ -f "$csv" ] || die "分区表缺位: $csv"
+  if [ "$chip" = esp32 ]; then
+    grep -Eq '^[[:space:]]*factory,' "$csv" || die "classic 分区表无 factory 条目: $csv"
+    if grep -Eq '^[[:space:]]*spool,' "$csv"; then
+      die "classic 分区表含 spool（N-33 classic safe 无云承载）: $csv"
+    fi
+    return 0
+  fi
+  for need in factory ota_0 ota_1 spool; do
+    grep -Eq "^[[:space:]]*${need}," "$csv" || die "S3 分区表无 ${need} 条目: $csv"
+  done
+}
+
 case "$FLASH" in
   4mb) FLASH_BYTES=4194304 ;;
   8mb) FLASH_BYTES=8388608 ;;
@@ -109,9 +129,8 @@ printf '%s\n' "$espflash_ver" | grep -qE '^espflash 4\.' \
 command -v xxd >/dev/null 2>&1 || die "xxd 未安装（第 ④ 步三点 magic 自检依赖）"
 
 echo "== ③ 装配面（save-image --merge）=="
-# 分区表缺省钉工程真值：espflash 猜不到即用内置缺省，spool 分区缺位 = 语音段静默降级。
-[ -f "$PARTS" ] || die "分区表缺位: $PARTS"
-grep -Eq '^[[:space:]]*spool' "$PARTS" || die "分区表无 spool 条目: $PARTS"
+# 分区表缺省按芯片取 fw_plan 生成物（N-33）：espflash 猜不到即用内置缺省。
+rr3_img_parts_ok "$CHIP" "$PARTS"
 merge_args=(--chip "$CHIP" --merge --flash-size "$FLASH" --partition-table "$PARTS")
 [ -n "$BOOT" ] && merge_args+=(--bootloader "$BOOT")
 espflash save-image ${merge_args[@]+"${merge_args[@]}"} "$ELF" "$OUT" \

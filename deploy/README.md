@@ -1,8 +1,12 @@
 # RR3 板侧固件烧录（发布制品）
 
-**部署态口径（2026-11-25 批47 裁定，见 [decisions §2](../../rock3-docs/docs-closed/process/decisions.md)）**：
-MCU 的交付形态 = 只烧基本功能档（classic `safe`），全链档只作验证选项；
-MCU 无 A/B 分区，升级一律线下重烧。每个芯片平台独立部署，没有主/副板。
+**部署态口径（批47 + N-33 修订，见 [decisions §2](../../rock3-docs/docs-closed/process/decisions.md)）**：
+classic 4MB 交付形态 = `safe` 档（装配单推导 `esp32,voice-local,face`：本地 VAD 唤醒 →
+OLED 表情 + 舵机应答离线闭环；云认知经 UART2 桥交宿主），无 A/B 分区、升级线下重烧；
+S3 16MB `full` 档 = 单板自治全链（`esp32s3,voice-local,face,playout,autonomy,cloud`），
+分区表 `factory+ota_0+ota_1+spool`，支持宿主经 UART2 桥推送 OTA 与回滚。
+每个芯片平台独立部署，没有主/副板；feature 集与分区表由装配单 `[enabled_slots]` 经
+`rr3-codegen` 生成（`fw_plan.env`），构建/烧录/发布脚本只消费计划单点。
 
 本说明随 tag release 资产与 ghcr OCI 制品
 `ghcr.io/<owner>/rockrobot3-firmware:<tag>` 一同发布；制品由流水线构建，
@@ -16,19 +20,20 @@ MCU 无 A/B 分区，升级一律线下重烧。每个芯片平台独立部署�
 
 | 平台 | 承载档 | 制品 | 入口 | 验收判据 |
 |---|---|---|---|---|
-| ESP32 classic（xtensa LX6） | rtos 轻承载 | `rr3-esp32-safe-merged.bin`（4MB 整片）或 ELF + bootloader + `rr3-partitions.csv` | 整片：`esptool.py --chip esp32 write_flash 0x0 rr3-esp32-safe-merged.bin`；单件：`flash-artifact.sh <elf> --bootloader <bin>` | 串口 115200 前两行 `surface=` 与 `console=uart0@<baud> secondary=none`（采集用 `console-log.py`，先清 DTR/RTS） |
-| ESP32-S3（N16R8） | rtos 轻承载 | `rr3-esp32s3-full-merged.bin`（16MB） | 同上，`--chip esp32s3` | 同上，另有 `[spool]` 周期行；full 档缺 WiFi/API key 会显式点名 |
-| 瑞芯微 RK3566（Radxa ZERO 3）· Buildroot 保底轨 | host 全承载 | `rock3-zero3.img`（`buildroot.yml` 全量构建产出） | 按 [`flash-maskrom.md`](../../rock3-base/os/buildroot/board/radxa-zero3/flash-maskrom.md) 走 maskrom（idbloader 32K / itb 6M / boot.vfat 16M） | 串口出 shell；分区标签 `rr_a`/`rr_b`/`rr_factory`/`rr_staging`/`rr_data` 与 `genimage.cfg` 一致 |
+| ESP32 classic（xtensa LX6） | rtos 轻承载（safe 离线闭环） | `rr3-esp32-safe-merged.bin`（4MB 整片）或 ELF + bootloader + `rr3-partitions-classic.csv`（factory 0x3F0000，无 spool） | 整片：`esptool.py --chip esp32 write_flash 0x0 rr3-esp32-safe-merged.bin`；单件：`flash-artifact.sh <elf> --bootloader <bin>` | 串口 115200 前两行 `surface=` 与 `console=uart0@<baud> secondary=none`（采集用 `console-log.py`，先清 DTR/RTS）；本地 VAD 唤醒后 OLED 表情/舵机应答 + `[dialog] 本地闭环` 机制行 |
+| ESP32-S3（N16R8） | rtos 轻承载（单板全链） | `rr3-esp32s3-full-merged.bin`（16MB）或 ELF + bootloader + `rr3-partitions-s3.csv`（factory+ota_0+ota_1+spool） | 同上，`--chip esp32s3` | 同上，另有 `[spool]` 周期行；full 档缺 WiFi/API key 会显式点名；OTA 双槽可经 UART2 桥推送升级与回滚 |
+| 瑞芯微 RK3566（Radxa ZERO 3）· Buildroot 实验轨 | host 全承载（实验轨，未真板） | `rock3-zero3.img`（`buildroot.yml` 全量构建产出） | 按 [`flash-maskrom.md`](../../rock3-base/os/buildroot/board/radxa-zero3/flash-maskrom.md) 走 maskrom（idbloader 32K / itb 6M / boot.vfat 16M） | 串口出 shell；分区标签 `rr_a`/`rr_b`/`rr_factory`/`rr_staging`/`rr_data` 与 `genimage.cfg` 一致 |
 | 瑞芯微 RK3566 · distro 快路轨 | host 全承载 | 版本化 bundle：tag 时 `publish.yml` 出 `rockrobot3-distro-<ver>-aarch64.tar.gz`（release 资产 + `ghcr.io/<owner>/rockrobot3-distro:<tag>`），本机可用 `pack-bundle.sh` 现打 | `sudo bash rock3-tools/deploy/install-bundle.sh <bundle.tar.gz>` | `verify-board-config.sh` 装机面漂移门 + `rr3-ctl status` 六模块 running |
 | 英特尔 / AMD（x86_64） | host 全承载 | `ghcr.io/<owner>/rockrobot3:<tag>-amd64`（含 provenance/SBOM） | `docker run` 该镜像，或 bundle 装机 | `image-smoke.sh file` + `image-smoke.sh run`（六模块真起、零拒绝）——流水线每次发布实跑 |
-| 进迭时空（SpacemiT K1/K3，riscv64） | host 全承载 | `ghcr.io/<owner>/rockrobot3:<tag>-riscv64` | `bash rock3-tools/deploy/build-riscv-image.sh --push` | 同上两段冒烟；`platforms.yml` 的 `riscv-image` 腿每次 push 复跑 |
+| 进迭时空（SpacemiT K1/K3，riscv64） | cognition 演练档（4 格；真板未到） | `ghcr.io/<owner>/rockrobot3:<tag>-riscv64` | `bash rock3-tools/deploy/build-riscv-image.sh --push` | 镜像冒烟（`image-smoke.sh` 两段）验证 distro 六模块镜像形状；板级装配单 `spacemit-k1/k3.toml` 只启用 cognition 四格演练档，不虚报末梢/全承载；`platforms.yml` 的 `riscv-image` 腿每次 push 复跑 |
 | 树莓派 4B（aarch64）· 参考真板 | host 全承载 | deb / bundle | `pack-arm64.sh`（交叉）或 `build-onboard.sh`（板上原生构建音频件） | 六模块全 running、`denied_publish = 0`、整机重启自愈（0.0.6 真板已验） |
 
 **各自第一个失败点**（按这个顺序查，别从代码开始）：
 
 - **ESP32 任何档**：串口无 banner → 先查 USB 线与 DTR/RTS（裸 `cat` 会把芯片按在复位态，
   表现为"ROM 日志后全噪声"）；能读 ROM 读不到 `surface=` → 波特率或烧录档不匹配；烧录即
-  失败 → 先确认 `rr3-partitions.csv` 含 `spool`（脚本 fail-closed 会先拒）。
+  失败 → 先确认分区表与芯片匹配：classic 表含 `factory` 且无 `spool`，S3 表含
+  `factory/ota_0/ota_1/spool`（脚本 fail-closed 会先拒）。
 - **RK3566 maskrom**：工具认不到设备 → 查 USB OTG 口、`rkdeveloptool ld` 与板子是否真在
   maskrom（按住 recovery 上电）；镜像写入成功但无 shell → 先对串口 1500000 8N1 与
   `extlinux.conf` 的 console 参数。
@@ -204,13 +209,14 @@ firmware / OTA / buildroot / distro 包名仍为 `rockrobot3-*`。`release-verif
 
 | 文件 | 说明 |
 |---|---|
-| `rr3-periph-base-esp32-safe-dev.elf` | ESP32 classic safe 档（默认 feature：外设底座 + 麦克风采集，不含云/播放） |
-| `rr3-periph-base-esp32s3-full-dev.elf` | ESP32-S3 full 档（`esp32s3,autonomy,tts`：全链） |
+| `rr3-periph-base-esp32-safe-dev.elf` | ESP32 classic safe 档（计划 feature：`esp32,voice-local,face`：外设底座 + 本地语音闭环 + OLED 表情，不含云/播放） |
+| `rr3-periph-base-esp32s3-full-dev.elf` | ESP32-S3 full 档（计划 feature：`esp32s3,voice-local,face,playout,autonomy,cloud`：全链） |
 | `rr3-esp32-safe-merged.bin` | **classic 整片镜像（4 MB）**：bootloader + 分区表 + app，直烧 `0x0` |
 | `rr3-esp32s3-full-merged.bin` | **S3 整片镜像（16 MB）**：同上 |
 | `rr3-bootloader-esp32-dev.bin` | classic bootloader，与 app 同一 IDF v5.2.2 构建树 |
 | `rr3-bootloader-esp32s3-dev.bin` | S3 bootloader，同上 |
-| `rr3-partitions.csv` | 分区表真值（factory 0x2F0000 + spool 1MB） |
+| `rr3-partitions-classic.csv` | classic 4MB 分区表（factory 0x3F0000，无 spool） |
+| `rr3-partitions-s3.csv` | S3 16MB 分区表（factory 3MB + ota_0 5MB + ota_1 5MB + spool 1MB） |
 | `firmware-sha256.txt` | 全文件 sha256 |
 
 拉取：`oras pull ghcr.io/<owner>/rockrobot3-firmware:<tag>`（或从 release 资产直接下载）。
@@ -269,7 +275,7 @@ esptool.py --chip esp32s3 write_flash 0x0 rr3-esp32s3-full-merged.bin
 
 写入后按 §验收 读串口自证。镜像由 `rock3-tools/deploy/image-esp32.sh` 装配，
 流水线每次推送都跑同一脚本（三点 magic + 整片尺寸 fail-closed）；
-分区表仍以 `rr3-partitions.csv` 为真值，`nvs` 不落在整片覆盖之外时保留凭据
+分区表按芯片取 `rr3-partitions-classic.csv` / `rr3-partitions-s3.csv`（`fw_plan.env` 单点），`nvs` 不落在整片覆盖之外时保留凭据
 （整片写入会覆盖 nvs——需保留 WiFi 时改用上面的单件烧录）。
 
 ## 裸 espflash（不经脚本时三件必须显式给）
@@ -277,7 +283,7 @@ esptool.py --chip esp32s3 write_flash 0x0 rr3-esp32s3-full-merged.bin
 ```bash
 espflash flash --chip esp32 \
   --bootloader rr3-bootloader-esp32-dev.bin \
-  --partition-table rr3-partitions.csv \
+  --partition-table rr3-partitions-classic.csv \
   rr3-periph-base-esp32-safe-dev.elf
 ```
 
@@ -286,8 +292,8 @@ espflash flash --chip esp32 \
 - ESP-IDF ELF 只含 app 镜像，**不含** bootloader 与分区表。espflash 未给
   `--bootloader` 时用其自带引导镜像，IDF 版本与 app 不保证一致；本包随带同版
   bootloader，就是为了消掉这个错配。
-- 未给 `--partition-table` 时 espflash 从当前目录猜 CSV。缺 `spool` 分区的表
-  会让语音段静默降级——烧前确认 CSV 含 `spool` 行（脚本会 fail-closed 拒烧）。
+- 未给 `--partition-table` 时 espflash 从当前目录猜 CSV。classic 表无 `spool`、
+  S3 表必须含 `factory/ota_0/ota_1/spool`——按芯片用对应表（脚本会 fail-closed 拒烧）。
 - `nvs` 区（0x9000/0x6000）不在擦除范围，WiFi 凭据保留。
 
 ## 验收（串口 115200）

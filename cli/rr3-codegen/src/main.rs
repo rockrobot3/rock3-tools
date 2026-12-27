@@ -21,6 +21,7 @@ mod budget;
 mod chain;
 mod cloud;
 mod emit;
+mod fw;
 mod pins;
 mod probe;
 
@@ -81,11 +82,12 @@ fn main() {
     let cloud = cloud::rr3_cloud_gen(&root, &mut errs);
     let (boot_fw, boot_defs) = boot::rr3_boot_gen(&root, &mut errs);
     let (pins_classic, pins_s3) = pins::rr3_pins_gen(&root, &mut errs);
+    let (fw_env, fw_classic, fw_s3) = fw::rr3_fw_gen(&root, &mut errs);
     if !errs.is_empty() {
         die(&errs);
     }
 
-    // 九份生成物同批对账：任一份漂移都退出 1——门 f 拟 ⑨-d 对九表一视同仁。
+    // 十二份生成物同批对账（N-33 加 fw_plan/双分区表）：任一份漂移都退出 1。
     emit::rr3_emit(&root, &root.join(board::OUT), board, check_only);
     emit::rr3_emit(&root, &root.join(axis::OUT), axes, check_only);
     emit::rr3_emit(&root, &root.join(probe::OUT), probe, check_only);
@@ -100,6 +102,9 @@ fn main() {
         check_only,
     );
     emit::rr3_emit(&root, &root.join(pins::S3_OUT), pins_s3, check_only);
+    emit::rr3_emit(&root, &root.join(fw::ENV_OUT), fw_env, check_only);
+    emit::rr3_emit(&root, &root.join(fw::CLASSIC_OUT), fw_classic, check_only);
+    emit::rr3_emit(&root, &root.join(fw::S3_OUT), fw_s3, check_only);
 }
 
 #[cfg(test)]

@@ -152,14 +152,14 @@ pub(crate) unsafe fn handle_wifi_write(req: *mut httpd_req_t, _bus: &Arc<Mutex<B
 }
 
 /// 播放 body 上界（W4-2）：128 KB ≈ 4 s @16k mono s16；超限 fail-closed 400。
-#[cfg(feature = "tts")]
+#[cfg(feature = "cloud")]
 const RR3_PLAY_BODY_MAX: usize = 131_072;
 
 /// POST /api/board/play——raw PCM/WAV body（W4-2）：令牌走 `X-RR3-Token` 头，
 /// 入队即应答（播放异步；完成/失败行见串口 `[spk]`）。
 ///
 /// # Safety: req 为 esp_http_server 传入的非空有效指针，仅本次回调内使用。
-#[cfg(feature = "tts")]
+#[cfg(feature = "cloud")]
 pub(crate) unsafe fn handle_play(req: *mut httpd_req_t, _bus: &Arc<Mutex<Bus>>) -> i32 {
     if let Some(r) = rr3_auth_gate(req, "写口 play", None) {
         return r;
@@ -181,14 +181,14 @@ pub(crate) unsafe fn handle_play(req: *mut httpd_req_t, _bus: &Arc<Mutex<Bus>>) 
 }
 
 /// 云配置/朗读写口 body 上界（1024 B：512 B 文本 + JSON 键壳 + key 值）。
-#[cfg(feature = "tts")]
+#[cfg(feature = "cloud")]
 const RR3_CLOUD_BODY_MAX: usize = 1024;
 
 /// POST /api/board/cloud——云 TTS 配置写口（rock3-base/model/voice + 可选 key → NVS）。
 /// key 只进 NVS，应答与日志均不回显值。
 ///
 /// # Safety: req 为 esp_http_server 传入的非空有效指针，仅本次回调内使用。
-#[cfg(feature = "tts")]
+#[cfg(feature = "cloud")]
 pub(crate) unsafe fn handle_cloud(req: *mut httpd_req_t, _bus: &Arc<Mutex<Bus>>) -> i32 {
     let Ok(body) = req_body_read_max(req, RR3_CLOUD_BODY_MAX) else {
         println!("[periph] 写口 cloud 拒收：body 空/超 {RR3_CLOUD_BODY_MAX}B 或收包不完整");
@@ -211,7 +211,7 @@ pub(crate) unsafe fn handle_cloud(req: *mut httpd_req_t, _bus: &Arc<Mutex<Bus>>)
 /// POST /api/board/say——朗读写口（JSON `{token,text}` → 云 TTS → 播放队列）。
 ///
 /// # Safety: req 为 esp_http_server 传入的非空有效指针，仅本次回调内使用。
-#[cfg(feature = "tts")]
+#[cfg(feature = "cloud")]
 pub(crate) unsafe fn handle_say(req: *mut httpd_req_t, _bus: &Arc<Mutex<Bus>>) -> i32 {
     let Ok(body) = req_body_read_max(req, RR3_CLOUD_BODY_MAX) else {
         println!("[periph] 写口 say 拒收：body 空/超 {RR3_CLOUD_BODY_MAX}B 或收包不完整");
@@ -236,14 +236,14 @@ pub(crate) unsafe fn handle_say(req: *mut httpd_req_t, _bus: &Arc<Mutex<Bus>>) -
 
 /// 对话 body 上界（W6）：128 KB ≈ 4 s @16k mono s16（手动验收入口；麦克风路径
 /// 走 PSRAM 缓冲，不占 HTTP body）。
-#[cfg(feature = "tts")]
+#[cfg(feature = "cloud")]
 const RR3_DIALOG_BODY_MAX: usize = 131_072;
 
 /// POST /api/board/dialog——手动触发一整轮（W6）：raw 16 kHz mono WAV/PCM，
 /// 令牌走 `X-RR3-Token` 头；入队即应答（识别/补全/播放异步，进度见串口 `[dialog]`）。
 ///
 /// # Safety: req 为 esp_http_server 传入的非空有效指针，仅本次回调内使用。
-#[cfg(feature = "tts")]
+#[cfg(feature = "cloud")]
 pub(crate) unsafe fn handle_dialog(req: *mut httpd_req_t, _bus: &Arc<Mutex<Bus>>) -> i32 {
     if let Some(r) = rr3_auth_gate(req, "写口 dialog", None) {
         return r;

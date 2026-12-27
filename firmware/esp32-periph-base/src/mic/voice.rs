@@ -25,6 +25,10 @@ use crate::board::MIC_SR_HZ;
 use crate::capture::{chunk_to_pcm, frame32_to_pair, Rr3DcBlocker};
 use crate::state::Bus;
 
+mod mode;
+pub(super) use mode::Rr3VoiceMode;
+use mode::{rr3_bufs, rr3_mode_tag, rr3_pre_blocks, rr3_voice_mode, rr3_voice_mode_log};
+
 /// VAD 节拍参数（阈值是标定前的占位，开机标定后由 [`VAD_TUNE`] 覆盖）。
 const VAD_BASE: Rr3VadConfig = Rr3VadConfig {
     rms_start: 450,
@@ -64,20 +68,21 @@ const STEER_GAP_MS: u64 = 1_200;
 const CAL_MIN_MEDIAN: i64 = 60;
 /// 采集块节拍（20 ms）与每块采样数（320 帧 × 2 声道 / 单声道）。
 const FRAME_MS: u64 = 20;
-const BLOCK_SAMPLES: usize = (MIC_SR_HZ as usize / 1000) * 20 * 2;
+pub(super) const BLOCK_SAMPLES: usize = (MIC_SR_HZ as usize / 1000) * 20 * 2;
 const BLK_MONO: usize = BLOCK_SAMPLES / 2;
-/// spool 块长必须与写线程一致（两处常量同源，编译期钉死）。
+/// spool 块长必须与写线程一致（两处常量同源，编译期钉死；仅 cloud 档有 spool）。
+#[cfg(feature = "cloud")]
 const _: () = assert!(BLK_MONO == crate::spool::RR3_SPOOL_BLK);
 /// 预滚窗：VAD 起音至少 200 ms 才发 Onset；内存路径预滚 **600 ms**（30 块）确保
 /// "你好洛克"这类唤醒前缀在起音偏晚时仍能进段（2026-11-21 真板：10 块预滚下
 /// ASR 曾把"你好洛克，今天天气怎么样"的唤醒前缀整段丢掉）。spool 路径受内部
 /// SRAM 约束只留 **200 ms**（10 块 = 起音判定窗本身），多出的前缀余量由云端
 /// 容错承担。
-const PRE_ROLL_MEM: usize = 30;
-const PRE_ROLL_SPOOL: usize = 10;
+pub(super) const PRE_ROLL_MEM: usize = 30;
+pub(super) const PRE_ROLL_SPOOL: usize = 10;
 /// 单段上限：6 s（给云端 ASR 8 s 预算留上传余量；超长强制收段，不无限攒）。
 const MAX_UTTER_MS: usize = 6_000;
-const MAX_UTTER_SAMPLES: usize = (MIC_SR_HZ as usize / 1000) * MAX_UTTER_MS * 2;
+pub(super) const MAX_UTTER_SAMPLES: usize = (MIC_SR_HZ as usize / 1000) * MAX_UTTER_MS * 2;
 /// spool 路径上限是单声道样本数（6 s × 16 kHz = 96 k 样本）。
 const MAX_SEG_MONO: usize = MAX_UTTER_SAMPLES / 2;
 /// DoA 落 pan：**收进 70/90/110**（与意图三档同值）。2026-11-20 真板实锤：右转
@@ -86,14 +91,6 @@ const MAX_SEG_MONO: usize = MAX_UTTER_SAMPLES / 2;
 const PAN_LEFT_DEG: u32 = 70;
 const PAN_CENTER_DEG: u32 = 90;
 const PAN_RIGHT_DEG: u32 = 110;
-
-/// 段承载方式：PSRAM 内存缓冲（S3）/ flash spool 流式（classic）/ 停用。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Rr3VoiceMode {
-    Off,
-    Mem,
-    Flash,
-}
 
 /// 语音分段运行态（单线程：mic 采集线程独占）。
 pub(crate) struct VoiceRun {
@@ -293,6 +290,7 @@ impl VoiceRun {
     fn reset(&mut self) {
         if self.seg {
             self.seg = false;
+            #[cfg(feature = "cloud")]
             crate::spool::rr3_spool_abort();
         }
         self.sent = 0;
@@ -312,66 +310,5 @@ impl VoiceRun {
     }
 }
 
-/// 预滚窗块数：spool 受内部 SRAM 约束只留起音窗（10 块），内存路径 30 块。
-fn rr3_pre_blocks(mode: Rr3VoiceMode) -> usize {
-    if mode == Rr3VoiceMode::Flash {
-        PRE_ROLL_SPOOL
-    } else {
-        PRE_ROLL_MEM
-    }
-}
-
-/// 按承载方式分配四块缓冲（PSRAM 优先；Off 全空）。
-fn rr3_bufs(mode: Rr3VoiceMode, pre_blocks: usize) -> (Vec<i32>, Vec<i16>, Vec<i16>, Vec<i16>) {
-    match mode {
-        Rr3VoiceMode::Mem => (
-            crate::psram::rr3_psram_vec(2048),
-            crate::psram::rr3_psram_vec(BLOCK_SAMPLES * 2),
-            crate::psram::rr3_psram_vec(pre_blocks * BLOCK_SAMPLES + BLOCK_SAMPLES),
-            crate::psram::rr3_psram_vec(MAX_UTTER_SAMPLES + BLOCK_SAMPLES),
-        ),
-        Rr3VoiceMode::Flash => (
-            crate::psram::rr3_psram_vec(2048),
-            crate::psram::rr3_psram_vec(BLOCK_SAMPLES * 2),
-            crate::psram::rr3_psram_vec(pre_blocks * BLOCK_SAMPLES + BLOCK_SAMPLES),
-            Vec::new(),
-        ),
-        Rr3VoiceMode::Off => (Vec::new(), Vec::new(), Vec::new(), Vec::new()),
-    }
-}
-
-/// 承载方式诊断标签（`rr3_heap_mark` 用）。
-fn rr3_mode_tag(mode: Rr3VoiceMode) -> &'static str {
-    match mode {
-        Rr3VoiceMode::Mem => "psram",
-        Rr3VoiceMode::Flash => "spool",
-        Rr3VoiceMode::Off => "off",
-    }
-}
-
-/// 承载方式探测：PSRAM 优先，其次 flash spool，两者都没有则停用分段。
-fn rr3_voice_mode() -> Rr3VoiceMode {
-    if crate::psram::rr3_psram_total() > 0 {
-        Rr3VoiceMode::Mem
-    } else if crate::spool::rr3_spool_avail() {
-        Rr3VoiceMode::Flash
-    } else {
-        Rr3VoiceMode::Off
-    }
-}
-
-/// 启动一行点名承载方式（排障入口：看这一行即知走内存还是 spool）。
-fn rr3_voice_mode_log(mode: Rr3VoiceMode) {
-    match mode {
-        Rr3VoiceMode::Mem => println!("[mic] 语音段走 PSRAM 内存缓冲（600ms 预滚）"),
-        Rr3VoiceMode::Flash => println!(
-            "[mic] PSRAM 未启用 → 语音段流式落 spool（200ms 预滚；上传期新段丢弃并点名）"
-        ),
-        Rr3VoiceMode::Off => println!(
-            "[mic] 本地 VAD/分段停用：PSRAM 未启用且 spool 未装配（classic 看 [spool] 的堆预留/分区行；S3 查 CONFIG_SPIRAM）"
-        ),
-    }
-}
-
-#[cfg(test)]
+#[cfg(all(test, feature = "cloud"))]
 mod tests;

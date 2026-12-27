@@ -39,16 +39,16 @@ mod mic;
 mod oled;
 mod periph;
 // 云 TTS 客户端（W4-2b）：仅 tts 档编译；与播放面共用 tts gate。
-#[cfg(feature = "tts")]
+#[cfg(feature = "cloud")]
 mod cloud;
 // 对话整轮执行（W6-1/W6-2）：语音段 → ASR → 意图 → LLM → TTS → 本板播放。
-#[cfg(feature = "tts")]
+#[cfg(any(feature = "cloud", feature = "voice-local"))]
 mod dialog;
 // PSRAM 定容缓冲（W6-3 内存门）：大块音频缓冲放外部 PSRAM。
-#[cfg(feature = "tts")]
+#[cfg(feature = "cloud")]
 mod psram;
 // I2S1 TX 真实 PCM 播放面（W4-2）：仅 --features tts 编译；与 spk-tone 互斥。
-#[cfg(feature = "tts")]
+#[cfg(feature = "playout")]
 mod playout;
 // 语音段 flash spool 分区后端（ADR-0031 W7-b1a）：仅 tts 全链档编译；
 // 分区缺位/几何不符在 boot 点名，不在音频热路径写擦。
@@ -57,7 +57,7 @@ mod power;
 // 5V 轨标定表（S07-A，数据驱动接闸开关；与 pi 档同件复用）。
 mod rail_cal;
 mod runtime;
-#[cfg(feature = "tts")]
+#[cfg(feature = "cloud")]
 mod spool;
 // I2S TX 功放/扬声器上板验收（W4-1）：仅 --features spk-tone 编译，默认固件零行为变化。
 #[cfg(feature = "spk-tone")]

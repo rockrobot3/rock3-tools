@@ -12,7 +12,7 @@
 //! 未释放前无法开新段——状态即背压。
 //! 命令通道容量 16 块（320 ms）；满即拒（调用方弃段并计数），写线程空闲 2 s 仍处 `Rec`
 //! 时自行弃段。跨重启只清理残留记录（语音已过期，不做补传）；分区真值见 crate 根
-//! `partitions.csv`（label=spool，1MB，data/undefined）。
+//! `partitions_s3.csv`（label=spool，1MB，data/undefined；classic 云全链档才配 spool）。
 
 use std::sync::atomic::{AtomicU16, AtomicU8, Ordering};
 use std::sync::mpsc::{sync_channel, SyncSender, TrySendError};
@@ -162,9 +162,7 @@ fn rr3_open() -> Option<Rr3FlashSpool> {
         )
     };
     if part.is_null() {
-        println!(
-            "[spool] ✗ 分区 label=spool 缺位（查 partitions.csv 与烧录分区表）——语音段无法落存储"
-        );
+        println!("[spool] ✗ 分区 label=spool 缺位（查 fw_plan 分区表与烧录表）——语音段无法落存储");
         return None;
     }
     // SAFETY：`part` 已判非空；启动期单线程读静态分区描述字段。
@@ -197,7 +195,7 @@ pub(crate) fn rr3_start_spool(on_seg: Rr3SegFn) {
     let mut sp = match Rr3Spool::rr3_new(dev) {
         Ok(sp) => sp,
         Err(e) => {
-            println!("[spool] ✗ 布局不合法 err={e:?}（查 partitions.csv）");
+            println!("[spool] ✗ 布局不合法 err={e:?}（查 fw_plan 分区表）");
             return;
         }
     };

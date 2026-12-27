@@ -11,8 +11,8 @@ use toml::Value;
 pub(crate) const CLASSIC_OUT: &str =
     "rock3-tools/firmware/esp32-periph-base/src/board/pins_classic.rs";
 pub(crate) const S3_OUT: &str = "rock3-tools/firmware/esp32-periph-base/src/board/pins_s3.rs";
-const CLASSIC_PROFILE: &str = "rock3-profiles/variants/esp32-mini.toml";
-const S3_PROFILE: &str = "rock3-profiles/products/esp32s3-mini.toml";
+pub(crate) const CLASSIC_PROFILE: &str = "rock3-profiles/variants/esp32-mini.toml";
+pub(crate) const S3_PROFILE: &str = "rock3-profiles/products/esp32s3-mini.toml";
 
 /// (装配单键, 固件常量名, 注释角色)；顺序即生成顺序。
 const PINS: [(&str, &str, &str); 10] = [

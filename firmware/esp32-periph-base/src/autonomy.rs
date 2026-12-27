@@ -36,13 +36,13 @@ pub(crate) const SNTP_FAILED: i8 = -1;
 /// audio-out 看门狗窗：播放线程空转心跳周期 [`crate::board::PLAY_IDLE_MS`] 的
 /// 3 倍余量. 旧值 1000 ms 与空转周期相等，调度抖动即被误判 dead（W4-2 真板
 /// 2026-11-20 实录：boot 后连续两次 `心跳超时 task=audio-out` 又立即恢复）。
-#[cfg(feature = "tts")]
+#[cfg(feature = "cloud")]
 const AUDIO_OUT_TIMEOUT_MS: u64 = 3_000;
-#[cfg(not(feature = "tts"))]
+#[cfg(not(feature = "cloud"))]
 const AUDIO_OUT_TIMEOUT_MS: u64 = 1_000;
 
 /// 判据在编译期成立：看门狗窗必须 ≥ 空转心跳的两倍，否则空闲即误判。
-#[cfg(feature = "tts")]
+#[cfg(feature = "cloud")]
 const _: () = assert!(
     AUDIO_OUT_TIMEOUT_MS >= crate::board::PLAY_IDLE_MS * 2,
     "audio-out 看门狗窗必须 ≥ 空转心跳周期的 2 倍"
@@ -67,7 +67,7 @@ const SUP_CFG: Rr3SupCfg = Rr3SupCfg {
 /// 板侧已接线任务（心跳真值来源）。`audio-out`/`dialog` 只在 tts 档存在
 /// （W4-2 播放面 + W6 对话 worker）；未编入时保持 degraded，不把"没有这条腿"
 /// 报成故障。
-#[cfg(feature = "tts")]
+#[cfg(feature = "cloud")]
 const WIRED: [Rr3Task; 6] = [
     Rr3Task::Net,
     Rr3Task::AudioIn,
@@ -76,7 +76,7 @@ const WIRED: [Rr3Task; 6] = [
     Rr3Task::Motion,
     Rr3Task::Ui,
 ];
-#[cfg(not(feature = "tts"))]
+#[cfg(not(feature = "cloud"))]
 const WIRED: [Rr3Task; 4] = [Rr3Task::Net, Rr3Task::AudioIn, Rr3Task::Motion, Rr3Task::Ui];
 
 /// 连续判死拍数（200 ms × 2 ≈ 400 ms 去抖，避免瞬态误复位）。
@@ -102,9 +102,9 @@ pub(crate) fn rr3_start() {
     }
     SUP_ON.store(true, Ordering::Release);
     let wired = rr3_names(WIRED.iter().fold(0u8, |m, t| m | 1 << t.index()));
-    #[cfg(feature = "tts")]
+    #[cfg(feature = "cloud")]
     let tail = "dialog 接线（W6）";
-    #[cfg(not(feature = "tts"))]
+    #[cfg(not(feature = "cloud"))]
     let tail = "dialog degraded（无 tts 档）";
     println!(
         "[autonomy] 监督壳起：栅格 {}ms；已接线 {wired}；{tail}",

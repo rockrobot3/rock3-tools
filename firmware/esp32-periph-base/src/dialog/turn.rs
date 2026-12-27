@@ -7,11 +7,11 @@
 //! 点名跳过），舵机作业走运行面 `Job::Move`。心跳：轮内每步续 `dialog`，播放等待按
 //! `tts_played/tts_fail` 计数收敛；凭据零回显（配置只经 `rr3_dialog_cfg` 读 NVS）。
 
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, Mutex};
 
 use rr_cloud_proto::{Rr3TransportError, RR3_CONTRACT_HEAP_WAIT_MS, RR3_CONTRACT_REPLY_MAX_BYTES};
 use rr_dialog_mech::{Rr3ErrorCode, Rr3TurnEvent};
-use rr_intent_mech::wake::{rr3_wake_decide, Rr3WakeAction, Rr3WakeCfg};
+use rr_intent_mech::wake::{rr3_wake_decide, Rr3WakeAction};
 
 use super::mech::{rr3_mech_code, Rr3EspMech};
 use super::speak::{rr3_speak_stage, Rr3SpeakFail};
@@ -19,7 +19,7 @@ use super::stage::{
     rr3_apply_actions, rr3_asr_spool, rr3_asr_stage, rr3_llm_stage, rr3_spool_gate,
     rr3_spool_release,
 };
-use super::{rr3_beat_dialog, rr3_cap_text, rr3_face};
+use super::{rr3_beat_dialog, rr3_cap_text, rr3_face, S3_WAKE_CFG};
 use crate::state::{now_ms, Bus};
 
 /// 对话轮内部 SRAM 准入预算（S3 余量②）：mbedTLS 只走内部 SRAM（PSRAM 不计）；
@@ -27,15 +27,7 @@ use crate::state::{now_ms, Bus};
 const DIALOG_INT_BUDGET_BYTES: usize = 56 * 1024;
 /// 云端失败时的降级播报（契约 §4：不得静默弃轮；TTS 也失败则只留串口点名）。
 const RR3_DEGRADE_TEXT: &str = "网络不太通畅，请稍后再试。";
-/// S3 唤醒配置：与 classic `rock3-modules/rr3-brain/config.toml` 的 `[rr3-brain.wake]`
-/// 同值（enable=true、短语表、ack、30s 跟进窗）。云端 ASR 对"洛克"不稳定，
-/// 机制核保留"你好"兜底；未命中且窗外 → 静默（不 LLM、不 TTS）。
-static S3_WAKE_CFG: LazyLock<Rr3WakeCfg> = LazyLock::new(|| Rr3WakeCfg {
-    enable: true,
-    phrases: vec!["你好洛克".to_string(), "你好老师".to_string()],
-    ack: "我在呢，有什么可以帮您？".to_string(),
-    followup_ms: 30_000,
-});
+
 /// 最近一次唤醒命中时刻（ms；`None` = 从未唤醒）。cloud worker 单线程调用；
 /// xtensa 无 64 位原子，故用 `Mutex` 而非 `AtomicU64`。
 static LAST_WAKE_MS: Mutex<Option<u64>> = Mutex::new(None);

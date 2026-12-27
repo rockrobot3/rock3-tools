@@ -3,17 +3,17 @@
 # SPDX-License-Identifier: Apache-2.0
 # 发布固件集装配（publish firmware job 的产物合同，2026-11-27 批135 从 workflow 收出）：
 # 把 classic safe / S3 full 两只 release ELF 与同树 bootloader 装配成对外发布的
-# 七件集，并做三道只读判据：
+# 八件集（N-33 起按芯片双分区表），并做三道只读判据：
 #   ① ELF 与 bootloader 必须在（缺一件即红——发布集缺件比不发更贵）；
-#   ② 分区表必须含 spool 条目（CONFIG_PARTITION_TABLE_CUSTOM 未生效时编译照绿，
-#      但板上没有 spool，只能靠发布面拦）；
+#   ② 分区表按芯片校验：classic safe 含 factory 且无 spool；S3 含 factory/ota_0/
+#      ota_1/spool（CONFIG_PARTITION_TABLE_CUSTOM 未生效时编译照绿，只能靠发布面拦）；
 #   ③ bootloader 首字节必须是 e9（不是 ESP 引导镜像即红）。
 # 名称与 sha 清单是发布合同的一部分：改名/加件走发布评审，不在这里悄悄改。
 #
 # 用法：bash rock3-tools/deploy/fw-set.sh --from <classic-elf> <s3-elf> \
 #         <classic-bootloader> <s3-bootloader> [--out <目录>]
 #   缺省输出到仓根（CI 的 GITHUB_WORKSPACE）；--out 供本地干跑（不污染工作区）。
-# 退出码：0 = 七件齐且判据全过；1 = 缺件/判据红；2 = 用法错。
+# 退出码：0 = 八件齐且判据全过；1 = 缺件/判据红；2 = 用法错。
 set -euo pipefail
 trap 'echo "FAIL  意外退出：${BASH_COMMAND}（行 ${LINENO}；输出 ${out:-未定}）" >&2' ERR
 
@@ -54,14 +54,14 @@ self_test() {
     "$td/good.bin" "$td/good.bin" --out "$td/o-missing" || return 1
   st_expect '坏 bootloader' 1 '首字节非 e9' -- --from "$td/classic.elf" "$td/s3.elf" \
     "$td/bad.bin" "$td/good.bin" --out "$td/o-bad" || return 1
-  st_expect '正例七件' 0 'rr3-periph-base-esp32s3-full-dev.elf' -- \
+  st_expect '正例八件' 0 'rr3-periph-base-esp32s3-full-dev.elf' -- \
     --from "$td/classic.elf" "$td/s3.elf" "$td/good.bin" "$td/good.bin" \
     --out "$td/o-ok" || return 1
   [ -s "$td/o-ok/firmware-sha256.txt" ] || {
     echo 'FAIL  fw-set self-test/正例缺 firmware-sha256.txt' >&2
     return 1
   }
-  echo "PASS  fw-set 自检 7/7（用法错 rc=2；缺件/坏 magic rc=1 点名；正例七件齐）"
+  echo "PASS  fw-set 自检 7/7（用法错 rc=2；缺件/坏 magic rc=1 点名；正例八件齐）"
 }
 
 if [ "${1:-}" = "--self-test" ]; then
@@ -107,13 +107,25 @@ rr3_fw_magic() {
   fi
 }
 
-# ② 分区表 spool 条目：发布面必拦（板侧没有 spool = 存储承载缺失）。
+# ② 分区表按芯片校验（N-33）：classic safe 无 spool；S3 必含 OTA 双槽与 spool。
 rr3_fw_parts() {
-  cp "$here/../firmware/esp32-periph-base/partitions.csv" "$out/rr3-partitions.csv"
-  if ! grep -Eq '^[[:space:]]*spool' "$out/rr3-partitions.csv"; then
-    echo "::error title=fw-partitions::rr3-partitions.csv 缺 spool 条目"
+  local base="$here/../firmware/esp32-periph-base" lbl
+  cp "$base/partitions_classic.csv" "$out/rr3-partitions-classic.csv"
+  cp "$base/partitions_s3.csv" "$out/rr3-partitions-s3.csv"
+  if ! grep -Eq '^[[:space:]]*factory,' "$out/rr3-partitions-classic.csv"; then
+    echo "::error title=fw-partitions::rr3-partitions-classic.csv 缺 factory 条目"
     exit 1
   fi
+  if grep -Eq '^[[:space:]]*spool,' "$out/rr3-partitions-classic.csv"; then
+    echo "::error title=fw-partitions::rr3-partitions-classic.csv 含 spool（classic safe 无云承载）"
+    exit 1
+  fi
+  for lbl in factory ota_0 ota_1 spool; do
+    if ! grep -Eq "^[[:space:]]*${lbl}," "$out/rr3-partitions-s3.csv"; then
+      echo "::error title=fw-partitions::rr3-partitions-s3.csv 缺 ${lbl} 条目"
+      exit 1
+    fi
+  done
 }
 
 rr3_fw_copy "${args[0]}" rr3-periph-base-esp32-safe-dev.elf
@@ -126,7 +138,7 @@ rr3_fw_magic "$out/rr3-bootloader-esp32s3-dev.bin"
 cp "$here/README.md" "$out/FLASHING.md"
 test -s "$out/FLASHING.md"
 ls -l "$out"/rr3-periph-base-*.elf "$out"/rr3-bootloader-*.bin \
-      "$out"/rr3-partitions.csv "$out"/FLASHING.md
+      "$out"/rr3-partitions-classic.csv "$out"/rr3-partitions-s3.csv "$out"/FLASHING.md
 (
   cd "$out"
   # sha256 工具：Linux runner 有 sha256sum；macOS 本机干跑用 shasum -a 256。
@@ -138,6 +150,6 @@ ls -l "$out"/rr3-periph-base-*.elf "$out"/rr3-bootloader-*.bin \
   "${sha[@]}" rr3-periph-base-esp32-safe-dev.elf \
               rr3-periph-base-esp32s3-full-dev.elf \
               rr3-bootloader-esp32-dev.bin rr3-bootloader-esp32s3-dev.bin \
-              rr3-partitions.csv FLASHING.md \
+              rr3-partitions-classic.csv rr3-partitions-s3.csv FLASHING.md \
     | tee firmware-sha256.txt
 )

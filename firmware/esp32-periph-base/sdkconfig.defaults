@@ -29,4 +29,4 @@ CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
 # ESP_IDF_GLOB 钩子搬进 IDF 构建 out/（PROJECT_DIR 不是 crate 根）；nvs/phy 偏移
 # 保持 IDF 缺省，重烧 app 不动 WiFi 凭据。classic/S3 共用同一张表。
 CONFIG_PARTITION_TABLE_CUSTOM=y
-CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_classic.csv"

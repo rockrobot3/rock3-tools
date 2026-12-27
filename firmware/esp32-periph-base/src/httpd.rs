@@ -87,16 +87,16 @@ pub(crate) const RR3_BOARD_ROUTES: &[(&str, &str, &[&str], &str, Rr3Handler)] = 
     // 的提示屏；不依赖 UART2，WiFi 可达即可）。
     ("POST", "/api/board/oled", &[], "", serve::handle_oled),
     // W4-2 播放写口：raw PCM/WAV body，令牌走 `X-RR3-Token` 头（非 JSON）。
-    #[cfg(feature = "tts")]
+    #[cfg(feature = "cloud")]
     ("POST", "/api/board/play", &[], "", serve::handle_play),
     // W4-2b 云 TTS：配置写口（NVS）+ 朗读写口（云取数→播放队列）。
-    #[cfg(feature = "tts")]
+    #[cfg(feature = "cloud")]
     ("POST", "/api/board/cloud", &[], "", serve::handle_cloud),
-    #[cfg(feature = "tts")]
+    #[cfg(feature = "cloud")]
     ("POST", "/api/board/say", &[], "", serve::handle_say),
     // W6 对话轮手动触发：raw 16 kHz mono WAV/PCM → ASR→LLM→TTS→播放（VAD 未接时
     // 的逐跳验收入口；令牌同 play 走 `X-RR3-Token` 头）。
-    #[cfg(feature = "tts")]
+    #[cfg(feature = "cloud")]
     ("POST", "/api/board/dialog", &[], "", serve::handle_dialog),
 ];
 

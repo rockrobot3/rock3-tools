@@ -18,8 +18,8 @@
 #   --monitor     烧录后进 monitor（退出键 Ctrl+]）
 #   --port <dev>  串口设备（缺省 espflash 自动探测）
 #   --check-only  干跑：构建 + descriptor 校验后即止，不触串口（无板机器的验证面）
-#   --features    额外的 Cargo feature 列表（如 `autonomy,tts`；叠加在芯片默认档上，
-#                 不改默认固件行为）
+#   --features    额外的 Cargo feature 列表（叠加在装配单推导的计划档上；
+#                 classic safe 无 spool，云全链档 tts/cloud 仅 S3 支持，N-33）
 #
 # 前置门（产线脚本语义：缺件 FAIL 点名，非 CI 门 SKIP 口径）：espflash 4.x（实测
 # 4.6.0）、esp 工具链含 rust-src（esp-1.90.0.0）、ldproxy、esp-clang、ESP-IDF v5.2.2
@@ -32,10 +32,12 @@ cd "$(dirname "$0")/../.." # 仓根
 # 产物定位共享单点：target-dir 由仓根 .cargo/config.toml 移出源码区，不得写死
 # crate 内 target/（否则编译成功也会被判"ELF 不在树"）。
 . ci/lib/cargo-artifact.sh
+. ci/lib/esp-plan.sh
 
 PROJ=rock3-tools/firmware/esp32-periph-base
 ELF_NAME=esp32-periph-base
-PARTITIONS="$PROJ/partitions.csv"
+PLAN_FEAT="$(rr3_fw_features esp32)"
+PARTITIONS="$(rr3_fw_part esp32)"
 trap 'echo "FAIL  意外退出：${BASH_COMMAND}（行 ${LINENO}；固件 ${ELF_NAME}；串口 ${PORT:-自动}）" >&2' ERR
 BUILD=debug
 MONITOR=0
@@ -91,7 +93,14 @@ build_args=(
   --config 'source.rsproxy-sparse.registry="sparse+https://rsproxy.cn/index/"'
 )
 if [ "$BUILD" = release ]; then build_args+=(--release); fi
-if [ -n "$FEATURES" ]; then build_args+=(--features "$FEATURES"); fi
+BUILD_FEAT="$PLAN_FEAT"
+if [ -n "$FEATURES" ]; then
+  case ",${FEATURES}," in
+    *,tts,*|*,cloud,*) die "classic safe 4MB 布局无 spool，云全链仅 S3 支持（N-33）" ;;
+  esac
+  BUILD_FEAT="${PLAN_FEAT},${FEATURES}"
+fi
+build_args+=(--no-default-features --features "$BUILD_FEAT")
 # 必须在工程目录跑：cargo 只从 cwd 向上找 .cargo/config.toml，工程 target/build-std/
 # [env] 配置在 $PROJ/.cargo/ 下，--manifest-path 不改变 config 搜索路径
 if ! ( cd "$PROJ" && cargo +esp build "${build_args[@]}" ); then
@@ -104,11 +113,14 @@ ELF="$( cd "$PROJ" && rr3_cargo_artifact xtensa-esp32-espidf "$BUILD" "$ELF_NAME
 [ -f "$ELF" ] || die "ELF 不在树: $ELF"
 echo "PASS  ELF 在树: $ELF"
 
-# 分区表必须钉到工程真值：espflash 按 cwd 猜 partitions.csv，猜不到就用内置缺省，
-# spool 分区随之缺位——语音段静默降级，属 fail-closed 面必须拦下的错配。
+# 分区表必须钉到工程真值（N-33：classic 4MB 表 = factory，无 spool；由
+# 装配单经 rr3-codegen 生成）：espflash 按 cwd 猜表会落回内置缺省。
 [ -f "$PARTITIONS" ] || die "分区表缺位: $PARTITIONS"
-grep -Eq '^[[:space:]]*spool' "$PARTITIONS" || die "分区表无 spool 条目: $PARTITIONS"
-echo "PASS  分区表: ${PARTITIONS}（含 spool）"
+grep -Eq '^[[:space:]]*factory,' "$PARTITIONS" || die "分区表无 factory 条目: $PARTITIONS"
+if grep -Eq '^[[:space:]]*spool,' "$PARTITIONS"; then
+  die "classic 分区表含 spool（N-33 classic safe 无云承载）: $PARTITIONS"
+fi
+echo "PASS  分区表: ${PARTITIONS}（classic safe 无 spool）"
 
 echo "== ④ descriptor 校验（.flash.appdesc 三查）=="
 # 工具链根随装机布局而异：crate 本地 `.embuild`（esp-idf-sys 按 workspace 根推导；

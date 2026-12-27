@@ -40,7 +40,7 @@ use crate::commands::cmd_loop;
 use crate::face::expr_eye_base;
 use crate::mic;
 use crate::periph::{CtlUart, RtPeriph};
-#[cfg(feature = "tts")]
+#[cfg(feature = "playout")]
 use crate::playout;
 use crate::power::RailMonitor;
 use crate::runtime::runtime_loop;
@@ -131,7 +131,7 @@ fn spawn_planes(ctl: CtlUart, rt: RtPeriph, bus: Arc<Mutex<Bus>>) -> Result<(), 
 fn start_services(bus: &Arc<Mutex<Bus>>) {
     #[cfg(feature = "autonomy")]
     crate::autonomy::rr3_start();
-    #[cfg(feature = "tts")]
+    #[cfg(feature = "cloud")]
     crate::cloud::spawn_tts(
         bus.clone(),
         crate::dialog::rr3_turn,
@@ -190,12 +190,12 @@ fn spawn_audio(face: AudioFace, bus: &Arc<Mutex<Bus>>) {
         ram_point("4-spk-tone");
     }
     // W4-2 常驻播放面（tts）：播放线程独占 I2S1 TX。
-    #[cfg(feature = "tts")]
+    #[cfg(feature = "playout")]
     {
         playout::spawn_player(i2s1, spk.0, spk.1, spk.2, bus.clone());
         ram_point("4-spk-play");
     }
-    #[cfg(not(any(feature = "spk-tone", feature = "tts")))]
+    #[cfg(not(any(feature = "spk-tone", feature = "playout")))]
     let _ = (i2s1, spk); // 默认固件不占 I2S1：外部件就地释放
 }
 
@@ -297,7 +297,7 @@ fn rr3_boot_try() -> Result<(), String> {
     ram_point("2-periph-ready");
     // W7-b3b 存储承载：仅无 PSRAM 档起 spool 写线程（启动清扫残留段；擦写读
     // 全在写线程）。S3 有 PSRAM 走内存路径，不占 6 KB 栈与命令队列。
-    #[cfg(feature = "tts")]
+    #[cfg(feature = "cloud")]
     if crate::psram::rr3_psram_total() == 0 {
         crate::spool::rr3_start_spool(crate::cloud::rr3_turn_spool);
     }

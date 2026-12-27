@@ -4,10 +4,10 @@
 # flash-artifact —— 烧录 CI 制品（ELF），**不构建**（W7-b4 起：本地资源有限，
 # 固件一律来自流水线制品；本脚本只做校验 + espflash）。
 #
-# 为什么必须显式带分区表：classic/S3 共用 crate 根自定义 partitions.csv（factory
-# 0x2F0000 + spool 1MB）。espflash 从当前目录猜 partitions.csv；在下载目录直接
-# 跑会把内置默认表烧上去，spool 分区缺位→语音段静默降级。本脚本把分区表钉到
-# 工程内真值，并在烧录前核验 spool 条目（缺即拒烧，fail-closed）。
+# 为什么必须显式带分区表（N-33）：分区表按芯片由装配单经 rr3-codegen 生成——
+# classic 4MB 表 = factory（无 spool）；S3 16MB 表 = factory + ota_0 + ota_1 +
+# spool。espflash 从当前目录猜表会把内置默认表烧上去。本脚本按 --chip 钉到
+# 工程内真值并在烧录前校验标签（缺/多即拒烧，fail-closed）。
 #
 # 为什么建议显式带 bootloader：ELF 只含 app，不含引导镜像；espflash 不给
 # --bootloader 时用其自带镜像（IDF 版本与 app 不保证一致）。发布包随带与 app
@@ -70,14 +70,27 @@ case "$chip" in esp32|esp32s3) ;; *) echo "ERROR: --chip 只支持 esp32/esp32s3
 # toplevel 随调用目录漂移（伞仓根 vs 叶根），脚本相对锚两种上下文同解。
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # 打印面用规范化路径（`deploy/../firmware` 这种形状在板侧日志里看着像另一个目录）。
-csv="$(cd "$here/../firmware/esp32-periph-base" && pwd)/partitions.csv"
+case "$chip" in
+  esp32) csv_name=partitions_classic.csv ;;
+  *) csv_name=partitions_s3.csv ;;
+esac
+csv="$(cd "$here/../firmware/esp32-periph-base" && pwd)/${csv_name}"
 die() { echo "ERROR: $*" >&2; exit 1; }
 
 echo "== ① 输入校验（制品 + 工具链，不构建）=="
 [ -f "$elf" ] || die "ELF 不存在: ${elf}（先下载 release 资产或 Actions 固件制品）"
 [ "$(head -c 4 "$elf" | od -An -tx1 | tr -d ' \n')" = "7f454c46" ] || die "不是 ELF: $elf"
 [ -f "$csv" ] || die "分区表缺位: $csv"
-grep -Eq '^[[:space:]]*spool' "$csv" || die "分区表无 spool 条目: ${csv}（烧上去语音段会静默降级）"
+if [ "$chip" = esp32 ]; then
+  grep -Eq '^[[:space:]]*factory,' "$csv" || die "分区表无 factory 条目: $csv"
+  if grep -Eq '^[[:space:]]*spool,' "$csv"; then
+    die "classic 分区表含 spool（classic safe 无云承载）: $csv"
+  fi
+else
+  for need in factory ota_0 ota_1 spool; do
+    grep -Eq "^[[:space:]]*${need}," "$csv" || die "S3 分区表无 ${need} 条目: ${csv}"
+  done
+fi
 boot_desc="espflash 内置"
 if [ -n "$boot" ]; then
   [ -f "$boot" ] || die "bootloader 不存在: $boot"

@@ -234,6 +234,7 @@ pub(crate) fn lock_bus(bus: &Arc<Mutex<Bus>>) -> std::sync::MutexGuard<'_, Bus> 
 /// 复位微动作时钟并推一次渲染作业。`expr` 不在白名单时由 [`expr_eye_base`]
 /// 兜底到 idle——调用方负责白名单门（行面/帧面各自点名拒收）。
 pub(crate) fn rr3_expr_set(bus: &Arc<Mutex<Bus>>, expr: &str) {
+    #[cfg(feature = "face")]
     let base = expr_eye_base(expr);
     {
         let mut b = lock_bus(bus);
@@ -241,14 +242,38 @@ pub(crate) fn rr3_expr_set(bus: &Arc<Mutex<Bus>>, expr: &str) {
         if b.st.oled_hold {
             return;
         }
-        b.st.expr_mode = true;
-        b.st.frame_mode = false;
-        b.st.base = base;
-        b.st.last_text = format!("EXPR {expr}");
-        b.st.anim_reset();
-        b.st.drawn = base;
+        #[cfg(feature = "face")]
+        {
+            b.st.expr_mode = true;
+            b.st.frame_mode = false;
+            b.st.base = base;
+            b.st.last_text = format!("EXPR {expr}");
+            b.st.anim_reset();
+            b.st.drawn = base;
+        }
+        #[cfg(not(feature = "face"))]
+        {
+            b.st.expr_mode = false;
+            b.st.frame_mode = false;
+            b.st.last_text = rr3_face_text(expr).to_string();
+        }
     }
+    #[cfg(feature = "face")]
     push_job(bus, Job::RenderCapsules);
+    #[cfg(not(feature = "face"))]
+    push_job(bus, Job::RedrawOled);
+}
+
+/// 无胶囊表情面档（ui.face 未启用）：表情名降级为 OLED 中文状态行。
+#[cfg(not(feature = "face"))]
+fn rr3_face_text(expr: &str) -> &'static str {
+    match expr {
+        "listen" => "在听",
+        "think" => "思考",
+        "talk" => "我在",
+        "happy" => "开心",
+        _ => "就绪",
+    }
 }
 
 /// 运行面 → 控制面的异步回包行（SCAN 逐点等；控制面每轮取空）。

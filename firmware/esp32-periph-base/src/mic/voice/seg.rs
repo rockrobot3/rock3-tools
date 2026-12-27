@@ -26,14 +26,22 @@ impl VoiceRun {
             println!("[mic] VAD onset（预滚 {pre_ms}ms）doa={doa} hold=只判向不落段");
             return;
         }
+        if self.mode == Rr3VoiceMode::Local {
+            crate::dialog::rr3_local_wake(bus);
+            return;
+        }
+        #[cfg(feature = "cloud")]
         match self.mode {
             Rr3VoiceMode::Mem => self.open_mem(pre_ms, doa),
             Rr3VoiceMode::Flash => self.open_flash(pre_ms, doa),
-            Rr3VoiceMode::Off => self.recording = false,
+            Rr3VoiceMode::Local | Rr3VoiceMode::Off => self.recording = false,
         }
+        #[cfg(not(feature = "cloud"))]
+        let _ = (pre_ms, doa);
     }
 
     /// 内存路径开段：预滚整窗补进段头（唤醒前缀容错）。
+    #[cfg(feature = "cloud")]
     fn open_mem(&mut self, pre_ms: usize, doa: &str) {
         self.utter.clear();
         self.utter.extend_from_slice(&self.pre);
@@ -41,6 +49,7 @@ impl VoiceRun {
     }
 
     /// spool 路径开段：定声道 + 预滚逐块落盘。
+    #[cfg(feature = "cloud")]
     fn open_flash(&mut self, pre_ms: usize, doa: &str) {
         self.flash_open();
         println!(
@@ -50,6 +59,7 @@ impl VoiceRun {
     }
 
     /// spool 开段：起音窗定声道（能量高者）→ 预滚逐块落盘；失败即弃段。
+    #[cfg(feature = "cloud")]
     fn flash_open(&mut self) {
         self.sel = rr3_chan_pick(&self.pre, 2);
         self.sent = 0;
@@ -77,6 +87,7 @@ impl VoiceRun {
     }
 
     /// spool 写一块（非阻塞）；失败即弃段并回报调用方停止累积。
+    #[cfg(feature = "cloud")]
     fn flash_push(&mut self, mono: &[i16; BLK_MONO]) -> bool {
         if !self.seg {
             return false;
@@ -95,28 +106,40 @@ impl VoiceRun {
 
     /// 录音累积 + 超长强制收段；spool 路径逐块落盘，不驻留整段。
     pub(super) fn append(&mut self, bus: &Arc<Mutex<Bus>>, mono: &[i16; BLK_MONO], block: &[i16]) {
-        if self.mode == Rr3VoiceMode::Flash {
-            if !self.seg {
-                self.recording = false;
+        if self.mode == Rr3VoiceMode::Local {
+            self.sent += mono.len();
+            if self.sent >= MAX_SEG_MONO {
+                self.finish(bus, "max-utterance");
+            }
+            return;
+        }
+        #[cfg(feature = "cloud")]
+        {
+            if self.mode == Rr3VoiceMode::Flash {
+                if !self.seg {
+                    self.recording = false;
+                    return;
+                }
+                if self.sent + mono.len() > MAX_SEG_MONO {
+                    self.finish(bus, "max-utterance");
+                    return;
+                }
+                self.flash_push(mono);
                 return;
             }
-            if self.sent + mono.len() > MAX_SEG_MONO {
+            let room = MAX_UTTER_SAMPLES.saturating_sub(self.utter.len());
+            if block.len() > room {
+                self.utter.extend_from_slice(&block[..room]);
                 self.finish(bus, "max-utterance");
                 return;
             }
-            self.flash_push(mono);
-            return;
+            self.utter.extend_from_slice(block);
+            if self.utter.len() >= MAX_UTTER_SAMPLES {
+                self.finish(bus, "max-utterance");
+            }
         }
-        let room = MAX_UTTER_SAMPLES.saturating_sub(self.utter.len());
-        if block.len() > room {
-            self.utter.extend_from_slice(&block[..room]);
-            self.finish(bus, "max-utterance");
-            return;
-        }
-        self.utter.extend_from_slice(block);
-        if self.utter.len() >= MAX_UTTER_SAMPLES {
-            self.finish(bus, "max-utterance");
-        }
+        #[cfg(not(feature = "cloud"))]
+        let _ = (bus, mono, block);
     }
 
     /// 收段：按承载方式交 dialog（内存）或提交 spool（写线程入云队列）。
@@ -124,33 +147,47 @@ impl VoiceRun {
         self.track.rr3_reset();
         self.last_bin = None;
         self.doa_blocks = 0;
-        if self.mode == Rr3VoiceMode::Flash {
-            return self.finish_flash(bus, why);
-        }
-        let mono = rr3_pcm_best_channel(&self.utter, 2);
-        let ms = mono.len() * 1000 / MIC_SR_HZ as usize;
-        self.recording = false;
-        self.utter.clear();
-        self.vad = Rr3VadState::rr3_vad_new(self.vad_cfg, FRAME_MS);
-        if mono.is_empty() {
+        if self.mode == Rr3VoiceMode::Local {
+            self.recording = false;
+            self.sent = 0;
+            self.utter.clear();
+            self.vad = Rr3VadState::rr3_vad_new(self.vad_cfg, FRAME_MS);
+            crate::dialog::rr3_local_end(bus);
             return;
         }
-        match crate::cloud::rr3_turn(mono) {
-            Ok(()) => println!("[mic] 语音段入队 {ms}ms（{why}）"),
-            Err(e) => {
-                self.dropped = self.dropped.saturating_add(1);
-                if self.dropped == 1 || self.dropped % 20 == 0 {
-                    println!(
-                        "[mic] 语音段入队失败 {ms}ms（{why}）: {e}（累计 {}）",
-                        self.dropped
-                    );
+        #[cfg(feature = "cloud")]
+        {
+            if self.mode == Rr3VoiceMode::Flash {
+                return self.finish_flash(bus, why);
+            }
+            let mono = rr3_pcm_best_channel(&self.utter, 2);
+            let ms = mono.len() * 1000 / MIC_SR_HZ as usize;
+            self.recording = false;
+            self.utter.clear();
+            self.vad = Rr3VadState::rr3_vad_new(self.vad_cfg, FRAME_MS);
+            if mono.is_empty() {
+                return;
+            }
+            match crate::cloud::rr3_turn(mono) {
+                Ok(()) => println!("[mic] 语音段入队 {ms}ms（{why}）"),
+                Err(e) => {
+                    self.dropped = self.dropped.saturating_add(1);
+                    if self.dropped == 1 || self.dropped % 20 == 0 {
+                        println!(
+                            "[mic] 语音段入队失败 {ms}ms（{why}）: {e}（累计 {}）",
+                            self.dropped
+                        );
+                    }
                 }
             }
+            rr3_expr_set(bus, "think");
         }
-        rr3_expr_set(bus, "think");
+        #[cfg(not(feature = "cloud"))]
+        let _ = why;
     }
 
     /// spool 收段：提交记录（写线程校 CRC 后入云队列），本线程立即可录下一段。
+    #[cfg(feature = "cloud")]
     fn finish_flash(&mut self, bus: &Arc<Mutex<Bus>>, why: &str) {
         let ms = self.sent * 1000 / MIC_SR_HZ as usize;
         let seg = self.seg;

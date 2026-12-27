@@ -32,7 +32,7 @@ use esp_idf_hal::peripheral::Peripheral;
 use esp_idf_sys::TickType_t;
 
 // W6-3 本地语音分段（VAD/DoA→dialog）：仅 tts 全链档编译。
-#[cfg(feature = "tts")]
+#[cfg(any(feature = "cloud", feature = "voice-local"))]
 mod voice;
 
 mod chunk;
@@ -224,7 +224,7 @@ struct MicRun {
     /// 台阶，频谱 31/47/62/78Hz 拉链噪声压过语音——见 capture/mech.rs）。
     dc: Rr3DcBlocker,
     /// W6-3 本地 VAD/DoA 分段（独立 DC 状态，不与上行分片共用）。
-    #[cfg(feature = "tts")]
+    #[cfg(any(feature = "cloud", feature = "voice-local"))]
     voice: voice::VoiceRun,
 }
 
@@ -239,7 +239,7 @@ impl MicRun {
             // 全链档不跑 UART 音频，省出的内部 RAM 留给 httpd/TLS。
             chunk: Vec::new(),
             dc: Rr3DcBlocker::new(),
-            #[cfg(feature = "tts")]
+            #[cfg(any(feature = "cloud", feature = "voice-local"))]
             voice: voice::VoiceRun::new(),
         }
     }
@@ -261,7 +261,7 @@ impl MicRun {
         };
         // W6-3：本地 VAD/DoA 分段与 UART 上行开关解耦（audio_on 只关上行流）；
         // 半双工只听播放门（tts_gate），播放期整段重置。
-        #[cfg(feature = "tts")]
+        #[cfg(any(feature = "cloud", feature = "voice-local"))]
         self.voice.batch(buf, n, bus, gated);
         // 半双工（W4-2）：TTS 播放期停攒上行，但**不改**用户的 audio_on 偏好；
         // 播放结束自动恢复，故与看门狗的两条停流路分开判。

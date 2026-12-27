@@ -207,6 +207,10 @@ fn rr3_cmd_exec(
     if let Some(r) = rr3_cmd_ui(head, parts, line, bus) {
         return r;
     }
+    #[cfg(feature = "voice-local")]
+    if let Some(r) = rr3_cmd_text(head, line, bus) {
+        return r;
+    }
     Err(format!("unknown cmd \"{head}\"（HELP 看指令表）"))
 }
 
@@ -253,6 +257,20 @@ fn rr3_cmd_ui(
         _ => return None,
     };
     Some(r)
+}
+
+/// `TEXT <文本>`：桥/串口文本走本地唤醒门与意图（voice-local 离线应答/舵机）。
+#[cfg(feature = "voice-local")]
+fn rr3_cmd_text(head: &str, line: &str, bus: &Arc<Mutex<Bus>>) -> Option<Result<String, String>> {
+    if head != "TEXT" {
+        return None;
+    }
+    let text = line[head.len()..].trim();
+    if text.is_empty() {
+        return Some(Err("TEXT 缺文本参数".into()));
+    }
+    crate::dialog::rr3_local_text(bus, text);
+    Some(Ok("OK text local".into()))
 }
 
 fn cmd_help() -> Result<String, String> {

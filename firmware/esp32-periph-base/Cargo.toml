@@ -21,17 +21,33 @@ description = "0.0.5 增补轮五 批B 外设底座档 + 批C 帧执行面 + 批
 # 故本 crate 自行以 Cargo feature 表达芯片档：默认 classic（既有 runbook 不变），
 # S3 门禁显式 `--no-default-features --features esp32s3`。两档互斥，禁同开。
 [features]
-default = ["esp32"]
+# N-33 能力轴（由装配单 [enabled_slots] 经 rr3-codegen 推导进 fw_plan.env）：
+#   voice-local = audio.capture/vad → 本地 VAD 分段与离线应答闭环；
+#   face = ui.face → 胶囊表情面；playout = audio.playback → I2S1 播放面；
+#   autonomy = net.wifi/cognition → SNTP/监督壳；cloud = cognition.* → 云认知全链。
+default = ["esp32", "face"]
 esp32 = []
 esp32s3 = []
 # W4-1 I2S TX 仪式档：仅用于功放/扬声器上板验收（编译期开，不影响默认固件）。
 spk-tone = []
 # W3-2 自治形态：SNTP 对时与后续自治任务接线（默认固件零行为变化）。
 autonomy = []
-# W4-2 真实 PCM 播放 + 云 TTS：I2S1 常驻播放面、半双工门控、HTTPS 取数。
-# 与 spk-tone 互斥（同占 I2S1）；**隐含 autonomy**——TLS 证书校验依赖 SNTP 对时，
-# 单独开 tts 也必须带健康壳与对时，避免"能编译、连不上云"的隐性坏档。
-tts = ["autonomy", "dep:rr-audio-mech", "dep:rr-intent-mech"]
+# 本地语音轴：VAD 分段 + 本地唤醒/意图/OLED/舵机应答（classic safe 正式形态）。
+voice-local = ["dep:rr-audio-mech", "dep:rr-intent-mech"]
+# 表情面轴：OLED 胶囊表情与微动作（ui.face）。
+face = []
+# 播放面轴：I2S1 常驻播放、半双工门（audio.playback）；隐含 autonomy 心跳基准。
+playout = ["dep:rr-audio-mech", "autonomy"]
+# 云认知轴：ASR/LLM/TTS 全链（cognition.*）；隐含 voice-local/autonomy/playout。
+cloud = [
+    "voice-local",
+    "autonomy",
+    "playout",
+    "dep:rr-audio-mech",
+    "dep:rr-intent-mech",
+]
+# 旧档名兼容：tts 等价 cloud 全链（CI 旧腿与既有文档仍可写 autonomy,tts）。
+tts = ["cloud"]
 # ADR-0030：全链档关闭 HTTP 配置面。网络（WiFi bringup + net 心跳）照常起，
 # 只跳过 esp_http_server 起栈；默认固件不带此 feature，行为不变。
 no-http = []
