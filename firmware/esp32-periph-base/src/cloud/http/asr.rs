@@ -112,7 +112,7 @@ impl Rr3Transport for Rr3AsrT<'_> {
             self.plan,
             &mut *self.src,
             self.max_body,
-            req.timeout_ms,
+            rr_cloud_proto::rr3_retry_timeout_ms(u64::from(req.timeout_ms), req.attempt) as u32,
             &req.interface,
         );
         crate::cloud::rr3_cloud_beat();

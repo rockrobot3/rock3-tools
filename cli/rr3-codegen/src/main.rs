@@ -17,7 +17,9 @@
 mod axis;
 mod board;
 mod boot;
+mod budget;
 mod chain;
+mod cloud;
 mod emit;
 mod pins;
 mod probe;
@@ -76,7 +78,7 @@ fn main() {
     let axes = axis::rr3_axis_gen(&root, &mut errs);
     let probe = probe::rr3_probe_gen(&root, &mut errs);
     let chain = chain::rr3_chain_gen(&root, &mut errs);
-    let cloud = chain::rr3_cloud_gen(&root, &mut errs);
+    let cloud = cloud::rr3_cloud_gen(&root, &mut errs);
     let (boot_fw, boot_defs) = boot::rr3_boot_gen(&root, &mut errs);
     let (pins_classic, pins_s3) = pins::rr3_pins_gen(&root, &mut errs);
     if !errs.is_empty() {
@@ -131,5 +133,46 @@ mod tests {
         assert!(joined.contains("states"), "{joined}");
         assert!(joined.contains("limits"), "{joined}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// N-21①：契约数字矛盾必须生成失败（认知预算/阶段预算/尝试数同源/播报预算）。
+    #[test]
+    fn chain_budget_fail_closed() {
+        let real = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../rock3-contracts/capability/chain-contract.toml"
+        );
+        let base = std::fs::read_to_string(real).expect("读真契约");
+        let cases = [
+            (
+                "认知预算",
+                "turn_deadline_ms = 45000",
+                "turn_deadline_ms = 15000",
+            ),
+            ("阶段预算", "timeout_ms = 18000", "timeout_ms = 8000"),
+            (
+                "尝试数",
+                "name = \"intent\"\nowner = \"brain\"\ntimeout_ms = 12500\nmax_attempts = 2",
+                "name = \"intent\"\nowner = \"brain\"\ntimeout_ms = 12500\nmax_attempts = 1",
+            ),
+            (
+                "播报预算",
+                "play_budget_ms = 30000",
+                "play_budget_ms = 25000",
+            ),
+        ];
+        for (i, (label, from, to)) in cases.iter().enumerate() {
+            assert!(base.contains(from), "真契约缺替换锚点: {from}");
+            let dir =
+                std::env::temp_dir().join(format!("rr3-cg-budget-{}-{i}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let rel = dir.join("rock3-contracts/capability");
+            std::fs::create_dir_all(&rel).unwrap();
+            std::fs::write(rel.join("chain-contract.toml"), base.replace(from, to)).unwrap();
+            let mut errs = Vec::new();
+            let _ = super::chain::rr3_chain_gen(&dir, &mut errs);
+            assert!(errs.iter().any(|e| e.contains(label)), "{label}: {errs:?}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 }
