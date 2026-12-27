@@ -79,3 +79,41 @@ fn heartbeat_stops_on_foreign_lock() {
     assert_eq!(rr3_lock_mtime(&path), old2, "锁被他人接管后心跳须停手");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn takeover_kept_when_retry_sees_live_lock() {
+    let dir = rr3_lock_tmp();
+    let path = dir.join("s.lock");
+    let dead = LockDoc {
+        schema: RR3_BATCH_LOCK_SCHEMA.to_string(),
+        pid: u32::MAX,
+        host: rr3_batch_host().unwrap(),
+        unix: 1,
+    };
+    std::fs::write(
+        &path,
+        format!("{}\n", serde_json::to_string(&dead).unwrap()),
+    )
+    .unwrap();
+    let mine = rr3_lock_doc().unwrap();
+    let mut stolen = None;
+    assert!(rr3_lock_attempt(&path, &mine, &mut stolen)
+        .unwrap()
+        .is_none());
+    assert_eq!(stolen.as_ref().map(|d| d.pid), Some(u32::MAX));
+    let live = rr3_lock_doc().unwrap();
+    std::fs::write(
+        &path,
+        format!("{}\n", serde_json::to_string(&live).unwrap()),
+    )
+    .unwrap();
+    assert!(rr3_lock_attempt(&path, &mine, &mut stolen)
+        .unwrap()
+        .is_none());
+    assert_eq!(
+        stolen.as_ref().map(|d| d.pid),
+        Some(u32::MAX),
+        "重试见活锁不得抹掉已发生的接管审计"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

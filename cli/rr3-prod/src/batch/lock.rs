@@ -266,7 +266,9 @@ fn rr3_lock_attempt(
             format!("创建批量锁失败 {}: {e}", path.display()),
         ));
     }
-    *stolen = rr3_lock_takeover(path)?;
+    if let Some(prev) = rr3_lock_takeover(path)? {
+        *stolen = Some(prev);
+    }
     Ok(None)
 }
 
@@ -283,6 +285,13 @@ fn rr3_lock_busy(path: &Path) -> Rr3Err {
     )
 }
 
+fn rr3_stolen_audit(state: &str, stolen: &mut Option<LockDoc>) -> Result<(), Rr3Err> {
+    if let Some(prev) = stolen.take() {
+        rr3_batch_audit(state, "batch_lock_stolen", Some(&prev))?;
+    }
+    Ok(())
+}
+
 pub(crate) fn rr3_batch_lock(state: &str) -> Result<BatchLock, Rr3Err> {
     let path = PathBuf::from(format!("{state}.lock"));
     rr3_lock_dir(&path, state)?;
@@ -293,11 +302,10 @@ pub(crate) fn rr3_batch_lock(state: &str) -> Result<BatchLock, Rr3Err> {
             std::thread::sleep(Duration::from_millis(10));
             continue;
         };
-        if let Some(prev) = stolen.take() {
-            rr3_batch_audit(state, "batch_lock_stolen", Some(&prev))?;
-        }
+        rr3_stolen_audit(state, &mut stolen)?;
         return Ok(lock);
     }
+    rr3_stolen_audit(state, &mut stolen)?;
     Err(rr3_lock_busy(&path))
 }
 
