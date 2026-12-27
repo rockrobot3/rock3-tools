@@ -2,11 +2,11 @@
 //! ESP32 启动验证（S43-3）：串口/日志读取、清单标记判据与 JSON 报告。
 //! 判据真值来自清单 `[verify]`：boot_markers 全在、negative_markers 全不在。
 
-use std::io::Read;
+use std::io::{ErrorKind, Read};
 use std::path::Path;
 use std::process::Command;
 use std::sync::{mpsc, Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
@@ -90,6 +90,46 @@ fn rr3_port_open(p: &Path, _baud: u32) -> std::io::Result<std::fs::File> {
     std::fs::File::open(p)
 }
 
+fn rr3_port_take(buf: &Arc<Mutex<Vec<u8>>>, data: &[u8]) {
+    let mut g = buf.lock().unwrap_or_else(|e| e.into_inner());
+    let room = 1_048_576usize.saturating_sub(g.len());
+    g.extend_from_slice(&data[..data.len().min(room)]);
+}
+
+fn rr3_port_retry(e: &std::io::Error) -> bool {
+    matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted)
+}
+
+fn rr3_port_wait(deadline: Instant) -> bool {
+    if Instant::now() >= deadline {
+        return false;
+    }
+    std::thread::sleep(Duration::from_millis(5));
+    true
+}
+
+fn rr3_port_step(
+    f: &mut std::fs::File,
+    buf: &Arc<Mutex<Vec<u8>>>,
+    chunk: &mut [u8; 4096],
+    deadline: Instant,
+) -> bool {
+    match f.read(chunk) {
+        Ok(0) => false,
+        Ok(n) => {
+            rr3_port_take(buf, &chunk[..n]);
+            true
+        }
+        Err(e) if rr3_port_retry(&e) => rr3_port_wait(deadline),
+        Err(_) => false,
+    }
+}
+
+fn rr3_port_pump(mut f: std::fs::File, buf: &Arc<Mutex<Vec<u8>>>, deadline: Instant) {
+    let mut chunk = [0u8; 4096];
+    while rr3_port_step(&mut f, buf, &mut chunk, deadline) {}
+}
+
 fn rr3_read_port(port: &str, timeout_s: u64, baud: u32) -> Result<String, Rr3Err> {
     let path = Path::new(port);
     if path.is_file() {
@@ -104,21 +144,17 @@ fn rr3_read_port(port: &str, timeout_s: u64, baud: u32) -> Result<String, Rr3Err
     let buf = Arc::new(Mutex::new(Vec::<u8>::new()));
     let (tx, rx) = mpsc::channel::<Result<(), String>>();
     let (p, b) = (path.to_path_buf(), Arc::clone(&buf));
+    let deadline = Instant::now() + Duration::from_secs(timeout_s.max(1));
     std::thread::spawn(move || {
         let opened = rr3_port_open(&p, baud);
         if let Err(e) = &opened {
             let _ = tx.send(Err(e.to_string()));
             return;
         }
-        let Ok(mut f) = opened else {
+        let Ok(f) = opened else {
             return;
         };
-        let mut chunk = [0u8; 4096];
-        while let Some(n) = f.read(&mut chunk).ok().filter(|n| *n > 0) {
-            let mut g = b.lock().unwrap_or_else(|e| e.into_inner());
-            let room = 1_048_576usize.saturating_sub(g.len());
-            g.extend_from_slice(&chunk[..n.min(room)]);
-        }
+        rr3_port_pump(f, &b, deadline);
         let _ = tx.send(Ok(()));
     });
     if let Ok(Err(e)) = rx.recv_timeout(Duration::from_secs(timeout_s.max(1))) {

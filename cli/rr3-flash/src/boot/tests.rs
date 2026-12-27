@@ -257,6 +257,46 @@ fn boot_rk_target() {
     assert!(rr3_esp_vboot(&p, &vb).unwrap().contains("PASS"));
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn boot_pty_waits_markers() {
+    use std::io::Write;
+    use std::os::unix::io::FromRawFd;
+    let dir = rr3_tmp("ptyboot");
+    let (mp, pubhex) = rr3_fixture(&dir, "rk3566", false);
+    let (mfd, pts) = unsafe {
+        let fd = libc::posix_openpt(libc::O_RDWR | libc::O_NOCTTY);
+        assert!(fd >= 0);
+        assert_eq!(libc::grantpt(fd), 0);
+        assert_eq!(libc::unlockpt(fd), 0);
+        let name = libc::ptsname(fd);
+        assert!(!name.is_null());
+        let s = std::ffi::CStr::from_ptr(name).to_str().unwrap().to_string();
+        (fd, s)
+    };
+    let mut mf = unsafe { std::fs::File::from_raw_fd(mfd) };
+    let writer = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(120));
+        mf.write_all(b"RockRobot3 boot\nready\n").unwrap();
+        mf.flush().unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+    });
+    let a = rr3_args(&[
+        "plan",
+        "--target",
+        "rk3566",
+        "--artifact",
+        mp.to_str().unwrap(),
+        "--pubkey",
+        &pubhex,
+    ]);
+    let p = rr3_plan_make(&a).unwrap();
+    let vb = rr3_args(&["verify-boot", "--port", &pts, "--timeout", "1"]);
+    let out = rr3_esp_vboot(&p, &vb);
+    writer.join().unwrap();
+    assert!(out.unwrap().contains("PASS"));
+}
+
 #[test]
 fn boot_ssh_health() {
     use std::os::unix::fs::PermissionsExt;
