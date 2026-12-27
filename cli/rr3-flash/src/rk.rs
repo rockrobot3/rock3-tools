@@ -50,10 +50,6 @@ fn rr3_rk_pid_ok(pid: &str) -> bool {
     ROCKCHIP_PIDS.contains(&pid)
 }
 
-fn rr3_rk_is_mask(pid: &str) -> bool {
-    pid == "330c"
-}
-
 fn rr3_rk_tag(dev: &Rr3RkDev) -> String {
     format!("usb:{}:{}", dev.bus, dev.addr)
 }
@@ -64,28 +60,49 @@ fn rr3_rk_read(p: &Path) -> Option<String> {
         .map(|s| s.trim().to_ascii_lowercase())
 }
 
-fn rr3_rk_one(dir: &Path) -> Option<Rr3RkDev> {
-    let vid = rr3_rk_read(&dir.join("idVendor"))?;
-    let pid = rr3_rk_read(&dir.join("idProduct"))?;
+fn rr3_rk_kind(dir: &Path) -> Result<&'static str, String> {
+    let raw = rr3_rk_read(&dir.join("bcdUSB")).ok_or_else(|| {
+        format!(
+            "Rockchip 设备 {} 缺 bcdUSB（无法判 maskrom/loader，拒绝猜测）",
+            dir.display()
+        )
+    })?;
+    let odd = raw
+        .rsplit('.')
+        .next()
+        .and_then(|s| s.chars().last())
+        .filter(|c| c.is_ascii_digit());
+    match odd {
+        Some('1' | '3' | '5' | '7' | '9') => Ok("loader"),
+        Some(_) => Ok("maskrom"),
+        None => Err(format!("bcdUSB 值非法 {raw:?}（{}）", dir.display())),
+    }
+}
+
+fn rr3_rk_one(dir: &Path) -> Result<Option<Rr3RkDev>, String> {
+    let Some(vid) = rr3_rk_read(&dir.join("idVendor")) else {
+        return Ok(None);
+    };
+    let Some(pid) = rr3_rk_read(&dir.join("idProduct")) else {
+        return Ok(None);
+    };
     if [rr3_rk_vid_ok(&vid), rr3_rk_pid_ok(&pid)]
         .iter()
         .any(|ok| !ok)
     {
-        return None;
+        return Ok(None);
     }
-    let bus = rr3_rk_read(&dir.join("busnum"))?;
-    let addr = rr3_rk_read(&dir.join("devnum"))?;
-    let kind = if rr3_rk_is_mask(&pid) {
-        "maskrom"
-    } else {
-        "loader"
-    };
-    Some(Rr3RkDev {
+    let kind = rr3_rk_kind(dir)?;
+    let bus = rr3_rk_read(&dir.join("busnum"))
+        .ok_or_else(|| format!("Rockchip 设备 {} 缺 busnum", dir.display()))?;
+    let addr = rr3_rk_read(&dir.join("devnum"))
+        .ok_or_else(|| format!("Rockchip 设备 {} 缺 devnum", dir.display()))?;
+    Ok(Some(Rr3RkDev {
         bus,
         addr,
         pid,
         kind,
-    })
+    }))
 }
 
 /// 扫描 Rockchip USB 设备：目录不可读或条目读错点名返回 Err（不得折成空表
@@ -107,10 +124,14 @@ pub fn rr3_rk_scan(view: &RkUsbView) -> Result<Vec<Rr3RkDev>, String> {
             view.root.display()
         ));
     };
-    Ok(entries
-        .into_iter()
-        .filter_map(|e| rr3_rk_one(&e.path()))
-        .collect())
+    let mut out = Vec::new();
+    for e in entries {
+        let item = rr3_rk_one(&e.path()).map_err(|why| format!("USB 设备条目异常: {why}"))?;
+        if let Some(d) = item {
+            out.push(d);
+        }
+    }
+    Ok(out)
 }
 
 pub fn rr3_rk_pick(view: &RkUsbView) -> Result<Rr3RkDev, Rr3Err> {

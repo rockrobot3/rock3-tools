@@ -12,13 +12,14 @@ fn rr3_rk_args(xs: &[&str]) -> Rr3Args {
     rr3_parse(&argv).unwrap()
 }
 
-fn rr3_rk_view(dir: &Path, pids: &[&str]) -> RkUsbView {
+fn rr3_rk_view(dir: &Path, devs: &[(&str, &str)]) -> RkUsbView {
     let root = dir.join("usb");
-    for (i, pid) in pids.iter().enumerate() {
+    for (i, (pid, bcd)) in devs.iter().enumerate() {
         let d = root.join(format!("1-{}", i + 1));
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join("idVendor"), "2207\n").unwrap();
         std::fs::write(d.join("idProduct"), format!("{pid}\n")).unwrap();
+        std::fs::write(d.join("bcdUSB"), format!("{bcd}\n")).unwrap();
         std::fs::write(d.join("busnum"), "1\n").unwrap();
         std::fs::write(d.join("devnum"), format!("{}\n", i + 2)).unwrap();
     }
@@ -134,7 +135,7 @@ fn rk_dir_err_reported() {
 fn rk_full_writes_loader_image_reset() {
     let dir = rr3_tmp("rkfull");
     let p = rr3_rk_plan(&dir);
-    let view = rr3_rk_view(&dir, &["330c"]);
+    let view = rr3_rk_view(&dir, &[("350a", "2.00")]);
     let (tool, log) = rr3_rk_tool(&dir);
     let a = rr3_rk_args(&["flash", "--target", "rk3566", "--yes", "--json"]);
     let out = rr3_rk_flash_with(&tool, &view, &p, &a).unwrap();
@@ -151,7 +152,7 @@ fn rk_full_writes_loader_image_reset() {
 fn rk_full_loader_skips_db() {
     let dir = rr3_tmp("rkfullld");
     let p = rr3_rk_plan(&dir);
-    let view = rr3_rk_view(&dir, &["350a"]);
+    let view = rr3_rk_view(&dir, &[("350a", "2.01")]);
     let (tool, log) = rr3_rk_tool(&dir);
     let a = rr3_rk_args(&["flash", "--target", "rk3566", "--yes"]);
     rr3_rk_flash_with(&tool, &view, &p, &a).unwrap();
@@ -169,14 +170,14 @@ fn rk_erase_and_refuse_multi() {
     let dir = rr3_tmp("rkerase");
     let mut p = rr3_rk_plan(&dir);
     p.mode = "erase".into();
-    let view = rr3_rk_view(&dir, &["330c", "350a"]);
+    let view = rr3_rk_view(&dir, &[("350a", "2.00"), ("350a", "2.01")]);
     let (tool, _) = rr3_rk_tool(&dir);
     let a = rr3_rk_args(&["flash", "--target", "rk3566", "--yes"]);
     assert_eq!(
         rr3_rk_flash_with(&tool, &view, &p, &a).unwrap_err().code,
         RR3_TARGET
     );
-    let one = rr3_rk_view(&dir.join("one"), &["350a"]);
+    let one = rr3_rk_view(&dir.join("one"), &[("350a", "2.01")]);
     let out = rr3_rk_flash_with(&tool, &one, &p, &a).unwrap();
     assert!(out.contains("action=erase"));
 }
@@ -186,7 +187,7 @@ fn rk_erase_maskrom_needs_loader() {
     let dir = rr3_tmp("rkerasemd");
     let mut p = rr3_rk_plan(&dir);
     p.mode = "erase".into();
-    let view = rr3_rk_view(&dir, &["330c"]);
+    let view = rr3_rk_view(&dir, &[("350a", "2.00")]);
     let (tool, log) = rr3_rk_tool(&dir);
     let a = rr3_rk_args(&["flash", "--target", "rk3566", "--mode", "erase", "--yes"]);
     let out = rr3_rk_flash_with(&tool, &view, &p, &a).unwrap();
@@ -216,7 +217,7 @@ fn rk_erase_maskrom_needs_loader() {
     ]);
     let mut p2 = rr3_plan_make(&a2).unwrap();
     p2.mode = "erase".into();
-    let view2 = rr3_rk_view(&dir2, &["330c"]);
+    let view2 = rr3_rk_view(&dir2, &[("350a", "2.00")]);
     let (tool2, log2) = rr3_rk_tool(&dir2);
     let f2 = rr3_rk_args(&["flash", "--target", "rk3566", "--mode", "erase", "--yes"]);
     let e = rr3_rk_flash_with(&tool2, &view2, &p2, &f2).unwrap_err();
@@ -243,7 +244,7 @@ fn rk_reject_non_image_kind() {
         "--insecure-skip-verify",
     ]);
     let p = rr3_plan_make(&a).unwrap();
-    let view = rr3_rk_view(&dir, &["330c"]);
+    let view = rr3_rk_view(&dir, &[("350a", "2.00")]);
     let (tool, log) = rr3_rk_tool(&dir);
     let f = rr3_rk_args(&["flash", "--target", "rk3566", "--yes"]);
     let e = rr3_rk_flash_with(&tool, &view, &p, &f).unwrap_err();
@@ -275,7 +276,7 @@ fn rk_erase_without_image_kind() {
         "--insecure-skip-verify",
     ]);
     let p = rr3_plan_make(&a).unwrap();
-    let view = rr3_rk_view(&dir, &["350a"]);
+    let view = rr3_rk_view(&dir, &[("350a", "2.01")]);
     let (tool, log) = rr3_rk_tool(&dir);
     let f = rr3_rk_args(&["flash", "--target", "rk3566", "--mode", "erase", "--yes"]);
     let out = rr3_rk_flash_with(&tool, &view, &p, &f).unwrap();
@@ -286,4 +287,45 @@ fn rk_erase_without_image_kind() {
         calls.lines().any(|l| l == "rd"),
         "须用 rkdeveloptool rd: {calls}"
     );
+}
+
+/// 模式判定按 rkdeveloptool 同源口径读 bcdUSB 奇偶位，不得按 PID 猜：
+/// 同一 PID 350a 在 2.00 为 maskrom（须先 db）、2.01 为 loader（不重复 db）。
+#[test]
+fn rk_kind_by_bcdusb_not_pid() {
+    let dir = rr3_tmp("rkbcd");
+    let p = rr3_rk_plan(&dir);
+    let (tool, log) = rr3_rk_tool(&dir);
+    let a = rr3_rk_args(&["flash", "--target", "rk3566", "--yes"]);
+    let mk = rr3_rk_view(&dir.join("mk"), &[("350a", "2.00")]);
+    rr3_rk_flash_with(&tool, &mk, &p, &a).unwrap();
+    let calls = std::fs::read_to_string(&log).unwrap();
+    assert!(
+        calls.contains("db "),
+        "bcdUSB 2.00 判 maskrom，须先 db: {calls}"
+    );
+    std::fs::remove_file(&log).unwrap();
+    let ld = rr3_rk_view(&dir.join("ld"), &[("350a", "2.01")]);
+    rr3_rk_flash_with(&tool, &ld, &p, &a).unwrap();
+    let calls = std::fs::read_to_string(&log).unwrap();
+    assert!(
+        !calls.contains("db "),
+        "bcdUSB 2.01 判 loader，不应重复 db: {calls}"
+    );
+}
+
+/// bcdUSB 缺失/非法不得猜模式（跳过 db 的代价是 maskrom 写盘必败）。
+#[test]
+fn rk_missing_bcdusb_rejected() {
+    let dir = rr3_tmp("rknobcd");
+    let root = dir.join("usb");
+    let d = root.join("1-1");
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(d.join("idVendor"), "2207\n").unwrap();
+    std::fs::write(d.join("idProduct"), "350a\n").unwrap();
+    std::fs::write(d.join("busnum"), "1\n").unwrap();
+    std::fs::write(d.join("devnum"), "2\n").unwrap();
+    let e = rr3_rk_pick(&RkUsbView { root }).map(|_| ()).unwrap_err();
+    assert_eq!(e.code, RR3_TARGET);
+    assert!(e.msg.contains("bcdUSB"), "{}", e.msg);
 }
