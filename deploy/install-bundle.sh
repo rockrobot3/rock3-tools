@@ -59,6 +59,16 @@ now_ms() { date +%s%3N; }
 [ -f "$BUNDLE" ] || die "部署包不存在: $BUNDLE"
 [ "$(id -u)" -eq 0 ] || die "需 root（换装机树 + 重启 rrd）"
 command -v systemctl >/dev/null || die "本机无 systemctl，发行版快路轨之外不走本脚本"
+# 安装根形制门（S49-451）：词法先拒相对/./..；去尾斜杠后拒 /、符号链接与过浅
+# 路径（/usr 等被 rm -rf 误删）；最后 canonicalize 收掉父链符号链接与重复斜杠。
+case "$ROOT" in /*) ;; *) die "安装根必须是绝对路径: $ROOT" ;; esac
+case "/$ROOT/" in */../* | */./*) die "安装根不得含 . 或 .. 分量: $ROOT" ;; esac
+while [ "${ROOT%/}" != "$ROOT" ]; do ROOT=${ROOT%/}; done
+[ -n "$ROOT" ] || die "安装根不得为 /"
+[ ! -L "$ROOT" ] || die "安装根不得是符号链接: $ROOT"
+ROOT=$(realpath -m -- "$ROOT") || die "安装根路径不可解析: $ROOT"
+[ "$ROOT" != "/" ] || die "安装根不得为 /"
+case "$ROOT" in /*/*) ;; *) die "安装根过浅（须至少两级，防误删 /usr 等）: $ROOT" ;; esac
 # base 层前置（2026-11-27 批161/164）：bundle 不含也不装 unit，而停机窗口、profile
 # 真值与健康探针全部锚在已装 unit 上——unit 缺失时下面的 systemctl stop 在 set -e 下
 # 以 "Unit rrd.service not loaded" 中止，既走不到换树，也说不清缺的是哪一层。故在
@@ -68,7 +78,6 @@ if [ -z "$(unit_arg --socket)" ] && [ -z "$(unit_arg --profile)" ]; then
   die "未找到已装 rrd.service（bundle 不装 unit）——先按 README 装机节装 deb 铺 base 层，再换树"
 fi
 
-[ "$ROOT" != "/" ] || die "安装根不得为 /"
 parent=$(dirname "$ROOT")
 # 归档私有副本（S49-440）：清单/成员类型校验与解包必须针对同一份字节——原路径在
 # `-tvzf` 与 `-xzf` 之间被换包时，root 解包会拿到未经校验的归档（符号链接逃逸）。
