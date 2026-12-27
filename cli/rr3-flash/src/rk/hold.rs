@@ -38,36 +38,13 @@ pub(super) fn rr3_rk_hold(m: &Rr3Manifest, kind: &str, what: &str) -> Result<Rr3
         ));
     };
     let mut f = rr3_open_art(&path, RR3_INTEGRITY, what, "重新拉取制品")?;
-    rr3_rk_digest(&mut f, a)?;
+    crate::verify::rr3_art_match(&mut f, a, what)?;
     let arg = rr3_rk_fdarg(&mut f, &path)?;
     Ok(Rr3RkHold {
         _file: f,
         arg,
         path,
     })
-}
-
-/// 同 fd 现算摘要与字节数：与清单声明逐项比对，换包/截断即点名拒。
-fn rr3_rk_digest(f: &mut std::fs::File, a: &Rr3Artifact) -> Result<(), Rr3Err> {
-    let (hash, size) = crate::verify::rr3_art_digest(f).map_err(|e| {
-        rr3_err(
-            RR3_INTEGRITY,
-            format!("制品 {} 不可读: {e}", a.name),
-            "确认制品随清单同目录存在且可读",
-        )
-    })?;
-    let got = rr_ota::sign::rr3_hex_encode(&hash);
-    if size != a.size || got != a.sha256 {
-        return Err(rr3_err(
-            RR3_INTEGRITY,
-            format!(
-                "制品 {} 校验失败（声明 {}B/{}，实得 {size}B/{got}）",
-                a.name, a.size, a.sha256
-            ),
-            "重新拉取/构建制品；禁止跳过完整性校验",
-        ));
-    }
-    Ok(())
 }
 
 #[cfg(unix)]

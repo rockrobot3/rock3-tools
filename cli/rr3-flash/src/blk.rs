@@ -10,12 +10,12 @@ use serde_json::{json, Value};
 
 use crate::args::Rr3Args;
 use crate::block::{
-    rr3_block_check, rr3_block_erase, rr3_block_probe, rr3_block_write, Rr3BlockInfo, Rr3SysView,
+    rr3_block_erase, rr3_block_probe, rr3_block_write_src, Rr3BlockInfo, Rr3SysView,
 };
 use crate::cmds::Rr3Plan;
 use crate::err::{rr3_err, Rr3Err, RR3_FLASH, RR3_INTEGRITY, RR3_MANIFEST, RR3_USAGE};
 use crate::esp::rr3_art_path;
-use crate::manifest::{rr3_art_len, Rr3Manifest};
+use crate::manifest::{rr3_open_art, Rr3Artifact, Rr3Manifest};
 
 fn rr3_blk_ext(p: &Path) -> Option<&'static str> {
     let ext = p.extension().and_then(|x| x.to_str())?;
@@ -32,15 +32,11 @@ fn rr3_blk_stamp() -> u128 {
         .unwrap_or(0)
 }
 
-fn rr3_img_reg(img: &Path) -> Result<(), Rr3Err> {
-    rr3_art_len(img, RR3_INTEGRITY, "镜像", "检查制品路径").map(|_| ())
-}
-
 /// 解压临时镜像独占新建（`create_new` + unix 0600）：不跟预置符号链接写穿，
 /// 与 ota `.part`/rr-ipc tmp 同一纪律（root 侧烧录器不得成为任意文件截断器）。
 fn rr3_blk_tmp(out: &Path) -> Result<std::fs::File, Rr3Err> {
     let mut opt = std::fs::OpenOptions::new();
-    opt.write(true).create_new(true);
+    opt.read(true).write(true).create_new(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
@@ -60,12 +56,13 @@ fn rr3_blk_stop(child: &mut std::process::Child) {
     let _ = child.wait();
 }
 
-fn rr3_blk_spawn(tool: &str, img: &Path) -> Result<std::process::Child, Rr3Err> {
+/// 解压子进程：从已打开并验过的制品 fd（stdin）读压缩流，不再按路径重开文件
+/// （S49-446：压缩制品换包/换链与校验同源）。
+fn rr3_blk_spawn(tool: &str, f: std::fs::File) -> Result<std::process::Child, Rr3Err> {
     use std::process::Stdio;
     Command::new(tool)
         .arg("-dc")
-        .arg("--")
-        .arg(img)
+        .stdin(Stdio::from(f))
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
@@ -78,10 +75,15 @@ fn rr3_blk_spawn(tool: &str, img: &Path) -> Result<std::process::Child, Rr3Err> 
         })
 }
 
-fn rr3_blk_unpack(tool: &str, img: &Path, f: &mut std::fs::File, max: u64) -> Result<(), Rr3Err> {
+fn rr3_blk_unpack(
+    tool: &str,
+    f: std::fs::File,
+    out: &mut std::fs::File,
+    max: u64,
+) -> Result<(), Rr3Err> {
     use std::io::Read;
-    let mut child = rr3_blk_spawn(tool, img)?;
-    let Some(mut out) = child.stdout.take() else {
+    let mut child = rr3_blk_spawn(tool, f)?;
+    let Some(mut pipe) = child.stdout.take() else {
         rr3_blk_stop(&mut child);
         return Err(rr3_err(
             RR3_FLASH,
@@ -89,8 +91,8 @@ fn rr3_blk_unpack(tool: &str, img: &Path, f: &mut std::fs::File, max: u64) -> Re
             "检查工具版本后重试",
         ));
     };
-    let mut reader = (&mut out).take(max.saturating_add(1));
-    let total = match std::io::copy(&mut reader, f) {
+    let mut reader = (&mut pipe).take(max.saturating_add(1));
+    let total = match std::io::copy(&mut reader, out) {
         Ok(n) => n,
         Err(e) => {
             rr3_blk_stop(&mut child);
@@ -119,44 +121,40 @@ fn rr3_blk_unpack(tool: &str, img: &Path, f: &mut std::fs::File, max: u64) -> Re
     if !st.success() {
         return Err(rr3_err(
             RR3_FLASH,
-            format!("镜像解压失败: {}", img.display()),
+            format!("镜像解压失败（{tool}）"),
             "检查压缩镜像完整性",
         ));
     }
     Ok(())
 }
 
-fn rr3_blk_decomp(img: &Path, max: u64) -> Result<(PathBuf, bool), Rr3Err> {
-    rr3_img_reg(img)?;
-    let Some(tool) = rr3_blk_ext(img) else {
-        return Ok((img.to_path_buf(), false));
+/// 源 fd 解压归一：压缩制品解到独占 0600 临时件并返回其句柄（调用方清理路径），
+/// 未压缩直接返回原句柄；两条路径都不再按路径重开源文件。
+fn rr3_blk_src(
+    mut f: std::fs::File,
+    path: &Path,
+    max: u64,
+) -> Result<(std::fs::File, Option<PathBuf>), Rr3Err> {
+    use std::io::{Seek, SeekFrom};
+    let Some(tool) = rr3_blk_ext(path) else {
+        return Ok((f, None));
     };
+    f.seek(SeekFrom::Start(0))
+        .map_err(|e| rr3_err(RR3_FLASH, format!("镜像定位失败: {e}"), "检查镜像"))?;
     let out = std::env::temp_dir().join(format!(
         "rr3-flash-{}-{}.img",
         std::process::id(),
         rr3_blk_stamp()
     ));
-    let mut f = rr3_blk_tmp(&out)?;
-    let res = rr3_blk_unpack(tool, img, &mut f, max);
-    drop(f);
-    if let Err(e) = res {
+    let mut tmp = rr3_blk_tmp(&out)?;
+    if let Err(e) = rr3_blk_unpack(tool, f, &mut tmp, max) {
         let _ = std::fs::remove_file(&out);
         return Err(e);
     }
-    Ok((out, true))
+    Ok((tmp, Some(out)))
 }
 
-fn rr3_blk_cleanup(p: &Path, tmp: bool) {
-    if tmp {
-        let _ = std::fs::remove_file(p);
-    }
-}
-
-fn rr3_blk_len(p: &Path) -> Result<u64, Rr3Err> {
-    rr3_art_len(p, RR3_FLASH, "镜像", "检查制品路径")
-}
-
-fn rr3_blk_pick(m: &Rr3Manifest) -> Result<(PathBuf, u64), Rr3Err> {
+fn rr3_blk_pick(m: &Rr3Manifest) -> Result<(&Rr3Artifact, PathBuf), Rr3Err> {
     let Some(a) = m.artifacts.iter().find(|a| a.kind == "merged") else {
         let kinds: Vec<&str> = m.artifacts.iter().map(|a| a.kind.as_str()).collect();
         return Err(rr3_err(
@@ -168,9 +166,7 @@ fn rr3_blk_pick(m: &Rr3Manifest) -> Result<(PathBuf, u64), Rr3Err> {
             "整盘烧录只接受 kind=merged 镜像；distro-bundle 请走安装路径，禁止把包写入块设备",
         ));
     };
-    let p = rr3_art_path(m, a);
-    let n = rr3_art_len(&p, RR3_INTEGRITY, "制品", "重新拉取完整制品并核对清单")?;
-    Ok((p, n))
+    Ok((a, rr3_art_path(m, a)))
 }
 
 fn rr3_blk_json(info: &Rr3BlockInfo, img: &Path, n: u64, sha: &str) -> Value {
@@ -220,21 +216,41 @@ fn rr3_blk_reply(a: &Rr3Args, info: &Rr3BlockInfo, img: &Path, n: u64, sha: &str
     }
 }
 
-fn rr3_blk_go(
+/// 已打开源 fd 的写盘腿：按扩展名解压（stdin 来自同 fd）后写盘并读回。
+fn rr3_blk_go_f(
     info: &Rr3BlockInfo,
-    img: &Path,
-    len: u64,
+    f: std::fs::File,
+    path: &Path,
     allow: bool,
 ) -> Result<(String, u64), Rr3Err> {
-    rr3_block_check(info, len, allow)?;
-    rr3_block_write(info, img, 0, allow, true)
+    let (mut src, tmp) = rr3_blk_src(f, path, info.size)?;
+    let res = rr3_block_write_src(info, &mut src, 0, allow, true);
+    if let Some(p) = tmp {
+        let _ = std::fs::remove_file(p);
+    }
+    res
 }
 
-fn rr3_blk_apply(info: &Rr3BlockInfo, src: &Path, allow: bool) -> Result<(String, u64), Rr3Err> {
-    let (img, tmp) = rr3_blk_decomp(src, info.size)?;
-    let res = rr3_blk_len(&img).and_then(|len| rr3_blk_go(info, &img, len, allow));
-    rr3_blk_cleanup(&img, tmp);
-    res
+/// 清单制品路径：同 fd 核形制与摘要/尺寸后再写盘（S49-446：校验与写盘同源）。
+fn rr3_blk_apply(
+    info: &Rr3BlockInfo,
+    a: &Rr3Artifact,
+    path: &Path,
+    allow: bool,
+) -> Result<(String, u64), Rr3Err> {
+    let mut f = rr3_open_art(path, RR3_INTEGRITY, "制品", "重新拉取完整制品并核对清单")?;
+    crate::verify::rr3_art_match(&mut f, a, "制品")?;
+    rr3_blk_go_f(info, f, path, allow)
+}
+
+/// 恢复面原始镜像（无清单条目）：过单 fd 形制门后同 fd 写盘。
+fn rr3_blk_apply_raw(
+    info: &Rr3BlockInfo,
+    path: &Path,
+    allow: bool,
+) -> Result<(String, u64), Rr3Err> {
+    let f = rr3_open_art(path, RR3_INTEGRITY, "镜像", "检查镜像")?;
+    rr3_blk_go_f(info, f, path, allow)
 }
 
 fn rr3_blk_erase_reply(a: &Rr3Args, info: &Rr3BlockInfo, n: u64) -> String {
@@ -271,8 +287,8 @@ pub fn rr3_blk_flash_with(
         let n = rr3_block_erase(&info, allow)?;
         return Ok(rr3_blk_erase_reply(a, &info, n));
     }
-    let (raw, _) = rr3_blk_pick(&p.manifest)?;
-    rr3_blk_apply(&info, &raw, allow).map(|(sha, n)| rr3_blk_reply(a, &info, &raw, n, &sha))
+    let (art, raw) = rr3_blk_pick(&p.manifest)?;
+    rr3_blk_apply(&info, art, &raw, allow).map(|(sha, n)| rr3_blk_reply(a, &info, &raw, n, &sha))
 }
 
 fn rr3_blk_bk_json(info: &Rr3BlockInfo, img: &Path, n: u64, sha: &str) -> Value {
@@ -302,7 +318,7 @@ pub fn rr3_blk_recover_with(view: &Rr3SysView<'_>, a: &Rr3Args) -> Result<String
     let from = Path::new(a.req("--from")?);
     let info = rr3_block_probe(dev, view)?;
     let allow = rr3_blk_allow(a);
-    let (sha, n) = rr3_blk_apply(&info, from, allow)?;
+    let (sha, n) = rr3_blk_apply_raw(&info, from, allow)?;
     Ok(rr3_blk_bk_reply(a, &info, from, n, &sha))
 }
 

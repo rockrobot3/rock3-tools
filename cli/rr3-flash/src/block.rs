@@ -252,12 +252,11 @@ fn rr3_cmp_chunk(
     Ok(a == b)
 }
 
-fn rr3_open_back(
-    dev: &Path,
-    image: &Path,
-    offset: u64,
-) -> Result<(std::fs::File, std::fs::File), Rr3Err> {
-    let img = rr3_open_art(image, RR3_FLASH, "读回校验镜像", "检查镜像")?;
+/// 读回校验源为写入时的同一 fd（S49-446）：先回到 0 再与设备逐块比对，不再按
+/// 路径重开镜像（否则写入/读回之间换包会让"读回一致"只证明设备=新文件）。
+fn rr3_back_src(dev: &Path, src: &mut std::fs::File, offset: u64, len: u64) -> Result<(), Rr3Err> {
+    src.seek(SeekFrom::Start(0))
+        .map_err(|e| rr3_err(RR3_FLASH, format!("镜像定位失败: {e}"), "检查镜像"))?;
     let mut out = std::fs::File::open(dev).map_err(|e| {
         rr3_err(
             RR3_FLASH,
@@ -267,17 +266,12 @@ fn rr3_open_back(
     })?;
     out.seek(SeekFrom::Start(offset))
         .map_err(|e| rr3_err(RR3_FLASH, format!("设备定位失败: {e}"), "检查设备"))?;
-    Ok((img, out))
-}
-
-fn rr3_verify_back(dev: &Path, image: &Path, offset: u64, len: u64) -> Result<(), Rr3Err> {
-    let (mut img, mut out) = rr3_open_back(dev, image, offset)?;
     let mut left = len;
     let mut a = vec![0u8; RR3_CHUNK_BYTES];
     let mut b = vec![0u8; RR3_CHUNK_BYTES];
     while left > 0 {
         let want = usize::try_from(left.min(a.len() as u64)).unwrap_or(a.len());
-        if !rr3_cmp_chunk(&mut img, &mut out, &mut a[..want], &mut b[..want])? {
+        if !rr3_cmp_chunk(src, &mut out, &mut a[..want], &mut b[..want])? {
             return Err(rr3_err(
                 RR3_FLASH,
                 "读回校验不一致，写入未通过",
@@ -304,13 +298,12 @@ pub(crate) fn rr3_image_len(image: &Path) -> Result<u64, Rr3Err> {
     rr3_art_len(image, RR3_FLASH, "镜像", "检查镜像路径")
 }
 
-fn rr3_block_span(
+fn rr3_span_chk(
     info: &Rr3BlockInfo,
-    image: &Path,
+    len: u64,
     offset: u64,
     allow_fixed: bool,
-) -> Result<u64, Rr3Err> {
-    let len = rr3_image_len(image)?;
+) -> Result<(), Rr3Err> {
     rr3_block_check(info, len, allow_fixed)?;
     rr3_align_gate(info, offset)?;
     let Some(end) = offset.checked_add(len) else {
@@ -327,15 +320,34 @@ fn rr3_block_span(
             "修正偏移或更换容量足够的设备",
         ));
     }
-    Ok(len)
+    Ok(())
 }
 
-fn rr3_block_open(
+/// 镜像长度取自已打开 fd 的 fstat（与写入/读回同对象，不按路径重取）。
+fn rr3_src_len(src: &std::fs::File) -> Result<u64, Rr3Err> {
+    src.metadata().map(|m| m.len()).map_err(|e| {
+        rr3_err(
+            RR3_FLASH,
+            format!("读镜像元数据失败: {e}"),
+            "检查镜像可读性",
+        )
+    })
+}
+
+fn rr3_block_sync(dst: &mut std::fs::File) -> Result<(), Rr3Err> {
+    dst.sync_all()
+        .map_err(|e| rr3_err(RR3_FLASH, format!("设备刷盘失败: {e}"), "检查设备连接"))
+}
+
+fn rr3_stream_src(
     info: &Rr3BlockInfo,
-    image: &Path,
-) -> Result<(std::fs::File, std::fs::File), Rr3Err> {
-    let src = rr3_open_art(image, RR3_FLASH, "镜像", "检查镜像")?;
-    let dst = std::fs::OpenOptions::new()
+    src: &mut std::fs::File,
+    offset: u64,
+    len: u64,
+) -> Result<[u8; 32], Rr3Err> {
+    src.seek(SeekFrom::Start(0))
+        .map_err(|e| rr3_err(RR3_FLASH, format!("镜像定位失败: {e}"), "检查镜像"))?;
+    let mut dst = std::fs::OpenOptions::new()
         .write(true)
         .open(&info.path)
         .map_err(|e| {
@@ -345,26 +357,29 @@ fn rr3_block_open(
                 "检查设备写权限（通常需 root/udev 规则）",
             )
         })?;
-    Ok((src, dst))
-}
-
-fn rr3_block_sync(dst: &mut std::fs::File) -> Result<(), Rr3Err> {
-    dst.sync_all()
-        .map_err(|e| rr3_err(RR3_FLASH, format!("设备刷盘失败: {e}"), "检查设备连接"))
-}
-
-fn rr3_block_stream(
-    info: &Rr3BlockInfo,
-    image: &Path,
-    offset: u64,
-    len: u64,
-) -> Result<[u8; 32], Rr3Err> {
-    let (mut src, mut dst) = rr3_block_open(info, image)?;
     dst.seek(SeekFrom::Start(offset))
         .map_err(|e| rr3_err(RR3_FLASH, format!("设备定位失败: {e}"), "检查设备"))?;
-    let hash = rr3_copy_in(&mut src, &mut dst, len)?;
+    let hash = rr3_copy_in(src, &mut dst, len)?;
     rr3_block_sync(&mut dst)?;
     Ok(hash)
+}
+
+/// 以已打开源 fd 写盘并读回校验（S49-446）：长度取自同 fd fstat，写入与读回
+/// 核对同一 inode，堵「按路径取长度→重开写入→再重开读回」之间被换包。
+pub fn rr3_block_write_src(
+    info: &Rr3BlockInfo,
+    src: &mut std::fs::File,
+    offset: u64,
+    allow_fixed: bool,
+    verify: bool,
+) -> Result<(String, u64), Rr3Err> {
+    let len = rr3_src_len(src)?;
+    rr3_span_chk(info, len, offset, allow_fixed)?;
+    let hash = rr3_stream_src(info, src, offset, len)?;
+    if verify {
+        rr3_back_src(&info.path, src, offset, len)?;
+    }
+    Ok((rr_ota::sign::rr3_hex_encode(&hash), len))
 }
 
 pub fn rr3_block_write(
@@ -374,10 +389,6 @@ pub fn rr3_block_write(
     allow_fixed: bool,
     verify: bool,
 ) -> Result<(String, u64), Rr3Err> {
-    let len = rr3_block_span(info, image, offset, allow_fixed)?;
-    let hash = rr3_block_stream(info, image, offset, len)?;
-    if verify {
-        rr3_verify_back(&info.path, image, offset, len)?;
-    }
-    Ok((rr_ota::sign::rr3_hex_encode(&hash), len))
+    let mut src = rr3_open_art(image, RR3_FLASH, "镜像", "检查镜像")?;
+    rr3_block_write_src(info, &mut src, offset, allow_fixed, verify)
 }

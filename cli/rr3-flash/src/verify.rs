@@ -9,7 +9,7 @@ use ed25519_dalek::{Signature, VerifyingKey};
 use sha2::{Digest, Sha256};
 
 use crate::err::{rr3_err, Rr3Err, RR3_INTEGRITY};
-use crate::manifest::{rr3_open_art, rr3_read_cap, Rr3Manifest};
+use crate::manifest::{rr3_open_art, rr3_read_cap, Rr3Artifact, Rr3Manifest};
 
 /// 验签公钥环境变量键（`--pubkey` 缺省来源）。
 const RR3_PUBKEY_ENV: &str = "RR3_FLASH_PUBKEY";
@@ -164,6 +164,34 @@ pub(crate) fn rr3_art_digest(f: &mut std::fs::File) -> std::io::Result<([u8; 32]
     Ok((h.finalize().into(), total))
 }
 
+/// 同 fd 摘要/尺寸与清单条目比对（S49-446 抽公共）：现算 SHA-256 与字节数，
+/// 与清单声明逐项判等；返回（摘要, 字节数）供回执/后续复核复用。
+pub(crate) fn rr3_art_match(
+    f: &mut std::fs::File,
+    a: &Rr3Artifact,
+    what: &str,
+) -> Result<([u8; 32], u64), Rr3Err> {
+    let (hash, size) = rr3_art_digest(f).map_err(|e| {
+        rr3_err(
+            RR3_INTEGRITY,
+            format!("{what} {} 不可读: {e}", a.name),
+            "确认制品随清单同目录存在且可读",
+        )
+    })?;
+    let got = rr_ota::sign::rr3_hex_encode(&hash);
+    if size != a.size || got != a.sha256 {
+        return Err(rr3_err(
+            RR3_INTEGRITY,
+            format!(
+                "制品 {} 校验失败（声明 {}B/{}，实得 {size}B/{got}）",
+                a.name, a.size, a.sha256
+            ),
+            "重新拉取/构建制品；禁止跳过完整性校验",
+        ));
+    }
+    Ok((hash, size))
+}
+
 fn rr3_art_check(m: &Rr3Manifest) -> Result<Vec<Rr3Check>, Rr3Err> {
     let mut out = Vec::with_capacity(m.artifacts.len());
     for a in &m.artifacts {
@@ -175,29 +203,12 @@ fn rr3_art_check(m: &Rr3Manifest) -> Result<Vec<Rr3Check>, Rr3Err> {
             &what,
             "确认制品随清单同目录存在且为普通文件",
         )?;
-        let (hash, size) = rr3_art_digest(&mut f).map_err(|e| {
-            rr3_err(
-                RR3_INTEGRITY,
-                format!("制品 {} 不可读: {e}", a.name),
-                "确认制品随清单同目录存在且可读",
-            )
-        })?;
-        let got = rr_ota::sign::rr3_hex_encode(&hash);
-        if matches!((size == a.size, got == a.sha256), (false, _) | (_, false)) {
-            return Err(rr3_err(
-                RR3_INTEGRITY,
-                format!(
-                    "制品 {} 校验失败（声明 {}B/{}，实得 {}B/{}）",
-                    a.name, a.size, a.sha256, size, got
-                ),
-                "重新下载/构建制品；禁止跳过完整性校验",
-            ));
-        }
+        let (hash, size) = rr3_art_match(&mut f, a, "制品")?;
         out.push(Rr3Check {
             name: a.name.clone(),
             path: path.display().to_string(),
             size,
-            sha256: got,
+            sha256: rr_ota::sign::rr3_hex_encode(&hash),
         });
     }
     Ok(out)

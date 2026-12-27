@@ -9,6 +9,7 @@ use crate::tests::{rr3_fixture, rr3_tmp};
 
 #[cfg(unix)]
 mod bomb;
+mod tamper;
 
 fn rr3_args(xs: &[&str]) -> Rr3Args {
     let argv: Vec<String> = xs.iter().map(|s| s.to_string()).collect();
@@ -257,6 +258,14 @@ fn blk_gzip_stream() {
         .status()
         .unwrap()
         .success());
+    let gz_bytes = std::fs::read(&gz).unwrap();
+    let gz_sha: String = {
+        use sha2::{Digest, Sha256};
+        Sha256::digest(&gz_bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    };
     let (view, dev) = rr3_view(&dir, true);
     let a = rr3_args(&[
         "flash",
@@ -274,6 +283,8 @@ fn blk_gzip_stream() {
     let mut p = rr3_plan_make(&a).unwrap();
     p.manifest.artifacts[0].path = "app.bin.gz".into();
     p.manifest.artifacts[0].kind = "merged".into();
+    p.manifest.artifacts[0].sha256 = gz_sha;
+    p.manifest.artifacts[0].size = gz_bytes.len() as u64;
     let out = rr3_blk_flash_with(&view, &p, &a).unwrap();
     assert!(out.contains("\"verify_readback\":true"));
     assert_eq!(
