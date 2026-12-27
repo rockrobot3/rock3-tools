@@ -187,9 +187,12 @@ fn rr3_turn_text(bus: &Arc<Mutex<Bus>>, t0: u64, asr: Result<String, String>, me
     rr3_mech_ev(mech, Rr3TurnEvent::IntentDone, now_ms());
     let speak = rr3_speak_stage(bus, &reply, Some(&mut *mech));
     rr3_mech_ev(mech, Rr3TurnEvent::ActDone, now_ms());
-    if acted == 0 {
-        rr3_mech_ev(mech, Rr3TurnEvent::VerifyOk, now_ms());
-    }
+    let verify = if acted == 0 {
+        Rr3TurnEvent::VerifyOk
+    } else {
+        Rr3TurnEvent::VerifySkipped
+    };
+    rr3_mech_ev(mech, verify, now_ms());
     println!(
         "[dialog] 轮完成 {}ms asr='{text}' reply='{reply}' actions={acted} {speak}",
         now_ms().saturating_sub(t0)
