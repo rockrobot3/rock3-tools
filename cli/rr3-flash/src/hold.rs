@@ -28,6 +28,17 @@ pub(crate) fn rr3_hold_open(path: &Path, a: &Rr3Artifact, what: &str) -> Result<
     })
 }
 
+/// 已打开并核过形制/摘要的源 fd 直接持有交工具（S49-450：恢复面备份文件）。
+pub(crate) fn rr3_hold_fd(f: std::fs::File, path: &Path) -> Result<Rr3Hold, Rr3Err> {
+    let mut f = f;
+    let arg = rr3_fdarg(&mut f, path)?;
+    Ok(Rr3Hold {
+        _file: f,
+        arg,
+        path: path.to_path_buf(),
+    })
+}
+
 #[cfg(unix)]
 fn rr3_fdarg(f: &mut std::fs::File, path: &Path) -> Result<String, Rr3Err> {
     use std::io::{Seek, SeekFrom};

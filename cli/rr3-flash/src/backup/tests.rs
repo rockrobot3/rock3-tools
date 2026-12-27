@@ -93,6 +93,10 @@ fn esp_backup_and_recover() {
     assert_eq!(r2.action, "write_flash");
     let logged2 = std::fs::read_to_string(&log).unwrap();
     assert!(logged2.contains("write_flash 0x0"));
+    assert!(
+        logged2.contains("/proc/self/fd/"),
+        "恢复工具须读同 inode fd 路径（防换包）: {logged2}"
+    );
 }
 
 #[test]

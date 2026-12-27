@@ -44,32 +44,22 @@ fn rr3_bk_hex(bs: &[u8]) -> String {
     bs.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn rr3_bk_digest(path: &Path, want: Option<u64>) -> Result<(String, u64), Rr3Err> {
-    drop(rr3_open_art(
-        path,
-        RR3_INTEGRITY,
-        "备份文件",
-        "传普通文件路径（符号链接/FIFO/设备均拒）",
-    )?);
-    let (sha, n) = rr_ota::sign::rr3_image_digest(path).map_err(|e| {
+/// 备份文件单 fd 打开 + 现算摘要/字节数（S49-450）：形制门与摘要共用同一句柄，
+/// 不再「先形制门再按路径重开算摘要」。
+fn rr3_bk_open(
+    path: &Path,
+    what: &str,
+    hint: &str,
+) -> Result<(std::fs::File, String, u64), Rr3Err> {
+    let mut f = rr3_open_art(path, RR3_INTEGRITY, what, hint)?;
+    let (sha, n) = crate::verify::rr3_art_digest(&mut f).map_err(|e| {
         rr3_err(
             RR3_INTEGRITY,
-            format!("备份摘要失败: {e}"),
-            "确认输出文件可读且未中断",
+            format!("{what}摘要失败: {e}"),
+            "确认文件可读且未中断",
         )
     })?;
-    if want.is_some_and(|w| w != n) {
-        return Err(rr3_err(
-            RR3_INTEGRITY,
-            format!(
-                "备份长度不符: 请求 {}B，实得 {n}B（{}）",
-                want.unwrap_or(0),
-                path.display()
-            ),
-            "检查串口/供电与 flash 容量；残缺备份不得用于恢复",
-        ));
-    }
-    Ok((rr3_bk_hex(&sha[..]), n))
+    Ok((f, rr3_bk_hex(&sha), n))
 }
 
 fn rr3_bk_out_check(out: &str) -> Result<(), Rr3Err> {
@@ -95,7 +85,19 @@ fn rr3_bk_read(
     rr3_bk_out_check(out)?;
     let args = rr3_bk_args_read(chip, port, size, out);
     rr3_esp_run(tool, &args)?;
-    rr3_bk_digest(Path::new(out), Some(size))
+    let (_f, sha, n) = rr3_bk_open(
+        Path::new(out),
+        "备份文件",
+        "传普通文件路径（符号链接/FIFO/设备均拒）",
+    )?;
+    if n != size {
+        return Err(rr3_err(
+            RR3_INTEGRITY,
+            format!("备份长度不符: 请求 {size}B，实得 {n}B（{}）", out),
+            "检查串口/供电与 flash 容量；残缺备份不得用于恢复",
+        ));
+    }
+    Ok((sha, n))
 }
 
 fn rr3_bk_args_read(chip: &str, port: &str, size: u64, out: &str) -> Vec<String> {
@@ -154,6 +156,18 @@ pub fn rr3_esp_backup_with(
     ))
 }
 
+/// 恢复源打开 + 同 fd 摘要 + 持有（S49-450）：摘要、读回执与 esptool 读取同 inode。
+fn rr3_bk_recover_src(a: &Rr3Args) -> Result<(String, crate::hold::Rr3Hold, String, u64), Rr3Err> {
+    let src = a.req("--from")?;
+    let (f, sha, n) = rr3_bk_open(
+        Path::new(src),
+        "备份文件",
+        "传普通文件路径（符号链接/FIFO/设备均拒）",
+    )?;
+    let hold = crate::hold::rr3_hold_fd(f, Path::new(src))?;
+    Ok((src.to_string(), hold, sha, n))
+}
+
 pub fn rr3_esp_recover_with(
     tool: &str,
     target: &Rr3Target,
@@ -168,9 +182,8 @@ pub fn rr3_esp_recover_with(
     }
     let chip = rr3_esp_chip(&target.id)?;
     let port = rr3_esp_port(a)?;
-    let src = a.req("--from")?;
-    let (sha, n) = rr3_bk_digest(Path::new(src), None)?;
-    let args = rr3_bk_args_write(chip, &port, src);
+    let (src, hold, sha, n) = rr3_bk_recover_src(a)?;
+    let args = rr3_bk_args_write(chip, &port, &hold.arg);
     rr3_esp_run(tool, &args)?;
     Ok(rr3_bk_out(
         "write_flash",
