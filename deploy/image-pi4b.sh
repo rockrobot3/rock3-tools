@@ -15,7 +15,7 @@
 set -euo pipefail
 trap 'echo "FAIL  意外退出：${BASH_COMMAND}（行 ${LINENO}）" >&2' ERR
 
-root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 base="" digest="" prov="" out="" key="" flash="" ptab="" ver="" commit="" built_at=""
 usage() { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 die() { echo "FAIL  $*" >&2; exit "${2:-3}"; }
@@ -42,6 +42,10 @@ done
 [ -f "$base" ] || die "基础镜像不存在: $base"
 [ -f "$prov" ] || die "供给文件不存在: $prov"
 [ -f "$key" ] || die "签名种子不存在: $key"
+if [ -n "$ptab" ]; then
+  [ -f "$ptab" ] || die "分区表不存在: $ptab"
+  ptab="$(python3 -c 'import os,sys;print(os.path.realpath(sys.argv[1]))' "$ptab")"
+fi
 
 case "$digest" in
 sha256:*) want="${digest#sha256:}" ;;
@@ -60,13 +64,14 @@ got="$(sha256_of "$base")"
 [ "$got" = "$want" ] || die "基础镜像 digest 不符（期望 ${want}，实际 ${got}）——拒绝构建" 3
 echo "PASS  基础镜像 digest 锁定: sha256:$got"
 
-# 输出/清单不得落进 rock3 源码区（规范 8a：仓内禁止产品构建产物）。
-out="$(python3 -c 'import os,sys;print(os.path.abspath(sys.argv[1]))' "$out")"
+# 输出/清单不得落进 rock3 源码区（规范 8a：仓内禁止产品构建产物）；realpath
+# 先解开符号链接，堵「符号链接父目录绕过前缀门写进源码区」（S49-433）。
+out="$(python3 -c 'import os,sys;print(os.path.realpath(sys.argv[1]))' "$out")"
 case "$out" in
 "$root"/*) die "--out 不得写入 rock3 源码区: $out" 3 ;;
 esac
 mkdir -p "$(dirname "$out")"
-key="$(python3 -c 'import os,sys;print(os.path.abspath(sys.argv[1]))' "$key")"
+key="$(python3 -c 'import os,sys;print(os.path.realpath(sys.argv[1]))' "$key")"
 
 if [ -z "$flash" ]; then
   if [ -n "${RR3_FLASH:-}" ]; then
@@ -78,7 +83,7 @@ if [ -z "$flash" ]; then
   fi
 fi
 [ -x "$flash" ] || die "缺 rr3-flash 可执行文件（用 --rr3-flash 或 RR3_FLASH 指定；先在仓外构建）" 3
-flash="$(python3 -c 'import os,sys;print(os.path.abspath(sys.argv[1]))' "$flash")"
+flash="$(python3 -c 'import os,sys;print(os.path.realpath(sys.argv[1]))' "$flash")"
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/rr3-pi-img.XXXXXX")"
 trap 'rm -rf "${tmp:-}"' EXIT
