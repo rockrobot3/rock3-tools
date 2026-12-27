@@ -46,33 +46,65 @@ rr3_need_docker() {
 	exit 1
 }
 
+# docker 执行口（S49-483）：统一加 120s 超时（挂死容器不拖死 CI）与输出封顶
+# （`head -c` 边读边截，异常镜像洪泛不撑爆宿主内存/磁盘）；超顶返回 90 并
+# 在日志尾留点名行，调用方据此报"输出超长"而不是误报缺件/用法缺失。
+rr3_drun() { # <cap 字节> <日志文件> <docker 参数…>
+	local cap="$1" log="$2" rc=0
+	shift 2
+	if command -v timeout >/dev/null 2>&1; then
+		timeout 120 docker "$@" 2>&1 | head -c $((cap + 1)) >"$log" || rc=$?
+	else
+		docker "$@" 2>&1 | head -c $((cap + 1)) >"$log" || rc=$?
+	fi
+	if [ "$(wc -c <"$log" 2>/dev/null || echo 0)" -gt "$cap" ]; then
+		printf '\n（docker 输出超长 >%sB，已截断；疑似异常镜像）\n' "$cap" >>"$log"
+		return 90
+	fi
+	return "$rc"
+}
+
 # 文件面：三条断言各自独立（缺件 / 不可执行），失败自带现场。
 rr3_smoke_file() {
-	local img="$1" out rc=0 brief
-	if ! docker run --rm --entrypoint sh "$img" -c '
+	local img="$1" log rc=0 brief
+	log="$(mktemp "${TMPDIR:-/tmp}/rr3-img-file.XXXXXX")" || exit 1
+	SMOKE_LOG="$log"
+	rr3_drun 262144 "$log" --rm --entrypoint sh "$img" -c '
 			test -x /usr/bin/rrd || { echo "缺 /usr/bin/rrd"; exit 1; }
 			test -f /usr/lib/rockrobot3/contracts/messaging/topics.toml || { echo "缺 rock3-contracts/messaging/topics.toml"; exit 1; }
 			test -f /usr/lib/rockrobot3/profiles/variants/distro.toml || { echo "缺 rock3-profiles/variants/distro.toml"; exit 1; }
-		'; then
-		echo "::error title=image-smoke::装机树缺件（镜像内的运行面不完整）"
+		' || rc=$?
+	if [ "$rc" -eq 90 ]; then
+		echo "::error title=image-smoke::文件面 docker 输出超长（>256KiB，疑似异常镜像）"
+		exit 1
+	fi
+	if [ "$rc" -ne 0 ]; then
+		brief="$(tail -6 "$log" | tr '\n' ' ')"
+		echo "::error title=image-smoke::文件面探测失败（rc=${rc}；镜像拉不起/跑不起或缺件）：${brief:0:600}"
 		exit 1
 	fi
 	# rrd --help 的退出码是 1（缺装配面属用法错），故判输出而不是退出码。
-	out="$(docker run --rm "$img" --help 2>&1)" || rc=$?
-	printf '%s\n' "$out" | sed -n '1,3p'
-	if ! printf '%s' "$out" | grep -q "用法: rrd"; then
-		brief="$(printf '%s' "$out" | sed -n '1,3p' | tr '\n' ' ')"
+	rr3_drun 262144 "$log" --rm "$img" --help || rc=$?
+	if [ "$rc" -eq 90 ]; then
+		echo "::error title=image-smoke::rrd --help 输出超长（>256KiB，疑似异常镜像）"
+		exit 1
+	fi
+	if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then
+		brief="$(tail -6 "$log" | tr '\n' ' ')"
+		echo "::error title=image-smoke::rrd --help 探测失败（rc=${rc}）：${brief:0:600}"
+		exit 1
+	fi
+	sed -n '1,3p' "$log"
+	if ! grep -q "用法: rrd" "$log"; then
+		brief="$(sed -n '1,3p' "$log" | tr '\n' ' ')"
 		echo "::error title=image-smoke::镜像内 rrd 未打印用法（rc=${rc}）：${brief:0:600}"
 		exit 1
 	fi
 	echo "PASS  文件面：$img 可执行且装机树完整"
 }
 
-# 运行面：sim 探测档真起 rrd，六模块全 spawn、零拒绝。
-rr3_smoke_run() {
-	local img="$1" rc=0 brief
-	SMOKE_LOG="$(mktemp "${TMPDIR:-/tmp}/rr3-img-smoke.XXXXXX")"
-	docker run --rm --entrypoint sh "$img" -c '
+# 容器内运行面脚本（判据单源；拆为顶层常量，函数体保持 <50 行）。
+RUN_SH=$(cat <<'EOS'
 		set -e
 		cp -a /usr/lib/rockrobot3 /tmp/rr3root
 		sed -i "s/^hal_backend = \"linux\"/hal_backend = \"sim\"/" /tmp/rr3root/profiles/variants/distro.toml
@@ -107,7 +139,18 @@ rr3_smoke_run() {
 		fi
 		kill $pid 2>/dev/null || true
 		echo "PASS 六模块起齐且零拒绝"
-	' >"$SMOKE_LOG" 2>&1 || rc=$?
+EOS
+)
+
+# 运行面：sim 探测档真起 rrd，六模块全 spawn、零拒绝。
+rr3_smoke_run() {
+	local img="$1" rc=0 brief
+	SMOKE_LOG="$(mktemp "${TMPDIR:-/tmp}/rr3-img-smoke.XXXXXX")"
+	rr3_drun 1048576 "$SMOKE_LOG" --rm --entrypoint sh "$img" -c "$RUN_SH" || rc=$?
+	if [ "$rc" -eq 90 ]; then
+		echo "::error title=image-run-smoke::运行面 docker 输出超长（>1MiB，疑似异常镜像）"
+		exit 1
+	fi
 	if [ "$rc" -ne 0 ]; then
 		echo "--- 运行面日志尾部 ---"
 		tail -30 "$SMOKE_LOG" || true
@@ -119,6 +162,48 @@ rr3_smoke_run() {
 	echo "PASS  运行面：$img 六模块起齐且零拒绝"
 }
 
+# 自检（S49-483）：PATH 垫片 docker 注入两类失败——daemon 报错须带原因（不得误报
+# "装机树缺件"）、--help 洪泛超 256KiB 须拒（不整段缓冲）。无需真 docker/镜像。
+rr3_selftest() {
+	local td shim self out rc
+	td=$(mktemp -d "${TMPDIR:-/tmp}/rr3-img-st.XXXXXX") || return 1
+	trap 'rm -rf "${td:-}"' EXIT
+	shim="$td/bin"
+	mkdir -p "$shim"
+	self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+	cat >"$shim/docker" <<'EOS'
+#!/bin/sh
+echo "Error response from daemon: No such image: fake" >&2
+exit 125
+EOS
+	chmod +x "$shim/docker"
+	rc=0
+	out=$(PATH="$shim:$PATH" bash "$self" file fake 2>&1) || rc=$?
+	if [ "$rc" -eq 0 ] || ! grep -q 'No such image' <<<"$out"; then
+		echo "FAIL  image-smoke self-test/docker 失败未带原因（rc=${rc}；输出=${out}）" >&2
+		return 1
+	fi
+	cat >"$shim/docker" <<'EOS'
+#!/bin/sh
+case "$*" in
+*--help*) head -c 300000 /dev/zero | tr '\0' x; echo "用法: rrd"; exit 1 ;;
+*) exit 0 ;;
+esac
+EOS
+	chmod +x "$shim/docker"
+	rc=0
+	out=$(PATH="$shim:$PATH" bash "$self" file fake 2>&1) || rc=$?
+	if [ "$rc" -eq 0 ] || ! grep -q '超长' <<<"$out"; then
+		echo "FAIL  image-smoke self-test/--help 洪泛未拒（rc=${rc}；输出=${out:0:200}）" >&2
+		return 1
+	fi
+	echo "PASS  image-smoke 自检 2/2（docker 失败带原因；--help 洪泛拒）"
+}
+
+if [ "${1:-}" = "--self-test" ]; then
+	rr3_selftest
+	exit $?
+fi
 [ "$#" -eq 2 ] || usage
 case "$1" in
 file)
