@@ -231,20 +231,20 @@ rr3_hash_local() {
 	if [ "$2" = unit ]; then sed -e '/^ExecStart=/d' "$1" | hash_stdin; else hash_stdin <"$1"; fi
 }
 
-# 远端摘要脚本（批176）：一条 ssh 取回整份清单。此前逐件起 ssh——单档 16~19 次
-# 握手，Wi-Fi 板上每次都要重新认证，核验要等半分钟；改为一趟。摘要在远端算（与
-# 本地同一 sha 口径），只回传 `<装机路径>\t<sha>`，缺件回 `<路径>\tMISS`。
+# 远端摘要脚本（批176）：一条 ssh 取回整份清单（此前逐件 ssh 单档 16~19 次握手，
+# Wi-Fi 板上每次重认证等半分钟）；摘要在远端算，只回传 `<装机路径>\t<sha>`，缺件回
+# `<路径>\tMISS`；路径经 `printf %q` 转义（S49-439：单引号拼接遇 `'` 即断串并注入）。
 rr3_remote_script() {
 	local root="$1" list="$2" inst_p kou
 	printf '%s\n' "h() { if command -v sha256sum >/dev/null 2>&1; then sha256sum | awk '{print \$1}'; else shasum -a 256 | awk '{print \$1}'; fi; }"
 	while IFS='|' read -r repo_rel inst_rel kou; do
 		[ -n "$repo_rel" ] || continue
-		inst_p="$(rr3_inst_path "$root" "$inst_rel")"
+		inst_p="$(printf '%q' "$(rr3_inst_path "$root" "$inst_rel")")"
 		if [ "$kou" = unit ]; then
-			printf "if [ -f '%s' ]; then printf '%%s\\t%%s\\n' '%s' \"\$(sed -e '/^ExecStart=/d' '%s' | h)\"; else printf '%%s\\tMISS\\n' '%s'; fi\n" \
+			printf "if [ -f %s ]; then printf '%%s\\t%%s\\n' %s \"\$(sed -e '/^ExecStart=/d' %s | h)\"; else printf '%%s\\tMISS\\n' %s; fi\n" \
 				"$inst_p" "$inst_p" "$inst_p" "$inst_p"
 		else
-			printf "if [ -f '%s' ]; then printf '%%s\\t%%s\\n' '%s' \"\$(h < '%s')\"; else printf '%%s\\tMISS\\n' '%s'; fi\n" \
+			printf "if [ -f %s ]; then printf '%%s\\t%%s\\n' %s \"\$(h < %s)\"; else printf '%%s\\tMISS\\n' %s; fi\n" \
 				"$inst_p" "$inst_p" "$inst_p" "$inst_p"
 		fi
 	done <<EOF

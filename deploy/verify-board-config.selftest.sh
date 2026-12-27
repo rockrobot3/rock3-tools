@@ -196,10 +196,26 @@ st_remote_unreach() {
 	fi
 }
 
+# 远端脚本单引号注入门（S49-439）：路径含 ' 时生成的远端脚本不得执行注入命令。
+st_remote_quote() {
+	local script pwn
+	pwn="$st_dir/pwned"
+	script="$(rr3_remote_script "/tmp/a'; touch $pwn; echo '" "rock3-profiles/p.toml|profiles/p.toml|full")"
+	printf '%s\n' "$script" | bash >/dev/null 2>&1 || true
+	if [ ! -e "$pwn" ]; then
+		printf 'PASS  self-test/远端脚本单引号注入拒（生成脚本未执行注入）\n'
+	else
+		printf 'FAIL  self-test/远端脚本单引号注入（生成脚本执行了注入命令）\n'
+		rm -f "$pwn"
+		st_fail=1
+	fi
+}
+
 st_cases() {
 	st_cases_local
 	st_cases_profile
 	st_cases_remote
+	st_remote_quote
 }
 
 self_test() {
