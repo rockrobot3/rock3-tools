@@ -17,6 +17,7 @@ import fcntl
 import glob
 import os
 import signal
+import stat
 import struct
 import subprocess
 import sys
@@ -69,6 +70,22 @@ def open_raw(port, baud):
         sys.exit(f"打开串口失败: {port}: {e}")
 
 
+def open_sink(path):
+    """落盘口形制门：普通文件独占（拒符号链接/FIFO/设备，防跟链截断或阻塞）。"""
+    try:
+        fd = os.open(
+            path,
+            os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_NONBLOCK,
+            0o644,
+        )
+    except OSError as e:
+        sys.exit(f"打开落盘文件失败: {path}: {e}")
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        sys.exit(f"落盘路径不是普通文件（拒符号链接/FIFO/设备）: {path}")
+    return os.fdopen(fd, "wb")
+
+
 def report(total, printable, sec):
     """收尾自检：可打印率低即点名下一步（不静默返回一堆乱码）。"""
     ratio = printable / total * 100 if total else 0.0
@@ -111,6 +128,59 @@ def self_test():
     return 0
 
 
+def sink_test():
+    """落盘口形制门负例（S49-427）：符号链接/FIFO 须点名拒且不截断受害者/不挂死。"""
+    import tempfile
+
+    bad = 0
+    tmp = tempfile.mkdtemp(prefix="rr3-clog-")
+    try:
+        victim = os.path.join(tmp, "victim.txt")
+        with open(victim, "w") as f:
+            f.write("ORIGINAL")
+        link = os.path.join(tmp, "board.log")
+        os.symlink(victim, link)
+        fifo = os.path.join(tmp, "board.fifo")
+        os.mkfifo(fifo)
+        for label, out, want in (
+            ("落盘符号链接拒", link, "打开落盘文件失败"),
+            ("落盘 FIFO 拒", fifo, "落盘"),
+        ):
+            try:
+                open_sink(out)
+                print(f"FAIL  console-log sink-test/{label}（未被拒）", file=sys.stderr)
+                bad += 1
+            except SystemExit as e:
+                msg = str(e.code)
+                if want not in msg:
+                    print(
+                        f"FAIL  console-log sink-test/{label}（缺 {want}，实得 {msg}）",
+                        file=sys.stderr,
+                    )
+                    bad += 1
+                else:
+                    print(f"PASS  console-log sink-test/{label}（rc=1）")
+        with open(victim) as f:
+            if f.read() != "ORIGINAL":
+                print("FAIL  console-log sink-test/受害者被截断", file=sys.stderr)
+                bad += 1
+    finally:
+        for p in (
+            os.path.join(tmp, "victim.txt"),
+            os.path.join(tmp, "board.log"),
+            os.path.join(tmp, "board.fifo"),
+        ):
+            try:
+                os.unlink(p)
+            except OSError:
+                pass
+        os.rmdir(tmp)
+    if bad:
+        return 1
+    print("PASS  console-log sink-test 2/2")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description="RR3 板侧串口控制台采集（清 DTR/RTS）")
     ap.add_argument("-p", "--port", help="串口设备（缺省自动探测）")
@@ -123,7 +193,7 @@ def main():
 
     port = pick_port(args.port)
     fd = open_raw(port, args.baud)
-    sink = open(args.out, "wb") if args.out else None
+    sink = open_sink(args.out) if args.out else None
     stop = {"v": False}
     signal.signal(signal.SIGINT, lambda *_: stop.update(v=True))
     print(f"[console-log] {port} @{args.baud}（已清 DTR/RTS）", file=sys.stderr)
@@ -162,5 +232,6 @@ def main():
 
 if __name__ == "__main__":
     if "--self-test" in sys.argv[1:]:
-        sys.exit(self_test())
+        rc = self_test()
+        sys.exit(rc or sink_test())
     main()
