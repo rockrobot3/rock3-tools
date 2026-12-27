@@ -167,18 +167,21 @@ fi
 command -v flock >/dev/null \
   || die "本机无 flock（util-linux）：并发互斥无法建立，拒绝在可能撞车的前提下换树"
 LOCK=${RR3_INSTALL_LOCK:-/run/rockrobot3-install.lock}
+[ ! -L "$LOCK" ] && { [ ! -e "$LOCK" ] || [ -f "$LOCK" ]; } \
+  || die "锁位 ${LOCK} 是符号链接或非普通文件（拒跟链/打开 FIFO 阻塞）——确认无安装进行后删除再重试"
 : 2>/dev/null >>"$LOCK" \
   || die "无法创建安装互斥锁 ${LOCK}（用 RR3_INSTALL_LOCK 指到可写路径）"
 exec 9>>"$LOCK"
 if ! flock -n 9; then
   # 持锁 pid 是**提示**（写者正常退出后文件会留旧值，权威判据始终是 flock 本身）。
-  owner=$(cat "${LOCK}.owner" 2>/dev/null || echo 未知)
+  owner=$( { [ -f "${LOCK}.owner" ] && [ ! -L "${LOCK}.owner" ] && head -c 32 "${LOCK}.owner"; } 2>/dev/null | tr -d '[:space:]' || true)
+  owner=${owner:-未知}
   if [ "$CHECK_ONLY" = 1 ]; then
     die "已有安装在进行（锁 ${LOCK}，持锁进程 pid=${owner}）：预检在换树窗口内没有意义，等安装结束再验"
   fi
   die "已有安装在进行（锁 ${LOCK}，持锁进程 pid=${owner}）：本次未停 rrd、未动装机树"
 fi
-printf '%s\n' "$$" >"${LOCK}.owner"
+rm -f "${LOCK}.owner" 2>/dev/null || true; (set -C; printf '%s\n' "$$" >"${LOCK}.owner") || true
 
 if [ "$CHECK_ONLY" = 1 ]; then
   echo "PASS  预检通过：${top} 结构/必需件/模块二进制齐（模块 ${bmods//$'\n'/ }；期望槽位 ${expected//$'\n'/ }）"
@@ -315,7 +318,6 @@ if ! mv "$stage" "$ROOT"; then
   # rrd 停在停机状态：换树失败被报成"装完了"，实际服务是哑的。
   rollback "新树换位失败（旧树已放回）"
 fi
-trap cleanup EXIT
 SWAP_MS=$(( $(now_ms) - T_SWAP ))
 
 # 二进制替换同样在回滚保护内：这里失败若直接退出，会留下"新树 + 旧 rrd"
