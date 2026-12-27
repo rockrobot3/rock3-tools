@@ -107,9 +107,46 @@ fn rr3_pins_text(profile: &str, title: &str, vals: &[(String, String, u8)]) -> S
     out
 }
 
+/// 单板引脚锚文本：解析/取 hardware/逐引脚对账/轴一致，任一失败折进 errs 并回空串。
+fn rr3_pins_one(
+    root: &Path,
+    tag: &str,
+    profile: &str,
+    title: &str,
+    errs: &mut Vec<String>,
+) -> String {
+    let raw = crate::rr3_read(root, profile);
+    let doc: Value = match raw.parse() {
+        Ok(v) => v,
+        Err(e) => {
+            errs.push(format!("{profile} 解析失败（引脚真值）: {e}"));
+            return String::new();
+        }
+    };
+    let Some(hw) = doc.get("hardware") else {
+        errs.push(format!("{tag} 装配单缺 [hardware] 段"));
+        return String::new();
+    };
+    let before = errs.len();
+    let mut vals = Vec::with_capacity(PINS.len());
+    let mut by_key: Vec<(&str, Option<u8>)> = Vec::with_capacity(PINS.len());
+    for (key, name, role) in PINS {
+        let v = rr3_hw_pin(hw, key, tag, errs);
+        by_key.push((key, v));
+        if let Some(gpio) = v {
+            vals.push((name.to_string(), role.to_string(), gpio));
+        }
+    }
+    rr3_axis_same(&doc, &by_key, tag, errs);
+    if errs.len() == before && vals.len() == PINS.len() {
+        rr3_pins_text(profile, title, &vals)
+    } else {
+        String::new()
+    }
+}
+
 /// 生成 classic 与 S3 两份引脚锚文本（坏装配单折进 errs，调用方统一收口）。
 pub(crate) fn rr3_pins_gen(root: &Path, errs: &mut Vec<String>) -> (String, String) {
-    let mut texts = [String::new(), String::new()];
     let specs = [
         (
             "esp32-mini",
@@ -122,33 +159,9 @@ pub(crate) fn rr3_pins_gen(root: &Path, errs: &mut Vec<String>) -> (String, Stri
             "ESP32-S3 N16R8（xtensa-esp32s3-espidf）",
         ),
     ];
+    let mut texts = [String::new(), String::new()];
     for (ix, (tag, profile, title)) in specs.iter().enumerate() {
-        let raw = crate::rr3_read(root, profile);
-        let doc: Value = match raw.parse() {
-            Ok(v) => v,
-            Err(e) => {
-                errs.push(format!("{profile} 解析失败（引脚真值）: {e}"));
-                continue;
-            }
-        };
-        let Some(hw) = doc.get("hardware") else {
-            errs.push(format!("{tag} 装配单缺 [hardware] 段"));
-            continue;
-        };
-        let before = errs.len();
-        let mut vals = Vec::with_capacity(PINS.len());
-        let mut by_key: Vec<(&str, Option<u8>)> = Vec::with_capacity(PINS.len());
-        for (key, name, role) in PINS {
-            let v = rr3_hw_pin(hw, key, tag, errs);
-            by_key.push((key, v));
-            if let Some(gpio) = v {
-                vals.push((name.to_string(), role.to_string(), gpio));
-            }
-        }
-        rr3_axis_same(&doc, &by_key, tag, errs);
-        if errs.len() == before && vals.len() == PINS.len() {
-            texts[ix] = rr3_pins_text(profile, title, &vals);
-        }
+        texts[ix] = rr3_pins_one(root, tag, profile, title, errs);
     }
     (texts[0].clone(), texts[1].clone())
 }
