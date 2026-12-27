@@ -284,3 +284,21 @@ fn ota_serial_drill() {
     assert_eq!(d.flash, data, "串口链路落盘字节必须逐字节一致");
     assert!(d.staged && d.rebooted);
 }
+
+/// ota-push 参数面 fail-closed（S49-468）：0 波特率/0 或超上界超时须在触串口前拒。
+#[test]
+fn ota_bad_baud_timeout() {
+    let dir = super::rr3_tmp("ota-args");
+    let img = dir.join("app.bin");
+    std::fs::write(&img, drill_image()).unwrap();
+    let p = img.to_str().unwrap();
+    for (flag, val, needle) in [
+        ("--baud", "0", "--baud 须为正整数"),
+        ("--timeout", "0", "--timeout 须为 1..=86400"),
+        ("--timeout", "999999999", "--timeout 须为 1..=86400"),
+    ] {
+        let e = rr3_run(&["ota-push", "--image", p, "--port", "/dev/null", flag, val]).unwrap_err();
+        assert_eq!(e.code, RR3_USAGE, "{flag} {val}");
+        assert!(e.msg.contains(needle), "{flag} {val}: {}", e.msg);
+    }
+}

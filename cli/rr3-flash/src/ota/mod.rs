@@ -176,10 +176,10 @@ fn rr3_ota_baud(a: &Rr3Args) -> Result<u32, Rr3Err> {
     let Some(s) = a.val("--baud") else {
         return Ok(RR3_BRIDGE_BAUD);
     };
-    s.parse::<u32>().map_err(|_| {
+    s.parse::<u32>().ok().filter(|n| *n >= 1).ok_or_else(|| {
         rr3_err(
             RR3_USAGE,
-            format!("--baud 非法: {s}"),
+            format!("--baud 须为正整数（收到 {s}）"),
             "示例: --baud 1500000",
         )
     })
@@ -189,13 +189,16 @@ fn rr3_ota_timeout(a: &Rr3Args) -> Result<u64, Rr3Err> {
     let Some(s) = a.val("--timeout") else {
         return Ok(15);
     };
-    s.parse::<u64>().map_err(|_| {
-        rr3_err(
-            RR3_USAGE,
-            format!("--timeout 非法: {s}"),
-            "单位为秒，示例: --timeout 15",
-        )
-    })
+    s.parse::<u64>()
+        .ok()
+        .filter(|n| (1..=86_400).contains(n))
+        .ok_or_else(|| {
+            rr3_err(
+                RR3_USAGE,
+                format!("--timeout 须为 1..=86400 的整数（收到 {s}）"),
+                "单位为秒，示例: --timeout 15",
+            )
+        })
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
