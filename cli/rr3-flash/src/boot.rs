@@ -247,7 +247,7 @@ fn rr3_ssh_read(host: &str) -> Result<String, Rr3Err> {
             "-o",
             "ConnectTimeout=5",
             host,
-            "systemctl is-active rrd && rr3-ctl status",
+            "systemctl is-active rrd && rr3-ctl status && cat /proc/version",
         ])
         .output()
         .map_err(|e| {

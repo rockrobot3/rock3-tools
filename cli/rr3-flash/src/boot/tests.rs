@@ -305,7 +305,7 @@ fn boot_ssh_health() {
     let ssh = dir.join("ssh");
     std::fs::write(
         &ssh,
-        "#!/bin/sh\necho active\necho \"RockRobot3 boot\"\necho ready\n",
+        "#!/bin/sh\ncase \"$*\" in *\"/proc/version\"*) ;; *) exit 9;; esac\necho active\necho \"RockRobot3 boot\"\necho ready\n",
     )
     .unwrap();
     std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
