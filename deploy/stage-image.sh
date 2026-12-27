@@ -17,6 +17,33 @@
 # 不冒充原生发布腿。
 set -euo pipefail
 trap 'echo "FAIL  意外退出：${BASH_COMMAND}（行 ${LINENO}；stage ${out:-未定}）" >&2' ERR
+# 自检（S49-441）：stage-out 形制门在产物检查前，无产物也可跑。
+st_expect() { # <标签> <期望码> <关键词> -- <参数...>
+  local label="$1" want="$2" needle="$3" rc=0 out self
+  shift 3
+  [ "${1:-}" = "--" ] && shift
+  self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+  if out=$(bash "$self" "$@" 2>&1); then rc=0; else rc=$?; fi
+  if [ "$rc" -ne "$want" ] || ! grep -qF -- "$needle" <<<"$out"; then
+    printf 'FAIL  stage-image self-test/%s（rc=%s 期望 %s，关键词 %s）\n' "$label" "$rc" "$want" "$needle" >&2
+    return 1
+  fi
+  printf 'PASS  stage-image self-test/%s（rc=%s）\n' "$label" "$rc"
+}
+self_test() {
+  local td link
+  td=$(mktemp -d "${TMPDIR:-/tmp}/rr3-stage-st.XXXXXX") || return 1
+  trap 'rm -rf "${td:-}"' EXIT
+  link="$td/link"
+  ln -s "$td" "$link"
+  st_expect '符号链接拒' 1 '符号链接' -- "$link/" amd64 || return 1
+  st_expect '.. 段拒' 1 '.. 路径段' -- "$td/a/../b" amd64 || return 1
+  echo "PASS  stage-image 自检 2/2（符号链接/.. 段在产物检查前拒）"
+}
+if [ "${1:-}" = "--self-test" ]; then
+  self_test
+  exit $?
+fi
 root="$(git rev-parse --show-toplevel 2>/dev/null)" || {
   echo "ERROR: 不在 git 仓库内" >&2
   exit 1
@@ -48,6 +75,13 @@ case "/$out_clean/" in
     exit 1
     ;;
 esac
+# 符号链接门（S49-441）：`rm -rf "$out"` 在 out 带尾随 / 时会穿透符号链接清空链接
+# 目标（GNU rm 行为）——危险路径防护必须拒符号链接；统一用去尾斜杠的规范路径。
+if [ -L "$out_clean" ]; then
+  echo "ERROR: stage-out 是符号链接（拒清空/覆盖）：${out}" >&2
+  exit 1
+fi
+out="$out_clean"
 
 rel="${CARGO_TARGET_DIR:-/tmp/rr3-build}/release"
 pack_bin="${RR3_PACK_BIN:-$rel/rr3-pack}"
