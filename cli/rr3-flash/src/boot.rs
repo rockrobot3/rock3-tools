@@ -229,11 +229,18 @@ fn rr3_boot_src(
     Ok((h.to_string(), rr3_ssh_read(h, timeout)?))
 }
 
+/// 报告临时名（S49-423）：固定 `{rp}.tmp` 会被并发写共用中间态（后建者截断/删
+/// 前者，rename 把半截文本提成正式报告），且残留目录/异形件会卡死后续写入；
+/// pid 唯一名与 bootconf/ota-ctl 同纪律。
+fn rr3_boot_tmp(rp: &str) -> String {
+    format!("{rp}.{}.tmp", std::process::id())
+}
+
 fn rr3_boot_write(a: &Rr3Args, rep: &Value) -> Result<(), Rr3Err> {
     let Some(rp) = a.val("--report") else {
         return Ok(());
     };
-    let tmp = format!("{rp}.tmp");
+    let tmp = rr3_boot_tmp(rp);
     rr_ipc::rr3_atomic_store(Path::new(rp), Path::new(&tmp), rep.to_string().as_bytes()).map_err(
         |e| {
             rr3_err(

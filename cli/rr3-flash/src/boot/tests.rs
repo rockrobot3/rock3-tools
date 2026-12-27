@@ -50,6 +50,38 @@ fn boot_pass_report() {
         .contains("verify-boot"));
 }
 
+/// 报告临时名 pid 唯一（S49-423）：`{rp}.tmp` 被目录占据也不得卡死报告写入。
+#[test]
+fn boot_report_tmp_collision() {
+    let dir = rr3_tmp("espbootrep");
+    let (mp, pubhex) = rr3_fixture(&dir, "esp32-s3", false);
+    let log = dir.join("boot.log");
+    let report = dir.join("report.json");
+    std::fs::write(&log, "RockRobot3 boot\nready\n").unwrap();
+    std::fs::create_dir(dir.join("report.json.tmp")).unwrap();
+    let a = rr3_args(&[
+        "plan",
+        "--target",
+        "esp32-s3",
+        "--artifact",
+        mp.to_str().unwrap(),
+        "--pubkey",
+        &pubhex,
+    ]);
+    let p = rr3_plan_make(&a).unwrap();
+    let vb = rr3_args(&[
+        "verify-boot",
+        "--port",
+        log.to_str().unwrap(),
+        "--report",
+        report.to_str().unwrap(),
+    ]);
+    rr3_esp_vboot(&p, &vb).unwrap();
+    assert!(std::fs::read_to_string(&report)
+        .unwrap()
+        .contains("verify-boot"));
+}
+
 #[test]
 fn boot_neg_marker() {
     let dir = rr3_tmp("espbootneg");
