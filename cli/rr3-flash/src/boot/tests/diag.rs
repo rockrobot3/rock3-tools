@@ -69,6 +69,22 @@ fn boot_pass_report_empty_diag() {
 }
 
 #[test]
+fn boot_marker_schema_fail_closed() {
+    let bad = "[verify]\nboot_markers = [\"ok\", 1]\n";
+    let e = rr3_boot_doc(bad).unwrap_err();
+    assert_eq!(e.code, RR3_MANIFEST);
+    assert!(e.msg.contains("boot_markers[1] 须为字符串"), "{}", e.msg);
+    let bad = "[verify]\nboot_markers = [\"ok\"]\nnegative_markers = \"Kernel panic\"\n";
+    let e = rr3_boot_doc(bad).unwrap_err();
+    assert_eq!(e.code, RR3_MANIFEST);
+    assert!(
+        e.msg.contains("negative_markers 须为字符串数组"),
+        "{}",
+        e.msg
+    );
+}
+
+#[test]
 fn boot_ssh_host_option_rejected() {
     let dir = rr3_tmp("espbootsshinj");
     let (p, _) = rr3_diag_plan(&dir);

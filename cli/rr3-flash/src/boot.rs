@@ -13,15 +13,29 @@ use crate::err::{rr3_err, Rr3Err, RR3_MANIFEST, RR3_USAGE, RR3_VERIFY_BOOT};
 
 mod port;
 
-fn rr3_boot_list(v: Option<&toml::value::Table>, key: &str) -> Vec<String> {
-    v.and_then(|t| t.get(key))
-        .and_then(|x| x.as_array())
-        .map(|a| {
-            a.iter()
-                .filter_map(|x| x.as_str().map(str::to_string))
-                .collect()
-        })
-        .unwrap_or_default()
+fn rr3_boot_bad(msg: String) -> Rr3Err {
+    rr3_err(
+        RR3_MANIFEST,
+        format!("清单 {msg}"),
+        "修正 [verify] 标记为字符串数组并重新签名",
+    )
+}
+
+fn rr3_boot_list(v: Option<&toml::value::Table>, key: &str) -> Result<Vec<String>, String> {
+    let Some(raw) = v.and_then(|t| t.get(key)) else {
+        return Ok(Vec::new());
+    };
+    let Some(arr) = raw.as_array() else {
+        return Err(format!("[verify].{key} 须为字符串数组"));
+    };
+    let mut out = Vec::with_capacity(arr.len());
+    for (i, x) in arr.iter().enumerate() {
+        let Some(s) = x.as_str() else {
+            return Err(format!("[verify].{key}[{i}] 须为字符串"));
+        };
+        out.push(s.to_string());
+    }
+    Ok(out)
 }
 
 fn rr3_boot_doc(raw: &str) -> Result<(Vec<String>, Vec<String>), Rr3Err> {
@@ -33,8 +47,8 @@ fn rr3_boot_doc(raw: &str) -> Result<(Vec<String>, Vec<String>), Rr3Err> {
         )
     })?;
     let v = doc.get("verify").and_then(|x| x.as_table());
-    let pos = rr3_boot_list(v, "boot_markers");
-    let neg = rr3_boot_list(v, "negative_markers");
+    let pos = rr3_boot_list(v, "boot_markers").map_err(rr3_boot_bad)?;
+    let neg = rr3_boot_list(v, "negative_markers").map_err(rr3_boot_bad)?;
     if pos.is_empty() || pos.iter().chain(neg.iter()).any(|m| m.is_empty()) {
         return Err(rr3_err(
             RR3_MANIFEST,
