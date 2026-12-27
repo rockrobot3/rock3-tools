@@ -313,5 +313,8 @@ fn read_cap_oversize() {
     assert_eq!(read_u64(&p), None, "超界读数按不可读处理");
     fs::write(&p, "1500\n").unwrap();
     assert_eq!(read_u64(&p), Some(1500), "正常读数不受影响");
+    let link = dir.join("link");
+    std::os::unix::fs::symlink(&p, &link).unwrap();
+    assert_eq!(read_u64(&link), None, "符号链接拒跟随（单 fd 形制门）");
     let _ = fs::remove_dir_all(&dir);
 }

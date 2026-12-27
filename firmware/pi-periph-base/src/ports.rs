@@ -38,18 +38,10 @@ fn read_u64(path: &Path) -> Option<u64> {
     rr3_read_text(path)?.trim().parse::<u64>().ok()
 }
 
-/// 带帽读 sysfs 短文本（板侧常驻内存不由文件体量决定；超界按不可读处理）。
+/// 带帽读 sysfs 短文本（板侧常驻内存不由文件体量决定；超界/非普通文件/符号链接
+/// 按不可读处理——读面收 `rr_ipc::read::rr3_text_read` 单 fd 形制门）。
 fn rr3_read_text(path: &Path) -> Option<String> {
-    use std::io::Read;
-    let mut bytes = Vec::new();
-    let Ok(_) = std::fs::File::open(path)
-        .and_then(|f| f.take(RR3_PWM_READ_MAX + 1).read_to_end(&mut bytes))
-    else {
-        return None;
-    };
-    (bytes.len() as u64 <= RR3_PWM_READ_MAX)
-        .then(|| String::from_utf8(bytes).ok())
-        .flatten()
+    rr_ipc::read::rr3_text_read(path, RR3_PWM_READ_MAX).ok()
 }
 
 fn write_u64(path: &Path, val: u64) -> Result<(), String> {
