@@ -157,5 +157,31 @@ fn prov_tmp_symlink_not_followed() {
     assert!(rr3_cmd_provision(&a).is_ok());
     assert_eq!(std::fs::read_to_string(&victim).unwrap(), "ORIGINAL");
     assert!(std::fs::read_to_string(&out).unwrap().contains("SN0001"));
-    assert!(!dir.join("rr3-provision.toml.tmp").exists(), "tmp 不残留");
+    let mine = format!("rr3-provision.toml.{}.tmp", std::process::id());
+    assert!(!dir.join(mine).exists(), "pid 唯一 tmp 不残留");
+}
+
+/// 固定名 `{out}.tmp` 被目录占据时不得卡死供给写入（S49-426）。
+#[test]
+fn prov_tmp_dir_collision() {
+    let dir = rr3_tmp("provdir");
+    let out = dir.join("rr3-provision.toml");
+    std::fs::create_dir(dir.join("rr3-provision.toml.tmp")).unwrap();
+    let a = rr3_args(&[
+        "provision",
+        "--target",
+        "pi4b",
+        "--sku",
+        "pi4b-solo",
+        "--sn",
+        "SN0001",
+        "--channel",
+        "stable",
+        "--profile",
+        "pi4b-solo",
+        "--out",
+        out.to_str().unwrap(),
+    ]);
+    assert!(rr3_cmd_provision(&a).is_ok());
+    assert!(std::fs::read_to_string(&out).unwrap().contains("SN0001"));
 }

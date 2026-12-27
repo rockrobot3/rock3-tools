@@ -131,8 +131,14 @@ fn rr3_prov_reply(a: &Rr3Args, target: &str, out: &str, bytes: usize, dry: bool)
     }
 }
 
+/// 临时名 pid 唯一（S49-426）：固定 `{out}.tmp` 会被并发产线供给共用中间态，
+/// 且残留目录/异形件卡死后续写入；与 bootconf/boot/ota-ctl 同纪律。
+fn rr3_prov_tmp(out: &str) -> String {
+    format!("{out}.{}.tmp", std::process::id())
+}
+
 fn rr3_prov_write(out: &str, doc: &str) -> Result<(), Rr3Err> {
-    let tmp = format!("{out}.tmp");
+    let tmp = rr3_prov_tmp(out);
     rr_ipc::rr3_atomic_store(
         std::path::Path::new(out),
         std::path::Path::new(&tmp),
