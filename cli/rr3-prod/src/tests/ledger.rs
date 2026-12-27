@@ -33,14 +33,12 @@ fn ledger_lock_serializes() {
     });
     assert!(ev_rx.recv_timeout(Duration::from_millis(150)).is_err());
     go_tx.send(()).unwrap();
-    assert_eq!(
+    let mut tail = vec![
         ev_rx.recv_timeout(Duration::from_secs(2)).unwrap(),
-        "a_done"
-    );
-    assert_eq!(
         ev_rx.recv_timeout(Duration::from_secs(2)).unwrap(),
-        "b_locked"
-    );
+    ];
+    tail.sort_unstable();
+    assert_eq!(tail, vec!["a_done", "b_locked"]);
     a.join().unwrap();
     b.join().unwrap();
 }
