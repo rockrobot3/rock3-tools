@@ -33,8 +33,45 @@ EOF
   exit "${1:-2}"
 }
 
+self_test() {
+  local t bin last
+  t="$(mktemp -d "${TMPDIR:-/tmp}/rr3-flash-st.XXXXXX")"
+  trap '[ -n "${t:-}" ] && rm -rf "$t"' EXIT
+  bin="$t/bin"
+  mkdir -p "$bin"
+  cat >"$bin/espflash" <<'EOF'
+#!/usr/bin/env bash
+if [ "${1:-}" = "--version" ]; then echo "espflash 4.0.0"; exit 0; fi
+printf '%s\n' "$@" >"$RR3_ST/argv"
+last="${!#}"
+cp -- "$last" "$RR3_ST/seen"
+EOF
+  chmod +x "$bin/espflash"
+  printf '\177ELF\002\001\001\000' >"$t/elf.bin"
+  printf '\351\000\000\000' >"$t/boot.bin"
+  RR3_ST="$t" PATH="$bin:$PATH" bash "$0" "$t/elf.bin" --chip esp32 \
+    --bootloader "$t/boot.bin" >/dev/null || {
+    echo "FAIL  self-test：正例烧录失败" >&2
+    return 1
+  }
+  last="$(tail -n 1 "$t/argv")"
+  if [ "$last" = "$t/elf.bin" ]; then
+    echo "FAIL  self-test：espflash 收到的是原路径（校验与烧录不同源）" >&2
+    return 1
+  fi
+  cmp -s "$t/seen" "$t/elf.bin" || {
+    echo "FAIL  self-test：烧录件与校验件字节不符" >&2
+    return 1
+  }
+  echo "PASS  self-test：烧录走校验过的私有副本（同源），清理后无残留"
+  return 0
+}
+
 [ $# -ge 1 ] || usage
-case "$1" in -h|--help) usage 0 ;; esac
+case "$1" in
+  -h|--help) usage 0 ;;
+  --self-test) self_test; exit $? ;;
+esac
 elf="$1"
 shift
 chip="esp32"
@@ -79,27 +116,41 @@ die() { echo "ERROR: $*" >&2; exit 1; }
 
 echo "== ① 输入校验（制品 + 工具链，不构建）=="
 [ -f "$elf" ] || die "ELF 不存在: ${elf}（先下载 release 资产或 Actions 固件制品）"
-[ "$(head -c 4 "$elf" | od -An -tx1 | tr -d ' \n')" = "7f454c46" ] || die "不是 ELF: $elf"
 [ -f "$csv" ] || die "分区表缺位: $csv"
+if [ -n "$boot" ]; then
+  [ -f "$boot" ] || die "bootloader 不存在: $boot"
+fi
+stage=""
+cleanup() { [ -n "$stage" ] && rm -rf "$stage"; }
+trap cleanup EXIT
+stage="$(mktemp -d "${TMPDIR:-/tmp}/rr3-flash-art.XXXXXX")"
+cp -- "$elf" "$stage/elf.bin" || die "ELF 复制失败: $elf"
+cp -- "$csv" "$stage/partitions.csv" || die "分区表复制失败: $csv"
+elf_chk="$stage/elf.bin"
+csv_chk="$stage/partitions.csv"
+[ "$(head -c 4 "$elf_chk" | od -An -tx1 | tr -d ' \n')" = "7f454c46" ] || die "不是 ELF: $elf"
 if [ "$chip" = esp32 ]; then
-  grep -Eq '^[[:space:]]*factory,' "$csv" || die "分区表无 factory 条目: $csv"
-  if grep -Eq '^[[:space:]]*spool,' "$csv"; then
+  grep -Eq '^[[:space:]]*factory,' "$csv_chk" || die "分区表无 factory 条目: $csv"
+  if grep -Eq '^[[:space:]]*spool,' "$csv_chk"; then
     die "classic 分区表含 spool（classic safe 无云承载）: $csv"
   fi
 else
   for need in factory ota_0 ota_1 spool; do
-    grep -Eq "^[[:space:]]*${need}," "$csv" || die "S3 分区表无 ${need} 条目: ${csv}"
+    grep -Eq "^[[:space:]]*${need}," "$csv_chk" || die "S3 分区表无 ${need} 条目: ${csv}"
   done
 fi
 boot_desc="espflash 内置"
+boot_chk=""
 if [ -n "$boot" ]; then
-  [ -f "$boot" ] || die "bootloader 不存在: $boot"
-  [ "$(head -c 1 "$boot" | od -An -tx1 | tr -d ' \n')" = "e9" ] \
+  cp -- "$boot" "$stage/bootloader.bin" || die "bootloader 复制失败: $boot"
+  boot_chk="$stage/bootloader.bin"
+  [ "$(head -c 1 "$boot_chk" | od -An -tx1 | tr -d ' \n')" = "e9" ] \
     || die "不是 ESP 引导镜像（首字节应为 e9）: $boot"
   boot_desc="$boot"
 fi
 command -v espflash >/dev/null 2>&1 || die "espflash 未安装（cargo install espflash --locked）"
-espflash --version | grep -qE '^espflash 4\.' || die "espflash 非 4.x: $(espflash --version)"
+esp_v="$(espflash --version)" || die "espflash 版本读取失败"
+case "$esp_v" in espflash\ 4.*) ;; *) die "espflash 非 4.x: $esp_v" ;; esac
 echo "PASS  ELF=$elf chip=$chip bootloader=$boot_desc partition-table=$csv"
 if [ "$check_only" = 1 ]; then
   echo "PASS  check-only：输入校验全过，未触串口（espflash 未调用）"
@@ -107,11 +158,11 @@ if [ "$check_only" = 1 ]; then
 fi
 
 echo "== ② 烧录（espflash，bootloader/分区表/应用一次写入；NVS 保留）=="
-args=(flash --chip "$chip" --partition-table "$csv")
-[ -n "$boot" ] && args+=(--bootloader "$boot")
+args=(flash --chip "$chip" --partition-table "$csv_chk")
+[ -n "$boot" ] && args+=(--bootloader "$boot_chk")
 [ -n "$port" ] && args+=(--port "$port")
 [ "$monitor" = 1 ] && args+=(--monitor)
-espflash "${args[@]}" "$elf" || die "espflash 烧录失败（查串口占用/供电/波特率）"
+espflash "${args[@]}" "$elf_chk" || die "espflash 烧录失败（查串口占用/供电/波特率）"
 echo "PASS  烧录完成；看门狗/monitor 输出以 [spool]/[mic]/[mem] 行取证"
 
 if [ "$verify" = 1 ]; then
