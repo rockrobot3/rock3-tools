@@ -35,6 +35,21 @@ fn diag_masks_secrets() {
     assert!(!text.contains("sk-abcdef123456") && !text.contains("token=xyz"));
 }
 
+/// 固定 `.{name}.tmp` 被目录占据时诊断件落盘不得卡死（S49-431）。
+#[test]
+fn diag_tmp_dir_collision() {
+    let dir = std::env::temp_dir().join(format!("rr3-diag-tmp-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join(".status.json.tmp")).unwrap();
+    let v = rr3_diag_store(&dir, "status.json", b"{\"ok\":true}\n").unwrap();
+    assert_eq!(v["name"], "status.json");
+    assert_eq!(
+        std::fs::read(dir.join("status.json")).unwrap(),
+        b"{\"ok\":true}\n"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn diag_units_read_redacted() {
     let dir = std::env::temp_dir().join(format!("rr3-diag-units-{}", std::process::id()));

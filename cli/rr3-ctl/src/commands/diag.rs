@@ -186,9 +186,19 @@ fn rr3_diag_sha(bytes: &[u8]) -> String {
         .collect()
 }
 
+/// 临时名 pid+序号唯一（S49-431）：固定 `.{name}.tmp` 在并发导出共用中间态时会把
+/// 撕裂文本提成证据件（manifest 记己方摘要，与文件不符），残留目录也会卡死导出；
+/// 与 persist/boot/prov 同纪律。
+fn rr3_diag_tmp(dir: &Path, name: &str) -> PathBuf {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let n = SEQ.fetch_add(1, Ordering::Relaxed);
+    dir.join(format!(".{name}.{}.{n}.tmp", std::process::id()))
+}
+
 fn rr3_diag_store(dir: &Path, name: &str, body: &[u8]) -> Result<Value, String> {
     let path = dir.join(name);
-    let tmp = dir.join(format!(".{name}.tmp"));
+    let tmp = rr3_diag_tmp(dir, name);
     rr_ipc::persist::rr3_atomic_store(&path, &tmp, body)
         .map_err(|e| format!("写 {name} 失败: {e}"))?;
     Ok(json!({ "name": name, "bytes": body.len(), "sha256": rr3_diag_sha(body) }))
