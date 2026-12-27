@@ -28,17 +28,14 @@ fn rr3_img_pi(t: Rr3Target) -> Result<Rr3Target, Rr3Err> {
         .ok_or_else(|| rr3_err(RR3_TARGET, "工厂镜像供给注入仅支持 pi4b", "检查 --target"))
 }
 
-fn rr3_img_ext4(img: &Path) -> bool {
-    let Ok(mut f) = File::open(img) else {
-        return false;
-    };
+fn rr3_img_ext4(f: &mut File) -> bool {
     let mut magic = [0u8; 2];
     f.seek(SeekFrom::Start(1080)).is_ok()
         & f.read_exact(&mut magic).is_ok()
         & (u16::from_le_bytes(magic) == 0xEF53)
 }
 
-fn rr3_img_dbg(img: &Path, req: &str) -> Result<Output, Rr3Err> {
+fn rr3_img_dbg(img: &str, req: &str) -> Result<Output, Rr3Err> {
     Command::new("debugfs")
         .arg("-w")
         .arg("-R")
@@ -48,7 +45,7 @@ fn rr3_img_dbg(img: &Path, req: &str) -> Result<Output, Rr3Err> {
         .map_err(|e| rr3_img_err(format!("debugfs 不可用: {e}")))
 }
 
-fn rr3_img_dbg_ok(img: &Path, req: &str) -> Result<(), Rr3Err> {
+fn rr3_img_dbg_ok(img: &str, req: &str) -> Result<(), Rr3Err> {
     let out = rr3_img_dbg(img, req)?;
     out.status.success().then_some(()).ok_or_else(|| {
         rr3_img_err(format!(
@@ -58,57 +55,74 @@ fn rr3_img_dbg_ok(img: &Path, req: &str) -> Result<(), Rr3Err> {
     })
 }
 
-fn rr3_img_tmp(doc: &[u8]) -> Result<PathBuf, Rr3Err> {
+fn rr3_img_tmp(doc: &[u8]) -> Result<(File, PathBuf, String), Rr3Err> {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     let path = std::env::temp_dir().join(format!("rr3-prov-{}-{nanos}.toml", std::process::id()));
     let mut opt = OpenOptions::new();
-    opt.write(true).create_new(true);
+    opt.write(true).read(true).create_new(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
         opt.mode(0o600);
     }
-    opt.open(&path)
-        .and_then(|mut f| f.write_all(doc).and_then(|_| f.sync_all()))
-        .map(|_| path.clone())
-        .map_err(|e| {
-            let _ = fs::remove_file(&path);
-            rr3_img_err(format!("临时供给写入失败: {e}"))
-        })
+    let mut f = opt
+        .open(&path)
+        .map_err(|e| rr3_img_err(format!("临时供给写入失败: {e}")))?;
+    f.write_all(doc).and_then(|_| f.sync_all()).map_err(|e| {
+        let _ = fs::remove_file(&path);
+        rr3_img_err(format!("临时供给写入失败: {e}"))
+    })?;
+    let arg = crate::hold::rr3_fdarg(&mut f, &path)?;
+    Ok((f, path, arg))
 }
 
-fn rr3_img_sync(img: &Path) -> Result<(), Rr3Err> {
-    OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(img)
-        .and_then(|f| f.sync_all())
+fn rr3_img_sync(f: &File) -> Result<(), Rr3Err> {
+    f.sync_all()
         .map_err(|e| rr3_img_err(format!("镜像 fsync 失败: {e}")))
 }
 
-fn rr3_img_file(img: &Path) -> Result<&Path, Rr3Err> {
-    crate::manifest::rr3_open_art(
-        img,
-        RR3_FLASH,
-        "镜像",
-        "检查 --image 路径（须普通文件，符号链接拒）",
-    )
-    .map(|_| img)
+/// 镜像单 fd 形制门（S49-452）：O_NOFOLLOW + fstat 普通文件，一次打开贯穿
+/// 判定/注入/回读，堵「先过门→按路径重开」被换包或插符号链接写穿。
+fn rr3_img_file(img: &Path) -> Result<File, Rr3Err> {
+    let mut opt = OpenOptions::new();
+    opt.read(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opt.custom_flags(libc::O_NOFOLLOW);
+    }
+    let f = opt.open(img).map_err(|e| {
+        rr3_img_err(format!(
+            "镜像 {} 打开失败（符号链接/只读/不存在均拒）: {e}",
+            img.display()
+        ))
+    })?;
+    let md = f
+        .metadata()
+        .map_err(|e| rr3_img_err(format!("镜像 {} 元数据失败: {e}", img.display())))?;
+    if !md.file_type().is_file() {
+        return Err(rr3_img_err(format!(
+            "镜像 {} 不是普通文件，拒写",
+            img.display()
+        )));
+    }
+    Ok(f)
 }
 
-fn rr3_img_ext4_inject(img: &Path, doc: &[u8]) -> Result<(), Rr3Err> {
-    let tmp = rr3_img_tmp(doc)?;
-    let _ = rr3_img_dbg(img, "mkdir /boot");
-    let _ = rr3_img_dbg(img, "mkdir /boot/firmware");
-    let _ = rr3_img_dbg(img, &format!("rm {RR3_PROV_DEST}"));
-    let rc = rr3_img_dbg_ok(img, &format!("write {} {RR3_PROV_DEST}", tmp.display()));
-    let _ = fs::remove_file(&tmp);
+fn rr3_img_ext4_inject(f: &mut File, path: &Path, doc: &[u8]) -> Result<(), Rr3Err> {
+    let img = crate::hold::rr3_fdarg(f, path)?;
+    let (_tf, tmp_path, tmp) = rr3_img_tmp(doc)?;
+    let _ = rr3_img_dbg(&img, "mkdir /boot");
+    let _ = rr3_img_dbg(&img, "mkdir /boot/firmware");
+    let _ = rr3_img_dbg(&img, &format!("rm {RR3_PROV_DEST}"));
+    let rc = rr3_img_dbg_ok(&img, &format!("write {tmp} {RR3_PROV_DEST}"));
+    let _ = fs::remove_file(&tmp_path);
     rc?;
-    rr3_img_sync(img)?;
-    let out = rr3_img_dbg(img, &format!("cat {RR3_PROV_DEST}"))?;
+    rr3_img_sync(f)?;
+    let out = rr3_img_dbg(&img, &format!("cat {RR3_PROV_DEST}"))?;
     (out.status.success() & (out.stdout == doc))
         .then_some(())
         .ok_or_else(|| rr3_img_err("供给分区回读不一致"))
@@ -122,8 +136,7 @@ struct Rr3Slice {
 }
 
 impl Rr3Slice {
-    fn new(img: &Path, base: u64, len: u64) -> std::io::Result<Self> {
-        let f = OpenOptions::new().read(true).write(true).open(img)?;
+    fn of(f: File, base: u64, len: u64) -> std::io::Result<Self> {
         let flen = f.metadata()?.len();
         if base.checked_add(len).is_none_or(|end| end > flen) {
             return Err(std::io::Error::new(
@@ -137,6 +150,15 @@ impl Rr3Slice {
             len,
             pos: 0,
         })
+    }
+
+    #[cfg(test)]
+    fn new(img: &Path, base: u64, len: u64) -> std::io::Result<Self> {
+        Self::of(
+            OpenOptions::new().read(true).write(true).open(img)?,
+            base,
+            len,
+        )
     }
 }
 
@@ -233,30 +255,50 @@ fn rr3_img_bpb_need(f: &mut File) -> std::io::Result<u64> {
     Ok(bps.saturating_mul(tot))
 }
 
-fn rr3_img_vfat(img: &Path, doc: &[u8]) -> Result<(), Rr3Err> {
-    let len = fs::metadata(img)
+fn rr3_img_slice(f: &File, base: u64, len: u64, what: &str) -> Result<Rr3Slice, Rr3Err> {
+    let fd = f
+        .try_clone()
+        .map_err(|e| rr3_img_err(format!("{what}: {e}")))?;
+    Rr3Slice::of(fd, base, len).map_err(|e| rr3_img_err(format!("{what}: {e}")))
+}
+
+fn rr3_img_vfat_len(f: &mut File) -> Result<u64, Rr3Err> {
+    let len = f
+        .metadata()
         .map_err(|e| rr3_img_err(format!("vfat 镜像元数据失败: {e}")))?
         .len();
-    let mut probe = File::open(img).map_err(|e| rr3_img_err(format!("vfat 镜像打开失败: {e}")))?;
-    let need = rr3_img_bpb_need(&mut probe)
-        .map_err(|e| rr3_img_err(format!("vfat 镜像 BPB 读取失败: {e}")))?;
+    let need =
+        rr3_img_bpb_need(f).map_err(|e| rr3_img_err(format!("vfat 镜像 BPB 读取失败: {e}")))?;
     if need > len {
         return Err(rr3_img_err(format!(
             "vfat 镜像截断（BPB 声明 {need}B > 实际 {len}B）"
         )));
     }
-    let slice =
-        Rr3Slice::new(img, 0, len).map_err(|e| rr3_img_err(format!("vfat 镜像打开失败: {e}")))?;
-    rr3_img_fat_write(slice, doc)
-        .and_then(|_| rr3_img_sync(img))
-        .and_then(|_| File::open(img).map_err(|e| rr3_img_err(format!("vfat 回读打开失败: {e}"))))
-        .and_then(rr3_img_fat_read)
-        .and_then(|back| rr3_img_cmp(back, doc))
+    Ok(len)
 }
 
-fn rr3_img_mbr_fat(img: &Path) -> Option<(u64, u64)> {
-    let mut f = File::open(img).ok()?;
+fn rr3_img_vfat_verify(
+    f: &File,
+    base: u64,
+    len: u64,
+    doc: &[u8],
+    what: &str,
+) -> Result<(), Rr3Err> {
+    rr3_img_sync(f)?;
+    let slice = rr3_img_slice(f, base, len, what)?;
+    rr3_img_fat_read(slice).and_then(|back| rr3_img_cmp(back, doc))
+}
+
+fn rr3_img_vfat(f: &mut File, doc: &[u8]) -> Result<(), Rr3Err> {
+    let len = rr3_img_vfat_len(f)?;
+    let slice = rr3_img_slice(f, 0, len, "vfat 镜像打开失败")?;
+    rr3_img_fat_write(slice, doc)?;
+    rr3_img_vfat_verify(f, 0, len, doc, "vfat 回读打开失败")
+}
+
+fn rr3_img_mbr_fat(f: &mut File) -> Option<(u64, u64)> {
     let mut mbr = [0u8; 512];
+    f.seek(SeekFrom::Start(0)).ok()?;
     f.read_exact(&mut mbr).ok()?;
     if (mbr[510] != 0x55) | (mbr[511] != 0xAA) {
         return None;
@@ -269,17 +311,10 @@ fn rr3_img_mbr_fat(img: &Path) -> Option<(u64, u64)> {
     })
 }
 
-fn rr3_img_vfat_slice(img: &Path, off: u64, size: u64, doc: &[u8]) -> Result<(), Rr3Err> {
-    let slice = Rr3Slice::new(img, off, size)
-        .map_err(|e| rr3_img_err(format!("vfat 分区打开失败: {e}")))?;
-    rr3_img_fat_write(slice, doc)
-        .and_then(|_| rr3_img_sync(img))
-        .and_then(|_| {
-            Rr3Slice::new(img, off, size)
-                .map_err(|e| rr3_img_err(format!("vfat 分区回读打开失败: {e}")))
-        })
-        .and_then(rr3_img_fat_read)
-        .and_then(|back| rr3_img_cmp(back, doc))
+fn rr3_img_vfat_slice(f: &mut File, off: u64, size: u64, doc: &[u8]) -> Result<(), Rr3Err> {
+    let slice = rr3_img_slice(f, off, size, "vfat 分区打开失败")?;
+    rr3_img_fat_write(slice, doc)?;
+    rr3_img_vfat_verify(f, off, size, doc, "vfat 分区回读打开失败")
 }
 
 fn rr3_img_reply(a: &Rr3Args, fs: &str, dest: &str, bytes: usize, image: &str) -> String {
@@ -307,16 +342,16 @@ fn rr3_img_doc(a: &Rr3Args) -> Result<String, Rr3Err> {
         .and_then(|doc| prov::rr3_prov_check_text(&doc).map(|_| doc))
 }
 
-fn rr3_img_apply(a: &Rr3Args, img: &str, path: &Path, doc: &str) -> Result<String, Rr3Err> {
-    if rr3_img_ext4(path) {
-        rr3_img_ext4_inject(path, doc.as_bytes())?;
+fn rr3_img_apply(a: &Rr3Args, img: &str, f: &mut File, doc: &str) -> Result<String, Rr3Err> {
+    if rr3_img_ext4(f) {
+        rr3_img_ext4_inject(f, Path::new(img), doc.as_bytes())?;
         return Ok(rr3_img_reply(a, "ext4", RR3_PROV_DEST, doc.len(), img));
     }
-    if let Some((off, size)) = rr3_img_mbr_fat(path) {
-        rr3_img_vfat_slice(path, off, size, doc.as_bytes())?;
+    if let Some((off, size)) = rr3_img_mbr_fat(f) {
+        rr3_img_vfat_slice(f, off, size, doc.as_bytes())?;
         return Ok(rr3_img_reply(a, "vfat-mbr", RR3_PROV_VFAT, doc.len(), img));
     }
-    rr3_img_vfat(path, doc.as_bytes())?;
+    rr3_img_vfat(f, doc.as_bytes())?;
     Ok(rr3_img_reply(a, "vfat", RR3_PROV_VFAT, doc.len(), img))
 }
 
@@ -325,9 +360,9 @@ pub fn rr3_cmd_prov_img(a: &Rr3Args) -> Result<String, Rr3Err> {
         .and_then(rr3_target_find)
         .and_then(rr3_img_pi)
         .and_then(|_| a.req("--image"))
-        .and_then(|img| rr3_img_file(Path::new(img)).map(|p| (img, p)))
-        .and_then(|(img, p)| rr3_img_doc(a).map(|doc| (img, p, doc)))
-        .and_then(|(img, p, doc)| rr3_img_apply(a, img, p, &doc))
+        .and_then(|img| rr3_img_file(Path::new(img)).map(|f| (img, f)))
+        .and_then(|(img, f)| rr3_img_doc(a).map(|doc| (img, f, doc)))
+        .and_then(|(img, mut f, doc)| rr3_img_apply(a, img, &mut f, &doc))
 }
 
 #[cfg(test)]

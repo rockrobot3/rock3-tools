@@ -40,7 +40,7 @@ pub(crate) fn rr3_hold_fd(f: std::fs::File, path: &Path) -> Result<Rr3Hold, Rr3E
 }
 
 #[cfg(unix)]
-fn rr3_fdarg(f: &mut std::fs::File, path: &Path) -> Result<String, Rr3Err> {
+pub(crate) fn rr3_fdarg(f: &mut std::fs::File, path: &Path) -> Result<String, Rr3Err> {
     use std::io::{Seek, SeekFrom};
     use std::os::fd::AsRawFd;
     f.seek(SeekFrom::Start(0)).map_err(|e| {
@@ -62,6 +62,6 @@ fn rr3_fdarg(f: &mut std::fs::File, path: &Path) -> Result<String, Rr3Err> {
 }
 
 #[cfg(not(unix))]
-fn rr3_fdarg(_f: &mut std::fs::File, path: &Path) -> Result<String, Rr3Err> {
+pub(crate) fn rr3_fdarg(_f: &mut std::fs::File, path: &Path) -> Result<String, Rr3Err> {
     Ok(path.to_string_lossy().to_string())
 }

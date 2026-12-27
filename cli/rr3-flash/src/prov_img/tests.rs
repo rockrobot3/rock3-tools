@@ -59,7 +59,7 @@ fn image_inject_ext4_readback() {
     assert_eq!(v["partition_injected"], true);
     assert_eq!(v["readback"], true);
     assert_eq!(v["partition_path"], RR3_PROV_DEST);
-    let back = rr3_img_dbg(&img, &format!("cat {RR3_PROV_DEST}")).unwrap();
+    let back = rr3_img_dbg(img.to_str().unwrap(), &format!("cat {RR3_PROV_DEST}")).unwrap();
     assert!(back.status.success());
     assert_eq!(String::from_utf8(back.stdout).unwrap(), RR3_VALID_PROV);
 }
@@ -227,11 +227,41 @@ fn image_inject_rejects_bad_prov() {
     ]);
     let e = rr3_cmd_prov_img(&a).unwrap_err();
     assert_eq!(e.code, RR3_USAGE);
-    let back = rr3_img_dbg(&img, &format!("cat {RR3_PROV_DEST}")).unwrap();
+    let back = rr3_img_dbg(img.to_str().unwrap(), &format!("cat {RR3_PROV_DEST}")).unwrap();
     assert!(
         !back.status.success() || back.stdout.is_empty(),
         "坏供给不得注入"
     );
+}
+
+/// 镜像同 fd 绑定（S49-452）：打开后原路径被改名/移走，注入仍须写同一 inode
+/// （旧实现后续按路径重开，改名即失败；换链则可写穿目标）。
+#[test]
+fn image_inject_survives_path_unlink() {
+    let dir = rr3_tmp("provifd");
+    let img = rr3_fat_img(&dir);
+    let a = rr3_args(&[
+        "provision-image",
+        "--target",
+        "pi4b",
+        "--image",
+        img.to_str().unwrap(),
+        "--json",
+    ]);
+    let mut f = rr3_img_file(&img).unwrap();
+    let moved = dir.join("moved.fat");
+    fs::rename(&img, &moved).unwrap();
+    let out = rr3_img_apply(&a, img.to_str().unwrap(), &mut f, RR3_VALID_PROV).unwrap();
+    assert!(out.contains("\"readback\":true"), "{out}");
+    let back = File::open(&moved).unwrap();
+    let fs = fatfs::FileSystem::new(back, fatfs::FsOptions::new()).unwrap();
+    let mut s = String::new();
+    fs.root_dir()
+        .open_file(RR3_PROV_VFAT)
+        .unwrap()
+        .read_to_string(&mut s)
+        .unwrap();
+    assert_eq!(s, RR3_VALID_PROV);
 }
 
 #[test]
