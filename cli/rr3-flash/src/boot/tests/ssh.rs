@@ -73,3 +73,71 @@ fn boot_ssh_busybox_rrd_down() {
     assert_eq!(e.code, RR3_VERIFY_BOOT);
     assert!(e.msg.contains("SSH 健康检查失败"), "{}", e.msg);
 }
+
+#[test]
+fn boot_ssh_health() {
+    let _g = RR3_SSH_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = rr3_tmp("sshboot");
+    let (mp, pubhex) = rr3_fixture(&dir, "pi4b", false);
+    let ssh = dir.join("ssh");
+    rr3_ssh_stub(
+        &ssh,
+        "#!/bin/sh\ncase \"$*\" in *\"/proc/version\"*) ;; *) exit 9;; esac\necho active\necho \"RockRobot3 boot\"\necho ready\n",
+    );
+    let old = std::env::var("RR3_SSH").ok();
+    std::env::set_var("RR3_SSH", &ssh);
+    let a = rr3_args(&[
+        "plan",
+        "--target",
+        "pi4b",
+        "--artifact",
+        mp.to_str().unwrap(),
+        "--pubkey",
+        &pubhex,
+    ]);
+    let p = rr3_plan_make(&a).unwrap();
+    let vb = rr3_args(&["verify-boot", "--host", "pi@board", "--json"]);
+    let out = rr3_esp_vboot(&p, &vb);
+    match old {
+        Some(v) => std::env::set_var("RR3_SSH", v),
+        None => std::env::remove_var("RR3_SSH"),
+    }
+    assert!(out.unwrap().contains("\"command\":\"verify-boot\""));
+}
+
+/// SSH 健康检查受 --timeout 上界约束：远端命令卡死时按时杀 ssh 并点名超时。
+#[test]
+fn boot_ssh_timeout() {
+    let _g = RR3_SSH_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = rr3_tmp("sshslow");
+    let (mp, pubhex) = rr3_fixture(&dir, "pi4b", false);
+    let ssh = dir.join("ssh");
+    rr3_ssh_stub(&ssh, "#!/bin/sh\nsleep 10\n");
+    let old = std::env::var("RR3_SSH").ok();
+    std::env::set_var("RR3_SSH", &ssh);
+    let a = rr3_args(&[
+        "plan",
+        "--target",
+        "pi4b",
+        "--artifact",
+        mp.to_str().unwrap(),
+        "--pubkey",
+        &pubhex,
+    ]);
+    let p = rr3_plan_make(&a).unwrap();
+    let vb = rr3_args(&["verify-boot", "--host", "pi@board", "--timeout", "1"]);
+    let t0 = std::time::Instant::now();
+    let got = rr3_esp_vboot(&p, &vb);
+    let dt = t0.elapsed();
+    match old {
+        Some(v) => std::env::set_var("RR3_SSH", v),
+        None => std::env::remove_var("RR3_SSH"),
+    }
+    let e = got.unwrap_err();
+    assert_eq!(e.code, RR3_VERIFY_BOOT);
+    assert!(e.msg.contains("超时"), "{}", e.msg);
+    assert!(
+        dt < Duration::from_secs(4),
+        "SSH 卡住应按 --timeout 收尾: {dt:?}"
+    );
+}

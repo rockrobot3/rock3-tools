@@ -118,16 +118,55 @@ fn rr3_ssh_probe() -> &'static str {
     "if command -v systemctl >/dev/null 2>&1; then systemctl is-active rrd; else pidof rrd >/dev/null; fi && rr3-ctl status && cat /proc/version"
 }
 
-fn rr3_ssh_read(host: &str) -> Result<String, Rr3Err> {
-    if host.is_empty() || host.starts_with('-') {
-        return Err(rr3_err(
-            RR3_USAGE,
-            format!("--host 非法（不得为空或以 - 开头）: {host}"),
-            "传 user@host 形式的主机名，禁止把 ssh 选项当主机名",
-        ));
+fn rr3_ssh_wait(
+    child: &mut std::process::Child,
+    host: &str,
+    secs: u64,
+) -> Result<std::process::ExitStatus, Rr3Err> {
+    let start = std::time::Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(st)) => return Ok(st),
+            Ok(None) if start.elapsed() >= std::time::Duration::from_secs(secs) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(rr3_err(
+                    RR3_VERIFY_BOOT,
+                    format!("SSH 健康检查超时（>{secs}s）: {host}"),
+                    "板子可能卡死或 rrd 阻塞：改用 --port 串口看启动输出，或上板查 /proc 与日志",
+                ));
+            }
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(100)),
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(rr3_err(
+                    RR3_VERIFY_BOOT,
+                    format!("等待 SSH 进程失败: {e}"),
+                    "检查主机进程状态后重试",
+                ));
+            }
+        }
     }
+}
+
+fn rr3_ssh_host(host: &str) -> Result<(), Rr3Err> {
+    if !host.is_empty() && !host.starts_with('-') {
+        return Ok(());
+    }
+    Err(rr3_err(
+        RR3_USAGE,
+        format!("--host 非法（不得为空或以 - 开头）: {host}"),
+        "传 user@host 形式的主机名，禁止把 ssh 选项当主机名",
+    ))
+}
+
+fn rr3_ssh_read(host: &str, secs: u64) -> Result<String, Rr3Err> {
+    use std::io::Read;
+    use std::process::Stdio;
+    rr3_ssh_host(host)?;
     let tool = rr3_ssh_tool()?;
-    let out = Command::new(&tool)
+    let mut child = Command::new(&tool)
         .args([
             "-o",
             "BatchMode=yes",
@@ -136,7 +175,9 @@ fn rr3_ssh_read(host: &str) -> Result<String, Rr3Err> {
             host,
             rr3_ssh_probe(),
         ])
-        .output()
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
         .map_err(|e| {
             rr3_err(
                 RR3_VERIFY_BOOT,
@@ -144,14 +185,33 @@ fn rr3_ssh_read(host: &str) -> Result<String, Rr3Err> {
                 "安装 ssh 客户端或使用 --port 串口日志",
             )
         })?;
-    if !out.status.success() {
-        return Err(rr3_err(
-            RR3_VERIFY_BOOT,
-            format!("SSH 健康检查失败: {host} 退出 {:?}", out.status.code()),
-            "检查主机可达性/密钥/服务状态；保留现场",
-        ));
+    let status = rr3_ssh_wait(&mut child, host, secs)?;
+    let mut text = String::new();
+    if let Some(mut so) = child.stdout.take() {
+        so.read_to_string(&mut text).map_err(|e| {
+            rr3_err(
+                RR3_VERIFY_BOOT,
+                format!("读取 SSH 输出失败: {e}"),
+                "重试或改用 --port 串口日志",
+            )
+        })?;
     }
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    rr3_ssh_reply(host, status, text)
+}
+
+fn rr3_ssh_reply(
+    host: &str,
+    status: std::process::ExitStatus,
+    text: String,
+) -> Result<String, Rr3Err> {
+    if status.success() {
+        return Ok(text);
+    }
+    Err(rr3_err(
+        RR3_VERIFY_BOOT,
+        format!("SSH 健康检查失败: {host} 退出 {:?}", status.code()),
+        "检查主机可达性/密钥/服务状态；保留现场",
+    ))
 }
 
 fn rr3_boot_src(
@@ -166,7 +226,7 @@ fn rr3_boot_src(
         let text = port::rr3_read_port(port, timeout, baud, pos, neg)?;
         return Ok((port.to_string(), text));
     };
-    Ok((h.to_string(), rr3_ssh_read(h)?))
+    Ok((h.to_string(), rr3_ssh_read(h, timeout)?))
 }
 
 fn rr3_boot_write(a: &Rr3Args, rep: &Value) -> Result<(), Rr3Err> {
