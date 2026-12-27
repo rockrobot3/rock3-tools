@@ -68,10 +68,19 @@ if [ -z "$(unit_arg --socket)" ] && [ -z "$(unit_arg --profile)" ]; then
   die "未找到已装 rrd.service（bundle 不装 unit）——先按 README 装机节装 deb 铺 base 层，再换树"
 fi
 
+[ "$ROOT" != "/" ] || die "安装根不得为 /"
+parent=$(dirname "$ROOT")
+# 归档私有副本（S49-440）：清单/成员类型校验与解包必须针对同一份字节——原路径在
+# `-tvzf` 与 `-xzf` 之间被换包时，root 解包会拿到未经校验的归档（符号链接逃逸）。
+# 副本落在安装根父目录的 0700 临时目录（同文件系统，不占 /tmp 内存盘）。
+pkgdir=$(mktemp -d "$parent/.rockrobot3-pkg.XXXXXX")
+trap 'rm -rf "$pkgdir"' EXIT
+ARC="$pkgdir/bundle.tar.gz"
+cp -- "$BUNDLE" "$ARC"
 # 包顶层目录名 = rockrobot3-<commit>；BUNDLE_VERSION 必须在顶层（A10 打包契约）。
 # 清单先落变量再匹配：`tar | grep -q` 的早退会让 tar 吃 SIGPIPE，pipefail 下整
 # 脚本会被 141 静默带走（2026-11-09 真板实测）。
-list=$(tar -tzf "$BUNDLE")
+list=$(tar -tzf "$ARC")
 top=$(printf '%s\n' "$list" | sed -n '1s|/.*||p')
 [ -n "$top" ] || die "部署包为空: $BUNDLE"
 # 解包前逐条核对成员路径：全部落在 $top/ 之下且无 `..` 段——本脚本以 root 解包，
@@ -92,7 +101,7 @@ while IFS= read -r meta; do
     [-d]*) ;;
     *) die "部署包含非普通文件/目录条目（拒绝解包）: ${meta}" ;;
   esac
-done <<<"$(tar -tvzf "$BUNDLE")"
+done <<<"$(tar -tvzf "$ARC")"
 grep -qx "$top/BUNDLE_VERSION" <<<"$list" \
   || die "部署包缺 $top/BUNDLE_VERSION（非 A10 版本化包）"
 grep -qx "$top/bin/rrd" <<<"$list" || die "部署包缺 bin/rrd"
@@ -137,7 +146,6 @@ if [ -n "$profile" ]; then
   esac
 fi
 
-[ "$ROOT" != "/" ] || die "安装根不得为 /"
 # 并发安装互斥（批1199）：整树换位、二进制替换、rrd 停机三件必须一起成立。两个
 # install-bundle 同时跑会互相踩——双方都停 rrd、都 rename、都换二进制，落点按调度
 # 定序，可能留下"新树 + 旧二进制"（或反过来）的哑机，正是 A10.2 原子性要禁的形态。
@@ -169,11 +177,10 @@ if [ "$CHECK_ONLY" = 1 ]; then
   exit 0
 fi
 
-parent=$(dirname "$ROOT")
 stage=$(mktemp -d "$parent/.rockrobot3-new.XXXXXX")
 backup="$parent/.rockrobot3-prev"
 binbk="$parent/.rockrobot3-bin-prev"
-cleanup() { rm -rf "$stage"; }
+cleanup() { rm -rf "$stage" "$pkgdir"; }
 trap cleanup EXIT
 
 # 二进制另存：旧装机树可能不带 bin/（历史装机只留 /usr/bin），回滚不能指望
@@ -191,7 +198,7 @@ if [ -d "$ROOT" ]; then
 else
   mkdir -p "$stage"
 fi
-tar -xzf "$BUNDLE" -C "$stage" --strip-components=1
+tar -xzf "$ARC" -C "$stage" --strip-components=1
 for f in bin/rrd bin/rr3-ctl bin/rr3-ota-ctl contracts/messaging/topics.toml; do
   [ -f "$stage/$f" ] || die "解包后缺 ${f}（包内容与 A10 契约不符）"
 done
@@ -299,7 +306,7 @@ if ! mv "$stage" "$ROOT"; then
   # rrd 停在停机状态：换树失败被报成"装完了"，实际服务是哑的。
   rollback "新树换位失败（旧树已放回）"
 fi
-trap - EXIT
+trap cleanup EXIT
 SWAP_MS=$(( $(now_ms) - T_SWAP ))
 
 # 二进制替换同样在回滚保护内：这里失败若直接退出，会留下"新树 + 旧 rrd"
