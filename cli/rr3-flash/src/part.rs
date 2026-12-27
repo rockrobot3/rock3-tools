@@ -2,12 +2,12 @@
 //! ESP32 分区表一致性校验（S43）：清单声明表 SHA-256、整片镜像 0x8000 内嵌表
 //! 与 CSV 逐项判等，并把制品写入区间限制在分区边界内，失败零写入。
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use toml::Value;
 
 use crate::err::{rr3_err, Rr3Err, RR3_INTEGRITY, RR3_MANIFEST};
-use crate::manifest::{rr3_read_cap, rr3_rel_name_ok, Rr3Artifact, Rr3Manifest};
+use crate::manifest::{rr3_open_art, rr3_rel_name_ok, Rr3Artifact, Rr3Manifest};
 
 mod img;
 pub use img::rr3_part_img;
@@ -207,28 +207,6 @@ fn rr3_sha_ok(sha: &str) -> bool {
     sha.len() == 64 && sha.bytes().all(rr3_hex_ch)
 }
 
-fn rr3_digest_ok(got: &str, sha: &str) -> Result<(), Rr3Err> {
-    if got == sha {
-        return Ok(());
-    }
-    Err(rr3_err(
-        RR3_INTEGRITY,
-        "分区表 SHA-256 与清单不一致",
-        "重新拉取与清单同版的分区表",
-    ))
-}
-
-fn rr3_part_digest(p: &Path, sha: &str) -> Result<(), Rr3Err> {
-    let (hash, _) = rr_ota::sign::rr3_image_digest(p).map_err(|e| {
-        rr3_err(
-            RR3_INTEGRITY,
-            format!("分区表不可读: {e}"),
-            "分区表须随清单同目录存在",
-        )
-    })?;
-    rr3_digest_ok(&rr_ota::sign::rr3_hex_encode(&hash), sha)
-}
-
 fn rr3_part_vals(m: &Rr3Manifest) -> Option<(String, String)> {
     let p = m.part_path.as_ref()?;
     let s = m.part_sha.as_ref()?;
@@ -272,7 +250,50 @@ fn rr3_part_absent(path: &str, sha: &str) -> bool {
     path.is_empty() || path == "none" || sha.bytes().all(|b| b == b'0')
 }
 
-fn rr3_part_decl(m: &Rr3Manifest) -> Result<Option<PathBuf>, Rr3Err> {
+/// 分区表单开面（S49-447）：同一 fd 读出字节 → 现算 SHA-256 比对清单 → 同批
+/// 字节解析 CSV，不再「先按路径算摘要、再按路径重开读 CSV」（两次打开之间换包
+/// 会让摘要与解析对象不同源，边界门失效）。
+fn rr3_part_load(p: &Path, sha: &str) -> Result<Vec<Rr3Part>, Rr3Err> {
+    use std::io::Read;
+    let f = rr3_open_art(p, RR3_INTEGRITY, "分区表", "分区表须随清单同目录存在")?;
+    let mut buf = Vec::new();
+    f.take(65537).read_to_end(&mut buf).map_err(|e| {
+        rr3_err(
+            RR3_INTEGRITY,
+            format!("分区表不可读: {e}"),
+            "确认 partitions.csv 可读",
+        )
+    })?;
+    if buf.len() > 65536 {
+        return Err(rr3_err(
+            RR3_MANIFEST,
+            "分区表超过上限 65536 字节",
+            "精简 partitions.csv",
+        ));
+    }
+    let hash: [u8; 32] = {
+        use sha2::{Digest, Sha256};
+        Sha256::digest(&buf).into()
+    };
+    let got = rr_ota::sign::rr3_hex_encode(&hash);
+    if got != sha {
+        return Err(rr3_err(
+            RR3_INTEGRITY,
+            format!("分区表 SHA-256 与清单不一致（清单 {sha}，实得 {got}）"),
+            "重新拉取与清单同版的分区表",
+        ));
+    }
+    let text = String::from_utf8(buf).map_err(|e| {
+        rr3_err(
+            RR3_MANIFEST,
+            format!("分区表非 UTF-8: {e}"),
+            "确认 partitions.csv 为 UTF-8",
+        )
+    })?;
+    rr3_part_csv(&text)
+}
+
+fn rr3_part_decl(m: &Rr3Manifest) -> Result<Option<Vec<Rr3Part>>, Rr3Err> {
     let Some((path, sha)) = rr3_part_vals(m) else {
         return Ok(None);
     };
@@ -294,8 +315,7 @@ fn rr3_part_decl(m: &Rr3Manifest) -> Result<Option<PathBuf>, Rr3Err> {
         ));
     }
     let p = m.dir.join(&path);
-    rr3_part_digest(&p, &sha)?;
-    Ok(Some(p))
+    rr3_part_load(&p, &sha).map(Some)
 }
 
 fn rr3_part_cover(parts: &[Rr3Part], art: &Rr3Artifact) -> Result<(), Rr3Err> {
@@ -327,17 +347,6 @@ fn rr3_part_cover(parts: &[Rr3Part], art: &Rr3Artifact) -> Result<(), Rr3Err> {
         ),
         "核对清单 offset 与 partitions.csv",
     ))
-}
-
-fn rr3_part_read_csv(p: &Path) -> Result<Vec<Rr3Part>, Rr3Err> {
-    let text = rr3_read_cap(p, 65536).map_err(|e| {
-        rr3_err(
-            RR3_MANIFEST,
-            format!("读分区表失败: {e}"),
-            "确认 partitions.csv 为 UTF-8 且小于 64KiB",
-        )
-    })?;
-    rr3_part_csv(&text)
 }
 
 fn rr3_part_full(
@@ -372,9 +381,7 @@ pub fn rr3_esp_part_check(m: &Rr3Manifest, mode: &str) -> Result<(), Rr3Err> {
     if mode == "erase" {
         return Ok(());
     }
-    let csv = rr3_part_decl(m)?
-        .map(|p| rr3_part_read_csv(&p))
-        .transpose()?;
+    let csv = rr3_part_decl(m)?;
     let merged = m.artifacts.iter().find(|a| a.kind == "merged");
     match (mode, merged) {
         ("full", Some(art)) => rr3_part_full(m, art, csv.as_ref()),

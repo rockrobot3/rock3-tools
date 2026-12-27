@@ -120,6 +120,39 @@ fn part_path_traversal_rej() {
     assert!(e.msg.contains("partition_table.path"), "{e:?}");
 }
 
+/// 分区表单开面（S49-447）：摘要不符点名实得值、超限拒、符号链接拒。
+#[test]
+fn part_load_single_open() {
+    let dir = rr3_tmp("partload");
+    let sha = rr3_csv_sha(&dir);
+    let bad = "1".repeat(64);
+    let arts = || vec![rr3_art("merged.bin", "merged", 0x9000, Some(0))];
+    let m = rr3_man(&dir, arts(), Some("partitions.csv"), Some(&bad));
+    let e = rr3_part_decl(&m).unwrap_err();
+    assert_eq!(e.code, RR3_INTEGRITY);
+    assert!(e.msg.contains("实得") && e.msg.contains(&sha), "{}", e.msg);
+    let m = rr3_man(&dir, arts(), Some("partitions.csv"), Some(&sha));
+    let rows = rr3_part_decl(&m).unwrap().unwrap();
+    assert_eq!(rows.len(), 4);
+    let p = dir.join("partitions.csv");
+    std::fs::write(&p, "a".repeat(70000)).unwrap();
+    let (h, _) = rr_ota::sign::rr3_image_digest(&p).unwrap();
+    let big = rr_ota::sign::rr3_hex_encode(&h);
+    let m = rr3_man(&dir, arts(), Some("partitions.csv"), Some(&big));
+    let e = rr3_part_decl(&m).unwrap_err();
+    assert_eq!(e.code, RR3_MANIFEST);
+    assert!(e.msg.contains("超过上限"), "{}", e.msg);
+    #[cfg(unix)]
+    {
+        std::fs::remove_file(&p).unwrap();
+        std::os::unix::fs::symlink(dir.join("real.csv"), &p).unwrap();
+        let m = rr3_man(&dir, arts(), Some("partitions.csv"), Some(&sha));
+        let e = rr3_part_decl(&m).unwrap_err();
+        assert_eq!(e.code, RR3_INTEGRITY);
+        assert!(e.msg.contains("分区表"), "{}", e.msg);
+    }
+}
+
 #[test]
 fn csv_image_match() {
     let dir = rr3_tmp("part-ok");
