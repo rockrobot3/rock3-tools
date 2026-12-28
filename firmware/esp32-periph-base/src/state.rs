@@ -133,6 +133,12 @@ pub(crate) struct PeriphState {
     pub(crate) tts_played: u64,
     /// 播放失败条数（容器/采样率/I2S 写错；W4-2 观测面）。
     pub(crate) tts_fail: u32,
+    /// 对话计数（R6-b）：键名与 host `rr-dialog-mech::CNT_*` 对齐，面板/健康聚合通用。
+    pub(crate) rounds_replied: u32,
+    pub(crate) rounds_audible: u32,
+    pub(crate) mech_cancel: u32,
+    pub(crate) mech_timeout: u32,
+    pub(crate) barge_in_detected: u32,
     /// 本地显式停播标志（R1-d）：宿主 stop/面板停止置位，轮首清；播放等待
     /// 每 50ms 轮询并收敛 tts_fail（L0 半双工只认显式取消，不冒称 AEC）。
     #[cfg(feature = "cloud")]
@@ -182,6 +188,11 @@ impl PeriphState {
             tts_gate: false,
             tts_played: 0,
             tts_fail: 0,
+            rounds_replied: 0,
+            rounds_audible: 0,
+            mech_cancel: 0,
+            mech_timeout: 0,
+            barge_in_detected: 0,
             #[cfg(feature = "cloud")]
             tts_stop: false,
         }

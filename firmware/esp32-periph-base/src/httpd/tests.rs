@@ -255,6 +255,11 @@ fn state_json_shape() {
         tts_gate: false,
         tts_played: 5,
         tts_fail: 1,
+        rounds_replied: 0,
+        rounds_audible: 0,
+        mech_cancel: 0,
+        mech_timeout: 0,
+        barge_in_detected: 0,
     };
     let v: serde_json::Value = serde_json::from_str(&rr3_state_json(&s)).unwrap();
     assert_eq!(v["pan_deg"], 90);
@@ -267,7 +272,8 @@ fn state_json_shape() {
     assert_eq!(v["tts_played"], 5);
     assert_eq!(v["tts_fail"], 1);
     assert!(v["capabilities"]["voice_local"].is_boolean());
-    assert_eq!(v.as_object().unwrap().len(), 21);
+    assert_eq!(v.as_object().unwrap().len(), 26);
+    assert_eq!(v[rr_dialog_mech::CNT_ROUNDS_REPLIED], 0);
 }
 
 /// bindings JSON 形状：未注入整体 null；注入态十一键全名＋None→null；GPIO

@@ -13,7 +13,7 @@ use super::ports::{rr3_print_record, Rr3EspInput, Rr3EspPorts};
 use super::speak::rr3_speak_plain;
 use super::stage::rr3_spool_release;
 use super::{rr3_beat_dialog, rr3_face};
-use crate::state::{now_ms, Bus};
+use crate::state::{lock_bus, now_ms, Bus};
 
 /// 对话轮内部 SRAM 准入预算（S3 余量②）：mbedTLS 只走内部 SRAM（PSRAM 不计）；
 /// 准入取 56 KB，短等取契约生成常量；不足即弃轮并点名。
@@ -53,6 +53,7 @@ fn rr3_turn_run(bus: &Arc<Mutex<Bus>>, input: Rr3EspInput) {
     super::speak::rr3_stop_clear(bus);
     let rec = out.record;
     rr3_print_record(&rec);
+    rr3_count_turn(bus, &rec, out.played_ms);
     match rec.state {
         Rr3TurnState::Done => {
             crate::mem::rr3_heap_mark("dialog", "done");
@@ -85,6 +86,27 @@ fn rr3_turn_run(bus: &Arc<Mutex<Bus>>, input: Rr3EspInput) {
             );
         }
         _ => rr3_turn_fail(bus, &ports, rec.error.unwrap_or(Rr3ErrorCode::ParseError)),
+    }
+}
+
+/// 对话计数落账（R6-b）：键名与 host `CNT_*` 对齐，供面板/健康聚合通用读取。
+fn rr3_count_turn(bus: &Arc<Mutex<Bus>>, rec: &rr_dialog_mech::Rr3TurnRecord, played_ms: u32) {
+    let mut b = lock_bus(bus);
+    if played_ms > 0 {
+        b.st.rounds_audible = b.st.rounds_audible.saturating_add(1);
+    }
+    match rec.state {
+        Rr3TurnState::Done => {
+            b.st.rounds_replied = b.st.rounds_replied.saturating_add(1);
+        }
+        Rr3TurnState::Cancelled => {
+            if rec.cancel == Some(rr_dialog_mech::Rr3CancelReason::Deadline) {
+                b.st.mech_timeout = b.st.mech_timeout.saturating_add(1);
+            } else {
+                b.st.mech_cancel = b.st.mech_cancel.saturating_add(1);
+            }
+        }
+        _ => {}
     }
 }
 

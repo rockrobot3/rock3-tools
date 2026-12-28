@@ -141,6 +141,11 @@ pub(crate) struct Rr3BoardStateSnapshot {
     pub(crate) tts_gate: bool,
     pub(crate) tts_played: u64,
     pub(crate) tts_fail: u32,
+    pub(crate) rounds_replied: u32,
+    pub(crate) rounds_audible: u32,
+    pub(crate) mech_cancel: u32,
+    pub(crate) mech_timeout: u32,
+    pub(crate) barge_in_detected: u32,
 }
 
 /// 快照取窗（锁内只 Copy/查名，不组串）。
@@ -172,12 +177,17 @@ fn rr3_state_snapshot(bus: &Arc<Mutex<Bus>>) -> Rr3BoardStateSnapshot {
         tts_gate: st.tts_gate,
         tts_played: st.tts_played,
         tts_fail: st.tts_fail,
+        rounds_replied: st.rounds_replied,
+        rounds_audible: st.rounds_audible,
+        mech_cancel: st.mech_cancel,
+        mech_timeout: st.mech_timeout,
+        barge_in_detected: st.barge_in_detected,
     }
 }
 
 /// 运行态快照 → JSON（纯函数，单测钉形状）。
 pub(crate) fn rr3_state_json(s: &Rr3BoardStateSnapshot) -> String {
-    serde_json::json!({
+    let mut v = serde_json::json!({
         "pan_deg": s.pan_deg,
         "tilt_deg": s.tilt_deg,
         "frame_mode": s.frame_mode,
@@ -199,8 +209,19 @@ pub(crate) fn rr3_state_json(s: &Rr3BoardStateSnapshot) -> String {
         "tts_played": s.tts_played,
         "tts_fail": s.tts_fail,
         "capabilities": crate::boot::caps::rr3_caps_value(),
-    })
-    .to_string()
+    });
+    if let Some(m) = v.as_object_mut() {
+        for (k, n) in [
+            (rr_dialog_mech::CNT_ROUNDS_REPLIED, s.rounds_replied),
+            (rr_dialog_mech::CNT_ROUNDS_AUDIBLE, s.rounds_audible),
+            (rr_dialog_mech::CNT_MECH_CANCEL, s.mech_cancel),
+            (rr_dialog_mech::CNT_MECH_TIMEOUT, s.mech_timeout),
+            (rr_dialog_mech::CNT_BARGE_IN_DETECTED, s.barge_in_detected),
+        ] {
+            m.insert(k.to_string(), serde_json::json!(n));
+        }
+    }
+    v.to_string()
 }
 
 /// 注入绑定快照（state.rs 读窄缝自持锁、Clone 出整体 [`Rr3BoardBindings`]——

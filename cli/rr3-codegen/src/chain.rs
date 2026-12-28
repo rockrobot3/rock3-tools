@@ -255,7 +255,6 @@ struct Rr3ChainCfg {
     action_phase: String,
     barge_in: String,
 }
-
 fn rr3_enum_field(sec: &Value, key: &str, allowed: &[&str], errs: &mut Vec<String>) -> String {
     let val = rr3_str(sec, key).unwrap_or_default();
     if !allowed.contains(&val.as_str()) {
@@ -265,7 +264,6 @@ fn rr3_enum_field(sec: &Value, key: &str, allowed: &[&str], errs: &mut Vec<Strin
     }
     val
 }
-
 fn rr3_chain_cfg(doc: &Value, limits: &Value, errs: &mut Vec<String>) -> Rr3ChainCfg {
     let defs = rr3_sec(doc, "defaults");
     Rr3ChainCfg {
@@ -308,12 +306,48 @@ fn rr3_chain_consts(cfg: &Rr3ChainCfg) -> String {
     out
 }
 
+fn rr3_chain_key_errs(keys: &[String], k: &str, errs: &mut Vec<String>) {
+    let valid = !k.is_empty()
+        && k.chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+    if !valid {
+        errs.push(format!("chain-contract [counters].keys 非法键名: {k:?}"));
+    }
+    if keys.iter().any(|x| x == k) {
+        errs.push(format!("chain-contract [counters].keys 重复: {k}"));
+    }
+}
+
+fn rr3_chain_counters(doc: &Value, errs: &mut Vec<String>) -> Vec<String> {
+    let mut keys = Vec::new();
+    for k in rr3_strs_sec(doc, "counters", "keys", errs) {
+        rr3_chain_key_errs(&keys, &k, errs);
+        keys.push(k);
+    }
+    if keys.is_empty() {
+        errs.push("chain-contract [counters].keys 不得为空".to_string());
+    }
+    keys
+}
+
+fn rr3_chain_cnts(keys: &[String]) -> String {
+    let mut out = String::new();
+    for k in keys {
+        let name = format!("CNT_{}", k.to_uppercase());
+        out.push_str(&format!(
+            "#[rustfmt::skip]\npub const {name}: &str = \"{k}\";\n"
+        ));
+    }
+    out
+}
+
 fn rr3_chain_text(
     cfg: &Rr3ChainCfg,
     lists: &Rr3ChainLists,
     errors: &[String],
     error_retry: &[bool],
     stages: &Rr3ChainStages,
+    counters: &[String],
 ) -> String {
     let mut out = String::from(
         "// SPDX-License-Identifier: Apache-2.0\n\
@@ -330,6 +364,8 @@ fn rr3_chain_text(
     out.push_str(&rr3_emit_arr("ERROR_NAMES", errors));
     out.push_str(&rr3_vals("ERROR_RETRY", "bool", error_retry));
     out.push_str(&rr3_emit_arr("CANCEL_NAMES", &lists.reasons));
+    out.push_str(&rr3_chain_cnts(counters));
+    out.push_str(&rr3_emit_arr("COUNTER_KEYS", counters));
     out
 }
 
@@ -356,7 +392,8 @@ pub(crate) fn rr3_chain_gen(root: &Path, errs: &mut Vec<String>) -> String {
     let lists = rr3_chain_lists(&doc, errs);
     let (errors, error_retry) = rr3_chain_errors(&doc, errs);
     let stages = rr3_chain_stages(&doc, &errors, errs);
+    let counters = rr3_chain_counters(&doc, errs);
     rr3_chain_trans(&doc, &lists, &stages.names, errs);
     crate::budget::rr3_budget_errs(limits, &stages, errs);
-    rr3_chain_text(&cfg, &lists, &errors, &error_retry, &stages)
+    rr3_chain_text(&cfg, &lists, &errors, &error_retry, &stages, &counters)
 }
