@@ -81,7 +81,7 @@ st_neg() { # <临时根>：固件目录缺位归因 + --verify 失败归因（�
 }
 
 self_test() {
-  local t last
+  local t last rc out
   t="$(mktemp -d "${TMPDIR:-/tmp}/rr3-flash-st.XXXXXX")"
   trap '[ -n "${t:-}" ] && rm -rf "$t"' EXIT
   st_shim "$t"
@@ -103,6 +103,13 @@ self_test() {
   }
   echo "PASS  self-test：烧录走校验过的私有副本（同源），清理后无残留"
   st_neg "$t" || return 1
+  rc=0
+  out=$(bash "$0" "$t/elf.bin" --help 2>&1) || rc=$?
+  if [ "$rc" -ne 0 ] || ! grep -qF '用法:' <<<"$out"; then
+    echo "FAIL  self-test：ELF 后 --help 应 rc=0 并打用法（实得 rc=${rc}）" >&2
+    return 1
+  fi
+  echo "PASS  self-test：--help 任意位置 rc=0 打用法（旧写法 ELF 后落 usage 退出 2）"
   return 0
 }
 
@@ -132,7 +139,7 @@ while [ $# -gt 0 ]; do
     --monitor) monitor=1; shift ;;
     --verify) verify=1; shift ;;
     --check-only) check_only=1; shift ;;
-    -h|--help) usage ;;
+    -h|--help) usage 0 ;;
     *) echo "ERROR: 未知参数 $1" >&2; usage ;;
   esac
 done

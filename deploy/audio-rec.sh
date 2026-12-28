@@ -36,7 +36,7 @@ trap 'echo "FAIL  意外退出：${BASH_COMMAND}（行 ${LINENO}；串口 ${DEV}
 
 usage() {
 	sed -n '3,24p' "$0" | sed 's/^# \{0,1\}//' || true
-	exit 2
+	exit "${1:-2}"
 }
 
 st_expect() { # <标签> <期望码> <关键词> -- <参数...>
@@ -58,12 +58,13 @@ st_expect() { # <标签> <期望码> <关键词> -- <参数...>
 
 self_test() {
 	st_expect '未知参数' 2 '未知参数' -- --bogus || return 1
+	st_expect '帮助 rc=0' 0 '用法' -- --help || return 1
 	st_expect 'dev 缺值' 2 '用法' -- --dev || return 1
 	st_expect 'dev 空值' 2 '用法' -- --dev "" || return 1
 	st_expect '缺收流器' 1 '找不到可执行' -- --bin /no/such-bin --dev /dev/null --dry-run || return 1
 	st_expect '串口不存在' 1 '串口不存在' -- --bin /bin/true --dev /tmp/rr3-no-such-tty --dry-run || return 1
 	st_expect '干跑正例' 0 '--dry-run：不执行停链/收流' -- --bin /bin/true --dev /dev/null --dry-run || return 1
-	echo "PASS  audio-rec 自检 6/6（用法错 rc=2；前置失败 rc=1 点名；干跑正例 rc=0）"
+	echo "PASS  audio-rec 自检 7/7（用法错 rc=2；前置失败 rc=1 点名；干跑正例与帮助 rc=0）"
 }
 
 if [ "${1:-}" = "--self-test" ]; then
@@ -87,7 +88,7 @@ while [ $# -gt 0 ]; do
 			;;
 		--no-restore) RESTORE=0; shift ;;
 		--dry-run) DRY=1; shift ;;
-		-h|--help) usage ;;
+		-h|--help) usage 0 ;;
 		*) echo "未知参数: $1（--help 看用法）" >&2; exit 2 ;;
 	esac
 done
