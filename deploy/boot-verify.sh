@@ -207,11 +207,25 @@ self_test() {
     "⑤ chip 失配判红（esp32 报告 vs --chip esp32s3）" \
     "自检⑤chip 失配竞判 PASS（烧错固件面失明）" && total=$((total + 1)) || return 1
 
-  # 判据词形与固件源码在场对拍（批932）：头注释的"改词形须同批对表"从纪律升级
-  # 为机制执法——固件改横幅/就绪/失败面措辞而本脚本未跟时，源码 grep 缺席即红，
-  # 不必等真板 --port 才发现判据失明。路径锚本脚本所在叶（批950）：固件源码与
-  # 本脚本同叶，git toplevel 随调用目录漂移（叶内跑会拼出双路径，把锚定断裂
-  # 误报成"词形漂移"——首拍实证）。
+  st_marker_case || return 1
+  total=$((total + 1))
+
+  st_grab_case "$tmp" || return 1
+  total=$((total + 1))
+
+  st_usage_case || return 1
+  total=$((total + 1))
+
+  echo "PASS  boot-verify 自检 ${total}/8 例全过"
+}
+
+# 判据词形与固件源码在场对拍（批932，批N 从 self_test 抽出守 50 行门）：头注释的
+# "改词形须同批对表"从纪律升级为机制执法——固件改横幅/就绪/失败面措辞而本脚本
+# 未跟时，源码 grep 缺席即红，不必等真板 --port 才发现判据失明。路径锚本脚本所在
+# 叶（批950）：固件源码与本脚本同叶，git toplevel 随调用目录漂移（叶内跑会拼出
+# 双路径，把锚定断裂误报成"词形漂移"——首拍实证）。
+st_marker_case() {
+  local fw w
   fw="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/firmware/esp32-periph-base/src"
   for w in "$M_SURFACE" "READY periph-base" "$M_CHIP_ESP32" "$M_CHIP_ESP32S3" \
     "$M_FAIL" "$M_HALT"; do
@@ -219,12 +233,7 @@ self_test() {
       || { echo "FAIL  自检⑥判据词形『${w}』在固件源码缺席（词形漂移，须同批对表）" >&2; return 1; }
   done
   echo "PASS  ⑥ 判据词形与固件源码在场对表（六词形全在场）"
-  total=$((total + 1))
-
-  st_grab_case "$tmp" || return 1
-  total=$((total + 1))
-
-  echo "PASS  boot-verify 自检 ${total}/7 例全过"
+  return 0
 }
 
 # 抓取失败可归因用例（S49-478）：用普通文件冒充串口（非 tty，termios 即拒）+
@@ -246,12 +255,32 @@ st_grab_case() {
   return 0
 }
 
+# 选项缺值归因用例（S49-503）：--score 缺值须按用法错 rc=2 并点名，不得落 bash
+# `${2:?}` 默认 rc=1 与 "bash: line N: 2: …" 噪声。
+st_usage_case() {
+  local self out rc=0
+  self="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
+  out=$(bash "$self" --score 2>&1) || rc=$?
+  if [ "$rc" -ne 2 ] || ! grep -qF 'ERROR: --score 缺参数' <<<"$out" \
+    || ! grep -qF '用法:' <<<"$out"; then
+    echo "FAIL  自检⑧选项缺值未按用法错归因（rc=${rc}；输出=${out}）" >&2
+    return 1
+  fi
+  echo "PASS  ⑧ 选项缺值按用法错 rc=2 归因（点名缺参数 + 用法）"
+  return 0
+}
+
 while [ $# -gt 0 ]; do
   case "$1" in
-    --score) score_file="${2:?--score 缺参数}"; shift 2 ;;
-    --port) port="${2:?--port 缺参数}"; shift 2 ;;
-    --chip) chip="${2:?--chip 缺参数}"; shift 2 ;;
-    --seconds) GRAB_SECONDS="${2:?--seconds 缺参数}"; shift 2 ;;
+    --score | --port | --chip | --seconds)
+      [ "$#" -ge 2 ] || { echo "ERROR: $1 缺参数" >&2; usage; }
+      ;;
+  esac
+  case "$1" in
+    --score) score_file="$2"; shift 2 ;;
+    --port) port="$2"; shift 2 ;;
+    --chip) chip="$2"; shift 2 ;;
+    --seconds) GRAB_SECONDS="$2"; shift 2 ;;
     --self-test) selftest=1; shift ;;
     -h|--help) usage 0 ;;
     *) echo "ERROR: 未知参数 $1" >&2; usage ;;
