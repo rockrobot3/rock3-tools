@@ -15,6 +15,7 @@
 import argparse
 import fcntl
 import glob
+import math
 import os
 import signal
 import stat
@@ -106,6 +107,8 @@ def self_test():
         ("缺波特率值", ["-b"], 2, "-b/--baud"),
         ("缺秒数值", ["-s"], 2, "-s/--sec"),
         ("非法秒数值", ["-s", "abc"], 2, "-s/--sec"),
+        ("负秒数值", ["-s", "-1"], 2, "-s/--sec"),
+        ("nan 秒数值", ["-s", "nan"], 2, "-s/--sec"),
         ("串口不存在", ["-p", "/tmp/rr3-no-such-console-port"], 1, "打开串口失败"),
         ("非串口设备", ["-p", "/dev/null"], 1, "打开串口失败"),
     ]
@@ -181,6 +184,13 @@ def sink_test():
     return 0
 
 
+def check_sec(ap, sec):
+    """-s 形制门（S49-492）：负数/NaN/Inf 会静默变成"无限采集"或"0 字节即成功"——
+    调用方（boot-verify 等）按有界采集设计，负秒会把整条链挂死到外层超时。"""
+    if not math.isfinite(sec) or sec < 0:
+        ap.error(f"-s/--sec 须为非负有限秒数（0=直到 Ctrl-C），实得 {sec}")
+
+
 def main():
     ap = argparse.ArgumentParser(description="RR3 板侧串口控制台采集（清 DTR/RTS）")
     ap.add_argument("-p", "--port", help="串口设备（缺省自动探测）")
@@ -190,6 +200,7 @@ def main():
     args = ap.parse_args()
     if not hasattr(termios, f"B{args.baud}"):
         ap.error(f"不支持的波特率 {args.baud}（termios 无 B{args.baud} 常量）")
+    check_sec(ap, args.sec)
 
     port = pick_port(args.port)
     fd = open_raw(port, args.baud)
