@@ -56,16 +56,16 @@ impl Rr3AuthLimiter {
         self.fails >= RR3_AUTH_FAIL_MAX && now < self.since.saturating_add(RR3_AUTH_WIN_SECS)
     }
 
-    /// 一次鉴权裁决：正确令牌清零放行（不受锁定影响）；错令牌先判锁定，
-    /// 未锁则计数，达阈值即 429。
+    /// 一次鉴权裁决（R4-e）：先判锁定（正确令牌不绕过锁定）；未锁时正确令牌
+    /// 清零放行，错令牌计数，达阈值即 429。
     pub(crate) fn rr3_check(&mut self, token_ok: bool, now: u64) -> Rr3AuthRes {
+        if self.rr3_locked(now) {
+            return Rr3AuthRes::Locked;
+        }
         if token_ok {
             self.fails = 0;
             self.since = 0;
             return Rr3AuthRes::Ok;
-        }
-        if self.rr3_locked(now) {
-            return Rr3AuthRes::Locked;
         }
         if self.fails == 0 || now >= self.since.saturating_add(RR3_AUTH_WIN_SECS) {
             self.since = now;

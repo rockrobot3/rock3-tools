@@ -37,11 +37,16 @@ fn admin_token_check() {
     );
     assert_eq!(
         lim.rr3_check(true, 100),
-        Rr3AuthRes::Ok,
-        "正确令牌不受锁定影响并清零"
+        Rr3AuthRes::Locked,
+        "锁定期间正确令牌同样 429（不绕过锁定）"
     );
     assert_eq!(
-        lim.rr3_check(false, 100),
+        lim.rr3_check(true, 100 + RR3_AUTH_WIN_SECS),
+        Rr3AuthRes::Ok,
+        "窗口过期后正确令牌放行并清零"
+    );
+    assert_eq!(
+        lim.rr3_check(false, 100 + RR3_AUTH_WIN_SECS),
         Rr3AuthRes::Deny,
         "清零后重新计数"
     );
@@ -104,38 +109,57 @@ fn covers_shape() {
     }
 }
 
-/// P-08 板载读口鉴权：页面读请求必须带 `X-RR3-Token` 头，且未输入令牌不轮询。
+/// R4-e 板载页契约：外链脚本样式 + 令牌登录换会话/CSRF；无令牌头轮询/无逐字符
+/// 请求/无永久轮询/无 localStorage；状态单请求退避在脚本内。
 #[test]
-fn board_read_token_wired() {
+fn board_page_contract() {
     let html = RR3_BOARD_INDEX_HTML;
-    assert!(
-        html.contains("'X-RR3-Token':tok.value"),
-        "板载读口须带令牌头"
-    );
-    assert!(
-        html.contains("if(!tok.value)"),
-        "未输入令牌时不得发起读请求"
-    );
-    for path in [
-        "/api/board/state",
-        "/api/board/health",
-        "/api/board/bindings",
+    let js = RR3_BOARD_APP_JS;
+    for need in [
+        "/app.js",
+        "/app.css",
+        "id=\"login-form\"",
+        "id=\"login-token\"",
+        "id=\"confirm\"",
     ] {
-        assert!(html.contains(path), "板载页缺读口 {path}");
+        assert!(html.contains(need), "板载页缺 {need}");
     }
+    for need in [
+        "X-RR3-CSRF",
+        "/api/board/auth/login",
+        "/api/board/auth/status",
+        "/api/board/auth/logout",
+        "/api/board/audit",
+        "/api/board/state",
+        "boardBackoffNext",
+        "boardInFlight",
+        "boardStateOnce",
+        "boardAuditLoad",
+    ] {
+        assert!(js.contains(need), "板载脚本缺 {need}");
+    }
+    for bad in ["X-RR3-Token", "localStorage", "oninput", "setInterval"] {
+        assert!(
+            !html.contains(bad) && !js.contains(bad),
+            "板载页残留禁用面 {bad}"
+        );
+    }
+    assert!(
+        html.contains("该板型不支持") || js.contains("该板型不支持"),
+        "不支持能力须如实点名"
+    );
 }
 
-/// 配网页字段名与写口解析器同源（2026-11-20 真板实锤：页面发 `password`、
-/// 写口认 `pass`，保存恒回 `stage:"body"`）。改任一侧必须同步。
+/// 配网页字段名与写口解析器同源（`pass` 字段）。
 #[test]
 fn index_pass_field() {
     assert!(
-        RR3_BOARD_INDEX_HTML.contains("pass:pass.value"),
+        RR3_BOARD_APP_JS.contains("{ ssid, pass }"),
         "配网页必须发 `pass` 字段（写口 rr3_wifi_write_body 只认 pass）"
     );
     assert!(
-        !RR3_BOARD_INDEX_HTML.contains("password:pass.value"),
-        "配网页不得再发 `password`（会被写口判 body 解析失败）"
+        !RR3_BOARD_APP_JS.contains("password:"),
+        "配网页不得发 `password`（会被写口判 body 解析失败）"
     );
 }
 

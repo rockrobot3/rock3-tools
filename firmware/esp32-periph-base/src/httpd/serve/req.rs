@@ -25,6 +25,25 @@ pub(super) unsafe fn resp_429(req: *mut httpd_req_t, msg: &'static str) -> i32 {
     httpd_resp_send(req, msg.as_ptr() as *const _, msg.len() as _)
 }
 
+/// 403 应答（会话 CSRF 缺失/不匹配；IDF 枚举缺 403 时用状态行直写）。
+///
+/// # Safety: req 为 esp_http_server 传入的非空有效指针，仅本次回调内使用。
+pub(super) unsafe fn resp_403(req: *mut httpd_req_t, msg: &'static str) -> i32 {
+    httpd_resp_set_status(req, c"403 Forbidden".as_ptr());
+    httpd_resp_set_type(req, c"text/plain".as_ptr());
+    httpd_resp_send(req, msg.as_ptr() as *const _, msg.len() as _)
+}
+
+/// 写 Set-Cookie 头（会话 HttpOnly + SameSite=Strict；值须已转义）。
+///
+/// # Safety: req 为有效请求指针；`httpd_resp_set_hdr` 只读 C 串。
+pub(super) unsafe fn resp_cookie(req: *mut httpd_req_t, value: &str) -> bool {
+    let Ok(v) = std::ffi::CString::new(value) else {
+        return false;
+    };
+    httpd_resp_set_hdr(req, c"Set-Cookie".as_ptr(), v.as_ptr()) == ESP_OK
+}
+
 /// JSON 应答（`application/json`；body 由调用点组好，出锁纪律在调用点）。
 ///
 /// # Safety: req 为 esp_http_server 传入的非空有效指针，仅本次回调内使用。

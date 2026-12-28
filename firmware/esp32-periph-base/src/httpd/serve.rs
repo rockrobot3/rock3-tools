@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! unsafe 壳层：WiFi STA 起栈、httpd_start 与白名单 endpoint 注册。
 
-use esp_idf_sys::{esp_timer_get_time, httpd_req_get_hdr_value_str};
-
 use super::*;
 
 mod wifi;
@@ -11,10 +9,18 @@ use wifi::*;
 mod start;
 pub(crate) use start::rr3_httpd_spawn;
 
+mod gate;
+use gate::rr3_auth_gate;
+mod session_http;
+pub(crate) use session_http::{
+    handle_app_css, handle_app_js, handle_audit, handle_auth_status, handle_login, handle_logout,
+};
+
 mod req;
+use crate::httpd::audit::{rr3_audit_push, rr3_route_event};
 #[cfg(feature = "cloud")]
 use req::req_body_read_max;
-use req::{req_body_read, req_method, req_uri, resp_429, resp_err, resp_json, BodyErr};
+use req::{req_body_read, req_method, req_uri, resp_err, resp_json, BodyErr};
 
 // ---------------------------------------------------------------------------
 // HTTP 原语与 endpoint 处理臂；配置腿起栈面在 `start.rs`
@@ -42,37 +48,6 @@ pub(crate) unsafe fn handle_index(req: *mut httpd_req_t, _bus: &Arc<Mutex<Bus>>)
         RR3_BOARD_INDEX_HTML.as_ptr() as *const _,
         RR3_BOARD_INDEX_HTML.len() as _,
     )
-}
-
-/// 鉴权单点（N-30）：读口与写口共用——令牌来源按端点取（头 `X-RR3-Token` 或
-/// JSON body `token`），恒时比较 + 5 次/60s 短锁；正确令牌不受锁定影响。
-///
-/// # Safety: req 为有效请求指针；仅读请求头并写 401/429 应答。
-unsafe fn rr3_auth_gate(req: *mut httpd_req_t, name: &str, body: Option<&[u8]>) -> Option<i32> {
-    let hdr = req_hdr_token(req);
-    let body_tok = body.and_then(rr3_body_token);
-    let token = hdr.as_deref().or(body_tok.as_deref());
-    match rr3_auth_check(token, rr3_auth_now()) {
-        Rr3AuthRes::Ok => None,
-        Rr3AuthRes::Locked => {
-            println!("[periph] {name} 拒收：令牌错误次数达阈值，锁定 {RR3_AUTH_WIN_SECS}s");
-            Some(resp_429(req, "too many auth failures"))
-        }
-        Rr3AuthRes::Deny => {
-            println!("[periph] {name} 拒收：admin token 缺失或错误");
-            Some(resp_err(
-                req,
-                httpd_err_code_t_HTTPD_401_UNAUTHORIZED,
-                b"admin token missing or invalid\0",
-            ))
-        }
-    }
-}
-
-/// 单调秒（`esp_timer_get_time` µs → s；只作限速窗口时基）。
-fn rr3_auth_now() -> u64 {
-    // SAFETY: 无参只读 IDF 时钟，任意上下文可调用。
-    unsafe { esp_timer_get_time() }.unsigned_abs() / 1_000_000
 }
 
 /// GET /api/board/state——出锁组 JSON（快照取窗内不组串，模块文档纪律）。
@@ -308,24 +283,6 @@ pub(crate) unsafe fn handle_oled(req: *mut httpd_req_t, bus: &Arc<Mutex<Bus>>) -
     resp_json(req, &reply)
 }
 
-/// `X-RR3-Token` 头读取（上限 128 B；缺失/非 UTF-8 → None）。
-///
-/// # Safety: req 为有效请求指针；`httpd_req_get_hdr_value_str` 只读请求头。
-unsafe fn req_hdr_token(req: *mut httpd_req_t) -> Option<String> {
-    let mut buf = [0u8; 128];
-    if httpd_req_get_hdr_value_str(
-        req,
-        c"X-RR3-Token".as_ptr(),
-        buf.as_mut_ptr() as *mut _,
-        buf.len(),
-    ) != ESP_OK
-    {
-        return None;
-    }
-    let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
-    std::str::from_utf8(&buf[..end]).ok().map(str::to_string)
-}
-
 /// POST /api/board/reboot——动作面：应答先行落链再重启（`esp_restart` 不返回；
 /// 重启即断链，故先 send 后 restart）。鉴权失败一律 401/429。
 ///
@@ -343,6 +300,7 @@ pub(crate) unsafe fn handle_reboot(req: *mut httpd_req_t, _bus: &Arc<Mutex<Bus>>
         return r;
     }
     let _ = resp_json(req, "{\"ok\":true}");
+    rr3_audit_push("board.reboot", true);
     println!("[periph] 写口 reboot 应答已发——esp_restart");
     esp_restart()
 }
@@ -370,6 +328,12 @@ pub(super) unsafe extern "C" fn rr3_httpd_dispatch(req: *mut httpd_req_t) -> i32
                 b"not in board route whitelist\0",
             )
         },
-        |handler| handler(req, bus),
+        |handler| {
+            let code = handler(req, bus);
+            if method == "POST" {
+                rr3_audit_push(rr3_route_event(&path), code == 0);
+            }
+            code
+        },
     )
 }
