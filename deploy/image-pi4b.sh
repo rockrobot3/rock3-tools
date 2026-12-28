@@ -18,9 +18,14 @@ trap 'echo "FAIL  意外退出：${BASH_COMMAND}（行 ${LINENO}）" >&2' ERR
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 base="" digest="" prov="" out="" key="" flash="" ptab="" ver="" commit="" built_at=""
 usage() { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
-die() { echo "FAIL  $*" >&2; exit "${2:-3}"; }
+die() { printf 'FAIL  %s\n' "$1" >&2; exit "${2:-3}"; }
 
 while [ $# -gt 0 ]; do
+  case "$1" in
+  --base | --base-digest | --provision | --out | --sign-key | --rr3-flash | --partition-table | --version | --commit | --built-at)
+    [ "$#" -ge 2 ] || die "参数 $1 缺值（--help 查看用法）" 2
+    ;;
+  esac
   case "$1" in
   --base) base="${2:-}"; shift 2 ;;
   --base-digest) digest="${2:-}"; shift 2 ;;
