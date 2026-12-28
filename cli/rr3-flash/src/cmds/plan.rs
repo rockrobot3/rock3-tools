@@ -208,9 +208,16 @@ fn rr3_plan_steps(
         "esp32" => rr3_plan_esp(target, m, checks, mode, &mut push),
         "rockchip" => rr3_plan_rk(target, m, checks, mode, &mut push),
         "block" => rr3_plan_block(target, m, checks, mode, &mut push),
-        _ => push(
+        "host" => push(
+            "install",
+            format!(
+                "host-distro 生命周期统一：flash=install=安装/升级/失败自动回滚（{}）",
+                target.id
+            ),
+        ),
+        other => push(
             "unsupported",
-            format!("目标 {} 无 flash 适配器（仅预检/安装路径）", target.id),
+            format!("目标 {} 不支持 flash 族 {other}", target.id),
         ),
     }
     steps

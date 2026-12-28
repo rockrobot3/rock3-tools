@@ -310,8 +310,8 @@ pub fn rr3_flash_dev(p: &Rr3Plan, a: &Rr3Args) -> Result<String, Rr3Err> {
     Err(rr3_err(
         RR3_UNSUPPORTED,
         format!(
-            "目标 {} 烧录适配器尚未落地（maturity={}），未写任何设备",
-            p.target.id, p.target.maturity
+            "目标 {} 不支持 flash 适配（family={} maturity={}），未写任何设备",
+            p.target.id, p.target.family, p.target.maturity
         ),
         "运行 `rr3-flash targets --json` 查看能力矩阵与支持命令",
     ))

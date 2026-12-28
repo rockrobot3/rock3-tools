@@ -107,9 +107,13 @@ fn rr3_inst_exec(sh: &str, argv: &[String]) -> Result<String, Rr3Err> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
+fn rr3_inst_cmd(a: &Rr3Args) -> &str {
+    a.cmd.as_deref().unwrap_or("install-distro")
+}
+
 fn rr3_inst_json(target: &str, sh: &str, a: &Rr3Args, out: &str) -> String {
     json!({
-        "ok": true, "command": "install-distro", "target": target,
+        "ok": true, "command": rr3_inst_cmd(a), "target": target,
         "installer": sh, "check_only": a.has("--check-only"), "output": out.trim(),
     })
     .to_string()

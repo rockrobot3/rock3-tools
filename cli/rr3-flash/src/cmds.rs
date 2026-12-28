@@ -242,6 +242,10 @@ pub fn rr3_cmd_plan(a: &Rr3Args) -> Result<String, Rr3Err> {
 }
 
 pub fn rr3_cmd_flash(a: &Rr3Args) -> Result<String, Rr3Err> {
+    let t = rr3_target_arg(a)?;
+    if t.family == "host" {
+        return crate::inst::rr3_cmd_install(a);
+    }
     let p = rr3_plan_make(a)?;
     if a.has("--check-only") {
         return Ok(rr3_flash_preview(a, &p));
@@ -276,18 +280,16 @@ fn rr3_esp_flash_cmd(a: &Rr3Args, p: &Rr3Plan) -> Result<String, Rr3Err> {
     })
 }
 
-const RR3_VB_FAMILIES: [&str; 3] = ["esp32", "block", "rockchip"];
-
-fn rr3_vb_family(family: &str) -> bool {
-    RR3_VB_FAMILIES.contains(&family)
-}
-
 pub fn rr3_cmd_vboot(a: &Rr3Args) -> Result<String, Rr3Err> {
     let p = rr3_plan_make(a)?;
-    if rr3_vb_family(&p.target.family) {
-        return crate::boot::rr3_esp_vboot(&p, a);
+    match p.target.family.as_str() {
+        "esp32" | "block" | "rockchip" | "host" => crate::boot::rr3_esp_vboot(&p, a),
+        other => Err(rr3_err(
+            RR3_UNSUPPORTED,
+            format!("verify-boot 不支持目标族 {other}"),
+            "运行 `rr3-flash targets --json` 查看能力矩阵",
+        )),
     }
-    rr3_cmd_other("verify-boot", a)
 }
 
 fn rr3_target_arg(a: &Rr3Args) -> Result<Rr3Target, Rr3Err> {
@@ -322,7 +324,11 @@ pub fn rr3_cmd_backup(a: &Rr3Args) -> Result<String, Rr3Err> {
         "block" => crate::backup::rr3_blk_backup_with(&crate::block::Rr3SysView::default(), a),
         "rockchip" => rr3_rk_bk(a),
         "host" => crate::host_snap::rr3_host_backup(a),
-        _ => rr3_cmd_other("backup", a),
+        other => Err(rr3_err(
+            RR3_UNSUPPORTED,
+            format!("backup 不支持目标族 {other}"),
+            "运行 `rr3-flash targets --json` 查看能力矩阵",
+        )),
     }
 }
 
@@ -333,24 +339,10 @@ pub fn rr3_cmd_recover(a: &Rr3Args) -> Result<String, Rr3Err> {
         "block" => crate::blk::rr3_blk_recover_with(&crate::block::Rr3SysView::default(), a),
         "rockchip" => rr3_rk_rec(a),
         "host" => crate::host_snap::rr3_host_recover(a),
-        _ => rr3_cmd_other("recover", a),
+        other => Err(rr3_err(
+            RR3_UNSUPPORTED,
+            format!("recover 不支持目标族 {other}"),
+            "运行 `rr3-flash targets --json` 查看能力矩阵",
+        )),
     }
-}
-
-pub fn rr3_cmd_other(cmd: &str, a: &Rr3Args) -> Result<String, Rr3Err> {
-    let target = a.req("--target").ok();
-    let detail = target.and_then(|id| rr3_target_find(id).ok()).map_or_else(
-        || "未解析目标".to_string(),
-        |t| {
-            let cell = t.commands.get(cmd).map_or("矩阵未登记".to_string(), |c| {
-                format!("status={} reason={}", c.status, c.reason)
-            });
-            format!("target={} {cell}", t.id)
-        },
-    );
-    Err(rr3_err(
-        RR3_UNSUPPORTED,
-        format!("命令 {cmd} 适配器未提供（{detail}），未执行任何设备操作"),
-        "运行 `rr3-flash targets --json` 查看能力矩阵与可用命令",
-    ))
 }
