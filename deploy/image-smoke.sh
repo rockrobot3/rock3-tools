@@ -49,17 +49,30 @@ rr3_need_docker() {
 # docker 执行口（S49-483）：统一加 120s 超时（挂死容器不拖死 CI）与输出封顶
 # （`head -c` 边读边截，异常镜像洪泛不撑爆宿主内存/磁盘）；超顶返回 90 并
 # 在日志尾留点名行，调用方据此报"输出超长"而不是误报缺件/用法缺失。
+# 超时点名（S49-508）：rc=124 在日志尾补一行"docker 超时"——否则调用方只报
+# "未起齐（rc=124）"，把容器挂死误读成模块没起；时长可用 RR3_SMOKE_TIMEOUT 注入
+# （自检用 1s，不真等 120s）。
 rr3_drun() { # <cap 字节> <日志文件> <docker 参数…>
-	local cap="$1" log="$2" rc=0
+	local cap="$1" log="$2" rc=0 t
 	shift 2
+	t="${RR3_SMOKE_TIMEOUT:-120}"
+	case "$t" in
+	'' | *[!0-9]*)
+		echo "::error title=image-smoke::RR3_SMOKE_TIMEOUT 须为正整数（实得 '${t}'）"
+		exit 2
+		;;
+	esac
 	if command -v timeout >/dev/null 2>&1; then
-		timeout 120 docker "$@" 2>&1 | head -c $((cap + 1)) >"$log" || rc=$?
+		timeout "$t" docker "$@" 2>&1 | head -c $((cap + 1)) >"$log" || rc=$?
 	else
 		docker "$@" 2>&1 | head -c $((cap + 1)) >"$log" || rc=$?
 	fi
 	if [ "$(wc -c <"$log" 2>/dev/null || echo 0)" -gt "$cap" ]; then
 		printf '\n（docker 输出超长 >%sB，已截断；疑似异常镜像）\n' "$cap" >>"$log"
 		return 90
+	fi
+	if [ "$rc" -eq 124 ]; then
+		printf '\n（docker 超时 >%ss 被终止：容器挂死或镜像异常）\n' "$t" >>"$log"
 	fi
 	return "$rc"
 }
@@ -197,7 +210,18 @@ EOS
 		echo "FAIL  image-smoke self-test/--help 洪泛未拒（rc=${rc}；输出=${out:0:200}）" >&2
 		return 1
 	fi
-	echo "PASS  image-smoke 自检 2/2（docker 失败带原因；--help 洪泛拒）"
+	cat >"$shim/docker" <<'EOS'
+#!/bin/sh
+exec sleep 5
+EOS
+	chmod +x "$shim/docker"
+	rc=0
+	out=$(RR3_SMOKE_TIMEOUT=1 PATH="$shim:$PATH" bash "$self" file fake 2>&1) || rc=$?
+	if [ "$rc" -eq 0 ] || ! grep -q 'docker 超时' <<<"$out"; then
+		echo "FAIL  image-smoke self-test/docker 超时未点名（rc=${rc}；输出=${out:0:200}）" >&2
+		return 1
+	fi
+	echo "PASS  image-smoke 自检 3/3（docker 失败带原因；--help 洪泛拒；超时点名）"
 }
 
 if [ "${1:-}" = "--self-test" ]; then
