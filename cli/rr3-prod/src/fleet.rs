@@ -2,8 +2,6 @@
 //! 车队清单导出（S48-1）：履历库 JSONL → `prod/fleet.schema.json` 清单。
 
 use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
-use std::os::unix::io::AsRawFd;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::{json, Value};
@@ -20,9 +18,7 @@ pub(crate) struct Rr3LedgerLock {
 
 impl Drop for Rr3LedgerLock {
     fn drop(&mut self) {
-        unsafe {
-            libc::flock(self.f.as_raw_fd(), libc::LOCK_UN);
-        }
+        let _ = self.f.unlock();
     }
 }
 
@@ -35,26 +31,35 @@ pub(crate) fn rr3_ledger_lock(path: &str) -> Result<Rr3LedgerLock, Rr3Err> {
     if let Err(e) = mk {
         return Err(rr3_err("io", format!("创建台账锁目录失败 {lockp}: {e}")));
     }
-    let f = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .custom_flags(libc::O_NOFOLLOW)
+    let mut opt = std::fs::OpenOptions::new();
+    opt.read(true).write(true).create(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opt.custom_flags(libc::O_NOFOLLOW);
+    }
+    let f = opt
         .open(&lockp)
         .map_err(|e| rr3_err("io", format!("打开台账锁失败 {lockp}: {e}")))?;
     let t0 = std::time::Instant::now();
-    while unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-        let err = std::io::Error::last_os_error();
-        if err.raw_os_error() != Some(libc::EWOULDBLOCK) {
-            return Err(rr3_err("io", format!("台账加锁失败 {lockp}: {err}")));
+    loop {
+        match f.try_lock() {
+            Ok(()) => break,
+            Err(std::fs::TryLockError::WouldBlock) => {
+                if t0.elapsed() >= std::time::Duration::from_secs(5) {
+                    return Err(rr3_err(
+                        "io",
+                        format!(
+                            "台账被占用超时（5s）: {lockp}；确认是否有其他 rr3-prod 进程卡住后重试"
+                        ),
+                    ));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            Err(std::fs::TryLockError::Error(e)) => {
+                return Err(rr3_err("io", format!("台账加锁失败 {lockp}: {e}")));
+            }
         }
-        if t0.elapsed() >= std::time::Duration::from_secs(5) {
-            return Err(rr3_err(
-                "io",
-                format!("台账被占用超时（5s）: {lockp}；确认是否有其他 rr3-prod 进程卡住后重试"),
-            ));
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
     }
     Ok(Rr3LedgerLock { f })
 }

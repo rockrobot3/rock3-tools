@@ -51,6 +51,7 @@ pub(crate) fn rr3_fdarg(f: &mut std::fs::File, path: &Path) -> Result<String, Rr
         )
     })?;
     let fd = f.as_raw_fd();
+    // SAFETY: fd 来自存活的 File，F_SETFD 只清 FD_CLOEXEC 标志。
     if unsafe { libc::fcntl(fd, libc::F_SETFD, 0) } < 0 {
         return Err(rr3_err(
             RR3_INTEGRITY,

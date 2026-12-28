@@ -132,16 +132,17 @@ fn rr3_lock_parse(text: &str) -> Option<LockDoc> {
 
 /// 锁档形制门（S49-459）：`O_NOFOLLOW|O_NONBLOCK` + 普通文件判，防符号链接读穿/FIFO 阻塞。
 pub(crate) fn rr3_lock_open(path: &Path, write: bool) -> Option<std::fs::File> {
-    use std::os::unix::fs::OpenOptionsExt;
     let mut opt = std::fs::OpenOptions::new();
     opt.read(true);
     if write {
         opt.write(true);
     }
-    let f = opt
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)
-        .ok()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opt.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let f = opt.open(path).ok()?;
     f.metadata().ok()?.is_file().then_some(f)
 }
 
