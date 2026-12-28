@@ -73,13 +73,15 @@ def parse_artifact(text, out_dir):
     parts = text.split(":")
     if len(parts) not in (3, 4) or not all(parts[:3]):
         die(f"artifact 形制应为 name:kind:path[:offset]: {text}")
-    off = int(parts[3], 0) if len(parts) == 4 else None
+    try:
+        off = int(parts[3], 0) if len(parts) == 4 else None
+    except ValueError:
+        die(f"artifact offset 非整数（十进制或 0x 十六进制）: {parts[3]}")
+    if off is not None and (off < 0 or "_" in parts[3]):
+        die(f"artifact offset 须为非负整数: {parts[3]}")
     name, kind, rel = parts[0], parts[1], parts[2]
     if not (rel_ok(name) and rel_ok(kind) and rel_ok(rel)):
-        die(
-            "artifact 字段非法（name/kind/path 须单一路径分量、可打印 ASCII 且不含引号/反斜杠）: "
-            f"{text}"
-        )
+        die("artifact 字段非法（name/kind/path 须单一路径分量、可打印 ASCII 且不含引号/反斜杠）: " f"{text}")
     p = pathlib.Path(out_dir) / rel
     if p.is_symlink() or not p.is_file():
         die(f"制品不存在或非普通文件（须位于 --out 目录内）: {p}")
@@ -164,10 +166,7 @@ def marker_error(tdoc, xs):
     vb = tdoc.get("verify_boot", "")
     if xs or vb not in ("serial", "serial-ssh"):
         return None
-    return (
-        f"目标 {tdoc.get('id')} 启动验证（{vb}）需显式 --boot-marker："
-        "缺省占位词形不匹配任何真实固件"
-    )
+    return f"目标 {tdoc.get('id')} 启动验证（{vb}）需显式 --boot-marker：缺省占位词形不匹配任何真实固件"
 
 
 def render(args, arts, kid, part, bm_list, nm_list):
@@ -263,6 +262,8 @@ def self_neg(args, out1, kf):
 
     bad("绝对路径制品", artifact=[f"app:flash-bin:{out1 / 'app.bin'}:0"])
     bad("路径穿越制品", artifact=["app:flash-bin:../app.bin:0"])
+    bad("offset 非整数", artifact=["app:flash-bin:app.bin:abc"])
+    bad("offset 负数", artifact=["app:flash-bin:app.bin:-1"])
     bad("标记含引号", boot_marker=['x" y'])
     bad("版本含换行", version="0.0.8\n[signing]")
     bad("分区表在 --out 外", partition_table=str(kf))
