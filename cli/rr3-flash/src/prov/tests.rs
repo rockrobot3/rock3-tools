@@ -4,6 +4,7 @@
 use super::*;
 use crate::args::rr3_parse;
 use crate::tests::rr3_tmp;
+use std::path::{Path, PathBuf};
 
 fn rr3_args(xs: &[&str]) -> Rr3Args {
     let argv: Vec<String> = xs.iter().map(|s| s.to_string()).collect();
@@ -236,4 +237,106 @@ fn prov_sku_union() {
         out.to_str().unwrap(),
     ]);
     assert_eq!(rr3_cmd_provision(&b).unwrap_err().code, RR3_USAGE);
+}
+
+fn rr3_fat_dev(dir: &Path) -> PathBuf {
+    let img = dir.join("boot.fat");
+    let mut f = std::fs::File::create(&img).unwrap();
+    f.set_len(8 * 1024 * 1024).unwrap();
+    let opts = fatfs::FormatVolumeOptions::new()
+        .bytes_per_cluster(512)
+        .fat_type(fatfs::FatType::Fat16);
+    fatfs::format_volume(&mut f, opts).unwrap();
+    f.sync_all().unwrap();
+    img
+}
+
+/// R3-a2：pi4b/rk3566/k1/k3 供给直写设备 boot FAT 并回读；非 FAT 设备拒。
+#[test]
+fn prov_device_fat_inject() {
+    let dir = rr3_tmp("provdev");
+    let img = rr3_fat_dev(&dir);
+    for target in ["pi4b", "rk3566", "k1", "k3"] {
+        let a = rr3_args(&[
+            "provision",
+            "--target",
+            target,
+            "--sku",
+            "pi4b-solo",
+            "--sn",
+            "SN0001",
+            "--channel",
+            "factory",
+            "--profile",
+            "pi4b-solo",
+            "--device",
+            img.to_str().unwrap(),
+            "--json",
+        ]);
+        let j: serde_json::Value = serde_json::from_str(&rr3_cmd_provision(&a).unwrap()).unwrap();
+        assert_eq!(j["partition_injected"], true, "{target}");
+        assert_eq!(j["readback"], true, "{target}");
+        assert_eq!(j["fs"], "vfat", "{target}");
+    }
+    let f = std::fs::File::open(&img).unwrap();
+    let fs = fatfs::FileSystem::new(f, fatfs::FsOptions::new()).unwrap();
+    let mut back = String::new();
+    use std::io::Read;
+    fs.root_dir()
+        .open_file("rr3-provision.toml")
+        .unwrap()
+        .read_to_string(&mut back)
+        .unwrap();
+    assert!(back.contains("sn = \"SN0001\""), "{back}");
+    let bad = dir.join("blank.bin");
+    std::fs::write(&bad, vec![0u8; 4096]).unwrap();
+    let b = rr3_args(&[
+        "provision",
+        "--target",
+        "pi4b",
+        "--sku",
+        "pi4b-solo",
+        "--sn",
+        "SN0001",
+        "--channel",
+        "factory",
+        "--profile",
+        "pi4b-solo",
+        "--device",
+        bad.to_str().unwrap(),
+    ]);
+    assert_eq!(rr3_cmd_provision(&b).unwrap_err().code, RR3_FLASH);
+}
+
+/// R3-a2：host 配置树供给注入 + 回读不一致负例。
+#[test]
+fn prov_host_root_inject() {
+    let dir = rr3_tmp("provroot");
+    let root = dir.join("root");
+    std::fs::create_dir_all(&root).unwrap();
+    let a = rr3_args(&[
+        "provision",
+        "--target",
+        "host-distro",
+        "--sku",
+        "host-distro",
+        "--sn",
+        "SN0001",
+        "--channel",
+        "factory",
+        "--profile",
+        "pi4b-solo",
+        "--root",
+        root.to_str().unwrap(),
+        "--json",
+    ]);
+    let j: serde_json::Value = serde_json::from_str(&rr3_cmd_provision(&a).unwrap()).unwrap();
+    assert_eq!(j["partition_injected"], true);
+    assert_eq!(j["readback"], true);
+    let path = root.join("etc/rockrobot3/rr3-provision.toml");
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("sn = \"SN0001\""));
+    let e = rr3_prov_root_check(root.to_str().unwrap(), "tampered\n").unwrap_err();
+    assert_eq!(e.code, RR3_FLASH);
+    assert!(e.msg.contains("回读不一致"), "{}", e.msg);
 }

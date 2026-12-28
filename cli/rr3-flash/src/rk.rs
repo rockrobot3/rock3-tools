@@ -52,7 +52,7 @@ fn rr3_rk_pid_ok(pid: &str) -> bool {
     ROCKCHIP_PIDS.contains(&pid)
 }
 
-fn rr3_rk_tag(dev: &Rr3RkDev) -> String {
+pub(crate) fn rr3_rk_tag(dev: &Rr3RkDev) -> String {
     format!("usb:{}:{}", dev.bus, dev.addr)
 }
 

@@ -42,8 +42,16 @@ pub(crate) fn rr3_dev_meta(dev: &Path) -> Option<std::fs::Metadata> {
 /// `dev_id`，拒绝「探测后路径被换包/换链」写到未核设备；写盘、读回、擦除共用
 /// 返回的同一 fd，不再按路径重开。
 pub(super) fn rr3_dev_open(info: &Rr3BlockInfo) -> Result<std::fs::File, Rr3Err> {
+    rr3_dev_open_mode(info, true)
+}
+
+pub(crate) fn rr3_dev_open_ro(info: &Rr3BlockInfo) -> Result<std::fs::File, Rr3Err> {
+    rr3_dev_open_mode(info, false)
+}
+
+fn rr3_dev_open_mode(info: &Rr3BlockInfo, write: bool) -> Result<std::fs::File, Rr3Err> {
     let mut opts = std::fs::OpenOptions::new();
-    opts.read(true).write(true);
+    opts.read(true).write(write);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
@@ -52,8 +60,8 @@ pub(super) fn rr3_dev_open(info: &Rr3BlockInfo) -> Result<std::fs::File, Rr3Err>
     let f = opts.open(&info.path).map_err(|e| {
         rr3_err(
             RR3_PERMISSION,
-            format!("打开设备写失败: {e}"),
-            "检查设备写权限（通常需 root/udev 规则）",
+            format!("打开设备失败: {e}"),
+            "检查设备读写权限（通常需 root/udev 规则）",
         )
     })?;
     let m = f.metadata().map_err(|e| {
@@ -67,7 +75,7 @@ pub(super) fn rr3_dev_open(info: &Rr3BlockInfo) -> Result<std::fs::File, Rr3Err>
         return Err(rr3_err(
             RR3_PERMISSION,
             format!(
-                "设备在探测后被替换: {}（拒绝写入未核对象）",
+                "设备在探测后被替换: {}（拒绝操作未核对象）",
                 info.path.display()
             ),
             "重新探测设备并确认目标后重试",

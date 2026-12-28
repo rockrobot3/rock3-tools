@@ -17,6 +17,7 @@ mod dev;
 mod erase;
 mod mount;
 pub(crate) use dev::rr3_dev_meta;
+pub(crate) use dev::rr3_dev_open_ro;
 use dev::{rr3_dev_id, rr3_dev_open};
 pub use erase::rr3_block_erase;
 

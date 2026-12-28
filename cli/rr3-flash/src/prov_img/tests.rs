@@ -325,3 +325,27 @@ fn image_inject_rejects_symlinks() {
     assert_eq!(e.code, RR3_USAGE);
     assert!(e.msg.contains("符号链接"), "供给符号链接须拒: {}", e.msg);
 }
+
+/// R3-a2：block/rockchip 目标均可注入整盘镜像（k1/k3/rk3566）。
+#[test]
+fn image_inject_multi_targets() {
+    for target in ["rk3566", "k1", "k3"] {
+        let dir = rr3_tmp(&format!("provmt-{target}"));
+        let img = rr3_disk_img(&dir);
+        let prov = dir.join("rr3-provision.toml");
+        std::fs::write(&prov, RR3_VALID_PROV).unwrap();
+        let a = rr3_args(&[
+            "provision-image",
+            "--target",
+            target,
+            "--image",
+            img.to_str().unwrap(),
+            "--from",
+            prov.to_str().unwrap(),
+            "--json",
+        ]);
+        let v: serde_json::Value = serde_json::from_str(&rr3_cmd_prov_img(&a).unwrap()).unwrap();
+        assert_eq!(v["fs"], "vfat-mbr", "{target}");
+        assert_eq!(v["readback"], true, "{target}");
+    }
+}

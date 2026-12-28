@@ -3,12 +3,15 @@
 //! 备份要求显式 `--size`（字节或 0x hex），避免按错容量读片；恢复要求 `--yes`
 //! 且源文件存在，写入失败按退出码 6 归因并保留现场。
 
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
 use crate::args::Rr3Args;
-use crate::err::{rr3_err, Rr3Err, RR3_INTEGRITY, RR3_USAGE};
+use crate::block::{rr3_block_probe, rr3_dev_open_ro, Rr3BlockInfo, Rr3SysView};
+use crate::err::{rr3_err, Rr3Err, RR3_FLASH, RR3_INTEGRITY, RR3_TARGET, RR3_USAGE};
 use crate::esp::{rr3_esp_chip, rr3_esp_head, rr3_esp_port, rr3_esp_run};
 use crate::manifest::rr3_open_art;
 use crate::targets::Rr3Target;
@@ -24,7 +27,7 @@ pub struct Rr3BkOut {
     pub tool: String,
 }
 
-fn rr3_bk_size(text: &str) -> Result<u64, Rr3Err> {
+pub(crate) fn rr3_bk_size(text: &str) -> Result<u64, Rr3Err> {
     let hex = text.strip_prefix("0x");
     let digits = hex.unwrap_or(text);
     let radix = if hex.is_some() { 16 } else { 10 };
@@ -40,7 +43,7 @@ fn rr3_bk_size(text: &str) -> Result<u64, Rr3Err> {
         })
 }
 
-fn rr3_bk_hex(bs: &[u8]) -> String {
+pub(crate) fn rr3_bk_hex(bs: &[u8]) -> String {
     bs.iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -62,7 +65,7 @@ fn rr3_bk_open(
     Ok((f, rr3_bk_hex(&sha), n))
 }
 
-fn rr3_bk_out_check(out: &str) -> Result<(), Rr3Err> {
+pub(crate) fn rr3_bk_out_check(out: &str) -> Result<(), Rr3Err> {
     let bad =
         std::fs::symlink_metadata(out).is_ok_and(|md| md.file_type().is_symlink() | !md.is_file());
     if bad {
@@ -232,6 +235,138 @@ pub fn rr3_bk_reply(a: &Rr3Args, out: &Rr3BkOut) -> String {
     } else {
         rr3_bk_line(out)
     }
+}
+
+fn rr3_bk_copy(
+    src: &mut std::fs::File,
+    dst: &mut std::fs::File,
+    size: u64,
+) -> Result<(String, u32), Rr3Err> {
+    let mut buf = vec![0u8; 1 << 20];
+    let mut left = size;
+    let mut hasher = Sha256::new();
+    let mut crc = 0xFFFF_FFFFu32;
+    while left > 0 {
+        let want = usize::try_from(left.min(buf.len() as u64)).unwrap_or(buf.len());
+        let n = src
+            .read(&mut buf[..want])
+            .map_err(|e| rr3_err(RR3_FLASH, format!("读设备失败: {e}"), "检查设备连接/权限"))?;
+        if n == 0 {
+            return Err(rr3_err(
+                RR3_INTEGRITY,
+                format!("设备提前 EOF（已读 {}B，请求 {size}B）", size - left),
+                "检查设备容量/连接；残缺备份不得产出",
+            ));
+        }
+        hasher.update(&buf[..n]);
+        crc = crate::bkmeta::rr3_crc_update(crc, &buf[..n]);
+        dst.write_all(&buf[..n]).map_err(|e| {
+            rr3_err(
+                RR3_FLASH,
+                format!("写备份失败: {e}"),
+                "检查 --out 空间/权限",
+            )
+        })?;
+        left -= n as u64;
+    }
+    let sha = rr3_bk_hex(&hasher.finalize());
+    Ok((sha, !crc))
+}
+
+fn rr3_bk_file_open(out: &str) -> Result<(PathBuf, std::fs::File), Rr3Err> {
+    rr3_bk_out_check(out)?;
+    let tmp = PathBuf::from(format!("{out}.{}.tmp", std::process::id()));
+    let mut opt = std::fs::OpenOptions::new();
+    opt.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opt.mode(0o600);
+    }
+    let f = opt.open(&tmp).map_err(|e| {
+        rr3_err(
+            RR3_FLASH,
+            format!("备份临时文件创建失败: {e}（{}）", tmp.display()),
+            "检查 --out 目录/残留文件",
+        )
+    })?;
+    Ok((tmp, f))
+}
+
+fn rr3_bk_commit(out: &str, tmp: &Path, f: std::fs::File) -> Result<(), Rr3Err> {
+    f.sync_all()
+        .map_err(|e| rr3_err(RR3_FLASH, format!("备份刷盘失败: {e}"), "检查磁盘空间"))?;
+    drop(f);
+    std::fs::rename(tmp, out).map_err(|e| {
+        let _ = std::fs::remove_file(tmp);
+        rr3_err(RR3_FLASH, format!("备份落位失败: {e}"), "检查 --out 路径")
+    })
+}
+
+fn rr3_bk_reply_blk(
+    a: &Rr3Args,
+    info: &Rr3BlockInfo,
+    out: &str,
+    size: u64,
+    sha: &str,
+    crc: u32,
+) -> String {
+    if a.has("--json") {
+        json!({
+            "ok": true, "command": "backup", "adapter": "block",
+            "target": info.name, "device": info.path, "path": out,
+            "size": size, "sha256": sha, "crc32": format!("{crc:08x}"),
+        })
+        .to_string()
+    } else {
+        format!(
+            "备份 PASS: adapter=block device={} path={out} size={size} sha256={sha} crc32={crc:08x}",
+            info.path.display()
+        )
+    }
+}
+
+fn rr3_blk_bk_size(a: &Rr3Args, info: &Rr3BlockInfo) -> Result<u64, Rr3Err> {
+    let size = match a.req("--size") {
+        Ok(s) => rr3_bk_size(s)?,
+        Err(_) => info.size,
+    };
+    if size == 0 || size > info.size {
+        return Err(rr3_err(
+            RR3_TARGET,
+            format!("备份长度 {size}B 超出设备容量 {}B", info.size),
+            "检查 --size 与设备容量",
+        ));
+    }
+    Ok(size)
+}
+
+fn rr3_bk_copy_ok(res: Result<(String, u32), Rr3Err>, tmp: &Path) -> Result<(String, u32), Rr3Err> {
+    match res {
+        Ok(v) => Ok(v),
+        Err(e) => {
+            let _ = std::fs::remove_file(tmp);
+            Err(e)
+        }
+    }
+}
+
+fn rr3_blk_bk_store(info: &Rr3BlockInfo, out: &str, size: u64) -> Result<(String, u32), Rr3Err> {
+    let mut src = rr3_dev_open_ro(info)?;
+    let (tmp, mut dst) = rr3_bk_file_open(out)?;
+    let (sha, crc) = rr3_bk_copy_ok(rr3_bk_copy(&mut src, &mut dst, size), &tmp)?;
+    rr3_bk_commit(out, &tmp, dst)?;
+    crate::bkmeta::rr3_bk_meta_write(Path::new(out), size, crc, &sha)?;
+    Ok((sha, crc))
+}
+
+pub fn rr3_blk_backup_with(view: &Rr3SysView<'_>, a: &Rr3Args) -> Result<String, Rr3Err> {
+    let dev = Path::new(a.req("--device")?);
+    let out = a.req("--out")?;
+    let info = rr3_block_probe(dev, view)?;
+    let size = rr3_blk_bk_size(a, &info)?;
+    let (sha, crc) = rr3_blk_bk_store(&info, out, size)?;
+    Ok(rr3_bk_reply_blk(a, &info, out, size, &sha, crc))
 }
 
 #[cfg(test)]

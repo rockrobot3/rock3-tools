@@ -341,7 +341,8 @@ fn plan_check_only() {
     assert_eq!(flash.code, RR3_USAGE);
     assert_eq!(
         rr3_run(&["backup", "--target", "pi4b"]).unwrap_err().code,
-        RR3_UNSUPPORTED
+        RR3_USAGE,
+        "R3-a2 起 pi4b 备份已实现，缺 --device 应归 usage"
     );
 }
 

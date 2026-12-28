@@ -174,3 +174,89 @@ fn esp_backup_symlink_rejected() {
     );
     assert!(!log.exists(), "预检拒后不得调用 esptool 写设备");
 }
+
+fn rr3_bk_view(dir: &Path) -> (crate::block::Rr3SysView<'static>, PathBuf) {
+    let sys = dir.join("sys");
+    let dev = dir.join("sdz");
+    std::fs::create_dir_all(sys.join("sdz/queue")).unwrap();
+    std::fs::write(
+        &dev,
+        (0..8192).map(|i| (i % 251) as u8).collect::<Vec<u8>>(),
+    )
+    .unwrap();
+    std::fs::write(sys.join("sdz/size"), "16\n").unwrap();
+    std::fs::write(sys.join("sdz/queue/logical_block_size"), "512\n").unwrap();
+    std::fs::write(sys.join("sdz/removable"), "1\n").unwrap();
+    let mounts = dir.join("mounts");
+    std::fs::write(&mounts, "tmpfs /tmp tmpfs rw 0 0\n").unwrap();
+    let view = crate::block::Rr3SysView {
+        sys_root: Box::leak(sys.into_boxed_path()),
+        mounts: Box::leak(mounts.into_boxed_path()),
+        mountinfo: Box::leak(dir.join("mountinfo").into_boxed_path()),
+        dev_block: Box::leak(dir.join("dev/block").into_boxed_path()),
+    };
+    (view, dev)
+}
+
+/// R3-a2：块设备（pi4b/k1/k3）备份正例 + CRC 不符负例（恢复前拒，零写盘）。
+#[test]
+fn blk_backup_crc_roundtrip() {
+    for target in ["pi4b", "k1", "k3"] {
+        let dir = rr3_tmp(&format!("blkbk-{target}"));
+        let (view, dev) = rr3_bk_view(&dir);
+        let out = dir.join("bk.bin");
+        let a = rr3_args(&[
+            "backup",
+            "--target",
+            target,
+            "--device",
+            dev.to_str().unwrap(),
+            "--size",
+            "0x1000",
+            "--out",
+            out.to_str().unwrap(),
+            "--json",
+        ]);
+        let j = rr3_blk_backup_with(&view, &a).unwrap();
+        assert!(j.contains("\"adapter\":\"block\""), "{j}");
+        assert_eq!(std::fs::read(&out).unwrap().len(), 4096);
+        assert!(crate::bkmeta::rr3_bk_meta_path(&out).exists());
+        let mut data = std::fs::read(&out).unwrap();
+        data[10] ^= 0xFF;
+        std::fs::write(&out, data).unwrap();
+        let before = std::fs::read(&dev).unwrap();
+        let rec = rr3_args(&[
+            "recover",
+            "--target",
+            target,
+            "--device",
+            dev.to_str().unwrap(),
+            "--from",
+            out.to_str().unwrap(),
+            "--yes",
+        ]);
+        let e = crate::blk::rr3_blk_recover_with(&view, &rec).unwrap_err();
+        assert_eq!(e.code, RR3_INTEGRITY);
+        assert!(e.msg.contains("不符"), "{}", e.msg);
+        assert_eq!(std::fs::read(&dev).unwrap(), before, "CRC 不符不得写设备");
+    }
+}
+
+#[test]
+fn blk_backup_missing_device() {
+    let dir = rr3_tmp("blkbkmiss");
+    let (view, _dev) = rr3_bk_view(&dir);
+    let out = dir.join("bk.bin");
+    let a = rr3_args(&[
+        "backup",
+        "--target",
+        "pi4b",
+        "--device",
+        dir.join("no-dev").to_str().unwrap(),
+        "--out",
+        out.to_str().unwrap(),
+    ]);
+    let e = rr3_blk_backup_with(&view, &a).unwrap_err();
+    assert_eq!(e.code, crate::err::RR3_TARGET);
+    assert!(!out.exists());
+}

@@ -153,4 +153,7 @@ fn targets_matrix_7x9() {
     let e = rr3_run(&["ota-push", "--target", "k1"]).unwrap_err();
     assert_eq!(e.code, RR3_UNSUPPORTED);
     assert!(e.msg.contains("rr3-ota-ctl"), "na 格原因: {e:?}");
+    let e = rr3_run(&["provision-image", "--target", "esp32-s3"]).unwrap_err();
+    assert_eq!(e.code, RR3_UNSUPPORTED);
+    assert!(e.msg.contains("NVS"), "ESP 供给注入敞口须如实 na: {e:?}");
 }

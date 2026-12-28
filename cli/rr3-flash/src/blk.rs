@@ -249,7 +249,16 @@ fn rr3_blk_apply_raw(
     path: &Path,
     allow: bool,
 ) -> Result<(String, u64), Rr3Err> {
-    let f = rr3_open_art(path, RR3_INTEGRITY, "镜像", "检查镜像")?;
+    let mut f = rr3_open_art(path, RR3_INTEGRITY, "镜像", "检查镜像")?;
+    let (hash, size) = crate::verify::rr3_art_digest(&mut f).map_err(|e| {
+        rr3_err(
+            RR3_INTEGRITY,
+            format!("镜像摘要失败: {e}"),
+            "检查镜像可读性",
+        )
+    })?;
+    let sha = crate::backup::rr3_bk_hex(&hash);
+    crate::bkmeta::rr3_bk_meta_check(path, &mut f, size, &sha)?;
     rr3_blk_go_f(info, f, path, allow)
 }
 

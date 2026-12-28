@@ -290,25 +290,51 @@ pub fn rr3_cmd_vboot(a: &Rr3Args) -> Result<String, Rr3Err> {
     rr3_cmd_other("verify-boot", a)
 }
 
+fn rr3_target_arg(a: &Rr3Args) -> Result<Rr3Target, Rr3Err> {
+    let id = a.req("--target")?;
+    rr3_target_find(id)
+}
+
+fn rr3_esp_bk(t: &Rr3Target, a: &Rr3Args) -> Result<String, Rr3Err> {
+    let out = crate::backup::rr3_esp_backup_with(&crate::esp::rr3_esp_tool()?, t, a)?;
+    Ok(crate::backup::rr3_bk_reply(a, &out))
+}
+
+fn rr3_esp_rec(t: &Rr3Target, a: &Rr3Args) -> Result<String, Rr3Err> {
+    let out = crate::backup::rr3_esp_recover_with(&crate::esp::rr3_esp_tool()?, t, a)?;
+    Ok(crate::backup::rr3_bk_reply(a, &out))
+}
+
+fn rr3_rk_bk(a: &Rr3Args) -> Result<String, Rr3Err> {
+    let tool = crate::rk::rr3_rk_tool()?;
+    crate::rk_bk::rr3_rk_backup_with(&tool, &crate::rk::RkUsbView::default(), a)
+}
+
+fn rr3_rk_rec(a: &Rr3Args) -> Result<String, Rr3Err> {
+    let tool = crate::rk::rr3_rk_tool()?;
+    crate::rk_bk::rr3_rk_recover_with(&tool, &crate::rk::RkUsbView::default(), a)
+}
+
 pub fn rr3_cmd_backup(a: &Rr3Args) -> Result<String, Rr3Err> {
-    let t = rr3_target_find(a.req("--target")?)?;
-    if t.family == "esp32" {
-        let out = crate::backup::rr3_esp_backup_with(&crate::esp::rr3_esp_tool()?, &t, a)?;
-        return Ok(crate::backup::rr3_bk_reply(a, &out));
+    let t = rr3_target_arg(a)?;
+    match t.family.as_str() {
+        "esp32" => rr3_esp_bk(&t, a),
+        "block" => crate::backup::rr3_blk_backup_with(&crate::block::Rr3SysView::default(), a),
+        "rockchip" => rr3_rk_bk(a),
+        "host" => crate::host_snap::rr3_host_backup(a),
+        _ => rr3_cmd_other("backup", a),
     }
-    rr3_cmd_other("backup", a)
 }
 
 pub fn rr3_cmd_recover(a: &Rr3Args) -> Result<String, Rr3Err> {
-    let t = rr3_target_find(a.req("--target")?)?;
-    if t.family == "esp32" {
-        let out = crate::backup::rr3_esp_recover_with(&crate::esp::rr3_esp_tool()?, &t, a)?;
-        return Ok(crate::backup::rr3_bk_reply(a, &out));
+    let t = rr3_target_arg(a)?;
+    match t.family.as_str() {
+        "esp32" => rr3_esp_rec(&t, a),
+        "block" => crate::blk::rr3_blk_recover_with(&crate::block::Rr3SysView::default(), a),
+        "rockchip" => rr3_rk_rec(a),
+        "host" => crate::host_snap::rr3_host_recover(a),
+        _ => rr3_cmd_other("recover", a),
     }
-    if t.family == "block" {
-        return crate::blk::rr3_blk_recover_with(&crate::block::Rr3SysView::default(), a);
-    }
-    rr3_cmd_other("recover", a)
 }
 
 pub fn rr3_cmd_other(cmd: &str, a: &Rr3Args) -> Result<String, Rr3Err> {
