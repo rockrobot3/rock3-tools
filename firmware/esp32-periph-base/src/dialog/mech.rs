@@ -1,19 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
-//! ESP 对话机制控制面（N-19）：结构化错误码映射、阶段 tick 闸门、事件结果消费、
-//! 轮末机制记录输出（字段口径与 host `rr3_json` 一致）。
-//!
-//! 语义与 host 同源：`Retry` 不转终态（N-21）；`on_event` 拒绝即中止本轮并计
-//! `mech_fail`；失败路径统一 `on_fail` 落 Failed；超 deadline/阶段预算落
-//! Cancelled/Failed 并计 `mech_timeout`。
+//! ESP 对话机制控制面（N-19；R2-e 收口）：生产面只投影运行器终态记录
+//! （字段口径与 host `rr3_json` 一致）；旧事件推进门面降为测试面，应用代码
+//! 不再手写轮次事件序列。
 
 #[cfg(feature = "cloud")]
 #[cfg(test)]
 pub(super) use rr_cloud_proto::rr3_mech_code;
-use rr_dialog_mech::{
-    Rr3CancelReason, Rr3ErrorCode, Rr3Turn, Rr3TurnEvent, Rr3TurnRecord, Rr3TurnState, Rr3TurnTick,
-};
+use rr_dialog_mech::{Rr3CancelReason, Rr3ErrorCode, Rr3TurnRecord};
+#[cfg(test)]
+use rr_dialog_mech::{Rr3Turn, Rr3TurnEvent, Rr3TurnState};
 
-/// 对话轮机制门面：注入时钟驱动 `rr-dialog-mech`，记录失败/超时计数。
+/// 测试面门面：注入时钟驱动 `rr-dialog-mech` 校验迁移/记录（生产路径只走运行器）。
+#[cfg(test)]
 pub(super) struct Rr3EspMech {
     turn: Rr3Turn,
     aborted: bool,
@@ -21,6 +19,7 @@ pub(super) struct Rr3EspMech {
     fail: u32,
 }
 
+#[cfg(test)]
 impl Rr3EspMech {
     /// 开场：Wake → SegmentStart → SegmentDone（同 host 开场序列）。
     pub(super) fn rr3_open(now: u64) -> Self {
@@ -63,40 +62,6 @@ impl Rr3EspMech {
                 println!("[dialog] 机制迁移拒绝 {}（{e:?}）", ev.name());
                 false
             }
-        }
-    }
-
-    /// 阶段闸门：`Retry` 放行（N-21 同口径），deadline/重试耗尽才中止。
-    pub(super) fn rr3_gate(&mut self, now: u64) -> bool {
-        if self.aborted {
-            return false;
-        }
-        match self.turn.tick(now) {
-            Rr3TurnTick::Idle | Rr3TurnTick::Retry => true,
-            Rr3TurnTick::Cancelled(r) => {
-                self.aborted = true;
-                println!("[dialog] 机制取消（{}）", r.name());
-                false
-            }
-            Rr3TurnTick::Failed(code) => {
-                self.aborted = true;
-                println!("[dialog] 机制阶段超时（{}）", code.name());
-                false
-            }
-        }
-    }
-
-    /// 失败落位：走 `on_fail`（可重试阶段延长预算，否则 Failed 终态）。
-    pub(super) fn rr3_fail(&mut self, code: Rr3ErrorCode, now: u64) {
-        if self.aborted {
-            return;
-        }
-        match self.turn.on_fail(code, now) {
-            Ok(Rr3TurnState::Cancelled | Rr3TurnState::Failed) => {
-                self.aborted = true;
-            }
-            Ok(_) => {}
-            Err(_) => self.aborted = true,
         }
     }
 

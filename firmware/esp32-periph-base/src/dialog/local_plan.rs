@@ -1,12 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-//! 本地语音应答计划（voice-local 纯逻辑）：VAD 唤醒 / 桥文本 → 机制事件序列 +
-//! 表情/OLED 文案 + 舵机动作。不触硬件、不依赖 esp-idf，宿主可复放。
-//!
-//! 阶段语义映射（本地无云）：`AsrDone` = 本地唤醒判决完成；`IntentDone` = 本地
-//! 意图/固定应答判决；`TtsDone/PlayDone` = OLED 表情与舵机应答已出；`ActDone` =
-//! 动作已入队；`VerifySkipped` = 板侧无回读（与 host 无回读终态契约同口径）。
+//! 本地语音应答计划（voice-local 纯逻辑）：VAD 唤醒 / 桥文本 → 表情/OLED 文案 +
+//! 舵机动作 + 失败码；机制记录由 `rr-dialog-mech::rr3_local_ack` 统一产出（应用层
+//! 不手写轮次事件序列，R2-e）。
 
-use rr_dialog_mech::{Rr3ErrorCode, Rr3TurnEvent};
+use rr_dialog_mech::Rr3ErrorCode;
 use rr_intent_mech::wake::{rr3_wake_decide, Rr3WakeAction, Rr3WakeCfg};
 use rr_intent_mech::{rr3_extract_actions, Rr3IntentAction};
 
@@ -23,10 +20,9 @@ pub(crate) enum Rr3LocalIn<'a> {
     Text(&'a str),
 }
 
-/// 本地应答计划（纯数据；`events` 不含 `rr3_open` 已发的 Wake/Segment*）。
+/// 本地应答计划（纯数据）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Rr3LocalPlan {
-    pub events: Vec<Rr3TurnEvent>,
     pub fail: Option<Rr3ErrorCode>,
     pub face: &'static str,
     pub oled: &'static str,
@@ -34,22 +30,12 @@ pub(crate) struct Rr3LocalPlan {
     pub acted: usize,
 }
 
-const RR3_LOCAL_EVENTS: [Rr3TurnEvent; 6] = [
-    Rr3TurnEvent::AsrDone,
-    Rr3TurnEvent::IntentDone,
-    Rr3TurnEvent::TtsDone,
-    Rr3TurnEvent::PlayDone,
-    Rr3TurnEvent::ActDone,
-    Rr3TurnEvent::VerifySkipped,
-];
-
 fn rr3_nod() -> Vec<(Option<u32>, Option<u32>)> {
     vec![(Some(LOCAL_CENTER_DEG), Some(LOCAL_NOD_DEG))]
 }
 
 fn rr3_ack_plan() -> Rr3LocalPlan {
     Rr3LocalPlan {
-        events: RR3_LOCAL_EVENTS.to_vec(),
         fail: None,
         face: "talk",
         oled: LOCAL_ACK,
@@ -60,7 +46,6 @@ fn rr3_ack_plan() -> Rr3LocalPlan {
 
 fn rr3_silent_plan() -> Rr3LocalPlan {
     Rr3LocalPlan {
-        events: Vec::new(),
         fail: Some(Rr3ErrorCode::NoSpeech),
         face: "idle",
         oled: "静默",
@@ -81,7 +66,6 @@ fn rr3_text_plan(text: &str) -> Rr3LocalPlan {
         return rr3_ack_plan();
     }
     Rr3LocalPlan {
-        events: RR3_LOCAL_EVENTS.to_vec(),
         fail: None,
         face: "happy",
         oled: "执行",

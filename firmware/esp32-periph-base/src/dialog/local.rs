@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 //! 本地语音闭环执行面（voice-local）：VAD 唤醒 → OLED 表情 + 舵机应答，
 //! 以及桥/串口文本意图；全程离线（无云、无 TLS）。云认知经桥交宿主。
-//! 机制记录与云端轮同形（`[dialog] 本地 ... | 机制行 | JSON`），失败可定位。
+//! 机制记录由机制核固定场景产出，与云端轮同形（`[dialog] 本地 ... | 行 | JSON`）。
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+use rr_dialog_mech::{rr3_local_ack, Rr3TurnState};
+
 use super::local_plan::{rr3_local_plan, Rr3LocalIn, Rr3LocalPlan};
-use super::mech::Rr3EspMech;
+use super::mech::{rr3_record_json, rr3_record_line};
 use super::{rr3_face, S3_WAKE_CFG};
 use crate::board::BOOT_TILT_DEG;
 use crate::state::{lock_bus, now_ms, push_job, Bus, Job};
@@ -46,42 +48,31 @@ fn rr3_local_run(bus: &Arc<Mutex<Bus>>, inp: Rr3LocalIn<'_>) {
     let now = now_ms();
     let last = *LAST_WAKE_MS.lock().unwrap_or_else(|p| p.into_inner());
     let plan = rr3_local_plan(inp, &S3_WAKE_CFG, now, last);
-    let mut mech = Rr3EspMech::rr3_open(now);
-    let done = rr3_local_mech(&mut mech, &plan);
+    let rec = rr3_local_ack(now_ms, plan.fail);
+    let done = plan.fail.is_none() && rec.state == Rr3TurnState::Done;
     if done {
         rr3_local_apply(bus, &plan);
     } else {
         rr3_face(bus, "idle");
+        if plan.fail.is_none() {
+            println!(
+                "[dialog] 本地机制中止（{}）",
+                rec.cancel.map_or("-", |c| c.name())
+            );
+        }
     }
-    if plan.fail.is_none() && done {
+    if done {
         *LAST_WAKE_MS.lock().unwrap_or_else(|p| p.into_inner()) = Some(now);
         LOCAL_ACTIVE.store(true, Ordering::Release);
     }
-    let t = now_ms();
     println!(
         "[dialog] 本地闭环 face={} oled='{}' acted={} {} | {}",
         plan.face,
         plan.oled,
         plan.acted,
-        mech.rr3_line(t),
-        mech.rr3_json(t)
+        rr3_record_line(&rec),
+        rr3_record_json(&rec)
     );
-}
-
-/// 机制推进：闸门 + 事件逐个消费；失败落 `on_fail`；任一拒绝即中止（零补发）。
-fn rr3_local_mech(mech: &mut Rr3EspMech, plan: &Rr3LocalPlan) -> bool {
-    if let Some(code) = plan.fail {
-        mech.rr3_fail(code, now_ms());
-        return false;
-    }
-    for ev in &plan.events {
-        let now = now_ms();
-        if !(mech.rr3_gate(now) && mech.rr3_ev(*ev, now)) {
-            println!("[dialog] 本地机制中止 ev={}（不再补发后续事件）", ev.name());
-            return false;
-        }
-    }
-    true
 }
 
 /// 动作落地：表情（OLED）+ 舵机作业入队（停掉自主漫游，应答优先）。
