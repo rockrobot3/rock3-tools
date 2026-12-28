@@ -78,15 +78,11 @@ if [ "${1:-}" = "--self-test" ]; then
   exit $?
 fi
 
-root="$(git rev-parse --show-toplevel 2>/dev/null)" || {
-  echo "ERROR: git rev-parse --show-toplevel 失败——请在本仓内执行。" >&2
-  exit 1
-}
 usage() {
   echo "用法: ${0} --from <classic-elf> <s3-elf> <classic-boot> <s3-boot> [--out <目录>]" >&2
   exit 2
 }
-out="$root"
+out=""
 args=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -98,6 +94,15 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ ${#args[@]} -eq 4 ] || usage
+# 用法面先于仓根（S49-498）：无参/错参必须稳定退 2 并打用法；--out 显式给定时
+# 不依赖 git 仓（任意 cwd 干跑可用），缺省才取仓根（CI 的 GITHUB_WORKSPACE）。
+if [ -z "$out" ]; then
+  root="$(git rev-parse --show-toplevel 2>/dev/null)" || {
+    echo "ERROR: git rev-parse --show-toplevel 失败——请在本仓内执行，或用 --out 指定输出目录。" >&2
+    exit 1
+  }
+  out="$root"
+fi
 mkdir -p "$out"
 
 rr3_fw_copy() {
