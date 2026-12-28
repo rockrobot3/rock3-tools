@@ -66,15 +66,11 @@ fn rr3_lock_open(lockp: &str) -> Result<std::fs::File, Rr3Err> {
 #[cfg(unix)]
 fn rr3_lock_wait(f: &std::fs::File, lockp: &str) -> Result<(), Rr3Err> {
     let t0 = std::time::Instant::now();
-    while !rr3_lock_try(f)
-        .map_err(|e| rr3_err("io", format!("台账加锁失败 {lockp}: {e}")))?
-    {
+    while !rr3_lock_try(f).map_err(|e| rr3_err("io", format!("台账加锁失败 {lockp}: {e}")))? {
         if t0.elapsed() >= std::time::Duration::from_secs(5) {
             return Err(rr3_err(
                 "io",
-                format!(
-                    "台账被占用超时（5s）: {lockp}；确认是否有其他 rr3-prod 进程卡住后重试"
-                ),
+                format!("台账被占用超时（5s）: {lockp}；确认是否有其他 rr3-prod 进程卡住后重试"),
             ));
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
