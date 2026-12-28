@@ -16,6 +16,15 @@
 # payload 布局）。覆盖件写入 BUNDLE_VERSION 的 natives 行，装机后仍可追溯。
 set -euo pipefail
 
+# 用法面形制门（S49-511）：手误选项不得落进 TARGET 报「产物定位失败」（把 --target
+# 读成三元组，cargo 报错难归因）；-h/--help 直接给用法，其余 -* 按用法错 rc=2 点名。
+for a in "$@"; do
+  case "$a" in
+    -h | --help) sed -n '7,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -*) echo "FAIL  未知参数: ${a}（用法: bash pack-bundle.sh [target-triple] [out.tar.gz]）" >&2; exit 2 ;;
+  esac
+done
+
 ROOT=$(cd "$(dirname "$0")/../.." && pwd -P)
 TARGET=${1:-aarch64-unknown-linux-musl}
 COMMIT=$(git -C "$ROOT" rev-parse --short=12 HEAD)
@@ -97,12 +106,13 @@ cp -R "$ROOT/rock3-hardware/." "$B/hardware/"
 # 三个数据仓在本仓是子模块：.git 是 gitdir 指针文件，不该随发布包落板
 find "$B/profiles" "$B/contracts" "$B/hardware" -name .git -prune -exec rm -rf {} +
 
+natives="${natives%,}"
 cat > "$B/BUNDLE_VERSION" <<EOF
 commit=$COMMIT
 built_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 target=$TARGET
 components=$components
-natives=${natives%,}
+natives=$natives
 EOF
 
 tar -C "$STAGE" -czf "$OUT" "rockrobot3-$COMMIT"
