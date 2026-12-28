@@ -45,6 +45,7 @@ cloud = [
     "playout",
     "dep:rr-audio-mech",
     "dep:rr-intent-mech",
+    "dep:rr-dialog-runner",
 ]
 # 旧档名兼容：tts 等价 cloud 全链（CI 旧腿与既有文档仍可写 autonomy,tts）。
 tts = ["cloud"]
@@ -81,6 +82,9 @@ rr-audio-mech = { path = "../../../rock3-base/runtime/mechanisms/rr-audio-mech",
 rr-cloud-proto = { path = "../../../rock3-base/runtime/mechanisms/rr-cloud-proto" }
 # 对话轮次机制核（N-10）：no_std 共享 FSM/预算常量，ESP 与 host 同一份黄金向量。
 rr-dialog-mech = { path = "../../../rock3-base/runtime/mechanisms/rr-dialog-mech" }
+# 对话轮次运行器核心（R2-d）：仅 cloud 档链接（classic safe 离线形态按需裁剪，
+# 产物不含 runner 符号）；host 与 ESP 共用同一套编排/重试/deadline/错误映射。
+rr-dialog-runner = { path = "../../../rock3-base/runtime/mechanisms/rr-dialog-runner", optional = true }
 # 意图规则机制核（W6-1）：user_text → 动作枚举，与 Pi brain 同一份词表。
 rr-intent-mech = { path = "../../../rock3-base/runtime/mechanisms/rr-intent-mech", optional = true }
 # 外设帧面协议共享层（ADR-0024）：task 位形/主题/magic/请求解析/应答组帧的真值

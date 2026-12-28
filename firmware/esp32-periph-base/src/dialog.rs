@@ -93,6 +93,10 @@ mod local;
 mod local_plan;
 mod mech;
 #[cfg(feature = "cloud")]
+mod ports;
+#[cfg(feature = "cloud")]
+mod ports_llm;
+#[cfg(feature = "cloud")]
 mod speak;
 #[cfg(feature = "cloud")]
 mod stage;

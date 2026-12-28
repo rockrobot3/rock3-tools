@@ -3,6 +3,7 @@
 //! 采样率与声道拒收、文本按字符边界截断。
 
 use super::mech::{rr3_mech_code, Rr3EspMech};
+use super::speak::{rr3_wait_until, rr3_wait_verdict, Rr3Wait};
 use super::*;
 use rr_cloud_proto::Rr3ErrKind;
 use rr_dialog_mech::{Rr3CancelReason, Rr3ErrorCode, Rr3Turn, Rr3TurnEvent};
@@ -208,6 +209,52 @@ fn golden_run(raw: &str) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// R2-d：播放等待三态判定（失败增量优先；无增量继续等）。
+#[test]
+fn dlg_wait_verdict_three_state() {
+    assert_eq!(rr3_wait_verdict(0, 0, (0, 0)), None);
+    assert_eq!(rr3_wait_verdict(10, 0, (0, 0)), Some(Rr3Wait::Played));
+    assert_eq!(rr3_wait_verdict(0, 1, (0, 0)), Some(Rr3Wait::Stopped));
+    assert_eq!(
+        rr3_wait_verdict(10, 1, (0, 0)),
+        Some(Rr3Wait::Stopped),
+        "失败增量优先，不冒充播完"
+    );
+    assert_eq!(rr3_wait_verdict(10, 0, (10, 0)), None, "基线之后无新增");
+}
+
+/// R2-d 负例：`wait_played` 超窗返回 Timeout（不得冒充 Played）；取消回 Stopped。
+#[test]
+fn dlg_wait_timeout_negative() {
+    let clock = std::cell::Cell::new(0u64);
+    let w = rr3_wait_until(
+        100,
+        || clock.get(),
+        || None,
+        || false,
+        || clock.set(clock.get().saturating_add(60)),
+    );
+    assert_eq!(w, Rr3Wait::Timeout, "无推进且超窗必须回 Timeout");
+    let clock = std::cell::Cell::new(0u64);
+    let w = rr3_wait_until(
+        100,
+        || clock.get(),
+        || None,
+        || true,
+        || clock.set(clock.get().saturating_add(10)),
+    );
+    assert_eq!(w, Rr3Wait::Stopped, "取消优先于超窗");
+    let clock = std::cell::Cell::new(0u64);
+    let w = rr3_wait_until(
+        100,
+        || clock.get(),
+        || Some(Rr3Wait::Played),
+        || false,
+        || clock.set(clock.get().saturating_add(10)),
+    );
+    assert_eq!(w, Rr3Wait::Played, "增量到达即收敛");
 }
 
 /// N-19：ESP 侧跑与 host 同一组契约黄金向量（共享行为套件）。

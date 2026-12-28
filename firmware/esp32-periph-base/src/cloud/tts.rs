@@ -252,16 +252,19 @@ impl From<Rr3TtsErr> for String {
     }
 }
 
-/// TTS 一条（兼容面）：失败折字符串，供 `/say` 等只做点名的调用方。
+/// TTS 一条（兼容面）：失败折字符串，供 `/say` 等只做点名的调用方；预算用
+/// 契约单跳上限（单次尝试，重试不归本层）。
 pub(crate) fn rr3_tts_stream(text: &str, beat: Option<fn()>) -> Result<(usize, u64), String> {
-    rr3_tts_stream_kind(text, beat).map_err(String::from)
+    let budget = rr_cloud_proto::RR3_CONTRACT_HTTP_TIMEOUT_MS as u32;
+    rr3_tts_stream_kind(text, beat, budget).map_err(String::from)
 }
 
-/// TTS 一条（结构化面）：流式收包并播放；返回 `(PCM 字节, 应播毫秒)`，失败带
-/// 分类供对话机制核按 kind 映射契约错误码（N-19）。
+/// TTS 一条（结构化面）：流式收包并播放（单次尝试，预算由运行器注入）；返回
+/// `(PCM 字节, 应播毫秒)`，失败带分类供端口按 kind 映射契约错误码。
 pub(crate) fn rr3_tts_stream_kind(
     text: &str,
     beat: Option<fn()>,
+    budget_ms: u32,
 ) -> Result<(usize, u64), Rr3TtsErr> {
     let cfg = rr3_cloud_cfg().map_err(|e| Rr3TtsErr::Config(format!("云配置缺席: {e}")))?;
     let body = rr_cloud_proto::rr3_tts_body(&cfg.model, text, &cfg.voice, TTS_RATE);
@@ -274,6 +277,7 @@ pub(crate) fn rr3_tts_stream_kind(
         "application/json",
         &mut sink,
         MAX_PCM,
+        budget_ms,
     )
     .map_err(|e| Rr3TtsErr::Cloud(e.kind, e.raw))?;
     match sink.finish() {

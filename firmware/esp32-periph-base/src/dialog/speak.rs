@@ -1,125 +1,166 @@
 // SPDX-License-Identifier: Apache-2.0
-//! 对话轮播报段（N-19 机制控制面接入）：云 TTS 流式 PCM → 16 KB 播放环 →
-//! 有界等待播完 → 表情回 idle；阶段闸门/事件结果全部消费，失败回结构化错误码
-//! 交对话轮 `on_fail` 落位（不再无条件补发 TtsDone/PlayDone）。
+//! 对话轮播报段（N-19 机制控制面接入；R2-d 三态替换）：云 TTS 流式 PCM →
+//! 16 KB 播放环 → 有界等待三态（`Played | Stopped | Timeout`）→ 表情回 idle；
+//! 超窗不再冒充成功，由运行器按 `PlaybackFail` 落位。
 
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
 use rr_cloud_proto::Rr3ErrKind;
-use rr_dialog_mech::{Rr3ErrorCode, Rr3TurnEvent};
+use rr_dialog_mech::Rr3ErrorCode;
+use rr_dialog_runner::Rr3CancelToken;
 
-use super::mech::{rr3_mech_code, Rr3EspMech};
 use super::{rr3_beat_dialog, rr3_face};
 use crate::state::{lock_bus, now_ms, Bus};
 
-/// 播放等待轮询步长与余量。
-const PLAY_POLL_MS: u64 = 200;
+/// 播放等待轮询步长（20–50ms：cancel/预算检查窗口）与余量。
+const PLAY_POLL_MS: u64 = 50;
 const PLAY_SLACK_MS: u64 = 3_000;
 
-/// 播报段失败：`Code` 交机制核 `on_fail`；`Aborted` 表示机制核已中止（预算尽/拒迁）。
-pub(super) enum Rr3SpeakFail {
-    Code(Rr3ErrorCode),
-    Aborted,
+/// 播放等待三态（R1-d/R2-d）：超窗不得走成功路径。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Rr3Wait {
+    Played,
+    Stopped,
+    Timeout,
 }
 
-/// TTS 段：回复文本 → 云 PCM 4 KB 流式 → 16 KB 播放环 → 有界等待播完 → 表情 idle。
-pub(super) fn rr3_speak_stage(
+/// TTS 起流与收流：等待播放面空闲 → 结构化失败 → `(PCM 字节, 应播毫秒)`。
+pub(super) fn rr3_tts_open(
     bus: &Arc<Mutex<Bus>>,
     reply: &str,
-    mut mech: Option<&mut Rr3EspMech>,
-) -> Result<String, Rr3SpeakFail> {
+    budget_ms: u32,
+) -> Result<(usize, u64), crate::cloud::Rr3TtsErr> {
+    crate::mem::rr3_heap_mark("tts", "stream-start");
+    crate::playout::rr3_play_wait_idle()
+        .map_err(|e| crate::cloud::Rr3TtsErr::Playback(format!("播报前播放面未空闲: {e}")))?;
+    rr3_face(bus, "talk");
+    crate::cloud::rr3_tts_stream_kind(reply, Some(rr3_beat_dialog), budget_ms)
+}
+
+/// 播放计数基线（起播前抓取；之后按增量判三态）。
+pub(super) fn rr3_play_base(bus: &Arc<Mutex<Bus>>) -> (u64, u32) {
+    let b = lock_bus(bus);
+    (b.st.tts_played, b.st.tts_fail)
+}
+
+/// 按应播时长 + 余量求等待窗，执行三态等待（端口与降级播报共用）。
+pub(super) fn rr3_wait_play(
+    bus: &Arc<Mutex<Bus>>,
+    base: (u64, u32),
+    want_ms: u64,
+    cancel: &Rr3CancelToken,
+) -> Rr3Wait {
+    rr3_wait_played(bus, base, want_ms.saturating_add(PLAY_SLACK_MS), cancel)
+}
+
+/// 播放等待：按 `tts_played/tts_fail` 增量收敛，轮询期查 cancel 并续心跳。
+pub(super) fn rr3_wait_played(
+    bus: &Arc<Mutex<Bus>>,
+    base: (u64, u32),
+    max_ms: u64,
+    cancel: &Rr3CancelToken,
+) -> Rr3Wait {
+    let verdict = rr3_wait_until(
+        max_ms,
+        now_ms,
+        || {
+            let b = lock_bus(bus);
+            rr3_wait_verdict(b.st.tts_played, b.st.tts_fail, base)
+        },
+        || cancel.poll(now_ms()).is_some(),
+        || {
+            rr3_beat_dialog();
+            thread::sleep(Duration::from_millis(PLAY_POLL_MS));
+        },
+    );
+    if verdict == Rr3Wait::Stopped && cancel.poll(now_ms()).is_some() {
+        crate::playout::rr3_play_abort();
+    }
+    if verdict == Rr3Wait::Timeout {
+        println!("[dialog] 播放等待超窗 {max_ms}ms（tts_played 未推进）");
+    }
+    verdict
+}
+
+/// 三态判定：失败增量优先（中止不冒充播完），其次播放增量，否则继续等。
+pub(super) fn rr3_wait_verdict(played: u64, fail: u32, base: (u64, u32)) -> Option<Rr3Wait> {
+    if fail > base.1 {
+        return Some(Rr3Wait::Stopped);
+    }
+    if played > base.0 {
+        return Some(Rr3Wait::Played);
+    }
+    None
+}
+
+/// 有界等待骨架（注入时钟/探针/取消/休眠；纯逻辑可单测超窗负例）。
+pub(super) fn rr3_wait_until<F, P, C, S>(
+    max_ms: u64,
+    mut now: F,
+    mut probe: P,
+    mut cancelled: C,
+    mut pause: S,
+) -> Rr3Wait
+where
+    F: FnMut() -> u64,
+    P: FnMut() -> Option<Rr3Wait>,
+    C: FnMut() -> bool,
+    S: FnMut(),
+{
+    let t0 = now();
+    loop {
+        if cancelled() {
+            return Rr3Wait::Stopped;
+        }
+        if let Some(w) = probe() {
+            return w;
+        }
+        if now().saturating_sub(t0) >= max_ms {
+            return Rr3Wait::Timeout;
+        }
+        pause();
+    }
+}
+
+/// 无机制面播报（降级播报）：单次尝试 + 三态等待，失败按错误码回报。
+pub(super) fn rr3_speak_plain(bus: &Arc<Mutex<Bus>>, reply: &str) -> Result<String, Rr3ErrorCode> {
     if reply.trim().is_empty() {
         rr3_face(bus, "idle");
-        return Err(Rr3SpeakFail::Code(Rr3ErrorCode::NoSpeech));
+        return Err(Rr3ErrorCode::NoSpeech);
     }
-    if !rr3_speak_gate(&mut mech) {
-        rr3_face(bus, "idle");
-        return Err(Rr3SpeakFail::Aborted);
-    }
-    let (played0, fail0) = {
-        let b = lock_bus(bus);
-        (b.st.tts_played, b.st.tts_fail)
-    };
-    let (pcm, want_ms) = rr3_tts_open(bus, reply)?;
-    crate::mem::rr3_heap_mark("tts", "stream-ok");
-    rr3_speak_ev(&mut mech, Rr3TurnEvent::TtsDone, bus)?;
-    rr3_wait_played(bus, played0, fail0, want_ms + PLAY_SLACK_MS);
-    rr3_speak_ev(&mut mech, Rr3TurnEvent::PlayDone, bus)?;
-    let failed = {
-        let b = lock_bus(bus);
-        b.st.tts_fail > fail0
-    };
-    rr3_face(bus, "idle");
-    if failed {
-        println!("[dialog] 播放中止 pcm={pcm}B");
-        return Err(Rr3SpeakFail::Code(Rr3ErrorCode::PlaybackFail));
-    }
-    Ok(format!("tts_ms={want_ms} pcm={pcm}B"))
-}
-
-fn rr3_speak_gate(mech: &mut Option<&mut Rr3EspMech>) -> bool {
-    mech.as_deref_mut().is_none_or(|m| m.rr3_gate(now_ms()))
-}
-
-/// TTS 起流与收流：等待播放面空闲 → 结构化失败映射 → 返回 `(PCM 字节, 应播毫秒)`。
-fn rr3_tts_open(bus: &Arc<Mutex<Bus>>, reply: &str) -> Result<(usize, u64), Rr3SpeakFail> {
-    crate::mem::rr3_heap_mark("tts", "stream-start");
-    if let Err(e) = crate::playout::rr3_play_wait_idle() {
-        rr3_face(bus, "idle");
-        println!("[dialog] 播报前播放面未空闲: {e}");
-        return Err(Rr3SpeakFail::Code(Rr3ErrorCode::PlaybackFail));
-    }
-    rr3_face(bus, "talk");
-    match crate::cloud::rr3_tts_stream_kind(reply, Some(rr3_beat_dialog)) {
-        Ok(v) => Ok(v),
+    let base = rr3_play_base(bus);
+    let budget = rr_cloud_proto::RR3_CONTRACT_HTTP_TIMEOUT_MS as u32;
+    let (pcm, want_ms) = match rr3_tts_open(bus, reply, budget) {
+        Ok(v) => v,
         Err(e) => {
-            let code = rr3_tts_fail_code(&e);
             rr3_face(bus, "idle");
-            println!("[dialog] TTS 流式失败（{}）: {e}", code.name());
-            Err(Rr3SpeakFail::Code(code))
+            println!("[dialog] 降级 TTS 失败: {e}");
+            return Err(rr3_tts_code(&e));
         }
-    }
-}
-
-/// 播报阶段事件推进：先过预算闸门再发事件，任一失败即回 Aborted（机制核已中止）。
-fn rr3_speak_ev(
-    mech: &mut Option<&mut Rr3EspMech>,
-    ev: Rr3TurnEvent,
-    bus: &Arc<Mutex<Bus>>,
-) -> Result<(), Rr3SpeakFail> {
-    let Some(m) = mech.as_deref_mut() else {
-        return Ok(());
     };
-    if m.rr3_gate(now_ms()) && m.rr3_ev(ev, now_ms()) {
-        return Ok(());
-    }
-    rr3_face(bus, "idle");
-    Err(Rr3SpeakFail::Aborted)
-}
-
-fn rr3_tts_fail_code(e: &crate::cloud::Rr3TtsErr) -> Rr3ErrorCode {
-    match e {
-        crate::cloud::Rr3TtsErr::Cloud(kind, _) => rr3_mech_code("tts", *kind),
-        crate::cloud::Rr3TtsErr::Playback(_) => Rr3ErrorCode::PlaybackFail,
-        crate::cloud::Rr3TtsErr::Config(_) => rr3_mech_code("tts", Rr3ErrKind::Unknown),
-    }
-}
-
-/// 播放等待：按 `tts_played/tts_fail` 计数收敛，轮询期续 dialog 心跳。
-fn rr3_wait_played(bus: &Arc<Mutex<Bus>>, played0: u64, fail0: u32, max_ms: u64) {
-    let t0 = now_ms();
-    while now_ms().saturating_sub(t0) < max_ms {
-        rr3_beat_dialog();
-        let (played, fail) = {
-            let b = lock_bus(bus);
-            (b.st.tts_played, b.st.tts_fail)
-        };
-        if played > played0 || fail > fail0 {
-            return;
+    crate::mem::rr3_heap_mark("tts", "stream-ok");
+    let max_ms = want_ms.saturating_add(PLAY_SLACK_MS);
+    let cancel = Rr3CancelToken::new(now_ms(), max_ms.min(u64::from(u32::MAX)) as u32);
+    match rr3_wait_played(bus, base, max_ms, &cancel) {
+        Rr3Wait::Played => {
+            rr3_face(bus, "idle");
+            Ok(format!("tts_ms={want_ms} pcm={pcm}B"))
         }
-        thread::sleep(Duration::from_millis(PLAY_POLL_MS));
+        Rr3Wait::Stopped | Rr3Wait::Timeout => {
+            rr3_face(bus, "idle");
+            Err(Rr3ErrorCode::PlaybackFail)
+        }
     }
-    println!("[dialog] 播放等待超窗 {max_ms}ms（tts_played 未推进）");
+}
+
+fn rr3_tts_code(e: &crate::cloud::Rr3TtsErr) -> Rr3ErrorCode {
+    match e {
+        crate::cloud::Rr3TtsErr::Cloud(kind, _) => rr_cloud_proto::rr3_mech_code("tts", *kind),
+        crate::cloud::Rr3TtsErr::Playback(_) => Rr3ErrorCode::PlaybackFail,
+        crate::cloud::Rr3TtsErr::Config(_) => {
+            rr_cloud_proto::rr3_mech_code("tts", Rr3ErrKind::Unknown)
+        }
+    }
 }

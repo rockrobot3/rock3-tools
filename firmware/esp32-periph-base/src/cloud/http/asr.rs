@@ -1,23 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
-//! ASR 上行（W7-b3a/b 自 `http.rs` 拆出）：PCM 源抽象 + multipart 分段写。
+//! ASR 上行（W7-b3a/b 自 `http.rs` 拆出；R2-d 改单次尝试）：PCM 源抽象 +
+//! multipart 分段写。
 //!
-//! 机制缝是 [`Rr3PcmSrc`]：调用方给"能按 4 KB 窗重复产出 s16le 字节"的源，
-//! 传输面负责头/尾、长度对账与有限重试。两条源实现——内存切片（PSRAM 路径）
-//! 与 flash spool（无 PSRAM 路径）——与传输完全解耦；源必须可 `rr3_reset`
-//! 重读，满足重试契约。
+//! 机制缝是 [`Rr3PcmSrc`]：调用方给"能按 4 KB 窗产出 s16le 字节"的源，
+//! 传输面负责头/尾、长度对账与结构化状态归类。两条源实现——内存切片（PSRAM
+//! 路径）与 flash spool（无 PSRAM 路径）——与传输完全解耦；重试/退避/取消
+//! 归共享 `rr-dialog-runner` 单轨。
 //!
-//! 重试/退避/取消/错误分类归共享 `rr3_cloud_call`（与 host 同源）；失败语义：
-//! 源短读/超长都拒发并点名（绝不把半段 PCM 送给云端），非可重试错误直接终止。
+//! 失败语义：源短读/超长都拒发并点名（绝不把半段 PCM 送给云端），非 2xx 按
+//! 状态码归类为结构化错误（kind/status/raw）。
 
 use esp_idf_sys::{esp_http_client_cleanup, esp_http_client_handle_t};
-use rr_cloud_proto::{
-    rr3_cloud_call, rr3_cloud_fail, rr3_policy_asr, Rr3CloudReq, Rr3CloudResp, Rr3ErrKind,
-    Rr3NeverCancel, Rr3Transport, Rr3TransportErr, Rr3TransportError,
-};
+use rr_cloud_proto::{Rr3ErrKind, Rr3TransportError};
 
 use super::{
-    rr3_client, rr3_cstrs, rr3_ferr, rr3_http_read, rr3_map_ferr, rr3_open, rr3_status, rr3_write,
-    Rr3Sleep,
+    rr3_client, rr3_cstrs, rr3_ferr, rr3_http_read, rr3_open, rr3_status, rr3_status_err, rr3_write,
 };
 
 /// ASR 请求体的 PCM 源：按 4 KB 窗搬 s16le，不要求整段驻留内存。
@@ -25,7 +22,7 @@ use super::{
 /// 实现方保证顺序、连续、恰好 `expect` 字节；短读/超长由 [`rr3_write_src`] 拒收
 /// 并点名——上传半段 PCM 会让云端识别出错误文本，必须显式失败。
 pub(crate) trait Rr3PcmSrc {
-    /// 回到段首（每次重试前调用；源必须可重复读）。
+    /// 回到段首（每次上传前调用；源必须可重复读）。
     fn rr3_reset(&mut self);
     /// 填 `out`（s16le 字节）直到段尾；返回字节数，0 = 段尾。
     fn rr3_fill(&mut self, out: &mut [u8]) -> Result<usize, String>;
@@ -90,32 +87,9 @@ impl Rr3PcmSrc for Rr3SpoolSrc {
     }
 }
 
-/// ASR 传输适配：一次尝试 = 源复位 + multipart 分段写 + 状态/应答原样回传。
-struct Rr3AsrT<'a> {
-    url: &'a str,
-    key: &'a str,
-    ctype: &'a str,
-    plan: &'a rr_cloud_proto::Rr3AsrPlan,
-    src: &'a mut dyn Rr3PcmSrc,
-    max_body: usize,
-    attempts: u8,
-}
-
-impl Rr3Transport for Rr3AsrT<'_> {
-    fn rr3_send(&mut self, req: &Rr3CloudReq) -> Result<Rr3CloudResp, Rr3TransportErr> {
-        self.attempts = req.attempt;
-        crate::cloud::rr3_cloud_beat();
-        let rc = rr3_asr_once(
-            self,
-            rr_cloud_proto::rr3_retry_timeout_ms(u64::from(req.timeout_ms), req.attempt) as u32,
-            &req.interface,
-        );
-        crate::cloud::rr3_cloud_beat();
-        rc.map_err(rr3_map_ferr)
-    }
-}
-
-/// 流式 ASR 上行：multipart 头/WAV 头/尾 + PCM 4 KB 边取边写，由共享策略驱动重试。
+/// 流式 ASR 上行（单次尝试）：multipart 头/WAV 头/尾 + PCM 4 KB 边取边写；
+/// 预算由运行器注入，非 2xx 按状态码归类，租约在途自动续心跳。
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn rr3_post_asr(
     interface: &str,
     url: &str,
@@ -124,42 +98,46 @@ pub(crate) fn rr3_post_asr(
     plan: &rr_cloud_proto::Rr3AsrPlan,
     src: &mut dyn Rr3PcmSrc,
     max_body: usize,
+    budget_ms: u32,
 ) -> Result<Vec<u8>, Rr3TransportError> {
     let _lease = crate::cloud::rr3_cloud_lease();
-    let mut transport = Rr3AsrT {
+    crate::cloud::rr3_cloud_beat();
+    let rc = rr3_asr_once(
+        interface,
         url,
         key,
-        ctype: content_type,
+        content_type,
         plan,
         src,
         max_body,
-        attempts: 0,
-    };
-    let mut sleeper = Rr3Sleep { interface };
-    match rr3_cloud_call(
-        &mut transport,
-        &rr3_policy_asr(),
-        interface,
-        &[],
-        &Rr3NeverCancel,
-        &mut sleeper,
-    ) {
-        Ok(resp) => Ok(resp.body),
-        Err(e) => Err(rr3_cloud_fail(interface, "ASR", &e, transport.attempts)),
+        budget_ms,
+    );
+    crate::cloud::rr3_cloud_beat();
+    let (status, body) = rc?;
+    if (200..300).contains(&status) {
+        Ok(body)
+    } else {
+        Err(rr3_status_err(interface, status))
     }
 }
 
 /// 单次 ASR 尝试：源复位 → init → 分段写 → 状态码/应答；cleanup 成对。
+#[allow(clippy::too_many_arguments)]
 fn rr3_asr_once(
-    t: &mut Rr3AsrT<'_>,
-    timeout_ms: u32,
     interface: &str,
-) -> Result<Rr3CloudResp, Rr3TransportError> {
-    t.src.rr3_reset();
-    let (url_c, auth, ctype) = rr3_cstrs(t.url, t.key, t.ctype)?;
+    url: &str,
+    key: &str,
+    content_type: &str,
+    plan: &rr_cloud_proto::Rr3AsrPlan,
+    src: &mut dyn Rr3PcmSrc,
+    max_body: usize,
+    timeout_ms: u32,
+) -> Result<(i32, Vec<u8>), Rr3TransportError> {
+    src.rr3_reset();
+    let (url_c, auth, ctype) = rr3_cstrs(url, key, content_type)?;
     let client = rr3_client(&url_c, auth.as_deref(), &ctype, timeout_ms as i32)?;
     crate::mem::rr3_heap_mark(interface, "http-open");
-    let rc = rr3_asr_do(client, t.plan, &mut *t.src, interface, t.max_body);
+    let rc = rr3_asr_do(client, plan, src, interface, max_body);
     crate::mem::rr3_heap_mark(interface, "http-done");
     // SAFETY：client 由刚 init 且只在此处 cleanup。
     unsafe { esp_http_client_cleanup(client) };
@@ -188,17 +166,14 @@ fn rr3_asr_do(
     src: &mut dyn Rr3PcmSrc,
     interface: &str,
     max_body: usize,
-) -> Result<Rr3CloudResp, Rr3TransportError> {
+) -> Result<(i32, Vec<u8>), Rr3TransportError> {
     rr3_asr_send(client, plan, src)?;
     let status = rr3_status(client);
     if !(200..300).contains(&status) {
-        return Ok(Rr3CloudResp {
-            status,
-            body: Vec::new(),
-        });
+        return Ok((status, Vec::new()));
     }
     let body = rr3_http_read(client, interface, max_body)?;
-    Ok(Rr3CloudResp { status, body })
+    Ok((status, body))
 }
 
 /// PCM 源 → 4 KB 搬运窗 → 请求体；字节数与 `expect` 不符即拒发（不送半段）。

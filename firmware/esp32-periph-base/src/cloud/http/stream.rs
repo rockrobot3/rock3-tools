@@ -1,27 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
-//! 流式下载（W7-b2 自 `http.rs` 拆出）：TTS 4 KB 边收边播。
+//! 流式下载（W7-b2 自 `http.rs` 拆出；R2-d 改单次尝试）：TTS 4 KB 边收边播。
 //!
-//! 重试纪律：sink 尚未开始播（`rr3_started=false`）时由共享 `rr3_cloud_call`
-//! 按契约重试；一旦开始播，任何失败立即返回并 `rr3_abort`，绝不重放已播音频。
-//! 错误在源头按 `Rr3TransportError{kind,status,raw}` 结构化，重试判据按 kind 分类。
+//! 重试纪律：本层只做一次尝试；一旦 sink 已起播（`rr3_started=true`），任何
+//! 失败立即中止并回原始结构化错误，绝不重放已播音频；重试/退避/预算由运行器
+//! 在起播前按契约决策。错误在源头按 `Rr3TransportError{kind,status,raw}` 结构化。
 
 use esp_idf_sys::{
     esp_http_client_cleanup, esp_http_client_get_content_length, esp_http_client_handle_t,
 };
-use rr_cloud_proto::{
-    rr3_cloud_call, rr3_cloud_fail, rr3_policy_host, Rr3CloudReq, Rr3CloudResp, Rr3ErrKind,
-    Rr3NeverCancel, Rr3Transport, Rr3TransportErr, Rr3TransportError,
-};
+use rr_cloud_proto::{Rr3ErrKind, Rr3TransportError};
 
 use super::{
-    rr3_client, rr3_cstrs, rr3_ferr, rr3_map_ferr, rr3_open, rr3_read_chunk, rr3_status, rr3_write,
-    Rr3Sleep,
+    rr3_client, rr3_cstrs, rr3_ferr, rr3_open, rr3_read_chunk, rr3_status, rr3_status_err,
+    rr3_write,
 };
 
 /// 流式读块（TTS 4 KB 搬运窗；栈上）。
 const STREAM_BUF: usize = 4_096;
 
-/// 流式应答接收端（TTS 边收边播的机制缝）：重试前 `reset`，头到齐 `begin`，
+/// 流式应答接收端（TTS 边收边播的机制缝）：尝试前 `reset`，头到齐 `begin`，
 /// 每块 `chunk`；一旦 `started`（已有播放副作用），上层不得重试。
 pub(crate) trait Rr3StreamSink {
     fn rr3_reset(&mut self);
@@ -32,51 +29,8 @@ pub(crate) trait Rr3StreamSink {
     fn rr3_abort(&mut self) {}
 }
 
-/// 流式传输适配：一次尝试只做收发；sink 已起播的错误折不可重试并保留原始错误。
-struct Rr3StreamT<'a> {
-    url: &'a str,
-    key: &'a str,
-    ctype: &'a str,
-    max_body: usize,
-    sink: &'a mut dyn Rr3StreamSink,
-    got: usize,
-    attempts: u8,
-    fatal: Option<Rr3TransportError>,
-}
-
-impl Rr3Transport for Rr3StreamT<'_> {
-    fn rr3_send(&mut self, req: &Rr3CloudReq) -> Result<Rr3CloudResp, Rr3TransportErr> {
-        self.attempts = req.attempt;
-        self.sink.rr3_reset();
-        crate::cloud::rr3_cloud_beat();
-        let rc = rr3_stream_once(
-            self,
-            &req.body,
-            rr_cloud_proto::rr3_retry_timeout_ms(u64::from(req.timeout_ms), req.attempt) as u32,
-            &req.interface,
-        );
-        crate::cloud::rr3_cloud_beat();
-        match rc {
-            Ok((status, got)) => {
-                self.got = got;
-                Ok(Rr3CloudResp {
-                    status,
-                    body: Vec::new(),
-                })
-            }
-            Err(e) => {
-                if self.sink.rr3_started() {
-                    self.fatal = Some(e);
-                    Err(Rr3TransportErr::Cancelled)
-                } else {
-                    Err(rr3_map_ferr(e))
-                }
-            }
-        }
-    }
-}
-
-/// 流式 POST：响应体按 4 KB 读块交给 sink；返回总字节数。
+/// 流式 POST（单次尝试）：响应体按 4 KB 读块交给 sink；返回总字节数。
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn rr3_http_post_stream(
     interface: &str,
     url: &str,
@@ -85,51 +39,50 @@ pub(crate) fn rr3_http_post_stream(
     content_type: &str,
     sink: &mut dyn Rr3StreamSink,
     max_body: usize,
+    budget_ms: u32,
 ) -> Result<usize, Rr3TransportError> {
     let _lease = crate::cloud::rr3_cloud_lease();
-    let mut transport = Rr3StreamT {
+    crate::cloud::rr3_cloud_beat();
+    sink.rr3_reset();
+    let rc = rr3_stream_once(
+        interface,
         url,
         key,
-        ctype: content_type,
-        max_body,
-        sink,
-        got: 0,
-        attempts: 0,
-        fatal: None,
-    };
-    let mut sleeper = Rr3Sleep { interface };
-    let result = rr3_cloud_call(
-        &mut transport,
-        &rr3_policy_host(),
-        interface,
         body,
-        &Rr3NeverCancel,
-        &mut sleeper,
+        content_type,
+        sink,
+        max_body,
+        budget_ms,
     );
-    match result {
-        Ok(_) => Ok(transport.got),
+    crate::cloud::rr3_cloud_beat();
+    match rc {
+        Ok((status, got)) if (200..300).contains(&status) => Ok(got),
+        Ok((status, _)) => Err(rr3_status_err(interface, status)),
         Err(e) => {
-            if transport.sink.rr3_started() {
-                transport.sink.rr3_abort();
-                let fallback = rr3_cloud_fail(interface, "TTS", &e, transport.attempts);
-                return Err(transport.fatal.take().unwrap_or(fallback));
+            if sink.rr3_started() {
+                sink.rr3_abort();
             }
-            Err(rr3_cloud_fail(interface, "TTS", &e, transport.attempts))
+            Err(e)
         }
     }
 }
 
 /// 单次流式尝试：init → send → 读块 → sink；cleanup 成对。
+#[allow(clippy::too_many_arguments)]
 fn rr3_stream_once(
-    t: &mut Rr3StreamT<'_>,
-    body: &[u8],
-    timeout_ms: u32,
     interface: &str,
+    url: &str,
+    key: &str,
+    body: &[u8],
+    content_type: &str,
+    sink: &mut dyn Rr3StreamSink,
+    max_body: usize,
+    timeout_ms: u32,
 ) -> Result<(i32, usize), Rr3TransportError> {
-    let (url_c, auth, ctype) = rr3_cstrs(t.url, t.key, t.ctype)?;
+    let (url_c, auth, ctype) = rr3_cstrs(url, key, content_type)?;
     let client = rr3_client(&url_c, auth.as_deref(), &ctype, timeout_ms as i32)?;
     crate::mem::rr3_heap_mark(interface, "http-open");
-    let rc = rr3_stream_read(client, body, interface, t.max_body, &mut *t.sink);
+    let rc = rr3_stream_read(client, body, interface, max_body, sink);
     crate::mem::rr3_heap_mark(interface, "http-done");
     // SAFETY：client 由刚 init 且只在此处 cleanup。
     unsafe { esp_http_client_cleanup(client) };

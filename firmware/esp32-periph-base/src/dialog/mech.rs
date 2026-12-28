@@ -7,6 +7,7 @@
 //! Cancelled/Failed 并计 `mech_timeout`。
 
 #[cfg(feature = "cloud")]
+#[cfg(test)]
 pub(super) use rr_cloud_proto::rr3_mech_code;
 use rr_dialog_mech::{
     Rr3CancelReason, Rr3ErrorCode, Rr3Turn, Rr3TurnEvent, Rr3TurnRecord, Rr3TurnState, Rr3TurnTick,
@@ -113,39 +114,47 @@ impl Rr3EspMech {
         self.turn.record(now)
     }
 
-    /// 机制记录（字段名与 host `rr3_json` 完全一致，手写序列化避免额外分配）。
+    /// 机制记录（字段名与 host `rr3_json` 完全一致）。
     pub(super) fn rr3_json(&self, now: u64) -> String {
-        let r = self.rr3_record(now);
-        let marks: Vec<String> = r
-            .marks
-            .iter()
-            .map(|m| m.map_or_else(|| "null".to_string(), |v| v.to_string()))
-            .collect();
-        format!(
-            "{{\"state\":\"{}\",\"stage\":\"{}\",\"attempts\":{},\"error\":{},\"cancel\":{},\"elapsed_ms\":{},\"effect_verified\":{},\"marks\":[{}]}}",
-            r.state.name(),
-            r.stage.name(),
-            r.attempts,
-            rr3_opt(r.error.map(Rr3ErrorCode::name)),
-            rr3_opt(r.cancel.map(Rr3CancelReason::name)),
-            r.elapsed_ms,
-            r.effect_verified,
-            marks.join(",")
-        )
+        rr3_record_json(&self.rr3_record(now))
     }
 
     pub(super) fn rr3_line(&self, now: u64) -> String {
-        let r = self.rr3_record(now);
-        format!(
-            "机制: state={} stage={} attempts={} error={} cancel={} elapsed_ms={}",
-            r.state.name(),
-            r.stage.name(),
-            r.attempts,
-            r.error.map_or("-", Rr3ErrorCode::name),
-            r.cancel.map_or("-", Rr3CancelReason::name),
-            r.elapsed_ms
-        )
+        rr3_record_line(&self.rr3_record(now))
     }
+}
+
+/// 机制记录 → JSON（字段与 host 同 8 键；运行器终态记录直接投影）。
+pub(super) fn rr3_record_json(r: &Rr3TurnRecord) -> String {
+    let marks: Vec<String> = r
+        .marks
+        .iter()
+        .map(|m| m.map_or_else(|| "null".to_string(), |v| v.to_string()))
+        .collect();
+    format!(
+        "{{\"state\":\"{}\",\"stage\":\"{}\",\"attempts\":{},\"error\":{},\"cancel\":{},\"elapsed_ms\":{},\"effect_verified\":{},\"marks\":[{}]}}",
+        r.state.name(),
+        r.stage.name(),
+        r.attempts,
+        rr3_opt(r.error.map(Rr3ErrorCode::name)),
+        rr3_opt(r.cancel.map(Rr3CancelReason::name)),
+        r.elapsed_ms,
+        r.effect_verified,
+        marks.join(",")
+    )
+}
+
+/// 机制记录 → 单行日志（卡住时定位 state/stage/attempts/error/cancel）。
+pub(super) fn rr3_record_line(r: &Rr3TurnRecord) -> String {
+    format!(
+        "机制: state={} stage={} attempts={} error={} cancel={} elapsed_ms={}",
+        r.state.name(),
+        r.stage.name(),
+        r.attempts,
+        r.error.map_or("-", Rr3ErrorCode::name),
+        r.cancel.map_or("-", Rr3CancelReason::name),
+        r.elapsed_ms
+    )
 }
 
 fn rr3_opt(v: Option<&'static str>) -> String {
