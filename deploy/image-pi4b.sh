@@ -17,8 +17,19 @@ trap 'echo "FAIL  意外退出：${BASH_COMMAND}（行 ${LINENO}）" >&2' ERR
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 base="" digest="" prov="" out="" key="" flash="" ptab="" ver="" commit="" built_at=""
-usage() { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-2}"; }
 die() { printf 'FAIL  %s\n' "$1" >&2; exit "${2:-3}"; }
+
+# 帮助退出码自检（S49-526）：--help 是主动求帮助，须 rc=0 打用法（旧写法 usage 硬编码
+# exit 2，与用法错同码）；缺值/误参仍 rc=2 并点名（pi-image-smoke 负例锁死消息）。
+if [ "${1:-}" = "--self-test" ]; then
+  rc=0; out=$(bash "$0" --help 2>&1) || rc=$?
+  [ "$rc" -eq 0 ] && grep -qF '用法:' <<<"$out" || { echo "FAIL  image-pi4b self-test/--help 未 rc=0 打用法（rc=${rc}）" >&2; exit 1; }
+  ! grep -qF 'set -euo' <<<"$out" || { echo "FAIL  image-pi4b self-test/--help 泄出脚本实现行（sed 行段越界）" >&2; exit 1; }
+  rc=0; out=$(bash "$0" --base 2>&1) || rc=$?
+  [ "$rc" -eq 2 ] && grep -qF '参数 --base 缺值' <<<"$out" || { echo "FAIL  image-pi4b self-test/缺值未按用法错拒（rc=${rc}）" >&2; exit 1; }
+  echo "PASS  image-pi4b 自检（--help rc=0 打用法；缺值 rc=2 点名）"; exit 0
+fi
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -37,7 +48,7 @@ while [ $# -gt 0 ]; do
   --version) ver="${2:-}"; shift 2 ;;
   --commit) commit="${2:-}"; shift 2 ;;
   --built-at) built_at="${2:-}"; shift 2 ;;
-  -h | --help) usage ;;
+  -h | --help) usage 0 ;;
   *) die "未知参数: $1（--help 查看用法）" 2 ;;
   esac
 done
