@@ -68,10 +68,9 @@ if [ "${1:-}" = "--self-test" ]; then
   self_test
   exit $?
 fi
-root="$(git rev-parse --show-toplevel 2>/dev/null)" || {
-  echo "ERROR: 不在 git 仓库内" >&2
-  exit 1
-}
+# 仓根按脚本自身定位（S49-499）：旧写法用 git rev-parse，cwd 不在仓内即报
+# 「不在 git 仓库内」——自检的路径形制例（符号链接/.. 段）也随之误红。
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$root"
 
 out="${1:-}"
