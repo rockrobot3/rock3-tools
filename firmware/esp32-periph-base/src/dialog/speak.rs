@@ -17,6 +17,46 @@ use crate::state::{lock_bus, now_ms, Bus};
 /// 播放等待轮询步长（20–50ms：cancel/预算检查窗口）与余量。
 const PLAY_POLL_MS: u64 = 50;
 const PLAY_SLACK_MS: u64 = 3_000;
+/// 取消/显式停播后 `tts_fail` 收敛上界（ms；R1-d 50ms 内落袋）。
+pub(super) const RR3_STOP_CONVERGE_MS: u64 = 50;
+
+/// 本地停播标志读取（宿主 stop 置位）。
+pub(super) fn rr3_stop_flag(bus: &Arc<Mutex<Bus>>) -> bool {
+    lock_bus(bus).st.tts_stop
+}
+
+/// 轮首/轮末清本地停播标志。
+pub(super) fn rr3_stop_clear(bus: &Arc<Mutex<Bus>>) {
+    lock_bus(bus).st.tts_stop = false;
+}
+
+/// 显式停播（宿主 stop/面板停止）：置标志 + 立即中止播放环（清 16KB 环）。
+pub(crate) fn rr3_dialog_stop(bus: &Arc<Mutex<Bus>>) {
+    lock_bus(bus).st.tts_stop = true;
+    crate::playout::rr3_play_abort();
+    rr3_face(bus, "idle");
+    println!("[dialog] 显式停播：置取消标志并中止播放环");
+}
+
+/// 取消/停播判定（运行器令牌或本地标志任一成立）。
+pub(super) fn rr3_cancelled(bus: &Arc<Mutex<Bus>>, cancel: &Rr3CancelToken) -> bool {
+    cancel.poll(now_ms()).is_some() || rr3_stop_flag(bus)
+}
+
+/// 等 `tts_fail` 落袋（有界 50ms）：取消后计数收敛，不把已播/已停串账。
+pub(super) fn rr3_wait_fail(bus: &Arc<Mutex<Bus>>, base: (u64, u32)) -> bool {
+    let v = rr3_wait_until(
+        RR3_STOP_CONVERGE_MS,
+        now_ms,
+        || {
+            let b = lock_bus(bus);
+            (b.st.tts_fail > base.1).then_some(Rr3Wait::Played)
+        },
+        || false,
+        || thread::sleep(Duration::from_millis(5)),
+    );
+    v == Rr3Wait::Played
+}
 
 /// 播放等待三态（R1-d/R2-d）：超窗不得走成功路径。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,14 +109,19 @@ pub(super) fn rr3_wait_played(
             let b = lock_bus(bus);
             rr3_wait_verdict(b.st.tts_played, b.st.tts_fail, base)
         },
-        || cancel.poll(now_ms()).is_some(),
+        || rr3_cancelled(bus, cancel),
         || {
             rr3_beat_dialog();
             thread::sleep(Duration::from_millis(PLAY_POLL_MS));
         },
     );
-    if verdict == Rr3Wait::Stopped && cancel.poll(now_ms()).is_some() {
+    if verdict == Rr3Wait::Stopped && rr3_cancelled(bus, cancel) {
         crate::playout::rr3_play_abort();
+        if !rr3_wait_fail(bus, base) {
+            println!(
+                "[dialog] 取消后 tts_fail 未在 {RR3_STOP_CONVERGE_MS}ms 内收敛（播放线程未在块边界响应）"
+            );
+        }
     }
     if verdict == Rr3Wait::Timeout {
         println!("[dialog] 播放等待超窗 {max_ms}ms（tts_played 未推进）");

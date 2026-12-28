@@ -37,6 +37,7 @@ pre{background:#f4f4f5;padding:10px;border-radius:6px;overflow:auto;font-size:12
 <h2>对话一轮（16k mono WAV/PCM）</h2>
 <input id="df" type="file" accept="audio/*">
 <button id="db">触发对话</button>
+<h2>播报控制</h2><button id="sb">停止播报</button>
 <h2>动作</h2><button id="rb">重启板子</button>
 <h2>结果</h2><pre id="r">—</pre>
 <script>
@@ -71,6 +72,7 @@ document.getElementById('sf').onsubmit=e=>{e.preventDefault();
 post('/api/board/say',{token:tok.value,text:sy.value})};
 document.getElementById('pb').onclick=()=>raw('/api/board/play',pf);
 document.getElementById('db').onclick=()=>raw('/api/board/dialog',df);
+document.getElementById('sb').onclick=()=>post('/api/board/stop',{token:tok.value});
 document.getElementById('rb').onclick=async()=>{if(!confirm('确认重启？'))return;
 R.textContent='重启指令已发…';try{await fetch('/api/board/reboot',{method:'POST',
 headers:{'Content-Type':'application/json'},body:JSON.stringify({token:tok.value})})}catch(e){}};

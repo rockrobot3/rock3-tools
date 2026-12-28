@@ -133,6 +133,10 @@ pub(crate) struct PeriphState {
     pub(crate) tts_played: u64,
     /// 播放失败条数（容器/采样率/I2S 写错；W4-2 观测面）。
     pub(crate) tts_fail: u32,
+    /// 本地显式停播标志（R1-d）：宿主 stop/面板停止置位，轮首清；播放等待
+    /// 每 50ms 轮询并收敛 tts_fail（L0 半双工只认显式取消，不冒称 AEC）。
+    #[cfg(feature = "cloud")]
+    pub(crate) tts_stop: bool,
 }
 
 impl PeriphState {
@@ -178,6 +182,8 @@ impl PeriphState {
             tts_gate: false,
             tts_played: 0,
             tts_fail: 0,
+            #[cfg(feature = "cloud")]
+            tts_stop: false,
         }
     }
 }

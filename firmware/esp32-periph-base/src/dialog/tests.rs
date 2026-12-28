@@ -257,6 +257,31 @@ fn dlg_wait_timeout_negative() {
     assert_eq!(w, Rr3Wait::Played, "增量到达即收敛");
 }
 
+/// R1-d：取消/显式停播后 `tts_fail` 收敛上界 50ms（超窗回 Timeout 不冒充播完）。
+#[test]
+fn dlg_stop_converge_50ms() {
+    use super::speak::RR3_STOP_CONVERGE_MS;
+    assert_eq!(RR3_STOP_CONVERGE_MS, 50, "取消收敛上界 50ms");
+    let clock = std::cell::Cell::new(0u64);
+    let w = rr3_wait_until(
+        RR3_STOP_CONVERGE_MS,
+        || clock.get(),
+        || None,
+        || false,
+        || clock.set(clock.get().saturating_add(5)),
+    );
+    assert_eq!(w, Rr3Wait::Timeout, "未收敛必须回 Timeout");
+    let clock = std::cell::Cell::new(0u64);
+    let w = rr3_wait_until(
+        RR3_STOP_CONVERGE_MS,
+        || clock.get(),
+        || Some(Rr3Wait::Played),
+        || false,
+        || clock.set(clock.get().saturating_add(5)),
+    );
+    assert_eq!(w, Rr3Wait::Played, "tts_fail 增量到达即收敛");
+}
+
 /// N-19：ESP 侧跑与 host 同一组契约黄金向量（共享行为套件）。
 #[test]
 fn dlg_golden_vectors_match() {

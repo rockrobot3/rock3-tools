@@ -15,7 +15,10 @@ use rr_dialog_runner::{
 };
 use rr_intent_mech::Rr3IntentAction;
 
-use super::speak::{rr3_play_base, rr3_tts_open, rr3_wait_play, Rr3Wait};
+use super::speak::{
+    rr3_cancelled, rr3_play_base, rr3_stop_flag, rr3_tts_open, rr3_wait_fail, rr3_wait_play,
+    Rr3Wait,
+};
 use super::stage::rr3_move_pan;
 use super::{rr3_beat_dialog, rr3_face};
 use crate::state::{lock_bus, now_ms, Bus};
@@ -92,8 +95,18 @@ impl Rr3EspPorts {
         self.last_err.as_deref()
     }
 
+    /// 停播判定：取消/本地 stop 为正常 Stopped；否则 tts_fail 增量即播放失败。
+    fn rr3_stopped_ack(&self, cancel: &Rr3CancelToken) -> Result<Rr3PlayAck, Rr3PortErr> {
+        let failed = lock_bus(&self.bus).st.tts_fail > self.base.1;
+        if rr3_cancelled(&self.bus, cancel) || !failed {
+            Ok(Rr3PlayAck::Stopped)
+        } else {
+            Err(Rr3PortErr::new(Rr3ErrKind::Unknown))
+        }
+    }
+
     pub(super) fn rr3_live(&self, cancel: &Rr3CancelToken) -> Result<(), Rr3PortErr> {
-        if cancel.poll(now_ms()).is_some() {
+        if cancel.poll(now_ms()).is_some() || rr3_stop_flag(&self.bus) {
             return Err(Rr3PortErr::new(Rr3ErrKind::Cancelled));
         }
         Ok(())
@@ -210,14 +223,7 @@ impl Rr3TurnPorts for Rr3EspPorts {
                 );
                 Ok(Rr3PlayAck::Played)
             }
-            Rr3Wait::Stopped => {
-                let failed = lock_bus(&self.bus).st.tts_fail > self.base.1;
-                if failed {
-                    Err(Rr3PortErr::new(Rr3ErrKind::Unknown))
-                } else {
-                    Ok(Rr3PlayAck::Stopped)
-                }
-            }
+            Rr3Wait::Stopped => self.rr3_stopped_ack(cancel),
             Rr3Wait::Timeout => Ok(Rr3PlayAck::Timeout),
         }
     }
@@ -231,6 +237,9 @@ impl Rr3TurnPorts for Rr3EspPorts {
         let stopped = self.tts_started;
         if stopped {
             crate::playout::rr3_play_abort();
+            if !rr3_wait_fail(&self.bus, self.base) {
+                println!("[dialog] 停播后 tts_fail 未在 50ms 内收敛");
+            }
         }
         Ok(Rr3StopAck {
             stopped,

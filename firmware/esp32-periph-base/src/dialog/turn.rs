@@ -46,9 +46,11 @@ fn rr3_turn_run(bus: &Arc<Mutex<Bus>>, input: Rr3EspInput) {
         return;
     };
     let trace = rr3_next_trace();
+    super::speak::rr3_stop_clear(bus);
     let mut ports = Rr3EspPorts::rr3_new(Arc::clone(bus), input);
     let caps = Rr3TurnCaps::full();
     let out = rr_dialog_runner::rr3_run_turn(&mut ports, &caps, &[], trace);
+    super::speak::rr3_stop_clear(bus);
     let rec = out.record;
     rr3_print_record(&rec);
     match rec.state {

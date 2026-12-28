@@ -105,6 +105,8 @@ mod turn;
 #[cfg(feature = "voice-local")]
 pub(crate) use local::{rr3_local_end, rr3_local_text, rr3_local_wake};
 #[cfg(feature = "cloud")]
+pub(crate) use speak::rr3_dialog_stop;
+#[cfg(feature = "cloud")]
 pub(crate) use turn::{rr3_turn, rr3_turn_spool};
 
 #[cfg(all(test, feature = "cloud"))]

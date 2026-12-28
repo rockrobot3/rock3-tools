@@ -93,6 +93,9 @@ pub(crate) const RR3_BOARD_ROUTES: &[(&str, &str, &[&str], &str, Rr3Handler)] = 
     ("POST", "/api/board/cloud", &[], "", serve::handle_cloud),
     #[cfg(feature = "cloud")]
     ("POST", "/api/board/say", &[], "", serve::handle_say),
+    // R1-d 显式停播（宿主/面板 stop）：置本地取消标志并中止播放环（不受 L0 VAD 门控限制）。
+    #[cfg(feature = "cloud")]
+    ("POST", "/api/board/stop", &[], "", serve::handle_stop),
     // W6 对话轮手动触发：raw 16 kHz mono WAV/PCM → ASR→LLM→TTS→播放（VAD 未接时
     // 的逐跳验收入口；令牌同 play 走 `X-RR3-Token` 头）。
     #[cfg(feature = "cloud")]

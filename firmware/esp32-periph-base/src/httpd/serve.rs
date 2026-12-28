@@ -237,6 +237,19 @@ pub(crate) unsafe fn handle_say(req: *mut httpd_req_t, _bus: &Arc<Mutex<Bus>>) -
 #[cfg(feature = "cloud")]
 const RR3_DIALOG_BODY_MAX: usize = 131_072;
 
+/// POST /api/board/stop——显式停播（R1-d，宿主/面板 stop 不受 L0 VAD 门控限制）：
+/// 置本地取消标志并立即中止播放环，播放等待 50ms 内收敛 `tts_fail`。
+///
+/// # Safety: req 为 esp_http_server 传入的非空有效指针，仅本次回调内使用。
+#[cfg(feature = "cloud")]
+pub(crate) unsafe fn handle_stop(req: *mut httpd_req_t, bus: &Arc<Mutex<Bus>>) -> i32 {
+    if let Some(r) = rr3_auth_gate(req, "写口 stop", None) {
+        return r;
+    }
+    crate::dialog::rr3_dialog_stop(bus);
+    resp_json(req, "{\"ok\":true}")
+}
+
 /// POST /api/board/dialog——手动触发一整轮（W6）：raw 16 kHz mono WAV/PCM，
 /// 令牌走 `X-RR3-Token` 头；入队即应答（识别/补全/播放异步，进度见串口 `[dialog]`）。
 ///
