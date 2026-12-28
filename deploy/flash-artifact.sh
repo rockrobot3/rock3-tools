@@ -69,7 +69,14 @@ st_neg() { # <临时根>：固件目录缺位归因 + --verify 失败归因（�
     printf 'FAIL  self-test：--verify 失败归因不清（rc=%s；输出=%s）\n' "$rc" "${out:0:300}" >&2
     return 1
   fi
-  echo "PASS  self-test：固件目录缺位与 --verify 失败均点名归因（无'意外退出'噪声）"
+  rc=0
+  out=$(bash "$0" "$t/elf.bin" --chip 2>&1) || rc=$?
+  if [ "$rc" -ne 2 ] || ! grep -qF 'ERROR: --chip 缺参数' <<<"$out" \
+    || grep -q '意外退出' <<<"$out"; then
+    printf 'FAIL  self-test：选项缺值未按用法错归因（rc=%s；输出=%s）\n' "$rc" "${out:0:200}" >&2
+    return 1
+  fi
+  echo "PASS  self-test：固件目录缺位/--verify 失败/选项缺值均点名归因（无'意外退出'噪声）"
   return 0
 }
 
@@ -114,9 +121,14 @@ verify=0
 check_only=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    --chip) chip="${2:?--chip 缺参数}"; shift 2 ;;
-    --bootloader) boot="${2:?--bootloader 缺参数}"; shift 2 ;;
-    --port) port="${2:?--port 缺参数}"; shift 2 ;;
+    --chip | --bootloader | --port)
+      [ "$#" -ge 2 ] || { echo "ERROR: $1 缺参数" >&2; usage; }
+      ;;
+  esac
+  case "$1" in
+    --chip) chip="$2"; shift 2 ;;
+    --bootloader) boot="$2"; shift 2 ;;
+    --port) port="$2"; shift 2 ;;
     --monitor) monitor=1; shift ;;
     --verify) verify=1; shift ;;
     --check-only) check_only=1; shift ;;
