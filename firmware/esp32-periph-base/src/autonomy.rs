@@ -24,10 +24,14 @@ use rr_autonomy::{
 };
 
 mod lease;
+#[cfg(feature = "cloud")]
+mod ready;
 
 use lease::{rr3_beat_bits, rr3_lease_busy};
 #[cfg(feature = "cloud")]
 pub(crate) use lease::{rr3_lease_enter, rr3_lease_exit};
+#[cfg(feature = "cloud")]
+pub(crate) use ready::{rr3_audio_ready, rr3_health_ready};
 
 /// SNTP 状态（未知/已同步/失败）。
 pub(crate) const SNTP_UNKNOWN: i8 = 0;
@@ -273,9 +277,21 @@ fn rr3_names(bits: u8) -> String {
 pub(crate) fn rr3_health_json() -> String {
     let sntp = SNTP_STATE.load(Ordering::Relaxed);
     let snap = SNAP.lock().ok().and_then(|s| *s);
-    match snap {
+    let base = match snap {
         Some(h) => rr_autonomy::rr3_health_json(&h, sntp_word(sntp)),
         None => format!("{{\"shell\":\"off\",\"sntp\":\"{}\"}}", sntp_word(sntp)),
+    };
+    #[cfg(feature = "cloud")]
+    {
+        let word = crate::ota_gate::rr3_ota_word();
+        format!(
+            "{},\"ota_confirm\":\"{word}\"}}",
+            base.trim_end_matches('}')
+        )
+    }
+    #[cfg(not(feature = "cloud"))]
+    {
+        base
     }
 }
 

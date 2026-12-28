@@ -48,6 +48,8 @@ mod dialog;
 #[cfg(feature = "cloud")]
 mod ota;
 #[cfg(feature = "cloud")]
+mod ota_gate;
+#[cfg(feature = "cloud")]
 mod psram;
 // I2S1 TX 真实 PCM 播放面（W4-2）：仅 --features tts 编译；与 spk-tone 互斥。
 #[cfg(feature = "playout")]

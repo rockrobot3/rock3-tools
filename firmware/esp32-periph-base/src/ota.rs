@@ -12,9 +12,7 @@ use std::time::Duration;
 use esp_idf_sys::{
     esp_ota_abort, esp_ota_begin, esp_ota_end, esp_ota_get_next_update_partition,
     esp_ota_get_running_partition, esp_ota_get_state_partition, esp_ota_handle_t,
-    esp_ota_img_states_t, esp_ota_img_states_t_ESP_OTA_IMG_PENDING_VERIFY,
-    esp_ota_mark_app_valid_cancel_rollback, esp_ota_set_boot_partition, esp_ota_write,
-    esp_partition_t, ESP_OK,
+    esp_ota_img_states_t, esp_ota_set_boot_partition, esp_ota_write, esp_partition_t, ESP_OK,
 };
 use rr_periph_proto::ota::{rr3_ota_parse, Rr3OtaReq, Rr3OtaRx};
 
@@ -28,7 +26,7 @@ pub(crate) struct Rr3OtaSess {
     label: String,
 }
 
-fn rr3_part_label(part: *const esp_partition_t) -> String {
+pub(crate) fn rr3_part_label(part: *const esp_partition_t) -> String {
     // SAFETY：part 非空由调用方保证；label 是 IDF 固定 17 字节 NUL 结尾数组。
     unsafe { CStr::from_ptr((*part).label.as_ptr()) }
         .to_string_lossy()
@@ -50,40 +48,6 @@ fn rr3_ota_abort_h(h: esp_ota_handle_t) {
     let err = unsafe { esp_ota_abort(h) };
     if err != ESP_OK {
         eprintln!("[ota] esp_ota_abort 失败 err={err}");
-    }
-}
-
-/// 启动期回滚确认：运行分区为 PENDING_VERIFY 时标记有效（取消自动回滚）；
-/// factory 与已 VALID 分区只打一行状态，便于现场判断当前运行槽。
-pub(crate) fn rr3_ota_boot_confirm() {
-    // SAFETY：IDF 全局分区表在 boot 前已初始化；空指针在下方显式拦截。
-    unsafe {
-        let part = esp_ota_get_running_partition();
-        if part.is_null() {
-            println!("[ota] 运行分区未知（esp_ota_get_running_partition=null）");
-            return;
-        }
-        let label = rr3_part_label(part);
-        if label == "factory" {
-            println!("[ota] 运行分区 factory（出厂镜像，无回滚状态）");
-            return;
-        }
-        let mut state: esp_ota_img_states_t = 0;
-        let err = esp_ota_get_state_partition(part, &mut state);
-        if err != ESP_OK {
-            println!("[ota] 运行分区 {label} 状态不可读 err={err}");
-            return;
-        }
-        if state != esp_ota_img_states_t_ESP_OTA_IMG_PENDING_VERIFY {
-            println!("[ota] 运行分区 {label} state={state}（无需回滚确认）");
-            return;
-        }
-        let e = esp_ota_mark_app_valid_cancel_rollback();
-        if e == ESP_OK {
-            println!("[ota] 运行分区 {label} 待验证 → 标记有效（取消回滚）");
-        } else {
-            println!("[ota] 运行分区 {label} 标记有效失败 err={e}（下次复位将回滚）");
-        }
     }
 }
 
@@ -203,7 +167,10 @@ fn rr3_ota_status(ctl: &mut CtlState) -> String {
         }
         None => "session=idle".to_string(),
     };
-    format!("OK ota status running={label} state={state} {prog}")
+    format!(
+        "OK ota status running={label} state={state} confirm={} {prog}",
+        crate::ota_gate::rr3_ota_word()
+    )
 }
 
 fn rr3_ota_reboot(ctl: &mut CtlState) -> Result<String, String> {

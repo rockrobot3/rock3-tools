@@ -145,7 +145,15 @@ pub(crate) fn rr3_cloud_beat() {
     }
 }
 
+static RR3_CLOUD_IDLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// 对话面是否空闲（OTA 确认门判据）。
+pub(crate) fn rr3_cloud_idle() -> bool {
+    RR3_CLOUD_IDLE.load(std::sync::atomic::Ordering::Acquire)
+}
+
 fn rr3_cloud_job(job: Rr3CloudJob, bus: &Arc<Mutex<Bus>>, turn: Rr3TurnFn, spool: Rr3SpoolFn) {
+    RR3_CLOUD_IDLE.store(false, std::sync::atomic::Ordering::Release);
     match job {
         Rr3CloudJob::Say(text) => {
             RR3_DIALOG_BEAT.store(false, Ordering::Relaxed);
@@ -166,6 +174,7 @@ fn rr3_cloud_job(job: Rr3CloudJob, bus: &Arc<Mutex<Bus>>, turn: Rr3TurnFn, spool
             rr3_play(&pcm);
         }
     }
+    RR3_CLOUD_IDLE.store(true, std::sync::atomic::Ordering::Release);
 }
 
 /// worker 主体：Say → 流式 TTS → 播放环；Turn/Spool → 注入的整轮策略；
