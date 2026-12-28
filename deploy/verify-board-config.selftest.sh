@@ -60,7 +60,7 @@ st_prepare() {
 	# 一次调用记一行，供"单趟往返"回归钉计数（批176 把逐件 ssh 收成一条）。
 	# RR3_SSH_FAIL=1 时以 255 退出，验证"不可达按未定处理"而不是整份清单 MISS。
 	mkdir -p "$st_dir/bin"
-	printf '#!/usr/bin/env bash\n[ "${RR3_SSH_FAIL:-}" = 1 ] && exit 255\nwhile [ "$1" = "-n" ]; do shift; done\nshift\nprintf "%%s\\n" "$*" >>"%s/ssh-calls"\nbash -c "$*"\n' \
+	printf '#!/usr/bin/env bash\n[ "${RR3_SSH_FAIL:-}" = 1 ] && { echo "ssh: connect to host board port 22: Connection timed out" >&2; exit 255; }\nwhile [ "$1" = "-n" ]; do shift; done\nshift\nprintf "%%s\\n" "$*" >>"%s/ssh-calls"\nbash -c "$*"\n' \
 		"$st_dir" >"$st_dir/bin/ssh"
 	chmod 0755 "$st_dir/bin/ssh"
 }
@@ -181,17 +181,19 @@ st_remote_trip() {
 }
 
 # 不可达（批176）：ssh 255 必须报"未定"（rc 2），不能把整份清单打成 MISS 冒充漂移。
+# S49-497：ssh 的 stderr 尾行必须透出（只报"不可达"分不清超时/认证/端口拒绝）。
 st_remote_unreach() {
-	local rc
+	local rc out
 	set +e
-	RR3_SSH_FAIL=1 PATH="$st_dir/bin:$PATH" \
-		verify "$st_dir/repo" remote board "$st_dir/inst" p >/dev/null 2>&1
+	out="$(RR3_SSH_FAIL=1 PATH="$st_dir/bin:$PATH" \
+		verify "$st_dir/repo" remote board "$st_dir/inst" p 2>&1)"
 	rc=$?
 	set -e
-	if [ "$rc" -eq 2 ]; then
-		printf 'PASS  self-test/远端不可达报2（退出码 2）\n'
+	if [ "$rc" -eq 2 ] && grep -q 'Connection timed out' <<<"$out"; then
+		printf 'PASS  self-test/远端不可达报2（退出码 2 + ssh 尾行透出）\n'
 	else
-		printf 'FAIL  self-test/远端不可达报2（期望 2 实得 %d）\n' "$rc"
+		printf 'FAIL  self-test/远端不可达报2（期望 2 且含 ssh 报错行，实得 %d：%s）\n' \
+			"$rc" "${out:-空}"
 		st_fail=1
 	fi
 }
