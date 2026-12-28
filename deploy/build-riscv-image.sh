@@ -18,11 +18,27 @@
 set -euo pipefail
 # 失败归因：set -e 下任何命令非零退出时，点名行号与原命令，避免只留 "exit code 1"。
 trap 'echo "FAIL  build-riscv-image 第 ${LINENO} 行: ${BASH_COMMAND}" >&2' ERR
-root="$(git rev-parse --show-toplevel 2>/dev/null)" || {
-  echo "ERROR: 不在 git 仓库内" >&2
-  exit 1
-}
+# 仓根按脚本自身定位（S49-516）：旧写法 git rev-parse --show-toplevel 有两坑——
+# 非仓内 cwd（/tmp 绝对路径调用）直接报「不在 git 仓库内」；在 rock3-tools 等叶仓
+# 子目录里调则定位到叶仓根（git 取最近仓库），`ci/lib/release-tag.sh` 不在那里，
+# 只剩 ERR 噪声。脚本随伞仓走，仓根只可能是本文件上两级。
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$root"
+
+if [ "${1:-}" = "--self-test" ]; then
+  [ -f "$root/VERSION" ] && [ -f "$root/ci/lib/release-tag.sh" ] || {
+    echo "FAIL  build-riscv-image self-test/仓根定位错（${root}）" >&2
+    exit 1
+  }
+  rc=0
+  out=$(bash "$0" --bogus 2>&1) || rc=$?
+  if [ "$rc" -ne 2 ] || ! grep -qF '未知参数: --bogus' <<<"$out"; then
+    echo "FAIL  build-riscv-image self-test/手误选项未按用法错拒（rc=${rc}）" >&2
+    exit 1
+  fi
+  echo "PASS  build-riscv-image 自检（仓根自定位 + 手误选项 rc=2 点名）"
+  exit 0
+fi
 
 push=0
 tag=""
