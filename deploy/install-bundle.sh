@@ -22,14 +22,13 @@
 set -euo pipefail
 
 # 旗标与位置参数分开解析：`--check-only` 可在任意位置，其余按出现顺序落 BUNDLE/ROOT。
-CHECK_ONLY=0
-pos=()
+# 用法面形制门（S49-510）：手误选项/多余位置参数按用法错 rc=2 点名，不落「部署包不存在」。
+usage_die() { echo "FAIL  $1（用法: sudo bash install-bundle.sh [--check-only] <bundle.tar.gz> [安装根]）" >&2; exit 2; }
+CHECK_ONLY=0; pos=()
 for a in "$@"; do
-  case "$a" in
-    --check-only) CHECK_ONLY=1 ;;
-    *) pos+=("$a") ;;
-  esac
+  case "$a" in --check-only) CHECK_ONLY=1 ;; -*) usage_die "未知参数: $a" ;; *) pos+=("$a") ;; esac
 done
+[ "${#pos[@]}" -le 2 ] || usage_die "位置参数过多（${#pos[@]} 个）"
 BUNDLE=${pos[0]:-}
 ROOT=${pos[1]:-/usr/lib/rockrobot3}
 BIN=${RR3_INSTALL_BIN:-/usr/bin}
