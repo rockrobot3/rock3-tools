@@ -30,7 +30,7 @@ trap cleanup EXIT
 
 usage() {
 	sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' || true
-	exit 2
+	exit "${1:-2}"
 }
 
 # docker 缺席时按纪律处理：显式 SKIP（本地）或红（CI）。
@@ -221,13 +221,18 @@ EOS
 		echo "FAIL  image-smoke self-test/docker 超时未点名（rc=${rc}；输出=${out:0:200}）" >&2
 		return 1
 	fi
-	echo "PASS  image-smoke 自检 3/3（docker 失败带原因；--help 洪泛拒；超时点名）"
+	rc=0; out=$(bash "$self" --help 2>&1) || rc=$?
+	if [ "$rc" -ne 0 ] || ! grep -qF '用法:' <<<"$out" || grep -qF 'set -euo' <<<"$out"; then
+		echo "FAIL  image-smoke self-test/--help 未 rc=0 打用法或泄实现行（rc=${rc}）" >&2; return 1
+	fi
+	echo "PASS  image-smoke 自检 4/4（docker 失败带原因；--help 洪泛拒；超时点名；--help rc=0）"
 }
 
 if [ "${1:-}" = "--self-test" ]; then
 	rr3_selftest
 	exit $?
 fi
+case "${1:-}" in -h|--help) usage 0 ;; esac
 [ "$#" -eq 2 ] || usage
 case "$1" in
 file)
