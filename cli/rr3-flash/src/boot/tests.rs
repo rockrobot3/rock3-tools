@@ -10,6 +10,7 @@ use std::time::Duration;
 mod baud;
 mod diag;
 mod ssh;
+mod unify;
 
 pub(super) static RR3_SSH_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 

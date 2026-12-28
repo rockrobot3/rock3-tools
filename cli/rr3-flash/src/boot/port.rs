@@ -108,9 +108,110 @@ fn rr3_port_pump(
     deadline: Instant,
     pos: &[String],
     neg: &[String],
-) {
+) -> bool {
     let mut chunk = [0u8; 4096];
     while rr3_port_step(&mut f, buf, &mut chunk, deadline, pos, neg) {}
+    rr3_port_hit(buf, pos, neg)
+}
+
+fn rr3_miss(text: &str, pos: &[String]) -> String {
+    let v: Vec<&str> = pos
+        .iter()
+        .filter(|m| !text.contains(m.as_str()))
+        .map(String::as_str)
+        .collect();
+    if v.is_empty() {
+        "(无)".to_string()
+    } else {
+        v.join(",")
+    }
+}
+
+fn rr3_neg(text: &str, neg: &[String]) -> String {
+    let v: Vec<&str> = neg
+        .iter()
+        .filter(|m| text.contains(m.as_str()))
+        .map(String::as_str)
+        .collect();
+    if v.is_empty() {
+        "(无)".to_string()
+    } else {
+        v.join(",")
+    }
+}
+
+fn rr3_port_start(
+    path: &Path,
+    baud: u32,
+    timeout_s: u64,
+    buf: &Arc<Mutex<Vec<u8>>>,
+    pos: &[String],
+    neg: &[String],
+) -> mpsc::Receiver<Result<bool, String>> {
+    let (tx, rx) = mpsc::channel::<Result<bool, String>>();
+    let (p, b) = (path.to_path_buf(), Arc::clone(buf));
+    let (tpos, tneg) = (pos.to_vec(), neg.to_vec());
+    let deadline = Instant::now() + Duration::from_secs(timeout_s.max(1));
+    std::thread::spawn(move || {
+        let opened = rr3_port_open(&p, baud);
+        if let Err(e) = &opened {
+            let _ = tx.send(Err(e.to_string()));
+            return;
+        }
+        let Ok(f) = opened else {
+            return;
+        };
+        let hit = rr3_port_pump(f, &b, deadline, &tpos, &tneg);
+        let _ = tx.send(Ok(hit));
+    });
+    rx
+}
+
+fn rr3_port_drain(
+    rx: &mpsc::Receiver<Result<bool, String>>,
+    port: &str,
+    baud: u32,
+    timeout_s: u64,
+) -> Result<bool, Rr3Err> {
+    match rx.recv_timeout(Duration::from_secs(timeout_s.max(1))) {
+        Ok(Err(e)) => Err(rr3_err(
+            RR3_VERIFY_BOOT,
+            format!("串口 {port}（波特 {baud}）打开失败: {e}"),
+            "检查 --port 设备路径/权限/接线与波特率；保留串口现场后重试",
+        )),
+        Ok(Ok(_)) => Ok(false),
+        Err(_) => Ok(true),
+    }
+}
+
+fn rr3_port_result(
+    port: &str,
+    timeout_s: u64,
+    baud: u32,
+    text: String,
+    timed_out: bool,
+    pos: &[String],
+    neg: &[String],
+) -> Result<String, Rr3Err> {
+    if text.is_empty() {
+        return Err(rr3_err(
+            RR3_VERIFY_BOOT,
+            format!("串口 {port}（波特 {baud}）在 {timeout_s}s 内超时/未返回可判定启动输出"),
+            "检查接线/波特率/供电；保留串口现场后重试",
+        ));
+    }
+    if timed_out && !rr3_boot_stop(&text, pos, neg) {
+        return Err(rr3_err(
+            RR3_VERIFY_BOOT,
+            format!(
+                "串口 {port}（波特 {baud}）在 {timeout_s}s 内超时未满足启动判据（缺标记={} 命中负标记={}）",
+                rr3_miss(&text, pos),
+                rr3_neg(&text, neg)
+            ),
+            "检查接线/波特率/板子启动进度；保留串口现场后重试",
+        ));
+    }
+    Ok(text)
 }
 
 pub(super) fn rr3_read_port(
@@ -131,37 +232,8 @@ pub(super) fn rr3_read_port(
         });
     }
     let buf = Arc::new(Mutex::new(Vec::<u8>::new()));
-    let (tx, rx) = mpsc::channel::<Result<(), String>>();
-    let (p, b) = (path.to_path_buf(), Arc::clone(&buf));
-    let (pos, neg) = (pos.to_vec(), neg.to_vec());
-    let deadline = Instant::now() + Duration::from_secs(timeout_s.max(1));
-    std::thread::spawn(move || {
-        let opened = rr3_port_open(&p, baud);
-        if let Err(e) = &opened {
-            let _ = tx.send(Err(e.to_string()));
-            return;
-        }
-        let Ok(f) = opened else {
-            return;
-        };
-        rr3_port_pump(f, &b, deadline, &pos, &neg);
-        let _ = tx.send(Ok(()));
-    });
-    if let Ok(Err(e)) = rx.recv_timeout(Duration::from_secs(timeout_s.max(1))) {
-        return Err(rr3_err(
-            RR3_VERIFY_BOOT,
-            format!("串口 {port}（波特 {baud}）打开失败: {e}"),
-            "检查 --port 设备路径/权限/接线与波特率；保留串口现场后重试",
-        ));
-    }
-    let g = buf.lock().unwrap_or_else(|e| e.into_inner());
-    let text = String::from_utf8_lossy(&g).into_owned();
-    if text.is_empty() {
-        return Err(rr3_err(
-            RR3_VERIFY_BOOT,
-            format!("串口 {port} 在 {timeout_s}s 内未返回可判定启动输出"),
-            "检查接线/波特率/供电；保留串口现场后重试",
-        ));
-    }
-    Ok(text)
+    let rx = rr3_port_start(path, baud, timeout_s, &buf, pos, neg);
+    let timed_out = rr3_port_drain(&rx, port, baud, timeout_s)?;
+    let text = String::from_utf8_lossy(&buf.lock().unwrap_or_else(|e| e.into_inner())).into_owned();
+    rr3_port_result(port, timeout_s, baud, text, timed_out, pos, neg)
 }

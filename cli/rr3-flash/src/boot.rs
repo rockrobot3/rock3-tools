@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! ESP32 启动验证（S43-3）：串口/日志读取、清单标记判据与 JSON 报告。
-//! 判据真值来自清单 `[verify]`：boot_markers 全在、negative_markers 全不在。
+//! 跨目标族启动验证（S43-3 / S49-543）：读取源优先级 `--host`（SSH）> `--port`（串口），
+//! 清单 `[verify]` 正标记全在且负标记全不在；失败统一退出码 RR3_VERIFY_BOOT。
 
 use std::path::Path;
 use std::process::Command;
@@ -95,12 +95,20 @@ impl Rr3BootEval {
     }
 }
 
-fn rr3_boot_report(p: &Rr3Plan, port: &str, markers: usize, baud: u32, ev: &Rr3BootEval) -> Value {
+fn rr3_boot_report(
+    p: &Rr3Plan,
+    source: &str,
+    port: &str,
+    markers: usize,
+    baud: u32,
+    ev: &Rr3BootEval,
+) -> Value {
     json!({
         "ok": ev.ok(),
         "command": "verify-boot",
         "target": p.target.id,
         "version": p.manifest.version,
+        "source": source,
         "port": port,
         "baud": baud,
         "markers": markers,
@@ -235,13 +243,19 @@ fn rr3_boot_src(
     baud: u32,
     pos: &[String],
     neg: &[String],
-) -> Result<(String, String), Rr3Err> {
-    let Some(h) = a.val("--host") else {
-        let port = a.req("--port")?;
+) -> Result<(String, String, String), Rr3Err> {
+    if let Some(h) = a.val("--host") {
+        return Ok(("ssh".to_string(), h.to_string(), rr3_ssh_read(h, timeout)?));
+    }
+    if let Some(port) = a.val("--port") {
         let text = port::rr3_read_port(port, timeout, baud, pos, neg)?;
-        return Ok((port.to_string(), text));
-    };
-    Ok((h.to_string(), rr3_ssh_read(h, timeout)?))
+        return Ok(("serial".to_string(), port.to_string(), text));
+    }
+    Err(rr3_err(
+        RR3_USAGE,
+        "缺少读取源：--host 与 --port 至少给一个（优先级：--host SSH > --port 串口）",
+        "SSH 传 --host user@board；串口传 --port /dev/ttyUSB0",
+    ))
 }
 
 /// 报告临时名（S49-423）：固定 `{rp}.tmp` 会被并发写共用中间态（后建者截断/删
@@ -268,9 +282,9 @@ fn rr3_boot_write(a: &Rr3Args, rep: &Value) -> Result<(), Rr3Err> {
     Ok(())
 }
 
-fn rr3_boot_line(p: &Rr3Plan, port: &str, markers: usize, baud: u32) -> String {
+fn rr3_boot_line(p: &Rr3Plan, source: &str, port: &str, markers: usize, baud: u32) -> String {
     format!(
-        "启动验证 PASS: target={} version={} port={port} baud={baud} markers={markers}",
+        "启动验证 PASS: target={} version={} source={source} port={port} baud={baud} markers={markers}",
         p.target.id, p.manifest.version
     )
 }
@@ -278,6 +292,7 @@ fn rr3_boot_line(p: &Rr3Plan, port: &str, markers: usize, baud: u32) -> String {
 fn rr3_boot_reply(
     a: &Rr3Args,
     p: &Rr3Plan,
+    source: &str,
     port: &str,
     rep: &Value,
     markers: usize,
@@ -286,7 +301,7 @@ fn rr3_boot_reply(
     if a.has("--json") {
         rep.to_string()
     } else {
-        rr3_boot_line(p, port, markers, baud)
+        rr3_boot_line(p, source, port, markers, baud)
     }
 }
 
@@ -326,15 +341,15 @@ pub fn rr3_esp_vboot(p: &Rr3Plan, a: &Rr3Args) -> Result<String, Rr3Err> {
     let timeout = rr3_boot_timeout(a)?;
     let baud = rr3_boot_baud(p, a)?;
     let (pos, neg) = rr3_boot_doc(&p.manifest.raw)?;
-    let (port, text) = rr3_boot_src(a, timeout, baud, &pos, &neg)?;
+    let (source, port, text) = rr3_boot_src(a, timeout, baud, &pos, &neg)?;
     let ev = rr3_boot_eval(&text, &pos, &neg);
-    let rep = rr3_boot_report(p, &port, pos.len(), baud, &ev);
+    let rep = rr3_boot_report(p, &source, &port, pos.len(), baud, &ev);
     rr3_boot_write(a, &rep)?;
     if !ev.ok() {
         return Err(rr3_err(
             RR3_VERIFY_BOOT,
             format!(
-                "启动验证失败: target={} version={} port={port} baud={baud} 缺标记={} 命中负标记={}",
+                "启动验证失败: target={} version={} source={source} port={port} baud={baud} 缺标记={} 命中负标记={}",
                 p.target.id,
                 p.manifest.version,
                 Rr3BootEval::list(&ev.missing),
@@ -343,7 +358,7 @@ pub fn rr3_esp_vboot(p: &Rr3Plan, a: &Rr3Args) -> Result<String, Rr3Err> {
             "查看串口日志/报告定位卡点；保留现场",
         ));
     }
-    Ok(rr3_boot_reply(a, p, &port, &rep, pos.len(), baud))
+    Ok(rr3_boot_reply(a, p, &source, &port, &rep, pos.len(), baud))
 }
 
 #[cfg(test)]
