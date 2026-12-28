@@ -38,7 +38,7 @@ st_expect() { # <标签> <期望码> <关键词> -- <参数...>
 }
 
 self_test() {
-  local td
+  local td rc=0 out
   td=$(mktemp -d "${TMPDIR:-/tmp}/rr3-fw-set.XXXXXX") || return 1
   ST_TMP="$td"
   trap 'rm -rf "${ST_TMP:-}"' EXIT
@@ -61,7 +61,16 @@ self_test() {
     echo 'FAIL  fw-set self-test/正例缺 firmware-sha256.txt' >&2
     return 1
   }
-  echo "PASS  fw-set 自检 7/7（用法错 rc=2；缺件/坏 magic rc=1 点名；正例八件齐）"
+  mkdir -p "$td/tree/deploy"
+  cp "$0" "$td/tree/deploy/fw-set.sh"
+  git -C "$td/tree" init -q
+  if out=$(bash "$td/tree/deploy/fw-set.sh" --from "$td/classic.elf" "$td/s3.elf" \
+    "$td/good.bin" "$td/good.bin" --out "$td/o-noparts" 2>&1); then rc=0; else rc=$?; fi
+  if [ "$rc" -ne 1 ] || ! grep -qF '分区表缺位' <<<"$out"; then
+    printf 'FAIL  fw-set self-test/分区表缺位未点名（rc=%s；%s）\n' "$rc" "${out:0:200}" >&2
+    return 1
+  fi
+  echo "PASS  fw-set 自检 8/8（用法错 rc=2；缺件/坏 magic/分区表缺位 rc=1 点名；正例八件齐）"
 }
 
 if [ "${1:-}" = "--self-test" ]; then
@@ -109,9 +118,13 @@ rr3_fw_magic() {
 
 # ② 分区表按芯片校验（N-33）：classic safe 无 spool；S3 必含 OTA 双槽与 spool。
 rr3_fw_parts() {
-  local base="$here/../firmware/esp32-periph-base" lbl
-  cp "$base/partitions_classic.csv" "$out/rr3-partitions-classic.csv"
-  cp "$base/partitions_s3.csv" "$out/rr3-partitions-s3.csv"
+  local base="$here/../firmware/esp32-periph-base" lbl f
+  # 分区表缺位在 cp 处点名归因（S49-491），不落"意外退出：cp"噪声。
+  for lbl in classic s3; do
+    f="$base/partitions_$lbl.csv"
+    [ -f "$f" ] || { echo "::error title=fw-partitions::分区表缺位: $f"; exit 1; }
+    cp "$f" "$out/rr3-partitions-$lbl.csv"
+  done
   if ! grep -Eq '^[[:space:]]*factory,' "$out/rr3-partitions-classic.csv"; then
     echo "::error title=fw-partitions::rr3-partitions-classic.csv 缺 factory 条目"
     exit 1
