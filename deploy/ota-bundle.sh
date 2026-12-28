@@ -92,6 +92,21 @@ st_case() { # <标签> <权限> <期望码> <关键词> [第二关键词]
 	printf 'PASS  ota-bundle self-test/%s（rc=%s）\n' "$label" "$rc"
 }
 
+st_path() { # <标签> <期望关键词> <参数…>
+	local label="$1" needle="$2" rc=0 out
+	shift 2
+	if out=$(RR3_OTA_CTL="$td/ctl" bash "$self" "$@" --version 0.0.8 --out "$td/out-p" 2>&1); then
+		rc=0
+	else
+		rc=$?
+	fi
+	if [ "$rc" -ne 1 ] || ! grep -qF -- "$needle" <<<"$out"; then
+		printf 'FAIL  ota-bundle self-test/%s（rc=%s；未点名 %s）\n' "$label" "$rc" "$needle" >&2
+		return 1
+	fi
+	printf 'PASS  ota-bundle self-test/%s\n' "$label"
+}
+
 st_out() { # <标签> <out 参数> <期望关键词>
 	local label="$1" outarg="$2" needle="$3" rc=0 out
 	if out=$(RR3_OTA_CTL="$td/ctl" bash "$self" --image "$td/img" \
@@ -125,7 +140,9 @@ self_test() {
 	ln -s "$td/empty" "$td/outlink"
 	st_out '符号链接 --out 拒' "$td/outlink" '符号链接' || return 1
 	st_out '根目录 --out 拒' '/' '根目录' || return 1
-	echo "PASS  ota-bundle 自检 5/5（权限门三例 + --out 符号链接/根目录拒）"
+	st_path '镜像目录拒' '镜像不是普通文件' --image "$td" --key-file "$td/key" || return 1
+	st_path '密钥目录拒' '私钥种子不是普通文件' --image "$td/img" --key-file "$td" || return 1
+	echo "PASS  ota-bundle 自检 7/7（权限门三例 + --out 符号链接/根目录拒 + 镜像/密钥非普通文件拒）"
 }
 
 if [ "${1:-}" = "--self-test" ]; then
@@ -162,7 +179,11 @@ done
 
 printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' ||
 	die "--version 只认 major.minor.patch（实得 '$VERSION'）"
+# 普通文件形制门（S49-521）：-s 对目录也成立，传错目录旧写法拖到 cp/keypub 只剩
+# ERR trap「意外退出」；先点名拒（FIFO/设备/目录同拒）。
+[ -f "$IMAGE" ] || die "镜像不是普通文件: $IMAGE"
 [ -s "$IMAGE" ] || die "镜像不存在或为空: $IMAGE"
+[ -f "$KEY_FILE" ] || die "私钥种子不是普通文件: $KEY_FILE"
 [ -s "$KEY_FILE" ] || die "私钥种子文件不存在或为空: $KEY_FILE"
 KEY_MODE=$(key_mode "$KEY_FILE") || die "无法读取私钥种子文件权限: $KEY_FILE"
 key_mode_ok "$KEY_MODE" ||
