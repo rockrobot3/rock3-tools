@@ -53,7 +53,7 @@ fn boot_pass_report_empty_diag() {
     let dir = rr3_tmp("espbootdiagpass");
     let (p, log) = rr3_diag_plan(&dir);
     let report = dir.join("report.json");
-    std::fs::write(&log, "RockRobot3 boot\nready\n").unwrap();
+    std::fs::write(&log, "RockRobot3 boot\n[periph] capabilities features=esp32s3,voice-local,face,playout,autonomy,cloud audio.barge_in=false voice_local=true spool=true psram=true degraded=none\nready\n").unwrap();
     let vb = rr3_args(&[
         "verify-boot",
         "--port",

@@ -59,14 +59,21 @@ fn rr3_boot_doc(raw: &str) -> Result<(Vec<String>, Vec<String>), Rr3Err> {
     Ok((pos, neg))
 }
 
+mod caps;
+use caps::{rr3_boot_caps, rr3_cap_note};
+
 struct Rr3BootEval {
     missing: Vec<String>,
     hit: Vec<String>,
+    caps: serde_json::Map<String, Value>,
+    missing_caps: Vec<String>,
 }
 
-fn rr3_boot_eval(text: &str, pos: &[String], neg: &[String]) -> Rr3BootEval {
+fn rr3_boot_eval(text: &str, pos: &[String], neg: &[String], target: &str) -> Rr3BootEval {
     let miss = |m: &&String| !text.contains(m.as_str());
     let hits = |m: &&String| text.contains(m.as_str());
+    let (caps, missing_caps) = rr3_boot_caps(text);
+    let esp = target.starts_with("esp32");
     Rr3BootEval {
         missing: pos
             .iter()
@@ -78,12 +85,14 @@ fn rr3_boot_eval(text: &str, pos: &[String], neg: &[String]) -> Rr3BootEval {
             .filter(hits)
             .map(|m| String::from(m.as_str()))
             .collect(),
+        caps,
+        missing_caps: if esp { missing_caps } else { Vec::new() },
     }
 }
 
 impl Rr3BootEval {
     fn ok(&self) -> bool {
-        self.missing.is_empty() && self.hit.is_empty()
+        self.missing.is_empty() && self.hit.is_empty() && self.missing_caps.is_empty()
     }
 
     fn list(v: &[String]) -> String {
@@ -115,6 +124,9 @@ fn rr3_boot_report(
         "missing_markers": ev.missing,
         "negative_hits": ev.hit.len(),
         "negative_markers_hit": ev.hit,
+        "capabilities_present": !ev.caps.is_empty(),
+        "capabilities": ev.caps,
+        "missing_capabilities": ev.missing_caps,
     })
 }
 
@@ -342,14 +354,15 @@ pub fn rr3_esp_vboot(p: &Rr3Plan, a: &Rr3Args) -> Result<String, Rr3Err> {
     let baud = rr3_boot_baud(p, a)?;
     let (pos, neg) = rr3_boot_doc(&p.manifest.raw)?;
     let (source, port, text) = rr3_boot_src(a, timeout, baud, &pos, &neg)?;
-    let ev = rr3_boot_eval(&text, &pos, &neg);
+    let ev = rr3_boot_eval(&text, &pos, &neg, &p.target.id);
     let rep = rr3_boot_report(p, &source, &port, pos.len(), baud, &ev);
     rr3_boot_write(a, &rep)?;
     if !ev.ok() {
+        let cap_note = rr3_cap_note(&ev);
         return Err(rr3_err(
             RR3_VERIFY_BOOT,
             format!(
-                "启动验证失败: target={} version={} source={source} port={port} baud={baud} 缺标记={} 命中负标记={}",
+                "启动验证失败: target={} version={} source={source} port={port} baud={baud} 缺标记={} 命中负标记={}{cap_note}",
                 p.target.id,
                 p.manifest.version,
                 Rr3BootEval::list(&ev.missing),

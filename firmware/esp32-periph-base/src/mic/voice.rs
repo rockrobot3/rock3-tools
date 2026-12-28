@@ -126,6 +126,7 @@ pub(crate) struct VoiceRun {
     sent: usize,
     seg: bool,
     /// 弃段计数（spool 忙/写失败/入队失败；串口抽样点名）。
+    #[cfg(feature = "cloud")]
     dropped: u32,
     /// 诊断窗（500 块 = 10 s）：VAD 域 mono RMS 均值 + 峰值 + 播放门状态。
     blocks: u32,
@@ -151,7 +152,7 @@ impl VoiceRun {
     }
 
     /// 固定判据构造（单测/无标定路径）；生产走 [`VoiceRun::new`]。
-    #[cfg(test)]
+    #[cfg(all(test, feature = "cloud"))]
     fn rr3_new_mode(mode: Rr3VoiceMode) -> Self {
         Self::rr3_new_cfg(mode)
     }
@@ -183,6 +184,7 @@ impl VoiceRun {
             sel: 0,
             sent: 0,
             seg: false,
+            #[cfg(feature = "cloud")]
             dropped: 0,
             blocks: 0,
             rms_acc: 0,

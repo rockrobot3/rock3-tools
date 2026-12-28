@@ -3,6 +3,7 @@
 //! （字段口径与 host `rr3_json` 一致）；旧事件推进门面降为测试面，应用代码
 //! 不再手写轮次事件序列。
 
+#![cfg_attr(not(feature = "cloud"), allow(dead_code))]
 #[cfg(feature = "cloud")]
 #[cfg(test)]
 pub(super) use rr_cloud_proto::rr3_mech_code;

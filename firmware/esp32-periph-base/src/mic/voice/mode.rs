@@ -11,7 +11,9 @@ use super::{BLOCK_SAMPLES, PRE_ROLL_MEM, PRE_ROLL_SPOOL};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Rr3VoiceMode {
     Off,
+    #[cfg_attr(not(feature = "cloud"), allow(dead_code))]
     Mem,
+    #[cfg_attr(not(feature = "cloud"), allow(dead_code))]
     Flash,
     Local,
 }
@@ -82,7 +84,11 @@ pub(super) fn rr3_voice_mode() -> Rr3VoiceMode {
     }
     #[cfg(all(not(feature = "cloud"), feature = "voice-local"))]
     {
-        Rr3VoiceMode::Local
+        if crate::boot::caps::rr3_voice_local_ok() {
+            Rr3VoiceMode::Local
+        } else {
+            Rr3VoiceMode::Off
+        }
     }
     #[cfg(all(not(feature = "cloud"), not(feature = "voice-local")))]
     {

@@ -8,11 +8,13 @@ use std::sync::atomic::{AtomicU32, Ordering};
 static CLOUD_INFLIGHT: AtomicU32 = AtomicU32::new(0);
 
 /// 登记一次云调用（调用方先判作业归属，非受监督作业不登记）。
+#[cfg(any(feature = "cloud", test))]
 pub(crate) fn rr3_lease_enter() {
     CLOUD_INFLIGHT.fetch_add(1, Ordering::AcqRel);
 }
 
 /// 清除一次云调用登记（与 enter 成对；守卫 Drop 调用）。
+#[cfg(any(feature = "cloud", test))]
 pub(crate) fn rr3_lease_exit() {
     CLOUD_INFLIGHT.fetch_sub(1, Ordering::AcqRel);
 }

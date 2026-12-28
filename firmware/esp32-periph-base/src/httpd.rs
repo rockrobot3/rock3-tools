@@ -198,6 +198,7 @@ pub(crate) fn rr3_state_json(s: &Rr3BoardStateSnapshot) -> String {
         "tts_gate": s.tts_gate,
         "tts_played": s.tts_played,
         "tts_fail": s.tts_fail,
+        "capabilities": crate::boot::caps::rr3_caps_value(),
     })
     .to_string()
 }

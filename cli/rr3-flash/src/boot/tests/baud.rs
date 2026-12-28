@@ -49,7 +49,7 @@ fn boot_baud_target_default_and_override() {
     let d_esp = rr3_tmp("espbootbaud-esp");
     let (mp, pubhex) = rr3_fixture(&d_esp, "esp32-s3", false);
     let log = d_esp.join("boot.log");
-    std::fs::write(&log, "RockRobot3 boot\nready\n").unwrap();
+    std::fs::write(&log, "RockRobot3 boot\n[periph] capabilities features=esp32s3,voice-local,face,playout,autonomy,cloud audio.barge_in=false voice_local=true spool=true psram=true degraded=none\nready\n").unwrap();
     let a = rr3_args(&[
         "plan",
         "--target",
@@ -66,7 +66,7 @@ fn boot_baud_target_default_and_override() {
     let d_rk = rr3_tmp("espbootbaud-rk");
     let (mp_rk, pubhex_rk) = rr3_fixture(&d_rk, "rk3566", false);
     let log_rk = d_rk.join("boot.log");
-    std::fs::write(&log_rk, "RockRobot3 boot\nready\n").unwrap();
+    std::fs::write(&log_rk, "RockRobot3 boot\n[periph] capabilities features=esp32s3,voice-local,face,playout,autonomy,cloud audio.barge_in=false voice_local=true spool=true psram=true degraded=none\nready\n").unwrap();
     let ar = rr3_args(&[
         "plan",
         "--target",

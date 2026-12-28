@@ -197,8 +197,8 @@ fn prov_sku_union() {
     );
     assert!(skus.iter().any(|s| s == "esp32-s3"), "镜像清单目标须入集");
     assert!(
-        !skus.iter().any(|s| s == "rk3566-zero3"),
-        "无真值 SKU 不得入集"
+        skus.iter().any(|s| s == "rk3566-zero3"),
+        "R5-a 新增 rk3566-zero3 产品档须入集"
     );
     let dir = rr3_tmp("provsku");
     let out = dir.join("rr3-provision.toml");
@@ -226,7 +226,7 @@ fn prov_sku_union() {
         "--target",
         "pi4b",
         "--sku",
-        "rk3566-zero3",
+        "ghost-sku",
         "--sn",
         "SN0001",
         "--channel",

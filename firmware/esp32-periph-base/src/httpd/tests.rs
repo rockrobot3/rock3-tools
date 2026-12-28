@@ -266,7 +266,8 @@ fn state_json_shape() {
     assert_eq!(v["expr_mode"], true);
     assert_eq!(v["tts_played"], 5);
     assert_eq!(v["tts_fail"], 1);
-    assert_eq!(v.as_object().unwrap().len(), 20);
+    assert!(v["capabilities"]["voice_local"].is_boolean());
+    assert_eq!(v.as_object().unwrap().len(), 21);
 }
 
 /// bindings JSON 形状：未注入整体 null；注入态十一键全名＋None→null；GPIO

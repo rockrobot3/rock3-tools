@@ -11,6 +11,7 @@
 //! 见 pins_classic 头注）→ OLED 先出表情 → 舵机装配即释放 → 运行面先起、控制面
 //! 随后 → 采集中段 → 播放面最后。改序须带真板证据，不靠推断。
 
+pub(crate) mod caps;
 mod diag;
 mod hw;
 mod markers_gen;
@@ -301,6 +302,7 @@ fn rr3_boot_try() -> Result<(), String> {
     if crate::psram::rr3_psram_total() == 0 {
         crate::spool::rr3_start_spool(crate::cloud::rr3_turn_spool);
     }
+    crate::boot::caps::rr3_caps_log();
     start_services(&bus);
     spawn_planes(ctl, rt, bus.clone())?;
     spawn_audio(audio, &bus);

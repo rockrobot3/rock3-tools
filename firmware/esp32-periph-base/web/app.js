@@ -9,6 +9,18 @@ const RR3_BOARD_CATALOG = [{"id":"board.sys.index","group":"board","label":"板�
 // 面板共享 UI 原语（host / board 双载体同源）：DOM 取点、消息/重试、请求超时、
 // 错误码文案、危险级 fail-closed、确认弹窗与写失败策略；改此文件同时影响两载体。
 const $ = (id) => document.getElementById(id);
+function rr3DegText(caps) {
+  const d = caps && caps.degraded;
+  if (!d || !Object.keys(d).length) return "";
+  if (d.voice_local === false) {
+    return "降级：voice_local=false，reason=" + (d.reason || "unknown");
+  }
+  return "降级：" + Object.entries(d).map(([k, v]) => k + "=" + v).join("，");
+}
+function rr3DegList(list) {
+  if (!Array.isArray(list) || !list.length) return "";
+  return "降级：" + list.map((d) => (d.module || "?") + "(" + (d.detail || d.kind || "") + ")").join("、");
+}
 function setMsg(id, text, ok) {
   const el = $(id);
   el.textContent = text;
@@ -383,7 +395,8 @@ async function boardHealthLoad() {
   try {
     const v = await boardApi("/api/board/health");
     rr3TableSet($("health-rows"), Object.entries(v).map(([k, x]) => [k, boardVal(x)]));
-    setMsg("health-msg", "健康已刷新", true);
+    const deg = typeof rr3DegText === "function" ? rr3DegText(v.capabilities) : "";
+    setMsg("health-msg", "健康已刷新" + (deg ? "（" + deg + "）" : ""), true);
   } catch (e) { setMsg("health-msg", "健康拉取失败：" + e.message, false); }
 }
 async function boardBindingsLoad() {

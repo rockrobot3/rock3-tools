@@ -46,7 +46,6 @@ const AUDIO_OUT_TIMEOUT_MS: u64 = 3_000;
 #[cfg(not(feature = "cloud"))]
 const AUDIO_OUT_TIMEOUT_MS: u64 = 1_000;
 
-/// 判据在编译期成立：看门狗窗必须 ≥ 空转心跳的两倍，否则空闲即误判。
 #[cfg(feature = "cloud")]
 const _: () = assert!(
     AUDIO_OUT_TIMEOUT_MS >= crate::board::PLAY_IDLE_MS * 2,
@@ -132,7 +131,6 @@ pub(crate) fn rr3_beat(task: Rr3Task) {
     BEATS.fetch_or(1 << task.index(), Ordering::Release);
 }
 
-/// 运行面（motion + ui 同居一线程）联合心跳：该线程的任一进度点都代表两任务在位。
 pub(crate) fn rr3_beat_rt() {
     rr3_beat(Rr3Task::Motion);
     rr3_beat(Rr3Task::Ui);
@@ -144,6 +142,7 @@ pub(crate) fn rr3_sntp_set(state: i8) {
 }
 
 /// 云请求前的对时门：TLS 证书校验依赖正确墙钟，未同步一律拒。
+#[cfg(feature = "cloud")]
 pub(crate) fn rr3_sntp_synced() -> bool {
     SNTP_STATE.load(Ordering::Relaxed) == SNTP_SYNCED
 }
@@ -281,17 +280,18 @@ pub(crate) fn rr3_health_json() -> String {
         Some(h) => rr_autonomy::rr3_health_json(&h, sntp_word(sntp)),
         None => format!("{{\"shell\":\"off\",\"sntp\":\"{}\"}}", sntp_word(sntp)),
     };
+    let caps = crate::boot::caps::rr3_caps_json();
     #[cfg(feature = "cloud")]
     {
         let word = crate::ota_gate::rr3_ota_word();
         format!(
-            "{},\"ota_confirm\":\"{word}\"}}",
+            "{},\"ota_confirm\":\"{word}\",\"capabilities\":{caps}}}",
             base.trim_end_matches('}')
         )
     }
     #[cfg(not(feature = "cloud"))]
     {
-        base
+        format!("{},\"capabilities\":{caps}}}", base.trim_end_matches('}'))
     }
 }
 
@@ -345,6 +345,7 @@ mod tests {
     fn health_json_off() {
         let j = rr3_health_json();
         assert!(j.contains("\"shell\":\"off\""), "{j}");
+        assert!(j.contains("\"capabilities\""), "{j}");
         assert!(!j.contains("tasks"), "无快照不得虚构任务状态");
     }
 

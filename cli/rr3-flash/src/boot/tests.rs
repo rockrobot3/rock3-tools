@@ -8,6 +8,7 @@ use crate::tests::{rr3_fixture, rr3_tmp};
 use std::time::Duration;
 
 mod baud;
+mod caps;
 mod diag;
 mod ssh;
 mod unify;
@@ -25,7 +26,7 @@ fn boot_pass_report() {
     let (mp, pubhex) = rr3_fixture(&dir, "esp32-s3", false);
     let log = dir.join("boot.log");
     let report = dir.join("report.json");
-    std::fs::write(&log, "RockRobot3 boot\nready\n").unwrap();
+    std::fs::write(&log, "RockRobot3 boot\n[periph] capabilities features=esp32s3,voice-local,face,playout,autonomy,cloud audio.barge_in=false voice_local=true spool=true psram=true degraded=none\nready\n").unwrap();
     let a = rr3_args(&[
         "plan",
         "--target",
@@ -58,7 +59,7 @@ fn boot_report_tmp_collision() {
     let (mp, pubhex) = rr3_fixture(&dir, "esp32-s3", false);
     let log = dir.join("boot.log");
     let report = dir.join("report.json");
-    std::fs::write(&log, "RockRobot3 boot\nready\n").unwrap();
+    std::fs::write(&log, "RockRobot3 boot\n[periph] capabilities features=esp32s3,voice-local,face,playout,autonomy,cloud audio.barge_in=false voice_local=true spool=true psram=true degraded=none\nready\n").unwrap();
     std::fs::create_dir(dir.join("report.json.tmp")).unwrap();
     let a = rr3_args(&[
         "plan",
@@ -130,7 +131,7 @@ fn serial_verify_reads_before_timeout() {
     let fw = fifo.clone();
     std::thread::spawn(move || {
         if let Ok(mut f) = std::fs::OpenOptions::new().write(true).open(&fw) {
-            let _ = f.write_all(b"RockRobot3 boot\nready\n");
+            let _ = f.write_all(b"RockRobot3 boot\n[periph] capabilities features=esp32s3,voice-local,face,playout,autonomy,cloud audio.barge_in=false voice_local=true spool=true psram=true degraded=none\nready\n");
             let _ = f.flush();
             std::thread::sleep(Duration::from_secs(3));
         }
@@ -193,7 +194,7 @@ fn boot_markers_empty_fail_closed() {
     let edited = text.replace("boot_markers = [\"RockRobot3 boot\"]", "boot_markers = []");
     std::fs::write(&mp, edited).unwrap();
     let log = dir.join("boot.log");
-    std::fs::write(&log, "RockRobot3 boot\nready\n").unwrap();
+    std::fs::write(&log, "RockRobot3 boot\n[periph] capabilities features=esp32s3,voice-local,face,playout,autonomy,cloud audio.barge_in=false voice_local=true spool=true psram=true degraded=none\nready\n").unwrap();
     let a = rr3_args(&[
         "plan",
         "--target",
@@ -214,7 +215,7 @@ fn boot_report_fifo_not_blocking() {
     let dir = rr3_tmp("espbootrepfifo");
     let (mp, pubhex) = rr3_fixture(&dir, "esp32-s3", false);
     let log = dir.join("boot.log");
-    std::fs::write(&log, "RockRobot3 boot\nready\n").unwrap();
+    std::fs::write(&log, "RockRobot3 boot\n[periph] capabilities features=esp32s3,voice-local,face,playout,autonomy,cloud audio.barge_in=false voice_local=true spool=true psram=true degraded=none\nready\n").unwrap();
     let report = dir.join("report.json");
     let made = std::process::Command::new("mkfifo")
         .arg(&report)
@@ -259,7 +260,7 @@ fn boot_block_target() {
     let dir = rr3_tmp("blkboot");
     let (mp, pubhex) = rr3_fixture(&dir, "pi4b", false);
     let log = dir.join("boot.log");
-    std::fs::write(&log, "RockRobot3 boot\nready\n").unwrap();
+    std::fs::write(&log, "RockRobot3 boot\n[periph] capabilities features=esp32s3,voice-local,face,playout,autonomy,cloud audio.barge_in=false voice_local=true spool=true psram=true degraded=none\nready\n").unwrap();
     let a = rr3_args(&[
         "plan",
         "--target",
@@ -279,7 +280,7 @@ fn boot_rk_target() {
     let dir = rr3_tmp("rkboot");
     let (mp, pubhex) = rr3_fixture(&dir, "rk3566", false);
     let log = dir.join("boot.log");
-    std::fs::write(&log, "RockRobot3 boot\nready\n").unwrap();
+    std::fs::write(&log, "RockRobot3 boot\n[periph] capabilities features=esp32s3,voice-local,face,playout,autonomy,cloud audio.barge_in=false voice_local=true spool=true psram=true degraded=none\nready\n").unwrap();
     let a = rr3_args(&[
         "plan",
         "--target",
@@ -314,7 +315,7 @@ fn boot_pty_waits_markers() {
     let mut mf = unsafe { std::fs::File::from_raw_fd(mfd) };
     let writer = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(120));
-        mf.write_all(b"RockRobot3 boot\nready\n").unwrap();
+        mf.write_all(b"RockRobot3 boot\n[periph] capabilities features=esp32s3,voice-local,face,playout,autonomy,cloud audio.barge_in=false voice_local=true spool=true psram=true degraded=none\nready\n").unwrap();
         mf.flush().unwrap();
         std::thread::sleep(Duration::from_millis(300));
     });
@@ -343,7 +344,7 @@ fn boot_k1_k3() {
         let dir = rr3_tmp(&format!("boot{target}"));
         let (mp, pubhex) = rr3_fixture(&dir, target, false);
         let log = dir.join("boot.log");
-        std::fs::write(&log, "RockRobot3 boot\nready\n").unwrap();
+        std::fs::write(&log, "RockRobot3 boot\n[periph] capabilities features=esp32s3,voice-local,face,playout,autonomy,cloud audio.barge_in=false voice_local=true spool=true psram=true degraded=none\nready\n").unwrap();
         let a = rr3_args(&[
             "plan",
             "--target",
@@ -368,7 +369,7 @@ fn boot_report_tmp_symlink_not_followed() {
     let log = dir.join("boot.log");
     let report = dir.join("report.json");
     let victim = dir.join("victim.txt");
-    std::fs::write(&log, "RockRobot3 boot\nready\n").unwrap();
+    std::fs::write(&log, "RockRobot3 boot\n[periph] capabilities features=esp32s3,voice-local,face,playout,autonomy,cloud audio.barge_in=false voice_local=true spool=true psram=true degraded=none\nready\n").unwrap();
     std::fs::write(&victim, "ORIGINAL").unwrap();
     std::os::unix::fs::symlink(&victim, dir.join("report.json.tmp")).unwrap();
     let a = rr3_args(&[
