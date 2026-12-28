@@ -267,6 +267,13 @@ st_usage_case() {
     return 1
   fi
   echo "PASS  ⑧ 选项缺值按用法错 rc=2 归因（点名缺参数 + 用法）"
+  rc=0
+  out=$(bash "$self" --port /tmp/rr3-no-such-port --chip bogus 2>&1) || rc=$?
+  if [ "$rc" -ne 2 ] || ! grep -qF '只支持' <<<"$out"; then
+    echo "FAIL  自检⑧chip 非法未按用法错 rc=2 拒（rc=${rc}；输出=${out}）" >&2
+    return 1
+  fi
+  echo "PASS  ⑧b --chip 非法按用法错 rc=2 点名（抓取前拒，不空耗窗口）"
   return 0
 }
 
@@ -292,6 +299,12 @@ if [ "$selftest" -eq 1 ]; then
   self_test || rc=$?
   exit "$rc"
 fi
+# chip 形制门（S49-524）：非法档原先拖到 score_boot_report 才拒——--port 路径先空耗
+# 整个抓取窗口，且 rc=2 被 || rc=1 折成业务失败码；解析后立刻按用法错 rc=2 点名。
+case "$chip" in
+  '' | esp32 | esp32s3) ;;
+  *) echo "ERROR: --chip 只支持 esp32|esp32s3: $chip" >&2; exit 2 ;;
+esac
 if [ -n "$port" ] && [ -n "$score_file" ]; then
   echo "ERROR: --port 与 --score 互斥（真板抓取与打分单点两用）" >&2
   exit 2
