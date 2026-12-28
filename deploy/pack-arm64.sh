@@ -47,9 +47,22 @@ fi
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-/tmp/rr3-arm64-target}"
 REL="$CARGO_TARGET_DIR/$TARGET/release"
 OUT="${1:-/tmp/rr3-arm64-deploy}"
+# 产物路径形制门（S49-490）：先解链再判源码区前缀（规范 8a）；OUT 错指 / 或仓内时
+# 下方 rm -rf "$OUT/payload" 会误删或把发布树写进源码区，须在编译前拒。
+OUT="$(python3 -c 'import os,sys;print(os.path.realpath(sys.argv[1]))' "$OUT")"
+ROOT_P="$(pwd -P)"
+case "$OUT" in
+/ | "$ROOT_P" | "$ROOT_P"/*)
+  echo "FAIL  产物路径不得写入 rock3 源码区（或 /）: $OUT" >&2
+  exit 2
+  ;;
+esac
 PAY="$OUT/payload"
-# 版本单一真值：缺省读仓根 VERSION，与 rr3-pack 编译期嵌入值同源。
-VER="${RR3_DEB_VERSION:-$(cat VERSION)}"
+# 版本单一真值：缺省读仓根 VERSION，与 rr3-pack 编译期嵌入值同源；形制统一走
+# rr3_version_check（S49-490：VERSION 带后缀时 deb 拼名会与发布 tag 各说一套）。
+. ci/lib/release-tag.sh
+VER="${RR3_DEB_VERSION:-$(cat VERSION 2>/dev/null || true)}"
+VER="$(rr3_version_check "$VER" 'RR3_DEB_VERSION/VERSION')" || exit 2
 export RR3_DEB_VERSION="$VER"
 RR3_PACK="$CARGO_TARGET_DIR/release/rr3-pack" # 打包器本身按宿主架构跑
 
