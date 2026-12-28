@@ -31,6 +31,19 @@ rr3_tgt_chk() { # <target 根> <源码根>
     "${2%/}"/*) echo "FAIL  板侧 target 根 $1 落在源码区 $2 内（规范 8a：源码区不落构建产物）" >&2; return 1 ;;
   esac
 }
+# 自检：shim ssh 模拟板上产物缺位 / 新鲜度门 ssh 失败（S49-515），断言点名归因。
+rr3_onb_st() {
+  local t="$1" mode="$2" out rc=0
+  mkdir -p "$t/bin"
+  printf '#!/bin/sh\ncase "$*" in\n*"rustc --version"*) echo "rustc 1.82.0 (st)"; exit 0 ;;\n*"test -x"*) [ "$RR3_ST_MODE" = missing ] && exit 1; exit 0 ;;\n*"-newer"*) [ "$RR3_ST_MODE" = sshfail ] && exit 255; exit 0 ;;\nesac\nexit 0\n' >"$t/bin/ssh"
+  printf '#!/bin/sh\nexit 0\n' >"$t/bin/rsync"
+  chmod +x "$t/bin/ssh" "$t/bin/rsync"
+  out=$(RR3_ST_MODE="$mode" PATH="$t/bin:$PATH" bash "$0" stub@host "$t/out" "$t/src" distro 2>&1) || rc=$?
+  case "$mode" in
+    missing) [ "$rc" -eq 1 ] && grep -qF '板上产物缺位' <<<"$out" && grep -qF 'rr3-brain' <<<"$out" ;;
+    sshfail) [ "$rc" -eq 1 ] && grep -qF '新鲜度门 ssh 失败' <<<"$out" ;;
+  esac
+}
 if [ "${1:-}" = "--self-test" ]; then
   rr3_tgt_chk /tmp/rr3-build '~/rockrobot3-src' || exit 1
   if rr3_tgt_chk '~/rockrobot3-src/target' '~/rockrobot3-src' 2>/dev/null; then
@@ -41,7 +54,15 @@ if [ "${1:-}" = "--self-test" ]; then
     echo "FAIL  build-onboard self-test/尾斜杠源码区内 target 未拒" >&2
     exit 1
   fi
-  echo "PASS  build-onboard 自检 3/3（源码区内 target 拒；区外放行；尾斜杠同拒）"
+  st=$(mktemp -d "${TMPDIR:-/tmp}/rr3-onb-st.XXXXXX") || exit 1
+  trap 'rm -rf "$st"' EXIT
+  for mode in missing sshfail; do
+    if ! rr3_onb_st "$st/$mode" "$mode"; then
+      echo "FAIL  build-onboard self-test/${mode} 未点名归因（缺位须点「板上产物缺位」，ssh 断须点「新鲜度门 ssh 失败」）" >&2
+      exit 1
+    fi
+  done
+  echo "PASS  build-onboard 自检 5/5（源码区内 target 拒；区外放行；尾斜杠同拒；产物缺位与 ssh 断点名）"
   exit 0
 fi
 
@@ -121,8 +142,18 @@ done
 echo "== ⑤ 产物归位 staging（payload/rr3-modules/<name>/bin）=="
 # 新鲜度门禁（2026-10-31 事故后加，见 ② 注）：产物必须比任一源文件新，否则
 # "构建成功"只是假象——cargo 复用了陈旧对象。门禁失败即点名退出，不出旧包。
+# 归因门（S49-515）：先确认板上产物在位——缺位时旧写法 find -newer 报错被
+# `|| true` 吞掉、stale 为空照放行，失败拖到后面 rsync 拉取只剩 ERR 噪声；新鲜度
+# 查询本身 ssh 断（rc 255）同样被吞成"新鲜"（fail-open）——两路都改为点名退出。
 for m in brain sense interact; do
-  stale="$(rrun "find $RMT_SRC/rock3-base $RMT_SRC/rock3-modules \\( -name '*.rs' -o -name 'Cargo.toml' -o -name 'Cargo.lock' \\) -newer $RMT_TARGET/release/rr3-$m | head -3" || true)"
+  rrun "test -x $RMT_TARGET/release/rr3-$m" || {
+    echo "rr3-$m 板上产物缺位: ${RMT_TARGET}/release/rr3-${m}（④ 板上构建未产出——查板上 cargo 输出）" >&2
+    exit 1
+  }
+  stale="$(rrun "find $RMT_SRC/rock3-base $RMT_SRC/rock3-modules \\( -name '*.rs' -o -name 'Cargo.toml' -o -name 'Cargo.lock' \\) -newer $RMT_TARGET/release/rr3-$m | head -3")" || {
+    echo "rr3-$m 新鲜度门 ssh 失败（无法确认产物比源码新）——拒出包" >&2
+    exit 1
+  }
   if [ -n "$stale" ]; then
     echo "rr3-$m 产物陈旧（比源码旧）——拒出包。新于产物的源文件：" >&2
     printf '%s\n' "$stale" >&2
