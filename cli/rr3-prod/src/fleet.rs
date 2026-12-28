@@ -13,22 +13,43 @@ static RR3_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug)]
 pub(crate) struct Rr3LedgerLock {
+    #[cfg_attr(not(unix), allow(dead_code))]
     f: std::fs::File,
 }
 
 impl Drop for Rr3LedgerLock {
     fn drop(&mut self) {
-        let _ = self.f.unlock();
+        #[cfg(unix)]
+        {
+            use std::os::unix::io::AsRawFd;
+            // SAFETY: f 为持锁的普通文件，drop 时 fd 仍有效，解锁失败无副作用。
+            unsafe {
+                libc::flock(self.f.as_raw_fd(), libc::LOCK_UN);
+            }
+        }
     }
 }
 
-pub(crate) fn rr3_ledger_lock(path: &str) -> Result<Rr3LedgerLock, Rr3Err> {
-    let lockp = format!("{path}.lock");
-    let parent = std::path::Path::new(&lockp)
+#[cfg(unix)]
+fn rr3_lock_try(f: &std::fs::File) -> std::io::Result<bool> {
+    use std::os::unix::io::AsRawFd;
+    // SAFETY: f 为有效文件描述符，非阻塞 flock 不持有无效内存。
+    if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+        return Ok(true);
+    }
+    let e = std::io::Error::last_os_error();
+    if e.raw_os_error() == Some(libc::EWOULDBLOCK) {
+        Ok(false)
+    } else {
+        Err(e)
+    }
+}
+
+fn rr3_lock_open(lockp: &str) -> Result<std::fs::File, Rr3Err> {
+    let parent = std::path::Path::new(lockp)
         .parent()
         .filter(|d| !d.as_os_str().is_empty());
-    let mk = parent.map_or(Ok(()), std::fs::create_dir_all);
-    if let Err(e) = mk {
+    if let Err(e) = parent.map_or(Ok(()), std::fs::create_dir_all) {
         return Err(rr3_err("io", format!("创建台账锁目录失败 {lockp}: {e}")));
     }
     let mut opt = std::fs::OpenOptions::new();
@@ -38,29 +59,34 @@ pub(crate) fn rr3_ledger_lock(path: &str) -> Result<Rr3LedgerLock, Rr3Err> {
         use std::os::unix::fs::OpenOptionsExt;
         opt.custom_flags(libc::O_NOFOLLOW);
     }
-    let f = opt
-        .open(&lockp)
-        .map_err(|e| rr3_err("io", format!("打开台账锁失败 {lockp}: {e}")))?;
+    opt.open(lockp)
+        .map_err(|e| rr3_err("io", format!("打开台账锁失败 {lockp}: {e}")))
+}
+
+#[cfg(unix)]
+fn rr3_lock_wait(f: &std::fs::File, lockp: &str) -> Result<(), Rr3Err> {
     let t0 = std::time::Instant::now();
-    loop {
-        match f.try_lock() {
-            Ok(()) => break,
-            Err(std::fs::TryLockError::WouldBlock) => {
-                if t0.elapsed() >= std::time::Duration::from_secs(5) {
-                    return Err(rr3_err(
-                        "io",
-                        format!(
-                            "台账被占用超时（5s）: {lockp}；确认是否有其他 rr3-prod 进程卡住后重试"
-                        ),
-                    ));
-                }
-                std::thread::sleep(std::time::Duration::from_millis(20));
-            }
-            Err(std::fs::TryLockError::Error(e)) => {
-                return Err(rr3_err("io", format!("台账加锁失败 {lockp}: {e}")));
-            }
+    while !rr3_lock_try(f)
+        .map_err(|e| rr3_err("io", format!("台账加锁失败 {lockp}: {e}")))?
+    {
+        if t0.elapsed() >= std::time::Duration::from_secs(5) {
+            return Err(rr3_err(
+                "io",
+                format!(
+                    "台账被占用超时（5s）: {lockp}；确认是否有其他 rr3-prod 进程卡住后重试"
+                ),
+            ));
         }
+        std::thread::sleep(std::time::Duration::from_millis(20));
     }
+    Ok(())
+}
+
+pub(crate) fn rr3_ledger_lock(path: &str) -> Result<Rr3LedgerLock, Rr3Err> {
+    let lockp = format!("{path}.lock");
+    let f = rr3_lock_open(&lockp)?;
+    #[cfg(unix)]
+    rr3_lock_wait(&f, &lockp)?;
     Ok(Rr3LedgerLock { f })
 }
 
