@@ -185,3 +185,55 @@ fn prov_tmp_dir_collision() {
     assert!(rr3_cmd_provision(&a).is_ok());
     assert!(std::fs::read_to_string(&out).unwrap().contains("SN0001"));
 }
+
+/// R3-a1：SKU 合法集 = 装配单索引 profile ∪ 镜像清单目标集；无真值 SKU 拒收。
+#[test]
+fn prov_sku_union() {
+    let skus = rr3_prov_skus();
+    assert!(
+        skus.iter().any(|s| s == "pi4b-solo"),
+        "装配单 profile 须入集"
+    );
+    assert!(skus.iter().any(|s| s == "esp32-s3"), "镜像清单目标须入集");
+    assert!(
+        !skus.iter().any(|s| s == "rk3566-zero3"),
+        "无真值 SKU 不得入集"
+    );
+    let dir = rr3_tmp("provsku");
+    let out = dir.join("rr3-provision.toml");
+    let a = rr3_args(&[
+        "provision",
+        "--target",
+        "pi4b",
+        "--sku",
+        "esp32-s3",
+        "--sn",
+        "SN0001",
+        "--channel",
+        "stable",
+        "--profile",
+        "pi4b-solo",
+        "--out",
+        out.to_str().unwrap(),
+    ]);
+    assert!(
+        rr3_cmd_provision(&a).is_ok(),
+        "清单目标 id 应被 SKU 合法集接受"
+    );
+    let b = rr3_args(&[
+        "provision",
+        "--target",
+        "pi4b",
+        "--sku",
+        "rk3566-zero3",
+        "--sn",
+        "SN0001",
+        "--channel",
+        "stable",
+        "--profile",
+        "pi4b-solo",
+        "--out",
+        out.to_str().unwrap(),
+    ]);
+    assert_eq!(rr3_cmd_provision(&b).unwrap_err().code, RR3_USAGE);
+}

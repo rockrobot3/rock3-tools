@@ -134,24 +134,35 @@ pub fn rr3_cmd_targets(a: &Rr3Args) -> Result<String, Rr3Err> {
                     "backup": t.backup,
                     "verify_boot": t.verify_boot,
                     "verify_baud": t.verify_baud,
-                    "status": t.status,
+                    "maturity": t.maturity,
+                    "commands": t.commands.iter().map(|(cmd, c)| (cmd.clone(), json!({
+                        "status": c.status, "reason": c.reason
+                    }))).collect::<serde_json::Map<String, Value>>(),
                 })
             })
             .collect();
         return Ok(json!({"ok": true, "command": "targets", "targets": arr}).to_string());
     }
-    let mut out = String::from("目标\t族\t芯片\t状态\t模式\t备份\t启动验证\t波特\n");
+    let mut out =
+        String::from("目标\t族\t芯片\t成熟度\t模式\t备份\t启动验证\t波特\t矩阵(支持/总)\n");
     for t in &list {
+        let sup = t
+            .commands
+            .values()
+            .filter(|c| c.status == "supported")
+            .count();
         out.push_str(&format!(
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}/{}\n",
             t.id,
             t.family,
             t.chip,
-            t.status,
+            t.maturity,
             t.modes.join(","),
             t.backup,
             t.verify_boot,
-            t.verify_baud
+            t.verify_baud,
+            sup,
+            t.commands.len()
         ));
     }
     Ok(out.trim_end().to_string())
@@ -300,10 +311,20 @@ pub fn rr3_cmd_recover(a: &Rr3Args) -> Result<String, Rr3Err> {
     rr3_cmd_other("recover", a)
 }
 
-pub fn rr3_cmd_other(cmd: &str, _a: &Rr3Args) -> Result<String, Rr3Err> {
+pub fn rr3_cmd_other(cmd: &str, a: &Rr3Args) -> Result<String, Rr3Err> {
+    let target = a.req("--target").ok();
+    let detail = target.and_then(|id| rr3_target_find(id).ok()).map_or_else(
+        || "未解析目标".to_string(),
+        |t| {
+            let cell = t.commands.get(cmd).map_or("矩阵未登记".to_string(), |c| {
+                format!("status={} reason={}", c.status, c.reason)
+            });
+            format!("target={} {cell}", t.id)
+        },
+    );
     Err(rr3_err(
         RR3_UNSUPPORTED,
-        format!("命令 {cmd} 的适配器尚未落地（S43-S46），未执行任何设备操作"),
-        "当前可用 doctor/targets/verify/plan/flash --check-only；适配器落地后启用",
+        format!("命令 {cmd} 适配器未提供（{detail}），未执行任何设备操作"),
+        "运行 `rr3-flash targets --json` 查看能力矩阵与可用命令",
     ))
 }

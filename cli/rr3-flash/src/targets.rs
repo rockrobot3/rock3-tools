@@ -10,6 +10,13 @@ pub const RR3_CONTRACT: &str =
 
 pub const RR3_BAUD_DEFAULT: u32 = 115_200;
 
+/// 矩阵格：status 只认 supported|na，na 必带非空 reason（R3-a1）。
+#[derive(Clone)]
+pub struct Rr3Cell {
+    pub status: String,
+    pub reason: String,
+}
+
 pub struct Rr3Target {
     pub id: String,
     pub family: String,
@@ -18,7 +25,8 @@ pub struct Rr3Target {
     pub backup: String,
     pub verify_boot: String,
     pub verify_baud: u32,
-    pub status: String,
+    pub maturity: String,
+    pub commands: std::collections::BTreeMap<String, Rr3Cell>,
 }
 
 fn rr3_str(v: &Value, key: &str) -> Option<String> {
@@ -78,8 +86,26 @@ fn rr3_target_one(v: &Value) -> Result<Rr3Target, Rr3Err> {
             .filter(|n| *n > 0)
             .map(|n| n as u32)
             .unwrap_or(RR3_BAUD_DEFAULT),
-        status: rr3_str(v, "status").unwrap_or_default(),
+        maturity: rr3_str(v, "maturity").unwrap_or_default(),
+        commands: rr3_commands(v),
     })
+}
+
+fn rr3_commands(v: &Value) -> std::collections::BTreeMap<String, Rr3Cell> {
+    let mut out = std::collections::BTreeMap::new();
+    let Some(tbl) = v.get("commands").and_then(Value::as_table) else {
+        return out;
+    };
+    for (cmd, cell) in tbl {
+        out.insert(
+            cmd.clone(),
+            Rr3Cell {
+                status: rr3_str(cell, "status").unwrap_or_default(),
+                reason: rr3_str(cell, "reason").unwrap_or_default(),
+            },
+        );
+    }
+    out
 }
 
 pub fn rr3_targets() -> Result<Vec<Rr3Target>, Rr3Err> {

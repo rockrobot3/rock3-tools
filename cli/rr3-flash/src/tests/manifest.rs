@@ -89,3 +89,68 @@ fn manifest_bad_offset_rej() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// R3-a1：7 目标 × 9 命令显式矩阵（无空值/无 deferred）、maturity 如实、
+/// 矩阵 na 格由矩阵守卫直接返 unsupported（不再落入通用兜底）。
+#[test]
+fn targets_matrix_7x9() {
+    use crate::adapter::{rr3_adapter_of, Rr3TargetAdapter, RR3_MATRIX_CMDS};
+    use crate::targets::rr3_targets;
+    let list = rr3_targets().unwrap();
+    assert_eq!(list.len(), 7);
+    for t in &list {
+        assert_eq!(t.commands.len(), RR3_MATRIX_CMDS.len(), "{} 矩阵格数", t.id);
+        assert!(
+            matches!(
+                t.maturity.as_str(),
+                "reference" | "host-tested" | "board-tested"
+            ),
+            "{} maturity={}",
+            t.id,
+            t.maturity
+        );
+        for cmd in RR3_MATRIX_CMDS {
+            let c = t
+                .commands
+                .get(cmd)
+                .unwrap_or_else(|| panic!("{} 缺格 {cmd}", t.id));
+            assert!(
+                matches!(c.status.as_str(), "supported" | "na"),
+                "{} {cmd} status={}",
+                t.id,
+                c.status
+            );
+            assert!(!c.reason.trim().is_empty(), "{} {cmd} 空原因", t.id);
+            let declared = rr3_adapter_of(t).rr3_supported().contains(&cmd);
+            assert_eq!(
+                declared,
+                c.status == "supported",
+                "{} {cmd} 矩阵/适配器不一致",
+                t.id
+            );
+        }
+        if matches!(t.id.as_str(), "k1" | "k3") {
+            assert_eq!(t.maturity, "reference", "{} 未到板只能 reference", t.id);
+        }
+    }
+    let j: Json = serde_json::from_str(&rr3_run(&["targets", "--json"]).unwrap()).unwrap();
+    let arr = j["targets"].as_array().unwrap();
+    assert_eq!(arr.len(), 7);
+    for t in arr {
+        assert!(t["maturity"].is_string(), "targets --json 缺 maturity");
+        let cmds = t["commands"].as_object().unwrap();
+        assert_eq!(cmds.len(), 9, "{} commands 非 9 格", t["id"]);
+        for (cmd, c) in cmds {
+            assert!(
+                !c["reason"].as_str().unwrap_or("").is_empty(),
+                "{cmd} 空原因"
+            );
+        }
+    }
+    let e = rr3_run(&["ota-push", "--target", "esp32-classic"]).unwrap_err();
+    assert_eq!(e.code, RR3_UNSUPPORTED);
+    assert!(e.msg.contains("A/B 槽"), "na 格须点名原因: {e:?}");
+    let e = rr3_run(&["ota-push", "--target", "k1"]).unwrap_err();
+    assert_eq!(e.code, RR3_UNSUPPORTED);
+    assert!(e.msg.contains("rr3-ota-ctl"), "na 格原因: {e:?}");
+}

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Pi 首启供给文件生成（S45-3）：字段白名单/校验/原子写出，产物供镜像供给分区使用。
 
+use std::sync::OnceLock;
+
 use serde_json::json;
 
 use crate::args::Rr3Args;
@@ -9,15 +11,32 @@ use crate::targets::rr3_target_find;
 
 pub(crate) const PROV_FIELDS: [&str; 4] = ["sku", "sn", "channel", "profile"];
 const PROV_CHARS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-:";
-const PROV_SKUS: [&str; 6] = [
-    "esp32-mini",
-    "esp32s3-mini",
-    "pi4b-solo",
-    "rk3566-zero3",
-    "spacemit-k1",
-    "spacemit-k3",
-];
 const PROV_CHANNELS: [&str; 3] = ["factory", "stable", "beta"];
+
+/// SKU 合法集（R3-a1 删死 SKU）：装配单索引 profile 名 ∪ 镜像清单目标集，
+/// 不再硬编码；无真值 SKU 自然退场。
+fn rr3_prov_skus() -> &'static [String] {
+    static SKUS: OnceLock<Vec<String>> = OnceLock::new();
+    SKUS.get_or_init(|| {
+        let mut out: Vec<String> = Vec::new();
+        let idx: toml::Value =
+            toml::from_str(include_str!("../../../../rock3-profiles/index.toml"))
+                .unwrap_or(toml::Value::Table(Default::default()));
+        if let Some(arr) = idx.get("profile").and_then(toml::Value::as_array) {
+            for p in arr {
+                if let Some(n) = p.get("name").and_then(toml::Value::as_str) {
+                    out.push(n.to_string());
+                }
+            }
+        }
+        if let Ok(list) = crate::targets::rr3_targets() {
+            out.extend(list.into_iter().map(|t| t.id));
+        }
+        out.sort();
+        out.dedup();
+        out
+    })
+}
 
 fn rr3_prov_sn_ok(v: &str) -> bool {
     (4..=32).contains(&v.len())
@@ -29,11 +48,13 @@ pub(crate) fn rr3_prov_field_ok(field: &str, v: &str) -> bool {
     if field == "sn" {
         return rr3_prov_sn_ok(v);
     }
-    let enums: [(&str, &[&str]); 2] = [("sku", &PROV_SKUS), ("channel", &PROV_CHANNELS)];
-    enums
-        .iter()
-        .find(|(f, _)| *f == field)
-        .is_none_or(|(_, allowed)| allowed.contains(&v))
+    if field == "channel" {
+        return PROV_CHANNELS.contains(&v);
+    }
+    if field == "sku" {
+        return rr3_prov_skus().iter().any(|s| s == v);
+    }
+    true
 }
 
 pub(crate) fn rr3_prov_ok(v: &str) -> bool {
