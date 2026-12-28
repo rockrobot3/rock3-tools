@@ -12,6 +12,7 @@ set -euo pipefail
 
 self_path="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 cd "$(dirname "$0")/../.."
+ROOT_P="$(pwd -P)"
 . ci/lib/cargo-artifact.sh
 . ci/lib/esp-plan.sh
 
@@ -43,13 +44,20 @@ st_expect() { # <标签> <期望码> <关键词> -- <参数...>
 }
 
 self_test() {
+  local td
+  td=$(mktemp -d "${TMPDIR:-/tmp}/rr3-img32-st.XXXXXX") || return 1
+  ST_TMP="$td"
+  trap 'rm -rf "${ST_TMP:-}"' EXIT
+  printf 'elf' >"$td/fake.elf"
   st_expect '未知参数' 1 '未知参数' -- --bogus || return 1
   st_expect 'elf 缺值' 1 '--elf 缺路径' -- --elf || return 1
   st_expect 'chip 非法' 1 'chip 只支持' -- --chip rk3566 || return 1
   st_expect 'flash 非法' 1 'flash-size 只支持' -- --flash-size 2mb || return 1
   st_expect 's3 缺 elf' 1 '需配 --elf' -- --chip esp32s3 || return 1
   st_expect 'elf 不存在' 1 'ELF 不在树' -- --elf /tmp/rr3-no-such.elf --chip esp32 || return 1
-  echo "PASS  image-esp32 自检 6/6（参数缺失/非法值均 rc=1 并点名）"
+  st_expect '源码区 out 拒' 1 '不得写入 rock3 源码区' -- --elf "$td/fake.elf" \
+    --out "$ROOT_P/rock3-tools/deploy/rr3-forbidden.bin" || return 1
+  echo "PASS  image-esp32 自检 7/7（参数缺失/非法值/源码区产物路径均 rc=1 并点名）"
 }
 
 if [ "${1:-}" = "--self-test" ]; then
@@ -120,6 +128,11 @@ else
   [ -n "$OUT" ] || OUT="$(dirname "$ELF")/$(basename "${ELF%.elf}")-merged.bin"
 fi
 [ -f "$ELF" ] || die "ELF 不在树: ${ELF}"
+# 产物路径形制门（S49-493）：先解链再判源码区前缀（规范 8a：仓内禁止产品构建产物）。
+OUT="$(python3 -c 'import os,sys;print(os.path.realpath(sys.argv[1]))' "$OUT")"
+case "$OUT" in
+  "$ROOT_P" | "$ROOT_P"/*) die "产物路径不得写入 rock3 源码区: $OUT" ;;
+esac
 mkdir -p "$(dirname "$OUT")"
 
 echo "== ② 工具链门（espflash 4.x）=="
