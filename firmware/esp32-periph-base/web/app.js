@@ -12,11 +12,13 @@ const $ = (id) => document.getElementById(id);
 function setMsg(id, text, ok) {
   const el = $(id);
   el.textContent = text;
+  if (el.setAttribute) el.setAttribute("aria-live", "polite");
   el.className = "msg " + (ok === undefined ? "" : ok ? "ok" : "bad");
 }
 function setRetry(id, text, fn, label) {
   const el = $(id);
   el.textContent = text + " ";
+  if (el.setAttribute) el.setAttribute("aria-live", "polite");
   el.className = "msg bad";
   const b = document.createElement("button");
   b.className = "btn";
@@ -70,6 +72,7 @@ async function rawFetch(path, opt, timeoutMs) {
 let confirmResolve = null;
 let confirmReject = null;
 let confirmWord = "";
+let confirmPrev = null;
 function askConfirm(text, opts) {
   if (confirmReject) {
     const j = confirmReject;
@@ -78,6 +81,7 @@ function askConfirm(text, opts) {
     j(new Error("superseded"));
   }
   confirmWord = opts && opts.word ? String(opts.word) : "";
+  confirmPrev = typeof document !== "undefined" && document.activeElement ? document.activeElement : null;
   return new Promise((resolve, reject) => {
     confirmResolve = resolve;
     confirmReject = reject;
@@ -109,6 +113,10 @@ function confirmDone(ok) {
   const j = confirmReject;
   confirmResolve = null;
   confirmReject = null;
+  if (confirmPrev && confirmPrev.focus) {
+    try { confirmPrev.focus(); } catch (e) {}
+  }
+  confirmPrev = null;
   if (r) { r(ok); return; }
   if (j) j(new Error("superseded"));
 }
@@ -128,8 +136,40 @@ function setWriteFail(id, text, e, retry, refresh) {
 $("confirm-ok").onclick = () => confirmDone(true);
 $("confirm-no").onclick = () => confirmDone(false);
 document.addEventListener("keydown", (ev) => {
-  if (ev.key === "Escape" && confirmResolve) confirmDone(false);
+  if (!confirmResolve) return;
+  if (ev.key === "Escape") { confirmDone(false); return; }
+  if (ev.key !== "Tab") return;
+  const box = $("confirm");
+  const all = box && box.querySelectorAll ? Array.from(box.querySelectorAll("button, input")) : [];
+  const f = all.filter((x) => !x.hidden && !x.disabled);
+  if (!f.length) return;
+  const first = f[0];
+  const last = f[f.length - 1];
+  if (ev.shiftKey && document.activeElement === first) { ev.preventDefault(); last.focus(); }
+  else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); }
 });
+// 无障碍基线（R4-f）：未显式命名的表单控件以 placeholder/title 补 aria-label；
+// 弹窗补 role=dialog/aria-modal；导航/主区补 aria-label；幂等，DOM 就绪后执行一次。
+function rr3A11yInit() {
+  if (!document || !document.querySelectorAll) return;
+  document.querySelectorAll("input, select, textarea").forEach((el) => {
+    if (el.getAttribute("aria-label")) return;
+    if (el.id && document.querySelector('label[for="' + el.id + '"]')) return;
+    if (el.closest && el.closest("label")) return;
+    const ph = el.getAttribute("placeholder") || el.getAttribute("title") || el.id || "输入项";
+    el.setAttribute("aria-label", ph);
+  });
+  document.querySelectorAll("#confirm, #login, .login").forEach((el) => {
+    if (!el.getAttribute("role")) el.setAttribute("role", "dialog");
+    el.setAttribute("aria-modal", "true");
+  });
+  const nav = document.querySelector("nav");
+  if (nav && !nav.getAttribute("aria-label")) nav.setAttribute("aria-label", "主导航");
+  const main = document.querySelector("main");
+  if (main && !main.getAttribute("aria-label")) main.setAttribute("aria-label", "面板主体");
+}
+if (document && document.readyState !== "loading") rr3A11yInit();
+else if (document) document.addEventListener("DOMContentLoaded", rr3A11yInit);
 // 诊断脱敏：日志/调试展示边界遮蔽密钥样式串（与服务端脱敏同口径）。
 function redactLine(line) {
   return String(line)
@@ -436,6 +476,7 @@ function boardInput(id, placeholder, type) {
   const i = document.createElement("input");
   i.id = id;
   i.placeholder = placeholder;
+  i.setAttribute("aria-label", placeholder);
   if (type) i.type = type;
   i.autocomplete = "off";
   return i;
@@ -505,6 +546,7 @@ function boardOledCard() {
   const hold = document.createElement("input");
   hold.id = "oled-hold";
   hold.type = "checkbox";
+  hold.setAttribute("aria-label", "保持提示");
   const btn = boardButton("OLED 上屏", () => {
     const text = input.value.trim();
     if (!text) { setMsg("action-msg", "请输入 OLED 文本", false); return; }
