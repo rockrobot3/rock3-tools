@@ -51,6 +51,8 @@ self_test() {
   st_expect '符号链接拒' 1 '符号链接' -- "$link/" amd64 || return 1
   st_expect '.. 段拒' 1 '.. 路径段' -- "$td/a/../b" amd64 || return 1
   st_expect '版本号非 X.Y.Z 拒' 1 '不是 X.Y.Z' -- "$td/out" amd64 1.2 || return 1
+  st_expect '手误选项拒' 2 '未知参数: --arch' -- --arch amd64 "$td/out" || return 1
+  st_expect '多余位置参数拒' 2 '位置参数过多' -- "$td/out" amd64 0.0.8 extra || return 1
   mkdir -p "$td/old" "$td/stage"
   printf 'old\n' >"$td/old/keep"
   if rr3_out_put "$td/nosuch" "$td/old" 2>/dev/null || [ ! -f "$td/old/keep" ]; then
@@ -62,12 +64,21 @@ self_test() {
     echo "FAIL  stage-image self-test/换位未替换旧树" >&2
     return 1
   fi
-  echo "PASS  stage-image 自检 4/4（符号链接/.. 段/版本形制拒；换位失败旧树保留）"
+  echo "PASS  stage-image 自检 6/6（符号链接/.. 段/版本形制拒；换位失败旧树保留；用法面拒）"
 }
 if [ "${1:-}" = "--self-test" ]; then
   self_test
   exit $?
 fi
+# 用法面形制门（S49-514）：本脚本只收位置参数——手误选项（--arch 等）落进 out 会
+# 变成名为 "--arch" 的 stage 目录；第 4 个参数静默丢弃；两路都按用法错 rc=2 点名。
+if [ "$#" -gt 3 ]; then
+  echo "ERROR: 位置参数过多（$# 个；用法: stage-image.sh <stage-out> <arch> [version]）" >&2
+  exit 2
+fi
+for a in "$@"; do
+  case "$a" in -*) echo "ERROR: 未知参数: ${a}（用法: stage-image.sh <stage-out> <arch> [version]）" >&2; exit 2 ;; esac
+done
 # 仓根按脚本自身定位（S49-499）：旧写法用 git rev-parse，cwd 不在仓内即报
 # 「不在 git 仓库内」——自检的路径形制例（符号链接/.. 段）也随之误红。
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -83,7 +94,7 @@ ver="${3:-$(rr3_version_value)}"
 ver="$(rr3_version_check "$ver")" || exit 1
 if [ -z "$out" ] || [ -z "$arch" ]; then
   echo "用法: $0 <stage-out> <arch> [version]" >&2
-  exit 1
+  exit 2
 fi
 out_clean="$out"
 while [ "${out_clean%/}" != "$out_clean" ]; do out_clean="${out_clean%/}"; done
