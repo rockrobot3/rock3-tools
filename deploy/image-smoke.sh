@@ -63,9 +63,9 @@ rr3_drun() { # <cap 字节> <日志文件> <docker 参数…>
 		;;
 	esac
 	if command -v timeout >/dev/null 2>&1; then
-		timeout "$t" docker "$@" 2>&1 | head -c $((cap + 1)) >"$log" || rc=$?
+		timeout "$t" docker run "$@" 2>&1 | head -c $((cap + 1)) >"$log" || rc=$?
 	else
-		docker "$@" 2>&1 | head -c $((cap + 1)) >"$log" || rc=$?
+		docker run "$@" 2>&1 | head -c $((cap + 1)) >"$log" || rc=$?
 	fi
 	if [ "$(wc -c <"$log" 2>/dev/null || echo 0)" -gt "$cap" ]; then
 		printf '\n（docker 输出超长 >%sB，已截断；疑似异常镜像）\n' "$cap" >>"$log"
@@ -186,11 +186,11 @@ rr3_selftest() {
 	self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 	cat >"$shim/docker" <<'EOS'
 #!/bin/sh
+[ "$1" = "run" ] || { echo "unknown flag: $1" >&2; exit 125; }
 echo "Error response from daemon: No such image: fake" >&2
 exit 125
 EOS
-	chmod +x "$shim/docker"
-	rc=0
+	chmod +x "$shim/docker"; rc=0
 	out=$(PATH="$shim:$PATH" bash "$self" file fake 2>&1) || rc=$?
 	if [ "$rc" -eq 0 ] || ! grep -q 'No such image' <<<"$out"; then
 		echo "FAIL  image-smoke self-test/docker 失败未带原因（rc=${rc}；输出=${out}）" >&2
