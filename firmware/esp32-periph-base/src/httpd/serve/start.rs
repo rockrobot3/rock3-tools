@@ -25,6 +25,12 @@ use super::{rr3_httpd_dispatch, HTTPD_BUS, HTTPD_SERVER_PORT, HTTPD_STACK_SIZE};
 use crate::httpd::RR3_BOARD_ROUTES;
 use crate::state::Bus;
 
+/// httpd handler 槽位上限（单点真源：路由表条数，加端点不再静默注册失败）。
+/// 2026-12-29 真板实录：写死 12 而 cloud 档路由表已 18 条 → 第 13 条起
+/// `no slots left` 后整服回滚，配置腿 `esp_err=45057` 缺席。
+#[cfg(not(feature = "no-http"))]
+const HTTPD_MAX_URI_HANDLERS: u16 = RR3_BOARD_ROUTES.len() as u16;
+
 /// 起板侧配置腿（main 挂载点；**fail-honest**——任何一步失败点名后返回，
 /// 配置腿缺席不阻塞既有链路；凭据未装配同口径）。
 ///
@@ -154,8 +160,7 @@ unsafe fn httpd_register(bus: &Arc<Mutex<Bus>>) -> Result<(), i32> {
         server_port: HTTPD_SERVER_PORT,
         ctrl_port: 32768, // ESP_HTTPD_DEF_CTRL_PORT
         max_open_sockets: 7,
-        // W4-2b 起白名单最多 9 条（tts 档）；留余量到 12，避免加端点时静默注册失败。
-        max_uri_handlers: 12,
+        max_uri_handlers: HTTPD_MAX_URI_HANDLERS,
         max_resp_headers: 8,
         backlog_conn: 5,
         recv_wait_timeout: 5,
