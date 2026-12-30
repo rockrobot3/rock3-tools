@@ -77,7 +77,7 @@
         </div>
         <div class="kpi-grid">
           <div class="kpi"><span class="k-label">水平 Pan</span><b id="ov-pan">—</b><small>居中 90°</small></div>
-          <div class="kpi"><span class="k-label">俯仰 Tilt</span><b id="ov-tilt">—</b><small>-50°~50°</small></div>
+          <div class="kpi"><span class="k-label">俯仰 Tilt</span><b id="ov-tilt">—</b><small>0° 垂直正常</small></div>
           <div class="kpi"><span class="k-label">屏幕模式</span><b id="ov-mode" class="sm">—</b><small>文字/表情/状态</small></div>
           <div class="kpi"><span class="k-label">表情</span><b id="ov-expr" class="sm">—</b><small>16 种状态</small></div>
           <div class="kpi" data-density="dev"><span class="k-label">5V 轨压</span><b id="ov-rail" class="sm">—</b><small>供电</small></div>
@@ -120,13 +120,13 @@
           <div class="card axis-card">
             <div class="card-head"><h2>俯仰 Tilt</h2><span class="current" id="tilt-now">—</span></div>
             <div class="field">
-              <label for="tilt-slider">目标角度（<span id="tilt-min">-50</span>° 抬头 – <span id="tilt-max">50</span>° 低头，居中 0°）</label>
-              <input type="range" id="tilt-slider" min="-50" max="50" step="1" value="0">
-              <div class="inline-num"><span>目标</span><input type="number" id="tilt-num" min="-50" max="50" step="1" value="0" class="num"><span>°</span></div>
+              <label for="tilt-slider">目标角度（<span id="tilt-min">0</span>° 垂直正常 – <span id="tilt-max">100</span>° 低头）</label>
+              <input type="range" id="tilt-slider" min="0" max="100" step="1" value="0">
+              <div class="inline-num"><span>目标</span><input type="number" id="tilt-num" min="0" max="100" step="1" value="0" class="num"><span>°</span></div>
             </div>
             <div class="seg">
-              <button type="button" class="btn secondary" data-axis="tilt" data-role="lo">抬头</button>
-              <button type="button" class="btn secondary" data-axis="tilt" data-role="center">居中</button>
+              <button type="button" class="btn secondary" data-axis="tilt" data-role="lo">垂直正常</button>
+              <button type="button" class="btn secondary" data-axis="tilt" data-role="center">半低</button>
               <button type="button" class="btn secondary" data-axis="tilt" data-role="hi">低头</button>
             </div>
           </div>
@@ -137,7 +137,7 @@
             <button type="button" class="btn" id="servo-apply">应用目标角度</button>
             <button type="button" class="btn secondary" id="servo-center">恢复正常姿态</button>
           </div>
-          <p class="hint">水平 90° 居中；俯仰 -50° 抬头、0° 正常、+50° 低头。</p>
+          <p class="hint">水平 90° 居中；俯仰 0° 屏幕垂直正常，数值越大越低头。</p>
           <div id="servo-msg" class="msg"></div>
         </div>
       </section>

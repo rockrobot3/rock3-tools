@@ -103,18 +103,18 @@ fn lerp_round(x: i32, x0: i32, x1: i32, y0: i32, y1: i32) -> i32 {
     y0 + q as i32
 }
 
-/// 物理 raw 角 → 用户/面板逻辑角：以轴档案中位为零点锚（`ui_zero`），
-/// 左右两段分别线性映射到逻辑行程 `[ui_lo, ui_zero, ui_hi]`，支持零点两侧
-/// 行程不等宽（例：tilt raw [0,100] 零点 raw40 → 逻辑 [-50,0,50]）。
+/// 物理 raw 角 → 用户/面板逻辑角：以策略传入的物理零点 `raw_zero` 为锚
+/// （`ui_zero` 对应），两段分别线性映射到逻辑行程 `[ui_lo, ui_zero, ui_hi]`。
 pub(crate) fn raw_to_ui(
     axis: Axis,
     raw: u32,
     ui_lo: i32,
     ui_hi: i32,
     ui_zero: i32,
+    raw_zero: u32,
 ) -> i32 {
     let (rlo, rhi) = axis.range();
-    let rz = axis.center_deg() as i32;
+    let rz = raw_zero as i32;
     let r = raw as i32;
     if r <= rz {
         lerp_round(r, rlo as i32, rz, ui_lo, ui_zero)
@@ -130,6 +130,7 @@ pub(crate) fn ui_to_raw_check(
     ui_lo: i32,
     ui_hi: i32,
     ui_zero: i32,
+    raw_zero: u32,
 ) -> Result<u32, String> {
     if ui < ui_lo || ui > ui_hi {
         return Err(format!(
@@ -138,7 +139,7 @@ pub(crate) fn ui_to_raw_check(
         ));
     }
     let (rlo, rhi) = axis.range();
-    let rz = axis.center_deg() as i32;
+    let rz = raw_zero as i32;
     let raw = if ui <= ui_zero {
         lerp_round(ui, ui_lo, ui_zero, rlo as i32, rz)
     } else {
@@ -214,7 +215,7 @@ mod tests {
         );
         assert_eq!(
             axis_check(Axis::Tilt, 101).unwrap_err(),
-            "tilt 轴超出行程 [0, 100]（中位 40°）: 101"
+            "tilt 轴超出行程 [0, 100]（中位 50°）: 101"
         );
         assert_eq!(axis_check(Axis::Pan, 84).unwrap(), 84);
         assert_eq!(axis_check(Axis::Tilt, 0).unwrap(), 0);
@@ -223,32 +224,25 @@ mod tests {
     #[test]
     fn ui_calibration_layer() {
         // pan：物理 [84,144] ↔ 逻辑 [60,120]，物理中位 114° → 逻辑 90°
-        assert_eq!(raw_to_ui(Axis::Pan, 114, 60, 120, 90), 90);
-        assert_eq!(ui_to_raw_check(Axis::Pan, 90, 60, 120, 90).unwrap(), 114);
-        assert_eq!(ui_to_raw_check(Axis::Pan, 60, 60, 120, 90).unwrap(), 84);
+        assert_eq!(raw_to_ui(Axis::Pan, 114, 60, 120, 90, 114), 90);
+        assert_eq!(ui_to_raw_check(Axis::Pan, 90, 60, 120, 90, 114).unwrap(), 114);
+        assert_eq!(ui_to_raw_check(Axis::Pan, 60, 60, 120, 90, 114).unwrap(), 84);
         assert_eq!(
-            ui_to_raw_check(Axis::Pan, 59, 60, 120, 90).unwrap_err(),
+            ui_to_raw_check(Axis::Pan, 59, 60, 120, 90, 114).unwrap_err(),
             "pan 轴超出行程 [60, 120]: 59"
         );
-        // tilt：物理 [0,100]、零点 raw40 ↔ 逻辑 [-50,50] 零点 0°；
-        // 负值抬头（raw0=-50 最大抬头）、正值低头（raw100=+50）
-        assert_eq!(raw_to_ui(Axis::Tilt, 0, -50, 50, 0), -50);
-        assert_eq!(raw_to_ui(Axis::Tilt, 40, -50, 50, 0), 0);
-        assert_eq!(raw_to_ui(Axis::Tilt, 100, -50, 50, 0), 50);
-        assert_eq!(ui_to_raw_check(Axis::Tilt, -50, -50, 50, 0).unwrap(), 0);
-        assert_eq!(ui_to_raw_check(Axis::Tilt, 0, -50, 50, 0).unwrap(), 40);
-        assert_eq!(ui_to_raw_check(Axis::Tilt, 50, -50, 50, 0).unwrap(), 100);
+        // tilt：物理 [0,100]，实测 raw0=屏幕垂直正常位 → 逻辑 0°，越大越低头
+        assert_eq!(raw_to_ui(Axis::Tilt, 0, 0, 100, 0, 0), 0);
+        assert_eq!(raw_to_ui(Axis::Tilt, 100, 0, 100, 0, 0), 100);
+        assert_eq!(ui_to_raw_check(Axis::Tilt, 0, 0, 100, 0, 0).unwrap(), 0);
+        assert_eq!(ui_to_raw_check(Axis::Tilt, 100, 0, 100, 0, 0).unwrap(), 100);
         assert_eq!(
-            ui_to_raw_check(Axis::Tilt, -51, -50, 50, 0).unwrap_err(),
-            "tilt 轴超出行程 [-50, 50]: -51"
+            ui_to_raw_check(Axis::Tilt, -1, 0, 100, 0, 0).unwrap_err(),
+            "tilt 轴超出行程 [0, 100]: -1"
         );
-        for ui in -50..=50 {
-            let raw = ui_to_raw_check(Axis::Tilt, ui, -50, 50, 0).unwrap();
-            let back = raw_to_ui(Axis::Tilt, raw, -50, 50, 0);
-            assert!(
-                (back - ui).abs() <= 1,
-                "tilt ui={ui} raw={raw} 往返误差超 1°: {back}"
-            );
+        for raw in 0..=100 {
+            let ui = raw_to_ui(Axis::Tilt, raw, 0, 100, 0, 0);
+            assert_eq!(ui_to_raw_check(Axis::Tilt, ui, 0, 100, 0, 0).unwrap(), raw);
         }
     }
 

@@ -205,22 +205,19 @@ fn face_body_whitelist() {
     assert!(rr3_face_body(br#"{"expression":"happy","hold_ms":60001}"#).is_err());
 }
 
-/// 舵机写口：逻辑有限行程（pan 60..120 中位 90；tilt -50..50 中位 0，负抬头）。
+/// 舵机写口：逻辑有限行程（pan 60..120 中位 90；tilt 0..100，0=垂直正常位）。
 #[test]
 fn servo_body_range() {
     let w = rr3_servo_body(br#"{"pan":90,"tilt":0}"#).unwrap();
     assert_eq!((w.pan, w.tilt), (Some(90), Some(0)));
-    assert_eq!((w.pan_raw, w.tilt_raw), (Some(114), Some(40)));
-    let w = rr3_servo_body(br#"{"tilt":-50}"#).unwrap();
-    assert_eq!((w.pan, w.tilt), (None, Some(-50)));
-    assert_eq!(w.tilt_raw, Some(0));
-    let w = rr3_servo_body(br#"{"tilt":50}"#).unwrap();
-    assert_eq!((w.pan, w.tilt), (None, Some(50)));
+    assert_eq!((w.pan_raw, w.tilt_raw), (Some(114), Some(0)));
+    let w = rr3_servo_body(br#"{"tilt":100}"#).unwrap();
+    assert_eq!((w.pan, w.tilt), (None, Some(100)));
     assert_eq!(w.tilt_raw, Some(100));
     assert!(rr3_servo_body(br#"{"pan":59}"#).is_err());
     assert!(rr3_servo_body(br#"{"pan":121}"#).is_err());
-    assert!(rr3_servo_body(br#"{"tilt":-51}"#).is_err());
-    assert!(rr3_servo_body(br#"{"tilt":51}"#).is_err());
+    assert!(rr3_servo_body(br#"{"tilt":-1}"#).is_err());
+    assert!(rr3_servo_body(br#"{"tilt":101}"#).is_err());
     assert!(rr3_servo_body(b"{}").is_err());
     assert!(rr3_servo_body(b"not json").is_err());
 }
@@ -292,8 +289,8 @@ fn state_json_shape() {
         pan_lo: 60,
         pan_hi: 120,
         pan_center: 90,
-        tilt_lo: -50,
-        tilt_hi: 50,
+        tilt_lo: 0,
+        tilt_hi: 100,
         tilt_center: 0,
         wander_on: false,
         rail_mv: 5123,
@@ -334,8 +331,8 @@ fn state_json_shape() {
     assert_eq!(v["pan_min"], 60);
     assert_eq!(v["pan_max"], 120);
     assert_eq!(v["pan_center"], 90);
-    assert_eq!(v["tilt_min"], -50);
-    assert_eq!(v["tilt_max"], 50);
+    assert_eq!(v["tilt_min"], 0);
+    assert_eq!(v["tilt_max"], 100);
     assert_eq!(v["tilt_center"], 0);
     assert_eq!(v["tilt_deg"], 0);
     assert_eq!(v.as_object().unwrap().len(), 34);
