@@ -75,7 +75,12 @@ pub(crate) unsafe fn handle_wifi_history(req: *mut httpd_req_t, _bus: &Arc<Mutex
         return r;
     }
     let current = crate::cred::rr3_cred_read().map(|c| c.ssid);
-    let history = crate::cred::rr3_cred_history();
+    let mut history = crate::cred::rr3_cred_history();
+    if let Some(c) = &current {
+        if !history.iter().any(|s| s == c) {
+            history.insert(0, c.clone());
+        }
+    }
     resp_json(
         req,
         &serde_json::json!({"ok": true, "current": current, "history": history}).to_string(),

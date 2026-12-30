@@ -233,7 +233,7 @@ let boardFails = 0;
 let debugUnlocked = false;
 let boardState = null;
 let servoDirty = false;
-let boardServoBounds = { pmin: 60, pmax: 120, pcenter: 90, tmin: -50, tmax: 50, tcenter: 0 };
+let boardServoBounds = { pmin: 60, pmax: 120, pcenter: 90, tmin: 0, tmax: 100, tcenter: 0 };
 let boardTheme = "light";
 let boardMode = "user";
 const BOARD_THEME_MODES = ["light", "dark", "auto"];
@@ -248,12 +248,12 @@ const BOARD_HR = "https" + "://";
 const BOARD_PAGES = { overview: "概览", servo: "云台舵机", display: "屏幕与表情", wifi: "网络配网", cloud: "云端模型", audio: "语音播放", diag: "诊断", dev: "开发者" };
 const BOARD_DESC = {
   overview: "设备状态与常用入口",
-  servo: "水平与俯仰逻辑角控制（水平中位 90°，俯仰 -50° 最大抬头）",
-  display: "OLED 全屏文字、姿态状态屏与表情触发",
-  wifi: "WiFi 配网与连接记录",
-  cloud: "OpenAI 兼容模型与 TTS 配置",
-  audio: "云朗读、播放与对话测试",
-  diag: "运行态、自检、事件与审计",
+  servo: "水平 90° 居中 · 俯仰 0° 正常姿态",
+  display: "OLED 预览、全屏文字与表情控制",
+  wifi: "WiFi 连接、记录与配网",
+  cloud: "OpenAI 兼容 TTS / ASR / LLM 配置",
+  audio: "云朗读、本地播放与对话测试",
+  diag: "运行态、健康、绑定与审计",
   dev: "维护操作、调试 JSON 与能力目录",
 };
 function boardTabDesc(name) {
@@ -427,6 +427,7 @@ function boardRenderState(v) {
   $("hdr-sub").textContent = boardTabDesc(curTab ? curTab.getAttribute("data-tab") : "overview");
   $("side-dot").className = "dot on";
   $("side-text").textContent = "设备在线";
+  if ($("ov-hero-sub")) $("ov-hero-sub").textContent = "在线 · " + mode;
   $("pan-now").textContent = v.pan_deg + "°";
   $("tilt-now").textContent = v.tilt_deg + "°";
   const ppwm = v.pan_pwm_us !== undefined ? v.pan_pwm_us : 0;
@@ -434,14 +435,14 @@ function boardRenderState(v) {
   $("servo-cur").textContent = "当前：水平 " + v.pan_deg + "° / 俯仰 " + v.tilt_deg + "° · PWM " + ppwm + "/" + tpwm + "µs";
   const pmin = Number(v.pan_min !== undefined ? v.pan_min : 60);
   const pmax = Number(v.pan_max !== undefined ? v.pan_max : 120);
-  const tmin = Number(v.tilt_min !== undefined ? v.tilt_min : -50);
-  const tmax = Number(v.tilt_max !== undefined ? v.tilt_max : 50);
+  const tmin = Number(v.tilt_min !== undefined ? v.tilt_min : 0);
+  const tmax = Number(v.tilt_max !== undefined ? v.tilt_max : 100);
   const pcenter = Number(v.pan_center !== undefined ? v.pan_center : 90);
   const tcenter = Number(v.tilt_center !== undefined ? v.tilt_center : 0);
   boardServoBounds = { pmin, pmax, pcenter, tmin, tmax, tcenter };
   $("pan-min").textContent = pmin; $("pan-max").textContent = pmax;
   $("tilt-min").textContent = tmin; $("tilt-max").textContent = tmax;
-  $("servo-center").textContent = "回中位 " + pcenter + "° / " + tcenter + "°";
+  $("servo-center").textContent = "恢复正常姿态 " + pcenter + "° / " + tcenter + "°";
   document.querySelectorAll("[data-axis]").forEach((b) => {
     const axis = b.getAttribute("data-axis"), role = b.getAttribute("data-role");
     let val;
@@ -450,8 +451,8 @@ function boardRenderState(v) {
       val = role === "lo" ? pmin : role === "hi" ? pmax : pcenter;
       label = (role === "lo" ? "左 " : role === "hi" ? "右 " : "居中 ") + val + "°";
     } else {
-      val = role === "lo" ? tmin : role === "hi" ? tmax : tcenter;
-      label = (role === "lo" ? "抬头 " : role === "hi" ? "低头 " : "中间 ") + val + "°";
+      val = role === "lo" ? tmin : role === "hi" ? tmax : Math.round((tmin + tmax) / 2);
+      label = (role === "lo" ? "正常 " : role === "hi" ? "低头 " : "半低 ") + val + "°";
     }
     b.setAttribute("data-val", String(val));
     b.textContent = label;
@@ -498,6 +499,7 @@ function boardRenderState(v) {
     ["自主扫摆", v.wander_on ? "开" : "关"],
   ]);
   setMsg("state-msg", "状态已刷新（" + (v.rail_valid ? "轨压有效" : "轨压无效") + "）", true);
+  if (typeof boardOledPreview === "function") boardOledPreview();
   if (debugUnlocked) boardRenderDebug();
 }
 async function boardStateOnce() {
@@ -657,16 +659,25 @@ function boardRenderOledExamples() {
   for (const text of ["你好洛克", "正在思考中…", "网络已连接", "你好洛克\n外设底座已就绪"]) {
     const b = boardEl("button", text.replace(/\n/g, " / "));
     b.type = "button";
-    b.className = "btn off";
+    b.className = "btn off secondary sm";
     b.addEventListener("click", () => {
       $("oled-text").value = text;
       boardOledCount();
     });
     box.appendChild(b);
   }
+  boardOledPreview();
+}
+function boardOledPreview() {
+  const box = $("oled-preview");
+  if (!box) return;
+  const v = $("oled-text") ? $("oled-text").value : "";
+  const lines = (v || "你好洛克").split("\n").slice(0, 4);
+  box.textContent = lines.join("\n");
 }
 function boardOledCount() {
   $("oled-count").textContent = String($("oled-text").value.length);
+  boardOledPreview();
 }
 function boardUtf8Len(s) {
   if (typeof TextEncoder === "function") return new TextEncoder().encode(s).length;
@@ -713,130 +724,6 @@ async function boardFaceTrigger(id) {
   await boardExec("/api/board/face", { expression: id, hold_ms: hold },
     "已触发表情：" + boardFaceName(id) + suffix, "face-msg", { delayMs: 120 });
 }
-async function boardWifiLoad() {
-  try {
-    const v = await boardApi("/api/board/wifi");
-    const cur = v.current || "";
-    const hist = Array.isArray(v.history) ? v.history : [];
-    if ($("wifi-current")) $("wifi-current").textContent = cur ? "当前已配置：" + cur : "当前未配置 WiFi";
-    const box = $("wifi-history");
-    if (box) {
-      box.textContent = "";
-      const list = hist.length ? hist : [];
-      if (!list.length) {
-        const empty = boardEl("div", "暂无历史记录；保存配网成功后会保留 WiFi 名称。");
-        empty.className = "hint";
-        box.appendChild(empty);
-      }
-      for (const ssid of list) {
-        const b = boardEl("button", ssid);
-        b.type = "button";
-        b.className = "btn secondary net-item";
-        b.title = "填入该 WiFi 名称（密码需重新输入）";
-        b.addEventListener("click", () => {
-          if ($("wifi-ssid")) $("wifi-ssid").value = ssid;
-          if ($("wifi-pass")) { $("wifi-pass").value = ""; $("wifi-pass").focus(); }
-        });
-        box.appendChild(b);
-      }
-    }
-  } catch (e) {
-    if ($("wifi-current")) $("wifi-current").textContent = "读取配网记录失败：" + e.message;
-  }
-}
-async function boardWifiSubmit() {
-  const ssid = $("wifi-ssid").value.trim();
-  const pass = $("wifi-pass").value;
-  if (!ssid) { setMsg("wifi-msg", "请输入 WiFi 名称 SSID", false); return; }
-  const ok = await confirm("确认写入 WiFi 凭据并重连？新连接失败会自动回滚旧凭据。", { word: dangerWord("medium") });
-  if (!ok) return;
-  try {
-    const v = await boardWrite("/api/board/wifi", { ssid, pass });
-    $("wifi-pass").value = "";
-    const text = v.connected
-      ? "已连接新 WiFi（若板子切到新网络，请用新 IP 或重新连热点访问）"
-      : (v.reverted ? "新凭据未连上，已自动回滚旧凭据" : "未连接（阶段 stage=" + v.stage + "）");
-    setMsg("wifi-msg", text, !!v.connected);
-    boardAuditLoad().catch(() => {});
-    await boardWifiLoad();
-    await boardReadback(200);
-  } catch (e) {
-    setMsg("wifi-msg", "配网失败：" + e.message, false);
-  }
-}
-function boardNormUrl(s) {
-  let v = String(s || "").trim();
-  if (!v) return "";
-  if (v.indexOf("://") < 0) v = BOARD_HR + v;
-  return v.replace(/\/+$/, "");
-}
-function boardCloudUnsupported() {
-  $("cloud-unsupported").hidden = false;
-  $("cloud-state").textContent = "未启用";
-  if ($("chip-cloud")) $("chip-cloud").textContent = "云端：未启用";
-  $("cloud-save").disabled = true;
-  $("cloud-reload").disabled = true;
-}
-async function boardCloudLoad() {
-  if (!boardCloud) { boardCloudUnsupported(); return; }
-  $("cloud-unsupported").hidden = true;
-  $("cloud-save").disabled = false;
-  $("cloud-reload").disabled = false;
-  try {
-    const v = await boardApi("/api/board/cloud");
-    $("cloud-base").value = v.base || "";
-    $("cloud-model").value = v.model || "";
-    $("cloud-voice").value = v.voice || "";
-    $("cloud-asr").value = v.asr_model || "";
-    $("cloud-llm").value = v.llm_model || "";
-    $("cloud-llm-base").value = v.llm_base || "";
-    $("cloud-key").value = "";
-    $("cloud-key-state").textContent = v.key_set ? "（已配置，留空保留）" : "（未配置，请填写）";
-    $("cloud-key").placeholder = v.key_set ? "已配置 Key，留空则保留旧值" : "首次配置请填写 API Key";
-    $("cloud-state").textContent = v.base ? "已配置（本地 NVS 持久化）" : "未配置";
-    if ($("chip-cloud")) $("chip-cloud").textContent = v.base ? "云端：已配置" : "云端：未配置";
-    if (v.base) {
-      const state = "配置已本地保存：Base " + v.base + " · TTS " + v.model + " · 音色 " + v.voice
-        + (v.asr_model ? " · ASR " + v.asr_model : "") + (v.llm_model ? " · LLM " + v.llm_model : "")
-        + (v.llm_base ? " · LLM Base " + v.llm_base : "") + (v.key_set ? " · Key 已设置" : " · Key 未设置");
-      setMsg("cloud-msg", state, true);
-      if ($("cloud-summary")) $("cloud-summary").textContent = state;
-    } else if ($("cloud-summary")) {
-      $("cloud-summary").textContent = "尚未配置云模型；支持 OpenAI 兼容 TTS/LLM 接口。";
-    }
-  } catch (e) {
-    setMsg("cloud-msg", "云配置读取失败：" + e.message + "（可直接填写并保存）", false);
-  }
-}
-async function boardCloudSave() {
-  if (!boardCloud) { setMsg("cloud-msg", "当前固件未启用云能力", false); return; }
-  const base = boardNormUrl($("cloud-base").value);
-  const model = $("cloud-model").value.trim();
-  const voice = $("cloud-voice").value.trim();
-  if (!base || !model || !voice) {
-    setMsg("cloud-msg", "请先填写必填项：Base URL、TTS 模型、音色", false);
-    return;
-  }
-  const body = { base, model, voice };
-  const key = $("cloud-key").value.trim();
-  if (key) body.key = key;
-  const asr = $("cloud-asr").value.trim();
-  const llm = $("cloud-llm").value.trim();
-  const llmBase = boardNormUrl($("cloud-llm-base").value);
-  if (asr) body.asr_model = asr;
-  if (llm) body.llm_model = llm;
-  if (llmBase) body.llm_base = llmBase;
-  const ok = await confirm("确认保存云配置到板侧 NVS？", { word: dangerWord("medium") });
-  if (!ok) return;
-  try {
-    await boardWrite("/api/board/cloud", body);
-    await boardCloudLoad();
-    setMsg("cloud-msg", "已保存云配置；下一步：切到「语音播放」输入文字点「云朗读」试听。", true);
-    boardAuditLoad().catch(() => {});
-  } catch (e) {
-    setMsg("cloud-msg", "保存失败：" + e.message, false);
-  }
-}
 function boardFileRead(id) {
   const f = $(id).files && $(id).files[0];
   return f ? f.arrayBuffer() : null;
@@ -881,6 +768,8 @@ function boardResetUi() {
   $("debug-box").hidden = true;
   $("debug-json").textContent = "";
   $("wifi-pass").value = "";
+  $("wifi-pass").type = "password";
+  $("wifi-pass-toggle").textContent = "显示";
   $("cloud-key").value = "";
   $("cloud-key-state").textContent = "";
   if (!boardCloud) boardCloudUnsupported();
@@ -943,13 +832,14 @@ function boardInit() {
   $("cloud-save").addEventListener("click", (ev) => withBusy(ev.target, boardCloudSave));
   $("cloud-reload").addEventListener("click", (ev) => withBusy(ev.target, boardCloudLoad));
   $("wifi-refresh").addEventListener("click", (ev) => withBusy(ev.target, boardWifiLoad));
+  $("wifi-pass-toggle").addEventListener("click", boardWifiPassToggle);
   document.querySelectorAll("[data-cloud-preset]").forEach((b) => {
     b.addEventListener("click", () => {
       const u = b.getAttribute("data-cloud-base") || "";
       const l = b.getAttribute("data-llm-base") || "";
       if ($("cloud-base") && u) $("cloud-base").value = u;
       if ($("cloud-llm-base") && l) $("cloud-llm-base").value = l;
-      setMsg("cloud-msg", "已填入 OpenAI 兼容预设，请补全模型、音色与 API Key 后保存。", true);
+      setMsg("cloud-msg", "已填入 OpenAI 兼容格式，请补全模型、音色与 Key 后保存。", true);
     });
   });
   $("say-btn").addEventListener("click", (ev) => withBusy(ev.target, () => boardAudioSay("audio-msg")));
@@ -976,3 +866,158 @@ function boardInit() {
   boardCheckAuth();
 }
 boardInit();
+
+// 配网记录与云端模型配置动作。
+async function boardWifiLoad() {
+  try {
+    const v = await boardApi("/api/board/wifi");
+    const cur = v.current || "";
+    const hist = Array.isArray(v.history) ? v.history : [];
+    const curEl = $("wifi-current");
+    if (curEl) {
+      curEl.textContent = "";
+      const dot = boardEl("span", "");
+      dot.className = "dot " + (cur ? "on" : "");
+      curEl.appendChild(dot);
+      curEl.appendChild(boardEl("span", cur ? "当前已配置：" + cur : "当前未配置 WiFi"));
+    }
+    const box = $("wifi-history");
+    if (box) {
+      box.textContent = "";
+      if (!hist.length) {
+        const empty = boardEl("div", "暂无历史记录；保存配网成功后会保留 WiFi 名称。");
+        empty.className = "hint";
+        box.appendChild(empty);
+      }
+      for (const ssid of hist) {
+        const b = boardEl("button", "");
+        b.type = "button";
+        b.className = "list-row net-item";
+        const span = boardEl("span", "");
+        const name = boardEl("b", ssid);
+        const sub = boardEl("small", ssid === cur ? "当前配置 · 点击填入" : "点击填入名称");
+        span.appendChild(name);
+        span.appendChild(sub);
+        const arrow = boardEl("i", "›");
+        b.appendChild(span);
+        b.appendChild(arrow);
+        b.addEventListener("click", () => {
+          if ($("wifi-ssid")) $("wifi-ssid").value = ssid;
+          if ($("wifi-pass")) { $("wifi-pass").value = ""; $("wifi-pass").focus(); }
+          setMsg("wifi-msg", "已选择 " + ssid + "，请补充密码后连接", true);
+        });
+        box.appendChild(b);
+      }
+    }
+  } catch (e) {
+    if ($("wifi-current")) $("wifi-current").textContent = "读取配网记录失败：" + e.message;
+  }
+}
+function boardWifiPassToggle() {
+  const el = $("wifi-pass"), btn = $("wifi-pass-toggle");
+  if (!el || !btn) return;
+  const show = el.type === "password";
+  el.type = show ? "text" : "password";
+  btn.textContent = show ? "隐藏" : "显示";
+}
+async function boardWifiSubmit() {
+  const ssid = $("wifi-ssid").value.trim();
+  const pass = $("wifi-pass").value;
+  if (!ssid) { setMsg("wifi-msg", "请输入 WiFi 名称 SSID", false); return; }
+  if (boardUtf8Len(ssid) > 32) { setMsg("wifi-msg", "SSID 最长 32 字节", false); return; }
+  if (pass && (pass.length < 8 || pass.length > 64)) {
+    setMsg("wifi-msg", "密码需 8–64 位；开放网络请留空", false);
+    return;
+  }
+  const ok = await confirm("确认写入 WiFi 凭据并重连？新连接失败会自动回滚旧凭据。", { word: dangerWord("medium") });
+  if (!ok) return;
+  try {
+    const v = await boardWrite("/api/board/wifi", { ssid, pass }, { timeoutMs: 40000 });
+    $("wifi-pass").value = "";
+    const text = v.connected
+      ? "已连接新 WiFi（若板子切到新网络，请用新 IP 或重新连热点访问）"
+      : (v.reverted ? "新凭据未连上，已自动回滚旧凭据" : "未连接（阶段 stage=" + v.stage + "）");
+    setMsg("wifi-msg", text, !!v.connected);
+    boardAuditLoad().catch(() => {});
+    await boardWifiLoad();
+    await boardReadback(200);
+  } catch (e) {
+    setMsg("wifi-msg", "配网失败：" + e.message, false);
+  }
+}
+function boardNormUrl(s) {
+  let v = String(s || "").trim();
+  if (!v) return "";
+  if (v.indexOf("://") < 0) v = BOARD_HR + v;
+  return v.replace(/\/+$/, "");
+}
+
+
+function boardCloudUnsupported() {
+  $("cloud-unsupported").hidden = false;
+  $("cloud-state").textContent = "未启用";
+  if ($("chip-cloud")) $("chip-cloud").textContent = "云端：未启用";
+  $("cloud-save").disabled = true;
+  $("cloud-reload").disabled = true;
+}
+async function boardCloudLoad() {
+  if (!boardCloud) { boardCloudUnsupported(); return; }
+  $("cloud-unsupported").hidden = true;
+  $("cloud-save").disabled = false;
+  $("cloud-reload").disabled = false;
+  try {
+    const v = await boardApi("/api/board/cloud");
+    $("cloud-base").value = v.base || "";
+    $("cloud-model").value = v.model || "";
+    $("cloud-voice").value = v.voice || "";
+    $("cloud-asr").value = v.asr_model || "";
+    $("cloud-llm").value = v.llm_model || "";
+    $("cloud-llm-base").value = v.llm_base || "";
+    $("cloud-key").value = "";
+    $("cloud-key-state").textContent = v.key_set ? "已配置（留空保留）" : "未配置";
+    $("cloud-key").placeholder = v.key_set ? "已配置 Key，留空保留旧值" : "首次配置请填写 API Key";
+    $("cloud-state").textContent = v.base ? "已配置 · 本地持久化" : "未配置";
+    if ($("chip-cloud")) $("chip-cloud").textContent = v.base ? "云端：已配置" : "云端：未配置";
+    if ($("cloud-summary")) {
+      const state = v.base
+        ? "Base " + v.base + " · TTS " + v.model + " / " + v.voice
+          + (v.asr_model ? " · ASR " + v.asr_model : "") + (v.llm_model ? " · LLM " + v.llm_model : "")
+          + (v.key_set ? " · Key 已设置" : " · Key 未设置")
+        : "尚未配置云模型；支持 OpenAI 兼容 TTS / ASR / LLM 接口。";
+      $("cloud-summary").textContent = state;
+    }
+    setMsg("cloud-msg", v.base ? "已读取本地保存的云配置" : "尚未保存云配置", !!v.base);
+  } catch (e) {
+    setMsg("cloud-msg", "云配置读取失败：" + e.message + "（可直接填写并保存）", false);
+  }
+}
+async function boardCloudSave() {
+  if (!boardCloud) { setMsg("cloud-msg", "当前固件未启用云能力", false); return; }
+  const base = boardNormUrl($("cloud-base").value);
+  const model = $("cloud-model").value.trim();
+  const voice = $("cloud-voice").value.trim();
+  if (!base || !model || !voice) {
+    setMsg("cloud-msg", "请先填写必填项：Base URL、TTS 模型、音色", false);
+    return;
+  }
+  const body = { base, model, voice };
+  const key = $("cloud-key").value.trim();
+  if (key) body.key = key;
+  const asr = $("cloud-asr").value.trim();
+  const llm = $("cloud-llm").value.trim();
+  const llmRaw = $("cloud-llm-base").value.trim();
+  const llmBase = llmRaw ? boardNormUrl(llmRaw) : "";
+  if (asr) body.asr_model = asr;
+  if (llm) body.llm_model = llm;
+  if (llmBase) body.llm_base = llmBase;
+  const ok = await confirm("确认保存云配置到板侧 NVS？", { word: dangerWord("medium") });
+  if (!ok) return;
+  try {
+    await boardWrite("/api/board/cloud", body);
+    await boardCloudLoad();
+    setMsg("cloud-msg", "已保存云配置，可到「语音播放」试听云朗读。", true);
+    boardAuditLoad().catch(() => {});
+  } catch (e) {
+    setMsg("cloud-msg", "保存失败：" + e.message, false);
+  }
+}

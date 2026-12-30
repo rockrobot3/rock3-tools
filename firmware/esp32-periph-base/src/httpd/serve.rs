@@ -128,6 +128,10 @@ pub(crate) unsafe fn handle_wifi_write(req: *mut httpd_req_t, _bus: &Arc<Mutex<B
             if r.ok {
                 let _ = crate::cred::rr3_cred_history_add(&s);
             }
+            println!(
+                "[http] wifi 配网结果 ssid={s} ok={} connected={} reverted={} stage={}",
+                r.ok, r.connected, r.reverted, r.stage
+            );
             r
         });
     resp_json(req, &rr3_wifi_write_json(&result))

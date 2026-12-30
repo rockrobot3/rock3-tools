@@ -275,9 +275,9 @@ curl http://<实际板IP>/api/board/health
 
 | 指令 | 效果 |
 |---|---|
-| `OLED <text>` | 三行显示（≤63 字符，21 列/行硬切 3 行），第 4 行为实时角度 |
-| `FACE <id>` | 切表情胶囊眼（`idle`/`blink`/`talk`/`think`/`happy`/`listen`/`turn`），进入表情模式并停帧模式 |
-| `PAN <deg>` / `TILT <deg>` | 单轴，**分轴行程内**（pan 60–120 / tilt 80–100，中位 90；越程 ERR 点名，fail-closed） |
+| `OLED <text>` | 全屏文字（≤64 字符，4 行 × 16px 中英文），整屏独占 |
+| `FACE <id>` | 切表情（`idle`/`blink`/`talk`/`think`/`happy`/`listen`/`turn`/`sleepy`/`surprised`/`angry`/`sad`/`confused`/`focus`/`love`/`dizzy`/`scared`），进入表情模式并停文字屏 |
+| `PAN <deg>` / `TILT <deg>` | 单轴逻辑角：pan 60–120（90 正中）；tilt 0–100（0=正常姿态，越大越低头）；越程 ERR 点名，fail-closed |
 | `SERVO <pan> <tilt>` | 双轴设定，**串行降级**：先 pan 到位 → 整定 200ms → 再 tilt（削峰值电流）；两轴均按 2°/20ms 缓速逼近 |
 | `WANDER` / `WANDER STOP` | 开/停自主扫摆；开时两轴**错拍单动**（同拍只驱动一轴），端点=本轴行程边界 |
 | `SCAN` | 两轴各自按本轴行程五等分点**串行**扫描（每点 pan→600ms→tilt→600ms，逐点回读）；控制面即刻 ack，逐点在运行面异步回包 |
@@ -289,10 +289,10 @@ curl http://<实际板IP>/api/board/health
 
 未知指令一律 `ERR`（不猜不拖）。
 
-**开机默认**：直接进 `idle` 胶囊眼表情 + 走一遍指定姿态 **pan=60（中位左转 30°）/
-tilt=98（中位上抬 8°）**，队列序为"先表情上屏、后舵机动作"（可见性优先：板载 5V
-下舵机启动是全板最大电流事件，万一触发 BOD 也要保住已出的表情）。UART2 链路现场
-劣化时这是"看得见"的兜底。
+**开机默认**：先出 `idle` 表情再走姿态 **P090 T000**（物理 raw pan=114 / tilt=0，
+逻辑 0° 正常姿态；水平 90° 正中），队列序为"先表情上屏、后舵机动作"（可见性优先：
+舵机启动是全板最大电流事件，万一 BOD 也要保住已出的表情）。UART2 链路劣化时这是
+"看得见"的兜底。面板/HTTP/串口统一逻辑角口径；物理 raw 轴档仍以 `rock3-hardware/machines/axis/` 为唯一真值。
 
 ## Mac 实时数据演示（scripts/mac_monitor.py，批B 增量批）
 

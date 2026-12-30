@@ -93,7 +93,7 @@ fn cmd_servo(
 fn parse_pair(parts: &mut std::str::SplitWhitespace<'_>) -> Result<(i32, i32), String> {
     match (parse_deg(parts.next()), parse_deg(parts.next())) {
         (Ok(p), Ok(t)) => Ok((p, t)),
-        _ => Err("SERVO 需两个角度参数（pan 60-120，tilt -50~50）".into()),
+        _ => Err("SERVO 需两个角度参数（pan 60-120，tilt 0~100）".into()),
     }
 }
 
@@ -145,7 +145,7 @@ fn cmd_wander(
         Some(other) => Err(format!("WANDER 参数非法: {other}（无参=开，STOP=停）")),
     }
 }
-/// 逻辑角参数解析（有符号：tilt 负值抬头；行程越界由 `ui_to_raw` fail-closed）。
+/// 逻辑角参数解析（pan 60-120；tilt 0-100；行程越界由 `ui_to_raw` fail-closed）。
 fn parse_deg(s: Option<&str>) -> Result<i32, String> {
     let Some(s) = s else {
         return Err("缺角度参数".into());

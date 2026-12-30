@@ -56,7 +56,7 @@ fn oled_boot_rows(i2c: &mut I2cDriver) {
     let pan = raw_to_ui(Axis::Pan, BOOT_PAN_DEG);
     let tilt = raw_to_ui(Axis::Tilt, BOOT_TILT_DEG);
     let boot_text = format!(
-        "洛克三号\n外设底座\n串口 {UART2_BAUD_HZ}\nP{pan:03} T{tilt:+03}"
+        "洛克三号\n外设底座\n串口 {UART2_BAUD_HZ}\nP{pan:03} T{tilt:03}"
     );
     match oled_text_full(i2c, &boot_text) {
         Ok(()) => println!("[periph] OLED ✓ boot 全屏文本已出（4 行中文字库）"),

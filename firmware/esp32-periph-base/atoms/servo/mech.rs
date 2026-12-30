@@ -88,22 +88,20 @@ pub(crate) fn axis_check(axis: Axis, deg: u32) -> Result<u32, String> {
     rr3_axis_check(axis.name(), lo, hi, center, deg)
 }
 
-/// 物理 raw 角 → 用户/面板逻辑角：以本轴档案中位对齐到 `ui_center`（策略面传入）。
-/// 例：pan raw 114°(中位)→逻辑 90°；tilt raw 0°→逻辑 −50°。
-pub(crate) fn raw_to_ui(axis: Axis, raw: u32, ui_center: i32) -> i32 {
-    raw as i32 - axis.center_deg() as i32 + ui_center
+/// 物理 raw 角 → 用户/面板逻辑角：按 `ui_lo`（逻辑行程下限）与物理行程下限对齐，
+/// 范围等宽线性平移。例：pan raw 84..144 → 逻辑 60..120；tilt raw 0..100 → 逻辑 0..100。
+pub(crate) fn raw_to_ui(axis: Axis, raw: u32, ui_lo: i32) -> i32 {
+    let (raw_lo, _) = axis.range();
+    raw as i32 - (raw_lo as i32 - ui_lo)
 }
 
-/// 用户/面板逻辑角 → 物理 raw 角（先按逻辑口径给出点名越界文案，再交 `axis_check`）。
-pub(crate) fn ui_to_raw_check(axis: Axis, ui: i32, ui_center: i32) -> Result<u32, String> {
+/// 用户/面板逻辑角 → 物理 raw 角（先按逻辑口径给出点名越界文案，再校验对应 raw）。
+pub(crate) fn ui_to_raw_check(axis: Axis, ui: i32, ui_lo: i32, ui_hi: i32) -> Result<u32, String> {
     let (lo, hi) = axis.range();
-    let shift = ui_center - axis.center_deg() as i32;
-    let ui_lo = lo as i32 + shift;
-    let ui_hi = hi as i32 + shift;
-    let raw = ui - shift;
-    if raw < lo as i32 || raw > hi as i32 {
+    let raw = ui + (lo as i32 - ui_lo);
+    if ui < ui_lo || ui > ui_hi || raw < lo as i32 || raw > hi as i32 {
         return Err(format!(
-            "{} 轴超出行程 [{ui_lo}, {ui_hi}]（中位 {ui_center}°）: {ui}",
+            "{} 轴超出行程 [{ui_lo}, {ui_hi}]: {ui}",
             axis.name()
         ));
     }
@@ -179,21 +177,22 @@ mod tests {
 
     #[test]
     fn ui_calibration_layer() {
-        // pan：物理中位 114° ↔ 逻辑 90°，范围 [84,144] ↔ [60,120]
-        assert_eq!(raw_to_ui(Axis::Pan, 114, 90), 90);
-        assert_eq!(ui_to_raw_check(Axis::Pan, 90, 90).unwrap(), 114);
-        assert_eq!(ui_to_raw_check(Axis::Pan, 60, 90).unwrap(), 84);
+        // pan：物理 [84,144] ↔ 逻辑 [60,120]，物理中位 114° → 逻辑 90°
+        assert_eq!(raw_to_ui(Axis::Pan, 114, 60), 90);
+        assert_eq!(ui_to_raw_check(Axis::Pan, 90, 60, 120).unwrap(), 114);
+        assert_eq!(ui_to_raw_check(Axis::Pan, 60, 60, 120).unwrap(), 84);
         assert_eq!(
-            ui_to_raw_check(Axis::Pan, 59, 90).unwrap_err(),
-            "pan 轴超出行程 [60, 120]（中位 90°）: 59"
+            ui_to_raw_check(Axis::Pan, 59, 60, 120).unwrap_err(),
+            "pan 轴超出行程 [60, 120]: 59"
         );
-        // tilt：物理 [0,100] 中位 50 ↔ 逻辑 [-50,50] 中位 0，负值抬头
-        assert_eq!(raw_to_ui(Axis::Tilt, 0, 0), -50);
-        assert_eq!(ui_to_raw_check(Axis::Tilt, -50, 0).unwrap(), 0);
-        assert_eq!(ui_to_raw_check(Axis::Tilt, 50, 0).unwrap(), 100);
+        // tilt：物理 [0,100] ↔ 逻辑 [0,100]，0° = 正常姿态（物理 raw 0），越大越低头
+        assert_eq!(raw_to_ui(Axis::Tilt, 0, 0), 0);
+        assert_eq!(raw_to_ui(Axis::Tilt, 100, 0), 100);
+        assert_eq!(ui_to_raw_check(Axis::Tilt, 0, 0, 100).unwrap(), 0);
+        assert_eq!(ui_to_raw_check(Axis::Tilt, 100, 0, 100).unwrap(), 100);
         assert_eq!(
-            ui_to_raw_check(Axis::Tilt, -51, 0).unwrap_err(),
-            "tilt 轴超出行程 [-50, 50]（中位 0°）: -51"
+            ui_to_raw_check(Axis::Tilt, -1, 0, 100).unwrap_err(),
+            "tilt 轴超出行程 [0, 100]: -1"
         );
     }
 

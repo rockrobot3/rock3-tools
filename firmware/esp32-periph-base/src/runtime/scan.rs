@@ -60,6 +60,7 @@ pub(super) fn sample_rail(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) -> Result<(u
         b.st.rail_raw = raw;
         return Ok((0, raw));
     }
+    let prev_tier = ph.rail_tier;
     let (tier, event) = ph.rail_judge.feed(mv);
     ph.rail_tier = tier;
     {
@@ -72,9 +73,10 @@ pub(super) fn sample_rail(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) -> Result<(u
             b.st.rail_low_events = b.st.rail_low_events.saturating_add(1);
         }
     }
-    if event {
+    if event && (ph.rail_gate_armed() || prev_tier != tier) {
         // 未接闸时把"只观测、不拒动"写在同一行：无标定表/表坏时 ADC 浮空或占位阈值
-        // 会读出伪欠压，运维看到 severe 不该去追一个不存在的电源故障。
+        // 会读出伪欠压，运维看到 severe 不该去追一个不存在的电源故障；同档抖动只在
+        // 档位变化时打一行，避免伪欠压反复刷日志。
         let gate = if ph.rail_gate_armed() {
             ""
         } else {

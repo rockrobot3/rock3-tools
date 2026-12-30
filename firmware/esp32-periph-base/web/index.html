@@ -1,11 +1,9 @@
 <!doctype html>
-<!-- 洛克三号板载后台面板（共享源 board 载体）：侧栏导航 + 顶栏 + 分页工作区。
-     令牌登录换 HttpOnly 会话 + 写口 CSRF；状态单请求退避；raw JSON 仅开发者解锁后可见。 -->
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no">
-<meta name="theme-color" content="#0d1218">
+<meta name="theme-color" content="#f3f5f9">
 <link rel="icon" href="data:,">
 <title>洛克三号 · 设备后台</title>
 <link rel="stylesheet" href="/app.css">
@@ -15,7 +13,7 @@
   <aside class="sidebar">
     <div class="brand">
       <span class="brand-mark">R3</span>
-      <span class="brand-text"><b>洛克三号</b><small>外设底座后台</small></span>
+      <span class="brand-text"><b>洛克三号</b><small>设备管理后台</small></span>
     </div>
     <nav id="tabs" aria-label="功能导航">
       <div class="nav-group">
@@ -28,7 +26,7 @@
         <button type="button" class="tab-btn" data-tab="display">屏幕与表情</button>
       </div>
       <div class="nav-group">
-        <span class="nav-title">配置管理</span>
+        <span class="nav-title">连接与模型</span>
         <button type="button" class="tab-btn" data-tab="wifi">网络配网</button>
         <button type="button" class="tab-btn" data-tab="cloud">云端模型</button>
       </div>
@@ -38,7 +36,7 @@
         <button type="button" class="tab-btn" data-tab="diag">诊断</button>
       </div>
       <div class="nav-group">
-        <span class="nav-title">系统</span>
+        <span class="nav-title">开发</span>
         <button type="button" class="tab-btn" data-tab="dev">开发者</button>
       </div>
     </nav>
@@ -58,37 +56,43 @@
         <span class="pill" id="chip-cloud" hidden>云端 —</span>
         <button type="button" class="btn ghost sm" id="theme-btn" aria-label="切换主题">浅色</button>
         <div class="mode-switch" role="group" aria-label="管理模式">
-          <button type="button" id="mode-user" class="on">用户</button>
-          <button type="button" id="mode-dev">开发者</button>
+          <button type="button" id="mode-user" class="on">标准</button>
+          <button type="button" id="mode-dev">开发</button>
         </div>
       </div>
     </header>
     <main id="app" hidden>
       <section id="tab-overview" class="on">
+        <div class="card hero-card">
+          <div class="hero-main">
+            <b id="ov-hero">洛克三号</b>
+            <small id="ov-hero-sub">同步状态…</small>
+          </div>
+          <div class="row-actions">
+            <button type="button" class="btn secondary" id="ov-center">恢复正常姿态</button>
+            <button type="button" class="btn secondary" id="ov-status-screen">姿态状态屏</button>
+            <button type="button" class="btn secondary" id="ov-stop">停止播报</button>
+          </div>
+          <div id="ov-msg" class="msg"></div>
+        </div>
         <div class="kpi-grid">
-          <div class="kpi"><span class="k-label">水平角 Pan</span><b id="ov-pan">—</b><small>水平行程</small></div>
-          <div class="kpi"><span class="k-label">俯仰角 Tilt</span><b id="ov-tilt">—</b><small>俯仰行程</small></div>
-          <div class="kpi"><span class="k-label">屏幕模式</span><b id="ov-mode" class="sm">—</b><small>文字 / 表情 / 状态屏</small></div>
-          <div class="kpi"><span class="k-label">当前表情</span><b id="ov-expr" class="sm">—</b><small>表情白名单 16 种</small></div>
-          <div class="kpi" data-density="dev"><span class="k-label">5V 轨压</span><b id="ov-rail" class="sm">—</b><small>供电监测</small></div>
-          <div class="kpi" data-density="dev"><span class="k-label">播放状态</span><b id="ov-audio" class="sm">—</b><small>音频输出</small></div>
+          <div class="kpi"><span class="k-label">水平 Pan</span><b id="ov-pan">—</b><small>居中 90°</small></div>
+          <div class="kpi"><span class="k-label">俯仰 Tilt</span><b id="ov-tilt">—</b><small>0° 正常</small></div>
+          <div class="kpi"><span class="k-label">屏幕模式</span><b id="ov-mode" class="sm">—</b><small>文字/表情/状态</small></div>
+          <div class="kpi"><span class="k-label">表情</span><b id="ov-expr" class="sm">—</b><small>16 种状态</small></div>
+          <div class="kpi" data-density="dev"><span class="k-label">5V 轨压</span><b id="ov-rail" class="sm">—</b><small>供电</small></div>
+          <div class="kpi" data-density="dev"><span class="k-label">播放</span><b id="ov-audio" class="sm">—</b><small>音频</small></div>
         </div>
         <div class="split-2">
           <div class="card">
-            <div class="card-head"><h2>常用控制</h2><span class="hint">直接执行</span></div>
-            <div class="quick-grid">
-              <button type="button" class="btn" data-goto="servo">调整云台</button>
-              <button type="button" class="btn" data-goto="display">屏幕与表情</button>
-              <button type="button" class="btn" data-goto="cloud">云端模型配置</button>
-              <button type="button" class="btn" data-goto="audio">语音与播放</button>
+            <div class="card-head"><h2>快捷入口</h2><span class="hint">点击进入</span></div>
+            <div class="list">
+              <button type="button" class="list-row" data-goto="servo"><b>云台舵机</b><i>›</i></button>
+              <button type="button" class="list-row" data-goto="display"><b>屏幕与表情</b><i>›</i></button>
+              <button type="button" class="list-row" data-goto="wifi"><b>网络配网</b><i>›</i></button>
+              <button type="button" class="list-row" data-goto="cloud"><b>云端模型</b><i>›</i></button>
+              <button type="button" class="list-row" data-goto="audio"><b>语音播放</b><i>›</i></button>
             </div>
-            <div class="divider"></div>
-            <div class="row-actions">
-              <button type="button" class="btn secondary" id="ov-center">云台回中位</button>
-              <button type="button" class="btn secondary" id="ov-stop">停止播报</button>
-              <button type="button" class="btn secondary" id="ov-status-screen">姿态状态屏</button>
-            </div>
-            <div id="ov-msg" class="msg"></div>
           </div>
           <div class="card" data-density="dev">
             <div class="card-head"><h2>运行摘要</h2><span class="hint">自动刷新</span></div>
@@ -96,20 +100,16 @@
             <div id="state-msg" class="msg"></div>
           </div>
         </div>
-        <div class="card note-card">
-          <b>显示模式说明</b>
-          <p>文字屏、表情动画、姿态状态屏三者互斥、各自整屏显示；对话过程中会自动切换聆听、思考、说话、开心等表情，临时表情到点自动回落待机。</p>
-        </div>
       </section>
 
       <section id="tab-servo">
         <div class="split-2">
-          <div class="card">
+          <div class="card axis-card">
             <div class="card-head"><h2>水平 Pan</h2><span class="current" id="pan-now">—</span></div>
             <div class="field">
-              <label for="pan-slider">目标角度（<span id="pan-min">60</span>° 左 – <span id="pan-max">120</span>° 右，中位 90°）</label>
+              <label for="pan-slider">目标角度（<span id="pan-min">60</span>° 左 – <span id="pan-max">120</span>° 右，居中 90°）</label>
               <input type="range" id="pan-slider" min="60" max="120" step="1" value="90">
-              <div class="inline-num"><span>角度</span><input type="number" id="pan-num" min="60" max="120" step="1" value="90" class="num"><span>°</span></div>
+              <div class="inline-num"><span>目标</span><input type="number" id="pan-num" min="60" max="120" step="1" value="90" class="num"><span>°</span></div>
             </div>
             <div class="seg">
               <button type="button" class="btn secondary" data-axis="pan" data-role="lo">左</button>
@@ -117,16 +117,16 @@
               <button type="button" class="btn secondary" data-axis="pan" data-role="hi">右</button>
             </div>
           </div>
-          <div class="card">
+          <div class="card axis-card">
             <div class="card-head"><h2>俯仰 Tilt</h2><span class="current" id="tilt-now">—</span></div>
             <div class="field">
-              <label for="tilt-slider">目标角度（<span id="tilt-min">-50</span>° 抬头 – <span id="tilt-max">50</span>° 低头，中位 0°）</label>
-              <input type="range" id="tilt-slider" min="-50" max="50" step="1" value="-50">
-              <div class="inline-num"><span>角度</span><input type="number" id="tilt-num" min="-50" max="50" step="1" value="-50" class="num"><span>°</span></div>
+              <label for="tilt-slider">目标角度（<span id="tilt-min">0</span>° 正常 – <span id="tilt-max">100</span>° 低头）</label>
+              <input type="range" id="tilt-slider" min="0" max="100" step="1" value="0">
+              <div class="inline-num"><span>目标</span><input type="number" id="tilt-num" min="0" max="100" step="1" value="0" class="num"><span>°</span></div>
             </div>
             <div class="seg">
-              <button type="button" class="btn secondary" data-axis="tilt" data-role="lo">抬头</button>
-              <button type="button" class="btn secondary" data-axis="tilt" data-role="center">中间</button>
+              <button type="button" class="btn secondary" data-axis="tilt" data-role="lo">正常</button>
+              <button type="button" class="btn secondary" data-axis="tilt" data-role="center">半低</button>
               <button type="button" class="btn secondary" data-axis="tilt" data-role="hi">低头</button>
             </div>
           </div>
@@ -135,9 +135,9 @@
           <div class="card-head"><h2>执行控制</h2><span class="hint" id="servo-cur">当前：—</span></div>
           <div class="row-actions">
             <button type="button" class="btn" id="servo-apply">应用目标角度</button>
-            <button type="button" class="btn secondary" id="servo-center">回中位</button>
+            <button type="button" class="btn secondary" id="servo-center">恢复正常姿态</button>
           </div>
-          <p class="hint">俯仰负值抬头：-50° 最大抬头（可见脸）、0° 中位、+50° 低头；水平 60°–120°，90° 为正前方居中。预设点击即执行；滑块/数字修改后点「应用目标角度」，约 0.7 秒回读实际角度与 PWM。</p>
+          <p class="hint">水平 90° 正中；俯仰 0° 正常、100° 最低。</p>
           <div id="servo-msg" class="msg"></div>
         </div>
       </section>
@@ -146,12 +146,13 @@
         <div class="split-2">
           <div class="card">
             <div class="card-head"><h2>OLED 全屏文字</h2><span class="badge" id="oled-cur">—</span></div>
+            <div class="oled-preview" aria-label="OLED 预览"><div id="oled-preview"></div></div>
             <div class="field">
-              <label for="oled-text">显示内容（4 行 × 16px，中文约 8 字/行、英文 16 字/行，回车换行）</label>
+              <label for="oled-text">显示内容（4 行，约 8 个汉字/行，回车换行）</label>
               <textarea id="oled-text" rows="3" maxlength="64" placeholder="例如：你好洛克&#10;外设底座已就绪"></textarea>
             </div>
             <div class="meta-row">
-              <span class="hint">已输入 <span id="oled-count">0</span>/64 字（≤192B）</span>
+              <span class="hint"><span id="oled-count">0</span>/64 字 · 192B 内</span>
               <label class="check"><input type="checkbox" id="oled-hold"> 保持显示</label>
             </div>
             <div class="examples" id="oled-examples"></div>
@@ -160,22 +161,22 @@
               <button type="button" class="btn secondary" id="oled-status">姿态状态屏</button>
               <button type="button" class="btn secondary" id="oled-cancel">取消文字屏</button>
             </div>
-            <p class="hint">发送文字后整屏只显示文字，表情和角度信息自动退出，不与文字叠加。</p>
+            <p class="hint">取消文字屏后恢复待机表情。</p>
             <div id="oled-msg" class="msg"></div>
           </div>
           <div class="card">
-            <div class="card-head"><h2>表情触发</h2><span class="badge" id="face-cur">—</span></div>
+            <div class="card-head"><h2>表情控制</h2><span class="badge" id="face-cur">—</span></div>
             <div class="field compact">
               <label for="face-hold">触发时长</label>
               <select id="face-hold">
-                <option value="2500" selected>2.5 秒后自动回待机（默认）</option>
-                <option value="1500">1.5 秒后自动回待机</option>
-                <option value="5000">5 秒后自动回待机</option>
-                <option value="0">保持（直到下一次切换）</option>
+                <option value="2500" selected>2.5 秒自动回落（默认）</option>
+                <option value="1500">1.5 秒自动回落</option>
+                <option value="5000">5 秒自动回落</option>
+                <option value="0">保持当前表情</option>
               </select>
             </div>
             <div class="face-grid" id="face-grid"></div>
-            <p class="hint">点击表情立即生效；默认 2.5 秒自动回落待机，空闲时每 3 秒自动眨眼切换；若当前处于文字保持，触发表情会自动解除文字。</p>
+            <p class="hint">点击立即生效；到点自动回落待机，空闲每 3 秒眨眼。</p>
             <div id="face-msg" class="msg"></div>
           </div>
         </div>
@@ -183,45 +184,52 @@
 
       <section id="tab-wifi">
         <div class="card">
-          <div class="card-head"><h2>WiFi 记录</h2><button type="button" class="btn ghost sm" id="wifi-refresh">刷新</button></div>
-          <div id="wifi-current" class="hint">读取中…</div>
-          <div id="wifi-history" class="net-list"></div>
-          <p class="hint">仅保留 WiFi 名称（最多 6 条，存板侧 NVS），不保存密码；点击历史名称可填入，密码需重新输入。</p>
+          <div class="card-head"><h2>当前连接与记录</h2><button type="button" class="btn ghost sm" id="wifi-refresh">刷新</button></div>
+          <div id="wifi-current" class="wifi-state">读取中…</div>
+          <div class="list" id="wifi-history"></div>
+          <p class="hint">保留最多 6 条名称（不存密码），点击填入。</p>
         </div>
         <div class="card form-card">
-          <div class="card-head"><h2>WiFi 配网</h2><span class="hint">写入后事务重连，失败自动回滚</span></div>
+          <div class="card-head"><h2>配置 WiFi</h2><span class="hint">失败自动回滚旧凭据</span></div>
           <form id="wifi-form">
             <div class="field">
               <label for="wifi-ssid">WiFi 名称 SSID</label>
-              <input id="wifi-ssid" placeholder="输入 WiFi 名称" autocomplete="off" required>
+              <input id="wifi-ssid" placeholder="输入或选择上方 WiFi 名称" maxlength="32" autocomplete="off" required>
             </div>
             <div class="field">
-              <label for="wifi-pass">WiFi 密码</label>
-              <input id="wifi-pass" type="password" placeholder="开放网络留空" autocomplete="off">
+              <label for="wifi-pass">WiFi 密码（开放网络留空）</label>
+              <div class="input-row">
+                <input id="wifi-pass" type="password" placeholder="8–64 位密码，开放网络留空" maxlength="64" autocomplete="off">
+                <button type="button" class="btn secondary sm" id="wifi-pass-toggle">显示</button>
+              </div>
             </div>
-            <div class="row-actions"><button class="btn" type="submit">保存并连接</button></div>
+            <div class="row-actions"><button class="btn block-sm" type="submit">保存并连接</button></div>
           </form>
-          <p class="hint">连接成功后板子可能切到新网络，当前热点会话会断开；请用新 IP 或重新连接热点访问。</p>
+          <p class="hint">切换网络会断开热点会话，请重连新网络访问。</p>
           <div id="wifi-msg" class="msg"></div>
         </div>
       </section>
 
       <section id="tab-cloud">
         <div class="card">
-          <div class="card-head"><h2>云配置状态</h2><span class="pill" id="cloud-state">配置读取中…</span></div>
-          <p id="cloud-summary" class="hint">配置状态本地保留，重启后自动恢复。</p>
+          <div class="card-head"><h2>配置状态</h2><span class="pill" id="cloud-state">读取中…</span></div>
+          <div id="cloud-summary" class="hint">配置自动保存到板侧 NVS。</div>
           <div id="cloud-unsupported" class="notice" hidden>当前固件未启用云能力（classic 裁剪），保存与朗读不可用。</div>
           <div class="examples">
-            <button type="button" class="btn secondary sm" data-cloud-preset="openai" data-cloud-base="api.openai.com/v1" data-llm-base="api.openai.com/v1">OpenAI 官方格式</button>
-            <button type="button" class="btn secondary sm" data-cloud-preset="compat" data-cloud-base="api.openai.com/v1" data-llm-base="api.openai.com/v1">自定义兼容端点</button>
+            <button type="button" class="btn secondary sm" data-cloud-preset="openai" data-cloud-base="api.openai.com/v1" data-llm-base="api.openai.com/v1">填入 OpenAI 兼容格式</button>
+            <button type="button" class="btn secondary sm" data-goto="audio">去语音播放试听</button>
           </div>
         </div>
         <div class="card form-card">
-          <div class="card-head"><h2>基础配置</h2><span class="hint">OpenAI 兼容格式：{Base}/v1/audio/speech</span></div>
+          <div class="card-head"><h2>接口与密钥</h2><span class="hint">OpenAI 公开格式</span></div>
           <div class="field-grid">
             <div class="field span-2">
-              <label for="cloud-base">Base URL（必填）</label>
-              <input id="cloud-base" placeholder="api.openai.com/v1（可省略协议，自动补 https；也可填完整地址）">
+              <label for="cloud-base">Base URL（必填，API 根）</label>
+              <input id="cloud-base" placeholder="例：api.openai.com/v1（自动补 https 与 /v1）">
+            </div>
+            <div class="field span-2">
+              <label for="cloud-key">API Key <span id="cloud-key-state" class="hint"></span></label>
+              <input id="cloud-key" type="password" placeholder="首次请填写；已配置时留空保留" autocomplete="off">
             </div>
             <div class="field">
               <label for="cloud-model">TTS 模型（必填）</label>
@@ -238,36 +246,32 @@
                 <option value="onyx"></option><option value="nova"></option><option value="shimmer"></option>
               </datalist>
             </div>
-            <div class="field span-2">
-              <label for="cloud-key">API Key <span id="cloud-key-state" class="hint"></span></label>
-              <input id="cloud-key" type="password" placeholder="留空则保留已保存的 Key；首次配置请填写" autocomplete="off">
-            </div>
           </div>
           <details id="cloud-adv" class="adv">
-            <summary>进阶设置：ASR 模型 / LLM 模型 / LLM Base（通常留空即可）</summary>
+            <summary>进阶：ASR 与对话模型（通常留空保留旧值）</summary>
             <div class="field-grid">
               <div class="field">
-                <label for="cloud-asr">ASR 模型（语音识别）</label>
-                <input id="cloud-asr" placeholder="如 whisper-1（留空保留旧值）">
+                <label for="cloud-asr">ASR 模型</label>
+                <input id="cloud-asr" placeholder="如 whisper-1">
               </div>
               <div class="field">
-                <label for="cloud-llm">LLM 模型（对话）</label>
-                <input id="cloud-llm" list="cloud-llm-list" placeholder="如 deepseek-chat（留空保留旧值）">
+                <label for="cloud-llm">LLM 模型</label>
+                <input id="cloud-llm" list="cloud-llm-list" placeholder="如 deepseek-chat">
                 <datalist id="cloud-llm-list">
                   <option value="deepseek-chat"></option><option value="gpt-4o-mini"></option><option value="qwen-plus"></option>
                 </datalist>
               </div>
               <div class="field span-2">
-                <label for="cloud-llm-base">LLM Base URL</label>
-                <input id="cloud-llm-base" placeholder="留空则由 Base URL 自动推导 /v1">
+                <label for="cloud-llm-base">LLM Base URL（完整 API 根）</label>
+                <input id="cloud-llm-base" placeholder="留空则与 Base URL 同源">
               </div>
             </div>
           </details>
           <div class="row-actions">
             <button type="button" class="btn" id="cloud-save">保存云配置</button>
-            <button type="button" class="btn secondary" id="cloud-reload">重新读取配置</button>
+            <button type="button" class="btn secondary" id="cloud-reload">重新读取</button>
           </div>
-          <p class="hint">支持 OpenAI 公开格式（Base 含 /v1，TTS 自动请求 /audio/speech）；Key 只写不回显，配置保存在板侧 NVS，留空保留旧值。保存后可到「语音播放」试听。</p>
+          <p class="hint">Key 只写不回显；Base 自动归一化，兼容 OpenAI 格式。</p>
           <div id="cloud-msg" class="msg"></div>
         </div>
       </section>
@@ -278,11 +282,11 @@
             <div class="card-head"><h2>云朗读</h2><span class="hint">TTS</span></div>
             <div class="field">
               <label for="say-text">朗读文本（≤512B）</label>
-              <input id="say-text" placeholder="输入要云端合成朗读的文字">
+              <input id="say-text" placeholder="输入要朗读的文字">
             </div>
             <div class="row-actions">
-              <button type="button" class="btn" id="say-btn">云朗读</button>
-              <button type="button" class="btn secondary" id="stop-btn">停止播报</button>
+              <button type="button" class="btn" id="say-btn">开始朗读</button>
+              <button type="button" class="btn secondary" id="stop-btn">停止</button>
             </div>
             <div id="audio-msg" class="msg"></div>
           </div>
@@ -298,10 +302,10 @@
           <div class="card">
             <div class="card-head"><h2>对话触发</h2><span class="hint">16k 单声道</span></div>
             <div class="field">
-              <label for="dialog-file">选择一轮语音输入</label>
+              <label for="dialog-file">选择一轮语音</label>
               <input id="dialog-file" type="file" accept="audio/*">
             </div>
-            <div class="row-actions"><button type="button" class="btn" id="dialog-btn">触发对话一轮</button></div>
+            <div class="row-actions"><button type="button" class="btn" id="dialog-btn">触发一轮对话</button></div>
             <div id="dialog-msg" class="msg"></div>
           </div>
         </div>
@@ -328,7 +332,7 @@
           </div>
         </div>
         <div class="card">
-          <div class="card-head"><h2>板侧审计环</h2><span class="hint">最近 12 条</span><button type="button" class="btn ghost sm" id="btn-audit">刷新</button></div>
+          <div class="card-head"><h2>审计记录</h2><span class="hint">最近 12 条</span><button type="button" class="btn ghost sm" id="btn-audit">刷新</button></div>
           <div class="scroll"><table><thead><tr><th>序号</th><th>时间</th><th>事件</th><th>结果</th></tr></thead><tbody id="audit-rows"></tbody></table></div>
           <div id="audit-msg" class="msg"></div>
         </div>
@@ -349,7 +353,7 @@
             </details>
           </div>
           <div class="card">
-            <div class="card-head"><h2>能力目录</h2><span class="hint">panel-catalog carrier=board</span></div>
+            <div class="card-head"><h2>能力目录</h2><span class="hint">panel-catalog · board</span></div>
             <div class="scroll"><table><thead><tr><th>ID</th><th>方法</th><th>路径</th><th>标题</th></tr></thead><tbody id="cat-rows"></tbody></table></div>
           </div>
         </div>
@@ -372,7 +376,7 @@
 <div id="login" class="login" role="dialog" aria-modal="true" aria-label="板侧面板登录">
   <div class="card modal-card">
     <h2>连接洛克三号</h2>
-    <p class="hint">首次进入需输入板侧管理令牌；登录后只保存 HttpOnly 会话。开发固件的默认令牌由板侧开发开关启用，可在启动日志或板侧配置中查看。</p>
+    <p class="hint">输入板侧管理令牌登录。</p>
     <form id="login-form">
       <div class="field">
         <label for="login-token">管理令牌</label>

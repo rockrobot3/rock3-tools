@@ -278,7 +278,7 @@ pub(crate) fn oled_text_full(i2c: &mut I2cDriver, text: &str) -> Result<(), Stri
 
 /// 独立状态屏（云台角度/底座）；与文字/表情互斥，不叠加。
 pub(crate) fn oled_status(i2c: &mut I2cDriver, pan_deg: i32, tilt_deg: i32) -> Result<(), String> {
-    let text = format!("云台状态\n水平 P{pan_deg:03}°\n俯仰 T{tilt_deg:+03}°\n外设底座");
+    let text = format!("云台状态\n水平 P{pan_deg:03}°\n俯仰 T{tilt_deg:03}°\n外设底座");
     oled_text_full(i2c, &text)
 }
 
