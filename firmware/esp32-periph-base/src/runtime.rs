@@ -52,8 +52,19 @@ pub(crate) fn runtime_loop(mut ph: RtPeriph, bus: Arc<Mutex<Bus>>) {
         rr3_beat_rt();
         // 供电形态分支：舵机独立供电时保持 50Hz PWM 输出（松脱 duty=0 会让舵机
         // 失脉冲不转/不回位，且非法持力矩）；仅旧共轨供电才在动作结束释放占空。
-        if !SERVO_INDEPENDENT_POWER {
+        if SERVO_INDEPENDENT_POWER {
+            if let Err(e) = ph.servo_hold() {
+                rr3_note(&mut ph.servo_log, "舵机保持输出失败", &e);
+            }
+        } else {
             ph.servo_release();
+        }
+        // 实际 PWM 脉宽回读镜像（观测面；不等同于记账角，能暴露"没出脉冲"）。
+        {
+            let (pan_us, tilt_us) = (ph.pwm_us(Axis::Pan), ph.pwm_us(Axis::Tilt));
+            let mut b = lock_bus(&bus);
+            b.st.pan_pwm_us = pan_us;
+            b.st.tilt_pwm_us = tilt_us;
         }
         // 批N41：**运行面不再每拍 bit-bang I2C**。真板实测 SCAN/密集动作中反复
         // 把 I2C 引脚切 GPIO 再交还可触发复位；自愈收口到两条真需要的路径：

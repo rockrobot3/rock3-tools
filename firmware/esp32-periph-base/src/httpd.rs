@@ -131,6 +131,8 @@ pub(crate) fn rr3_route_lookup(method: &str, path: &str) -> Option<Rr3Handler> {
 pub(crate) struct Rr3BoardStateSnapshot {
     pub(crate) pan_deg: u32,
     pub(crate) tilt_deg: u32,
+    pub(crate) pan_pwm_us: u32,
+    pub(crate) tilt_pwm_us: u32,
     pub(crate) frame_mode: bool,
     pub(crate) expr_mode: bool,
     pub(crate) status_mode: bool,
@@ -171,6 +173,8 @@ fn rr3_state_snapshot(bus: &Arc<Mutex<Bus>>) -> Rr3BoardStateSnapshot {
     Rr3BoardStateSnapshot {
         pan_deg: st.pan_deg,
         tilt_deg: st.tilt_deg,
+        pan_pwm_us: st.pan_pwm_us,
+        tilt_pwm_us: st.tilt_pwm_us,
         frame_mode: st.frame_mode,
         expr_mode: st.expr_mode,
         status_mode: st.status_mode,
@@ -212,6 +216,8 @@ pub(crate) fn rr3_state_json(s: &Rr3BoardStateSnapshot) -> String {
     let mut v = serde_json::json!({
         "pan_deg": s.pan_deg,
         "tilt_deg": s.tilt_deg,
+        "pan_pwm_us": s.pan_pwm_us,
+        "tilt_pwm_us": s.tilt_pwm_us,
         "frame_mode": s.frame_mode,
         "expr_mode": s.expr_mode,
         "status_mode": s.status_mode,

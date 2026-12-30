@@ -123,6 +123,32 @@ impl RtPeriph {
         self.servo.deg(Rr3PwmChannel::Tilt)
     }
 
+    /// LEDC 实际占空回读换算的脉宽（µs，0=当前无 PWM 输出）：观测面用，
+    /// 直接读硬件寄存器而非记账角，能区分"软件记了目标角但 PWM 实际没出"。
+    pub(crate) fn pwm_us(&self, axis: Axis) -> u32 {
+        let (duty, max) = match axis {
+            Axis::Pan => (self.pan.get_duty(), self.pan.get_max_duty()),
+            Axis::Tilt => (self.tilt.get_duty(), self.tilt.get_max_duty()),
+        };
+        let period_us = 1_000_000u64 / u64::from(crate::board::LEDC_FREQ_HZ);
+        if max == 0 {
+            0
+        } else {
+            ((u64::from(duty) * period_us) / u64::from(max)) as u32
+        }
+    }
+
+    /// 独立供电保持输出：按记账角重写两轴目标占空（幂等），防止任何路径把
+    /// duty 留在 0 导致舵机失脉冲；轨压接闸重度欠压时不出力。
+    pub(crate) fn servo_hold(&mut self) -> Result<(), String> {
+        if self.rail_gate_armed && self.rail_tier == RailTier::Severe {
+            return Ok(());
+        }
+        let (pan, tilt) = (self.pan_deg(), self.tilt_deg());
+        self.rr3_pwm_duty(Rr3PwmChannel::Pan, deg_to_duty(pan, DUTY_MIN, DUTY_MAX))?;
+        self.rr3_pwm_duty(Rr3PwmChannel::Tilt, deg_to_duty(tilt, DUTY_MIN, DUTY_MAX))
+    }
+
     /// 舵机转角（先过本轴行程裁决 → 轨压拒动闸 → **缓速步进**逼近 → 返回实际
     /// 设定角）。协议级 0–180 之外的角先被拒；轴行程（中位 ± 摆幅）之外**点名
     /// 拒收**，不静默钳位。缓速步进见 [`SERVO_SLEW_STEP_DEG`]（极限电源下的软启动：

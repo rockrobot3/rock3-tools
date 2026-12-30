@@ -50,6 +50,7 @@ pub(crate) unsafe fn handle_servo(req: *mut httpd_req_t, bus: &Arc<Mutex<Bus>>) 
             lock_bus(bus).st.wander_on = false;
             push_job(bus, Job::Move { pan: w.pan, tilt: w.tilt });
             push_job(bus, Job::RedrawOled);
+            println!("[http] 面板舵机目标 pan={:?} tilt={:?}（已入队）", w.pan, w.tilt);
             serde_json::json!({
                 "ok": true,
                 "pan": w.pan,

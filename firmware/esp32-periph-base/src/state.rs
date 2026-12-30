@@ -49,6 +49,9 @@ pub(crate) struct PeriphState {
     pub(crate) last_text: String,
     pub(crate) pan_deg: u32,
     pub(crate) tilt_deg: u32,
+    /// 两轴 LEDC 实际输出脉宽回读（µs，0=无脉冲；运行面每拍镜像，面板诊断用）。
+    pub(crate) pan_pwm_us: u32,
+    pub(crate) tilt_pwm_us: u32,
     /// 显示模式：true=帧面 64x64 点阵位图占全屏（舵机角度行不刷，不凿位图）；
     /// 行面 OLED 命令 / 帧面 expression 复位 false。
     pub(crate) frame_mode: bool,
@@ -161,6 +164,8 @@ impl PeriphState {
             // 初值 = 各轴中位锚（生成表 center，批N3 件五：行程真值收敛档案）
             pan_deg: Axis::Pan.center_deg(),
             tilt_deg: Axis::Tilt.center_deg(),
+            pan_pwm_us: 0,
+            tilt_pwm_us: 0,
             frame_mode: false,
             expr_mode: false,
             status_mode: false,

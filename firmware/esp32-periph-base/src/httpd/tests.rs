@@ -275,6 +275,8 @@ fn state_json_shape() {
     let s = Rr3BoardStateSnapshot {
         pan_deg: 90,
         tilt_deg: 91,
+        pan_pwm_us: 1500,
+        tilt_pwm_us: 1511,
         frame_mode: false,
         expr_mode: true,
         status_mode: false,
@@ -317,6 +319,8 @@ fn state_json_shape() {
     assert_eq!(v["tts_fail"], 1);
     assert!(v["capabilities"]["voice_local"].is_boolean());
     assert_eq!(v["expression"], "idle");
+    assert_eq!(v["pan_pwm_us"], 1500);
+    assert_eq!(v["tilt_pwm_us"], 1511);
     assert_eq!(v["pan_min"], 60);
     assert_eq!(v["tilt_max"], 100);
     assert_eq!(v.as_object().unwrap().len(), 32);

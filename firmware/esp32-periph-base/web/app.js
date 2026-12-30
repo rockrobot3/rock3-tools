@@ -235,6 +235,11 @@ let boardState = null;
 let servoDirty = false;
 const BOARD_POLL_MS = 2000;
 const BOARD_POLL_MAX_MS = 30000;
+// 移动端锁定：禁双指缩放/双击缩放，页面按设备宽度固定渲染（移动端即移动端）。
+document.addEventListener("gesturestart", (e) => e.preventDefault());
+document.addEventListener("touchmove", (e) => {
+  if (e.touches && e.touches.length > 1) e.preventDefault();
+}, { passive: false });
 const BOARD_HR = "https" + "://";
 const BOARD_PAGES = { overview: "概览", servo: "云台舵机", display: "屏幕与表情", wifi: "网络配网", cloud: "云端模型", audio: "语音播放", diag: "诊断", dev: "开发者" };
 const RR3_FACES = [
@@ -378,7 +383,9 @@ function boardRenderState(v) {
   $("side-text").textContent = "设备在线";
   $("pan-now").textContent = v.pan_deg + "°";
   $("tilt-now").textContent = v.tilt_deg + "°";
-  $("servo-cur").textContent = "当前：水平 " + v.pan_deg + "° / 俯仰 " + v.tilt_deg + "°";
+  const ppwm = v.pan_pwm_us !== undefined ? v.pan_pwm_us : 0;
+  const tpwm = v.tilt_pwm_us !== undefined ? v.tilt_pwm_us : 0;
+  $("servo-cur").textContent = "当前：水平 " + v.pan_deg + "° / 俯仰 " + v.tilt_deg + "° · PWM " + ppwm + "/" + tpwm + "µs";
   const pmin = v.pan_min !== undefined ? v.pan_min : 60;
   const pmax = v.pan_max !== undefined ? v.pan_max : 120;
   const tmin = v.tilt_min !== undefined ? v.tilt_min : 80;
@@ -401,6 +408,7 @@ function boardRenderState(v) {
   });
   rr3TableSet($("ov-summary"), [
     ["5V 轨压", v.rail_mv + " mV · " + v.rail_tier + (v.rail_valid ? "" : " · 无效")],
+    ["舵机 PWM", "水平 " + ppwm + "µs / 俯仰 " + tpwm + "µs"],
     ["音频输出", (v.audio_on ? "播放中" : "空闲") + " · 队列 " + v.audio_seq],
     ["TTS 统计", "已播 " + v.tts_played + " / 失败 " + v.tts_fail],
     ["舵机事件", "移动失败 " + v.move_fail_events + " · 绑定不匹配 " + v.binding_mismatch],
@@ -410,6 +418,7 @@ function boardRenderState(v) {
   rr3TableSet($("state-rows"), [
     ["水平角", v.pan_deg + "°（行程 " + pmin + "–" + pmax + "）"],
     ["俯仰角", v.tilt_deg + "°（行程 " + tmin + "–" + tmax + "）"],
+    ["PWM 回读", "水平 " + ppwm + "µs / 俯仰 " + tpwm + "µs"],
     ["屏幕模式", mode],
     ["当前表情", boardFaceName(v.expression) + "（" + v.expression + "）"],
     ["轨压 mV / 档", v.rail_mv + " / " + v.rail_tier],
@@ -514,7 +523,11 @@ async function boardAuditLoad() {
   const v = await boardApi("/api/board/audit");
   const items = Array.isArray(v.items) ? v.items : [];
   RR3Store.put("audit", items);
-  rr3TableSet($("audit-rows"), items.map((it) => [it.seq, it.ts, it.event, it.ok ? "ok" : "拒"]));
+  const clock = (ts) => {
+    const d = new Date(Number(ts) * 1000);
+    return isNaN(d.getTime()) ? String(ts) : d.toLocaleTimeString("zh-CN", { hour12: false });
+  };
+  rr3TableSet($("audit-rows"), items.map((it) => [it.seq, clock(it.ts), it.event, it.ok ? "ok" : "拒"]));
   setMsg("audit-msg", "审计已刷新（" + items.length + " 条）", true);
   if (debugUnlocked) boardRenderDebug();
 }
