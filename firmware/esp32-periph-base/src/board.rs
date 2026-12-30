@@ -93,6 +93,10 @@ pub(crate) const AXIS_SETTLE_MS: u64 = 200;
 /// pan 满行程 60° 约 600ms、tilt 20° 约 200ms，慢于 SG90 空载能力但最省轨压。
 pub(crate) const SERVO_SLEW_STEP_DEG: u32 = 2;
 pub(crate) const SERVO_SLEW_STEP_MS: u64 = 20;
+/// 舵机供电形态：外接独立供电时必须持续输出 50Hz PWM 才能到达并保持目标角；
+/// 旧"每拍释放 duty=0 让轨给 OLED"的分时仲裁只适用于舵机与 OLED 共 5V 轨。
+/// 当前硬件为舵机独立供电 → 常保持；若改回共轨将本项置 false 恢复每拍释放。
+pub(crate) const SERVO_INDEPENDENT_POWER: bool = true;
 /// SCAN 每轴每点驻留（判据② 逐点回读；串行后单点 = pan 段 + tilt 段各一次）。
 /// **2026-11-16 现场订正**：舵机由板载 5V 供电时，600ms 驻留的连续 5 点扫描
 /// 3 次里 2 次 BOD 复位；同一固件按逐轴 1.2s 节奏跑全行程 3/3 稳定。驻留提到

@@ -236,6 +236,7 @@ let servoDirty = false;
 const BOARD_POLL_MS = 2000;
 const BOARD_POLL_MAX_MS = 30000;
 const BOARD_HR = "https" + "://";
+const BOARD_PAGES = { overview: "概览", servo: "云台舵机", display: "屏幕与表情", wifi: "网络配网", cloud: "云端模型", audio: "语音播放", diag: "诊断", dev: "开发者" };
 const RR3_FACES = [
   ["idle", "待机"], ["blink", "眨眼"], ["talk", "说话"], ["think", "思考"],
   ["happy", "开心"], ["listen", "聆听"], ["turn", "转头"], ["sleepy", "困倦"],
@@ -266,7 +267,10 @@ function boardShowLogin(msg) {
   $("login").style.display = "flex";
   $("app").hidden = true;
   $("logout").hidden = true;
-  $("hdr-sub").textContent = "外设底座 · 未登录";
+  $("hdr-sub").textContent = "未登录，请先验证管理令牌";
+  $("side-dot").className = "dot";
+  $("side-text").textContent = "未连接";
+  $("chip-cloud").textContent = "云端 —";
   if (msg) setMsg("login-msg", msg, false);
 }
 function boardStop() {
@@ -357,6 +361,7 @@ function boardSetTab(name) {
   document.querySelectorAll("main section").forEach((s) => {
     s.classList.toggle("on", s.id === "tab-" + name);
   });
+  if ($("page-title")) $("page-title").textContent = BOARD_PAGES[name] || "概览";
 }
 function boardRenderState(v) {
   boardState = v;
@@ -368,7 +373,11 @@ function boardRenderState(v) {
   $("ov-expr").textContent = boardFaceName(v.expression);
   $("ov-rail").textContent = v.rail_tier + " · " + v.rail_mv + " mV" + (v.rail_valid ? "" : "（无效）");
   $("ov-audio").textContent = (v.audio_on ? "播放中" : "空闲") + (v.audio_seq ? " · 队列 " + v.audio_seq : "");
-  $("hdr-sub").textContent = "外设底座 · P" + v.pan_deg + " T" + v.tilt_deg + " · " + mode + " · 轨压 " + v.rail_tier;
+  $("hdr-sub").textContent = "P" + v.pan_deg + "° / T" + v.tilt_deg + "° · " + mode + " · 轨压 " + v.rail_tier;
+  $("side-dot").className = "dot on";
+  $("side-text").textContent = "设备在线";
+  $("pan-now").textContent = v.pan_deg + "°";
+  $("tilt-now").textContent = v.tilt_deg + "°";
   $("servo-cur").textContent = "当前：水平 " + v.pan_deg + "° / 俯仰 " + v.tilt_deg + "°";
   const pmin = v.pan_min !== undefined ? v.pan_min : 60;
   const pmax = v.pan_max !== undefined ? v.pan_max : 120;
@@ -390,6 +399,14 @@ function boardRenderState(v) {
   document.querySelectorAll(".face-grid .btn").forEach((b) => {
     b.classList.toggle("active", b.getAttribute("data-face") === v.expression);
   });
+  rr3TableSet($("ov-summary"), [
+    ["5V 轨压", v.rail_mv + " mV · " + v.rail_tier + (v.rail_valid ? "" : " · 无效")],
+    ["音频输出", (v.audio_on ? "播放中" : "空闲") + " · 队列 " + v.audio_seq],
+    ["TTS 统计", "已播 " + v.tts_played + " / 失败 " + v.tts_fail],
+    ["舵机事件", "移动失败 " + v.move_fail_events + " · 绑定不匹配 " + v.binding_mismatch],
+    ["自主扫摆", v.wander_on ? "开启" : "关闭"],
+    ["队列帧", "已发 " + v.audio_sent + " / 丢弃 " + v.audio_dropped],
+  ]);
   rr3TableSet($("state-rows"), [
     ["水平角", v.pan_deg + "°（行程 " + pmin + "–" + pmax + "）"],
     ["俯仰角", v.tilt_deg + "°（行程 " + tmin + "–" + tmax + "）"],
@@ -433,6 +450,8 @@ function boardTick() {
     boardInFlight = false;
     boardFails += 1;
     const wait = boardBackoffNext(boardFails);
+    $("side-dot").className = "dot bad";
+    $("side-text").textContent = "连接异常";
     setMsg("state-msg", "状态拉取失败：" + e.message + "（" + Math.round(wait / 1000) + "s 后重试）", false);
     boardSchedule(wait);
   });
@@ -639,7 +658,8 @@ function boardNormUrl(s) {
 }
 function boardCloudUnsupported() {
   $("cloud-unsupported").hidden = false;
-  $("cloud-state").textContent = "未启用云能力";
+  $("cloud-state").textContent = "未启用";
+  $("chip-cloud").textContent = "云端：未启用";
   $("cloud-save").disabled = true;
   $("cloud-reload").disabled = true;
 }
@@ -659,9 +679,11 @@ async function boardCloudLoad() {
     $("cloud-key").value = "";
     $("cloud-key-state").textContent = v.key_set ? "（已配置，留空保留）" : "（未配置，请填写）";
     $("cloud-key").placeholder = v.key_set ? "已配置 Key，留空则保留旧值" : "首次配置请填写 API Key";
-    $("cloud-state").textContent = v.base
-      ? "已配置：" + v.base + " · 模型 " + v.model + " · 音色 " + v.voice
-      : "尚未配置，请填写下方必填项";
+    $("cloud-state").textContent = v.base ? "已配置" : "未配置";
+    $("chip-cloud").textContent = v.base ? "云端：已配置" : "云端：未配置";
+    if (v.base) {
+      setMsg("cloud-msg", "当前：Base " + v.base + " · TTS " + v.model + " · 音色 " + v.voice + (v.key_set ? " · Key 已设置" : " · Key 未设置"), true);
+    }
   } catch (e) {
     setMsg("cloud-msg", "云配置读取失败：" + e.message + "（可直接填写并保存）", false);
   }
@@ -732,6 +754,7 @@ async function boardReboot() {
   } catch (e) { setMsg("dev-msg", "重启请求失败：" + e.message, false); }
 }
 function boardAfterAuth() {
+  $("chip-cloud").textContent = boardCloud ? "云端：可用" : "云端：未启用";
   boardRefreshAll();
 }
 function boardResetUi() {
@@ -765,10 +788,16 @@ function boardInit() {
   $("tilt-slider").addEventListener("input", () => boardServoSet($("pan-num").value, $("tilt-slider").value));
   $("tilt-num").addEventListener("input", () => boardServoSet($("pan-num").value, $("tilt-num").value));
   document.querySelectorAll("[data-pan]").forEach((b) => {
-    b.addEventListener("click", () => boardServoSet(b.getAttribute("data-pan"), $("tilt-num").value));
+    b.addEventListener("click", (ev) => withBusy(ev.target, async () => {
+      boardServoSet(b.getAttribute("data-pan"), $("tilt-num").value);
+      await boardServoApply();
+    }));
   });
   document.querySelectorAll("[data-tilt]").forEach((b) => {
-    b.addEventListener("click", () => boardServoSet($("pan-num").value, b.getAttribute("data-tilt")));
+    b.addEventListener("click", (ev) => withBusy(ev.target, async () => {
+      boardServoSet($("pan-num").value, b.getAttribute("data-tilt"));
+      await boardServoApply();
+    }));
   });
   $("servo-apply").addEventListener("click", (ev) => withBusy(ev.target, boardServoApply));
   $("servo-center").addEventListener("click", (ev) => withBusy(ev.target, async () => {

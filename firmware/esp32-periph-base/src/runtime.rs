@@ -10,7 +10,10 @@ use std::thread;
 use std::time::Duration;
 
 use crate::autonomy::rr3_beat_rt;
-use crate::board::{AXIS_SETTLE_MS, DUTY_MAX, DUTY_MIN, RAIL_SAMPLE_PERIOD_MS, RUNTIME_TICK_MS};
+use crate::board::{
+    AXIS_SETTLE_MS, DUTY_MAX, DUTY_MIN, RAIL_SAMPLE_PERIOD_MS, RUNTIME_TICK_MS,
+    SERVO_INDEPENDENT_POWER,
+};
 use crate::periph::RtPeriph;
 use crate::servo::{duty_to_deg, Axis};
 use crate::state::{lock_bus, now_ms, outbox_push, rr3_expr_set, Bus, Job};
@@ -47,10 +50,11 @@ pub(crate) fn runtime_loop(mut ph: RtPeriph, bus: Arc<Mutex<Bus>>) {
         // W3-3 运行面心跳（motion + ui）：每完成一件作业/一拍自主节拍即续命。
         // 长作业（SCAN ≈12 s）另有逐点心跳，见 [`rt_scan`]。
         rr3_beat_rt();
-        // 供电分时仲裁收尾：每次动作（作业/自主节拍）结束即释放舵机，把 5V 轨整段
-        // 让给 OLED——见 [`RtPeriph::servo_release`]。这一步是"OLED 表情稳定"的根因
-        // 修复点：舵机只在"正在移动/扫描"的窗口里激磁，其余时间不占轨。
-        ph.servo_release();
+        // 供电形态分支：舵机独立供电时保持 50Hz PWM 输出（松脱 duty=0 会让舵机
+        // 失脉冲不转/不回位，且非法持力矩）；仅旧共轨供电才在动作结束释放占空。
+        if !SERVO_INDEPENDENT_POWER {
+            ph.servo_release();
+        }
         // 批N41：**运行面不再每拍 bit-bang I2C**。真板实测 SCAN/密集动作中反复
         // 把 I2C 引脚切 GPIO 再交还可触发复位；自愈收口到两条真需要的路径：
         // boot 解卡（i2c_bus_unstick）与 I2C 写失败（i2c_write_retry → force recover）。
