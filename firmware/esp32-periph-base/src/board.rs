@@ -221,23 +221,25 @@ pub(crate) const DUTY_MAX: u32 = 2048;
 // 旧版 WANDER 全行程扫摆 / SCAN 五点（0/45/90/135/180）会把舵机推到机械死点
 // 并**持续施力**，表现为"卡住不动 + 舵机发烫"（堵转电流 ~700mA/只持续流动），
 // 叠加板载 USB 5V 直供时触发欠压复位与 USB 链路反复掉线。故本轴行程按档案校准
-// 校准（2026-12-30 三轮现场口径）：面板/命令用**逻辑角**——pan 60..120 中位 90°
-// （正中间），tilt 0..100（0° = 正常姿态/物理 raw 0，数值越大越低头）。
-// 物理 raw 轴档（生成表）：pan [84,144] 中位 114°（逻辑 = raw−24）；
-// tilt [0,100]（逻辑 = raw，0 归零）；换算只在 [`ui_to_raw`]/[`raw_to_ui`]
+// 校准（2026-12-30 四轮现场口径）：面板/命令用**逻辑角**——pan 60..120 中位 90°
+// （正中间），tilt −50..+50 中位 0°（负值抬头、正值低头，范围对称）。
+// 物理 raw 轴档（生成表）：pan [84,144] 中位 114°；tilt [0,100] 零点 raw 40°
+// （原 -50..50 口径的 -10° 即为正常抬头，现归零为 0°；raw0=-50 最大抬头、
+// raw100=+50 最大低头，零点两侧分段线性映射）。换算只在 [`ui_to_raw`]/[`raw_to_ui`]
 // 边界做一次，内部运行面（舵机核/SCAN/WANDER）仍按物理 raw 记账。
 // 越界**拒收点名**（fail-closed），WANDER/SCAN 端点收在 raw 行程内。
-// 改行程/中位 = 改轴档案 + 重跑生成器 + 调本面 UI 区间常量。
+// 改行程/零点 = 改轴档案 + 重跑生成器 + 调本面 UI 区间常量。
 
-/// 用户/面板逻辑行程与归零参考：pan [60,120] 中位 90°；tilt [0,100] 正常 0°。
+/// 用户/面板逻辑行程与归零参考：pan [60,120] 中位 90°；tilt [-50,50] 中位 0°。
 pub(crate) const PAN_UI_RANGE: (i32, i32) = (60, 120);
-pub(crate) const TILT_UI_RANGE: (i32, i32) = (0, 100);
+pub(crate) const TILT_UI_RANGE: (i32, i32) = (-50, 50);
 pub(crate) const PAN_UI_CENTER: i32 = 90;
 pub(crate) const TILT_UI_CENTER: i32 = 0;
 
-/// 开机默认姿态：pan 物理中位 114°（逻辑 90° 正前方）、tilt 物理 0°（逻辑 0° 正常）。
+/// 开机默认姿态：pan 物理中位 114°（逻辑 90° 正前方）、tilt 物理零点 raw40°
+/// （逻辑 0° 正常抬头状态）。
 pub(crate) const BOOT_PAN_DEG: u32 = RR3_AXIS_PAN.2;
-pub(crate) const BOOT_TILT_DEG: u32 = RR3_AXIS_TILT.0;
+pub(crate) const BOOT_TILT_DEG: u32 = RR3_AXIS_TILT.2;
 
 /// 本轴用户逻辑行程（策略面唯一处；机制核按参接收）。
 pub(crate) fn ui_range(axis: crate::servo::Axis) -> (i32, i32) {
@@ -247,15 +249,26 @@ pub(crate) fn ui_range(axis: crate::servo::Axis) -> (i32, i32) {
     }
 }
 
+/// 本轴逻辑零点（pan 90°；tilt 0°）。
+fn axis_ui_zero(axis: crate::servo::Axis) -> i32 {
+    match axis {
+        crate::servo::Axis::Pan => PAN_UI_CENTER,
+        crate::servo::Axis::Tilt => TILT_UI_CENTER,
+    }
+}
+
 /// 用户逻辑角 → 物理 raw 角（带逻辑行程点名拒收）。
 pub(crate) fn ui_to_raw(axis: crate::servo::Axis, ui: i32) -> Result<u32, String> {
     let (lo, hi) = ui_range(axis);
-    crate::servo::ui_to_raw_check(axis, ui, lo, hi)
+    let zero = axis_ui_zero(axis);
+    crate::servo::ui_to_raw_check(axis, ui, lo, hi, zero)
 }
 
-/// 物理 raw 角 → 用户逻辑角。
+/// 物理 raw 角 → 用户逻辑角（以轴档案中位为零点锚）。
 pub(crate) fn raw_to_ui(axis: crate::servo::Axis, raw: u32) -> i32 {
-    crate::servo::raw_to_ui(axis, raw, ui_range(axis).0)
+    let (lo, hi) = ui_range(axis);
+    let zero = axis_ui_zero(axis);
+    crate::servo::raw_to_ui(axis, raw, lo, hi, zero)
 }
 
 // ---------------------------------------------------------------------------
