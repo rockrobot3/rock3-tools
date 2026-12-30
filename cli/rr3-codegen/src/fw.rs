@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! ESP 构建计划生成（N-33 低资源部署）：装配单 `[enabled_slots]` → feature 轴
 //! （voice-local/face/playout/autonomy/cloud）与按芯片形态分区表（classic 4MB
-//! 无 spool；S3 16MB = factory+ota_0+ota_1+spool）。真值点仍是两份装配单，
+//! 无 spool；S3 16MB = factory+ota_0+ota_1+spool+otadata）。真值点仍是两份装配单，
 //! 生成物 `fw_plan.env` / `partitions_classic.csv` / `partitions_s3.csv` 由构建与
 //! 烧录脚本消费；几何/标签/容量约束在生成期 fail-closed 断言。
 
@@ -110,7 +110,7 @@ fn rr3_head() -> [Rr3Part; 2] {
     ]
 }
 
-fn rr3_tail_s3() -> [Rr3Part; 4] {
+fn rr3_tail_s3() -> [Rr3Part; 5] {
     [
         Rr3Part {
             name: "factory",
@@ -139,6 +139,13 @@ fn rr3_tail_s3() -> [Rr3Part; 4] {
             subtype: "undefined",
             off: 0xd10000,
             size: 0x100000,
+        },
+        Rr3Part {
+            name: "otadata",
+            ptype: "data",
+            subtype: "ota",
+            off: 0xe10000,
+            size: 0x2000,
         },
     ]
 }
@@ -211,9 +218,9 @@ fn rr3_geom_errs(chip: &str, parts: &[Rr3Part], flash: u64, errs: &mut Vec<Strin
 
 fn rr3_s3_errs(parts: &[Rr3Part], errs: &mut Vec<String>) {
     let label = |n: &str| parts.iter().find(|p| p.name == n);
-    for n in ["ota_0", "ota_1", "spool"] {
+    for n in ["ota_0", "ota_1", "spool", "otadata"] {
         if label(n).is_none() {
-            errs.push(format!("S3 分区表缺 {n}（OTA/存储承载必需）"));
+            errs.push(format!("S3 分区表缺 {n}（OTA 选槽/存储承载必需）"));
         }
     }
     if let (Some(a), Some(b)) = (label("ota_0"), label("ota_1")) {
@@ -353,6 +360,7 @@ rr3-sense = [\"audio.capture\", \"audio.vad\"]\n";
         assert!(!c.contains("spool,"));
         assert!(s.contains("ota_0, app, ota_0,") && s.contains("ota_1, app, ota_1,"));
         assert!(s.contains("spool, data, undefined,"));
+        assert!(s.contains("otadata, data, ota,"));
     }
 
     #[test]
