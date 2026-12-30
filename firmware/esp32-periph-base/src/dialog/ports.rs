@@ -214,17 +214,23 @@ impl Rr3TurnPorts for Rr3EspPorts {
             return Ok(Rr3PlayAck::Played);
         }
         let verdict = rr3_wait_play(&self.bus, self.base, u64::from(ms), cancel);
-        rr3_face(&self.bus, "idle");
         match verdict {
             Rr3Wait::Played => {
+                super::rr3_face_temp(&self.bus, "happy", 2000);
                 println!(
                     "[dialog] 播报完成 pcm={}B 应播={}ms",
                     self.pcm_bytes, self.want_ms
                 );
                 Ok(Rr3PlayAck::Played)
             }
-            Rr3Wait::Stopped => self.rr3_stopped_ack(cancel),
-            Rr3Wait::Timeout => Ok(Rr3PlayAck::Timeout),
+            Rr3Wait::Stopped => {
+                super::rr3_face_temp(&self.bus, "surprised", 1500);
+                self.rr3_stopped_ack(cancel)
+            }
+            Rr3Wait::Timeout => {
+                super::rr3_face_temp(&self.bus, "sad", 2500);
+                Ok(Rr3PlayAck::Timeout)
+            }
         }
     }
 

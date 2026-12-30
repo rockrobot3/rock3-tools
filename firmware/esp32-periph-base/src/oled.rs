@@ -10,12 +10,12 @@ use std::time::Duration;
 use esp_idf_hal::i2c::I2cDriver;
 
 use crate::board::{
-    I2C_CHUNK_GAP_MS, I2C_PAGE_ATTEMPTS, I2C_RETRY, I2C_RETRY_DELAY_MS, OLED_ADDR, OLED_COLS,
+    I2C_CHUNK_GAP_MS, I2C_PAGE_ATTEMPTS, I2C_RETRY, I2C_RETRY_DELAY_MS, OLED_ADDR,
     OLED_CONTRAST_LEVELS, OLED_ROWS,
 };
 use crate::face::{eye_page, EyeStyle};
 use periph_mech::oled_codec::{
-    rr3_frame_pages, rr3_init_commands, rr3_page_cmd, rr3_text_page, RR3_OLED_ZERO_PAGE,
+    rr3_frame_pages, rr3_init_commands, rr3_page_cmd, rr3_text_pages16, RR3_OLED_ZERO_PAGE,
 };
 use rr_periph_proto::ports::Rr3I2cPort;
 
@@ -266,11 +266,20 @@ fn oled_clear(i2c: &mut I2cDriver) -> Result<(), String> {
     Ok(())
 }
 
-/// 画一行文本（row 0/1 ↦ 页 0/2；≤21 可见字符，超出截断——行协议侧同样约束）。
-pub(crate) fn oled_text(i2c: &mut I2cDriver, row: usize, text: &[u8]) -> Result<(), String> {
-    // 行号/列数策略量按参喂给编码面（P0-A A3）：本档只定页地址与传输。
-    let buf = rr3_text_page(row, text, OLED_ROWS, OLED_COLS)?;
-    oled_page(i2c, (row * 2) as u8, &buf)
+/// 16px 全屏文本（128×64，4 行，中文/ASCII 混排），整屏只有文字、不叠加表情
+/// 或角度行；8 页一次写全（页对齐到 16px 行）。
+pub(crate) fn oled_text_full(i2c: &mut I2cDriver, text: &str) -> Result<(), String> {
+    let pages = rr3_text_pages16(text, OLED_ROWS);
+    for (page, buf) in pages.iter().enumerate() {
+        oled_page(i2c, page as u8, buf)?;
+    }
+    Ok(())
+}
+
+/// 独立状态屏（云台角度/底座）；与文字/表情互斥，不叠加。
+pub(crate) fn oled_status(i2c: &mut I2cDriver, pan_deg: u32, tilt_deg: u32) -> Result<(), String> {
+    let text = format!("云台状态\n水平 P {pan_deg:03}°\n俯仰 T {tilt_deg:03}°\n外设底座");
+    oled_text_full(i2c, &text)
 }
 
 /// I2C 总线扫描（0x03–0x77 逐地址单字节 0x00 探测，返回应答地址表）。

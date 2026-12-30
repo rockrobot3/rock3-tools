@@ -12,16 +12,16 @@ use esp_idf_hal::ledc::LedcDriver;
 use esp_idf_hal::uart::UartDriver;
 
 use crate::board::{
-    DUTY_MAX, DUTY_MIN, OLED_COLS, OLED_CONTRAST_LEVELS, OLED_RENDER_ATTEMPTS, OLED_ROWS,
+    DUTY_MAX, DUTY_MIN, OLED_CONTRAST_LEVELS, OLED_RENDER_ATTEMPTS,
     RAIL_GATE_ARMED, RAIL_MILD_MV, RAIL_SEVERE_MV, RR3_BIND_ADC_RAIL, SERVO_SLEW_STEP_DEG,
     SERVO_SLEW_STEP_MS,
 };
 use crate::face::EyeStyle;
-use crate::oled::{oled_capsules, oled_cmd, oled_frame, oled_init, oled_text};
+use crate::oled::{oled_capsules, oled_cmd, oled_frame, oled_init, oled_status, oled_text_full};
 use crate::power::{RailJudge, RailMonitor, RailTier};
 use crate::servo::{axis_check, deg_to_duty, Axis};
 use periph_mech::log_gate::Rr3LogCount;
-use periph_mech::oled_codec::{rr3_contrast_command, rr3_oled_lines};
+use periph_mech::oled_codec::rr3_contrast_command;
 use periph_mech::periph_core::{
     rr3_servo_gate, rr3_servo_release, rr3_slew_steps, Rr3OledLadder, Rr3ServoCore,
 };
@@ -243,22 +243,20 @@ impl RtPeriph {
         }
     }
 
-    /// OLED 文本 3 行（21 列硬切）+ 角度行（row 3）刷新（**带恢复环**）。
+    /// 全屏文字刷新（**带恢复环**）：4 行 16px 中文/ASCII，整屏只有文字，不再
+    /// 叠加表情或角度行；`pan_deg/tilt_deg` 仅为调用面兼容保留，不参与排版。
     pub(crate) fn oled_show(
         &mut self,
         text: &str,
-        pan_deg: u32,
-        tilt_deg: u32,
+        _pan_deg: u32,
+        _tilt_deg: u32,
     ) -> Result<(), String> {
-        // 排版机制在 periph-mech（P0-A A3：可见 ASCII 过滤 + 21 列硬切 + 角度行），
-        // 列数/行数策略量按参喂入；本面只做逐行传输。
-        let lines = rr3_oled_lines(text, pan_deg, tilt_deg, OLED_ROWS, OLED_COLS);
-        self.render_with_recovery(|i2c| {
-            for (row, line) in lines.iter().enumerate() {
-                oled_text(i2c, row, line)?;
-            }
-            Ok(())
-        })
+        self.render_with_recovery(|i2c| oled_text_full(i2c, text))
+    }
+
+    /// 独立状态屏（云台角度/底座状态），与文字/表情独立切换。
+    pub(crate) fn oled_status_screen(&mut self, pan_deg: u32, tilt_deg: u32) -> Result<(), String> {
+        self.render_with_recovery(|i2c| oled_status(i2c, pan_deg, tilt_deg))
     }
 }
 

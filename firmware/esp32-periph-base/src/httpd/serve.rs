@@ -6,6 +6,11 @@ use super::*;
 mod wifi;
 use wifi::*;
 
+mod control;
+pub(crate) use control::{handle_face, handle_servo};
+#[cfg(feature = "cloud")]
+pub(crate) use control::handle_cloud_get;
+
 mod start;
 pub(crate) use start::rr3_httpd_spawn;
 
@@ -268,15 +273,19 @@ pub(crate) unsafe fn handle_oled(req: *mut httpd_req_t, bus: &Arc<Mutex<Bus>>) -
     }
     let reply = match rr3_oled_body(&body) {
         Ok(w) => {
+            let mode = if w.status { "status" } else { "text" };
             {
                 let mut b = lock_bus(bus);
-                b.st.last_text = w.text;
+                if !w.status {
+                    b.st.last_text = w.text;
+                }
+                b.st.status_mode = w.status;
                 b.st.expr_mode = false;
                 b.st.frame_mode = false;
                 b.st.oled_hold = w.hold;
             }
             push_job(bus, Job::RedrawOled);
-            "{\"ok\":true}".to_string()
+            serde_json::json!({"ok": true, "mode": mode}).to_string()
         }
         Err(e) => serde_json::json!({"ok": false, "err": e}).to_string(),
     };

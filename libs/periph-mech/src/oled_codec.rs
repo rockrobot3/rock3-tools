@@ -168,6 +168,63 @@ pub fn rr3_frame_pages(frame: &[u8; 8]) -> [[u8; RR3_OLED_PAGE_BYTES]; 8] {
     pages
 }
 
+/// 16px 整屏文本（128×64，最多 4 行）：ASCII 8px、中文/全角 16px，按像素宽
+/// 自动折行并保留 `\n`；未知名画 `?` 占位不越界。返回 8 页缓冲（行 r 占页
+/// r*2/r*2+1，全屏文字与表情/角度/点阵模式互斥，不与额外信息叠加）。
+pub fn rr3_text_pages16(text: &str, rows: usize) -> [[u8; RR3_OLED_PAGE_BYTES]; 8] {
+    let mut pages = [RR3_OLED_ZERO_PAGE; 8];
+    let max_rows = rows.min(4);
+    let mut r = 0usize;
+    let mut x = 0usize;
+    for ch in text.chars() {
+        if r >= max_rows {
+            break;
+        }
+        if ch == '\r' {
+            continue;
+        }
+        if ch == '\n' {
+            r += 1;
+            x = 0;
+            continue;
+        }
+        if ch.is_control() {
+            continue;
+        }
+        let w = crate::font16::rr3_font16_width(ch);
+        if x + w > RR3_OLED_PAGE_BYTES {
+            r += 1;
+            x = 0;
+            if r >= max_rows {
+                break;
+            }
+        }
+        let glyph = crate::font16::rr3_font16_glyph(ch)
+            .or_else(|| crate::font16::rr3_font16_glyph('?'));
+        if let Some((gw, g)) = glyph {
+            let draw_w = (gw as usize).min(w);
+            for row in 0..16usize {
+                let y = r * 16 + row;
+                let page = y / 8;
+                let bit = y % 8;
+                for col in 0..draw_w {
+                    let on = if gw == 8 {
+                        (g[row] >> (7 - col)) & 1 == 1
+                    } else {
+                        let b = if col < 8 { g[row * 2] } else { g[row * 2 + 1] };
+                        (b >> (7 - (col % 8))) & 1 == 1
+                    };
+                    if on {
+                        pages[page][x + col] |= 1 << bit;
+                    }
+                }
+            }
+        }
+        x += w;
+    }
+    pages
+}
+
 /// 页地址命令（页寻址模式三字节：页号 + 列低/高四位清零；每次整页从确定性起点写）。
 pub fn rr3_page_cmd(page: u8) -> [u8; 3] {
     [0xB0 | page, 0x00, 0x10]
@@ -295,6 +352,27 @@ mod tests {
         assert_eq!(cmds[24], 0xAF, "末字节 display on");
         assert_eq!(rr3_contrast_command(0x2F), [0x81, 0x2F]);
         assert_eq!(rr3_page_cmd(3), [0xB3, 0x00, 0x10]);
+    }
+
+    #[test]
+    fn text16_chinese_fullscreen() {
+        let pages = rr3_text_pages16("你好", 4);
+        assert!(pages[0].iter().any(|&b| b != 0), "第一行汉字落在页 0");
+        assert!(pages[1].iter().any(|&b| b != 0), "第一行汉字落在页 1");
+        assert!(pages[2..].iter().all(|p| p.iter().all(|&b| b == 0)));
+        // 8 个全宽汉字占满一行（128px），第 9 个折到第二行（页 2/3）
+        let pages = rr3_text_pages16("一二三四五六七八九", 4);
+        assert!(pages[2].iter().any(|&b| b != 0));
+        let pages = rr3_text_pages16("一二三四五六七八九", 1);
+        assert!(pages[2..].iter().all(|p| p.iter().all(|&b| b == 0)));
+    }
+
+    #[test]
+    fn text16_newline_and_unknown() {
+        let pages = rr3_text_pages16("A\n中", 4);
+        assert!(pages[0].iter().any(|&b| b != 0));
+        assert!(pages[2].iter().any(|&b| b != 0), "换行后到第二行");
+        let _ = rr3_text_pages16("😀\x01X", 4);
     }
 
     #[test]

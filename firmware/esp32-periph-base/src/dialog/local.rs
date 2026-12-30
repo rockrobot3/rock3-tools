@@ -53,7 +53,11 @@ fn rr3_local_run(bus: &Arc<Mutex<Bus>>, inp: Rr3LocalIn<'_>) {
     if done {
         rr3_local_apply(bus, &plan);
     } else {
-        rr3_face(bus, "idle");
+        if plan.fail.is_some() {
+            super::rr3_face_temp(bus, "confused", 2500);
+        } else {
+            rr3_face(bus, "idle");
+        }
         if plan.fail.is_none() {
             println!(
                 "[dialog] 本地机制中止（{}）",

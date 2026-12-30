@@ -54,6 +54,8 @@ const _: () = assert!(
 
 mod audit;
 mod auth;
+mod body;
+pub(crate) use body::{rr3_face_body, rr3_oled_body, rr3_servo_body};
 pub(crate) use auth::{rr3_auth_check, rr3_body_token, rr3_ct_eq, Rr3AuthRes, RR3_AUTH_WIN_SECS};
 #[cfg(test)]
 pub(crate) use auth::{Rr3AuthLimiter, RR3_AUTH_FAIL_MAX};
@@ -93,10 +95,16 @@ pub(crate) const RR3_BOARD_ROUTES: &[(&str, &str, &[&str], &str, Rr3Handler)] = 
     // 调试/标定提示面：把一行 ASCII 写进 OLED 三行文本区（DoA 3×10 等现场测试
     // 的提示屏；不依赖 UART2，WiFi 可达即可）。
     ("POST", "/api/board/oled", &[], "", serve::handle_oled),
+    // 舵机面板控制（水平/俯仰独立或联动；走轴行程门，与 PAN/TILT/SERVO 同校验）。
+    ("POST", "/api/board/servo", &[], "", serve::handle_servo),
+    // 表情面板触发（白名单 + 可选 hold_ms 到点回落 idle）。
+    ("POST", "/api/board/face", &[], "", serve::handle_face),
     // W4-2 播放写口：raw PCM/WAV body，令牌走 `X-RR3-Token` 头（非 JSON）。
     #[cfg(feature = "cloud")]
     ("POST", "/api/board/play", &[], "", serve::handle_play),
-    // W4-2b 云 TTS：配置写口（NVS）+ 朗读写口（云取数→播放队列）。
+    // W4-2b 云配置读回（非密钥字段）+ 写口（NVS）+ 朗读写口。
+    #[cfg(feature = "cloud")]
+    ("GET", "/api/board/cloud", &[], "", serve::handle_cloud_get),
     #[cfg(feature = "cloud")]
     ("POST", "/api/board/cloud", &[], "", serve::handle_cloud),
     #[cfg(feature = "cloud")]
@@ -125,6 +133,12 @@ pub(crate) struct Rr3BoardStateSnapshot {
     pub(crate) tilt_deg: u32,
     pub(crate) frame_mode: bool,
     pub(crate) expr_mode: bool,
+    pub(crate) status_mode: bool,
+    pub(crate) expression: String,
+    pub(crate) pan_lo: u32,
+    pub(crate) pan_hi: u32,
+    pub(crate) tilt_lo: u32,
+    pub(crate) tilt_hi: u32,
     pub(crate) wander_on: bool,
     pub(crate) rail_mv: u16,
     pub(crate) rail_raw: u16,
@@ -152,11 +166,19 @@ pub(crate) struct Rr3BoardStateSnapshot {
 fn rr3_state_snapshot(bus: &Arc<Mutex<Bus>>) -> Rr3BoardStateSnapshot {
     let b = lock_bus(bus);
     let st = &b.st;
+    let (pan_lo, pan_hi) = crate::servo::Axis::Pan.range();
+    let (tilt_lo, tilt_hi) = crate::servo::Axis::Tilt.range();
     Rr3BoardStateSnapshot {
         pan_deg: st.pan_deg,
         tilt_deg: st.tilt_deg,
         frame_mode: st.frame_mode,
         expr_mode: st.expr_mode,
+        status_mode: st.status_mode,
+        expression: st.expr_name.clone(),
+        pan_lo,
+        pan_hi,
+        tilt_lo,
+        tilt_hi,
         wander_on: st.wander_on,
         rail_mv: st.rail_mv,
         rail_raw: st.rail_raw,
@@ -192,6 +214,12 @@ pub(crate) fn rr3_state_json(s: &Rr3BoardStateSnapshot) -> String {
         "tilt_deg": s.tilt_deg,
         "frame_mode": s.frame_mode,
         "expr_mode": s.expr_mode,
+        "status_mode": s.status_mode,
+        "expression": s.expression,
+        "pan_min": s.pan_lo,
+        "pan_max": s.pan_hi,
+        "tilt_min": s.tilt_lo,
+        "tilt_max": s.tilt_hi,
         "wander_on": s.wander_on,
         "rail_mv": s.rail_mv,
         "rail_raw": s.rail_raw,
@@ -273,35 +301,6 @@ pub(crate) fn rr3_bindings_json(b: Option<&Rr3BoardBindings>) -> String {
 /// 写口 body 上界（fail-closed：形制上限 32+64B 的 JSON 富余 8 倍——超长 body
 /// 一律不读全，400 拒收）。
 const RR3_WIFI_BODY_MAX: usize = 512;
-
-/// OLED 提示写口解析结果：文本 + 是否保持（hold=true 时 dialog/DoA 的表情
-/// 切换不覆盖提示，用于 3×10 等现场标定）。
-pub(crate) struct Rr3OledWrite {
-    pub(crate) text: String,
-    pub(crate) hold: bool,
-}
-
-/// OLED 提示文本（3 行 ×21 列 ASCII 字体；中文不在字模内，现场提示用英文）。
-pub(crate) fn rr3_oled_body(body: &[u8]) -> Result<Rr3OledWrite, &'static str> {
-    let v: serde_json::Value = serde_json::from_slice(body).map_err(|_| "body 非 JSON")?;
-    let text = v
-        .get("text")
-        .and_then(serde_json::Value::as_str)
-        .ok_or("text 字段缺席或非串")?;
-    let ok = !text.is_empty() && text.len() <= 63;
-    let true = ok else {
-        return Err("text 空或超 63B");
-    };
-    let hold = match v.get("hold") {
-        None => false,
-        Some(serde_json::Value::Bool(b)) => *b,
-        Some(_) => return Err("hold 非布尔"),
-    };
-    Ok(Rr3OledWrite {
-        text: text.to_string(),
-        hold,
-    })
-}
 
 /// 等连有界窗（事务与回退共用；步进 [`WIFI_POLL_MS`]——15s 上限，超窗＝未连
 /// 如实应答，不猜不造）。

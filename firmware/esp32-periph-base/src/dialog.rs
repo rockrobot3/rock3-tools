@@ -23,6 +23,7 @@ use rr_intent_mech::wake::Rr3WakeCfg;
 #[cfg(feature = "cloud")]
 use crate::board::MIC_SR_HZ;
 use crate::state::{rr3_expr_set, Bus};
+use rr_dialog_mech::Rr3ErrorCode;
 
 /// 唤醒配置：与 classic `rock3-modules/rr3-brain/config.toml` 的 `[rr3-brain.wake]`
 /// 同值（enable=true、短语表、ack、30s 跟进窗）；本地闭环与云全链共用。
@@ -63,9 +64,27 @@ pub(crate) fn rr3_dialog_body(body: &[u8]) -> Result<Vec<i16>, String> {
         .collect())
 }
 
-/// 表情切换（listen/think/talk/idle 四态；未知名由机制件兜底 idle）。
+/// 表情切换（未知名由机制件兜底 idle）。
 pub(super) fn rr3_face(bus: &Arc<Mutex<Bus>>, expr: &str) {
     rr3_expr_set(bus, expr);
+}
+
+/// 临时表情：到点自动回落 idle（成功 happy / 出错 sad|confused / 被打断 surprised）。
+pub(super) fn rr3_face_temp(bus: &Arc<Mutex<Bus>>, expr: &str, hold_ms: u64) {
+    crate::state::rr3_expr_temp(bus, expr, hold_ms);
+}
+
+/// 错误码 → 表情（驱动/链路类 sad，解析/语音类 confused，配置/配额类 dizzy）。
+pub(super) fn rr3_fail_face(code: Rr3ErrorCode) -> &'static str {
+    match code {
+        Rr3ErrorCode::ParseError
+        | Rr3ErrorCode::AsrBad
+        | Rr3ErrorCode::NoSpeech
+        | Rr3ErrorCode::Noise => "confused",
+        Rr3ErrorCode::Quota | Rr3ErrorCode::TtsUnsupported => "dizzy",
+        Rr3ErrorCode::LowBattery => "scared",
+        _ => "sad",
+    }
 }
 
 /// 一轮内的进度心跳（ASR/LLM/TTS 各段之间与播放等待）。

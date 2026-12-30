@@ -26,7 +26,7 @@ use crate::state::Bus;
 mod cfg;
 mod http;
 mod tts;
-pub(crate) use cfg::{rr3_cloud_write, rr3_dialog_cfg, rr3_say_body};
+pub(crate) use cfg::{rr3_cloud_summary_json, rr3_cloud_write, rr3_dialog_cfg, rr3_say_body};
 pub(crate) use http::{rr3_post_asr, rr3_post_once, Rr3PcmSrc, Rr3SliceSrc, Rr3SpoolSrc, MAX_JSON};
 pub(crate) use tts::{rr3_tts_stream, rr3_tts_stream_kind, Rr3TtsErr};
 

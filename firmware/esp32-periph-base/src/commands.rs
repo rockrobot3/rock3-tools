@@ -9,9 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use crate::board::{
-    FRAME_DRAIN_MAX, OLED_COLS, OLED_ROWS, RR3_FACE_EXPRS, RR3_MAGIC_FIRST, UART2_BAUD_HZ,
-};
+use crate::board::{FRAME_DRAIN_MAX, RR3_FACE_EXPRS, RR3_MAGIC_FIRST, UART2_BAUD_HZ};
 use crate::frame::{frame_dispatch, frame_recv, frame_send_response};
 use crate::link::{drain_uart_quiet, read_line, reply, UartIo};
 use crate::oled::glyph;
@@ -234,6 +232,7 @@ fn rr3_cmd_face(
         "FACE" => match parts.next() {
             Some(expr) if RR3_FACE_EXPRS.contains(&expr) => {
                 ctl.prev_expr = expr.to_string();
+                lock_bus(bus).st.oled_hold = false;
                 crate::state::rr3_expr_set(bus, expr);
                 Ok(format!("OK face={expr}"))
             }
@@ -294,28 +293,27 @@ fn rr3_cmd_text(head: &str, line: &str, bus: &Arc<Mutex<Bus>>) -> Option<Result<
 }
 
 fn cmd_help() -> Result<String, String> {
-    let help = format!("CMDS: OLED <text> | FACE <idle|blink|talk|think|happy|listen|turn|sleepy|surprised|angry|sad|confused|focus|love|dizzy|scared> | PAN <deg> | TILT <deg> | SERVO <pan> <tilt> | SCAN | WANDER [STOP] | RAIL | AUDIO ON|OFF | INFO | HELP  (行程 pan 60-120 / tilt 80-100，中位 90；SERVO/SCAN 串行先左右后俯仰；RAIL 采一次 5V 轨压；AUDIO ON 起双麦 16k 双声道分片上行@{UART2_BAUD_HZ}，宿主 rr3-audio-rec 收流落 wav；开机默认表情 idle + 姿态 P060 T093)");
+    let help = format!("CMDS: OLED <text>（全屏 4 行中英文，≤64 字） | FACE <idle|blink|talk|think|happy|listen|turn|sleepy|surprised|angry|sad|confused|focus|love|dizzy|scared> | PAN <deg> | TILT <deg> | SERVO <pan> <tilt> | SCAN | WANDER [STOP] | RAIL | AUDIO ON|OFF | INFO | HELP  (行程 pan 60-120 / tilt 80-100，中位 90；SERVO/SCAN 串行先左右后俯仰；RAIL 采一次 5V 轨压；AUDIO ON 起双麦 16k 双声道分片上行@{UART2_BAUD_HZ}，宿主 rr3-audio-rec 收流落 wav；开机默认表情 idle + 姿态 P060 T093)");
     #[cfg(feature = "cloud")]
     let help = format!("{help} | OTA BEGIN <len> <crc32> | OTA DATA <seq> <hex> | OTA END | OTA ABORT | OTA STATUS | OTA REBOOT（S3 full 经 UART2 桥推送升级，宿主 rr3-flash ota-push）");
     Ok(help)
 }
 
-/// `OLED <text>`：参数取原始行去指令头，保留内嵌空格（≤63 字符 = 3 行 × 21 列，
-/// row3 角度行）。控制面记账 + 排队，运行面出字（慢 I2C 不在控制面）。
+/// `OLED <text>`：参数取原始行去指令头，保留内嵌空格（全屏 4 行 16px 中英文混排，
+/// ≤64 字符 / ≤192 UTF-8 字节，`\n` 由换行注入）。控制面记账 + 排队，运行面出字。
 fn cmd_oled(head: &str, line: &str, bus: &Arc<Mutex<Bus>>) -> Result<String, String> {
     let rest = line[head.len()..].trim_start();
     if rest.is_empty() {
         return Err("OLED 缺文本参数".into());
     }
-    if rest.len() > OLED_COLS * (OLED_ROWS - 1) {
-        return Err(format!(
-            "OLED 文本超长（≤{} 字符 = 3 行 × 21 列，第 4 行为角度行）",
-            OLED_COLS * (OLED_ROWS - 1)
-        ));
+    let bad = rest.chars().any(|c| c.is_control());
+    if bad || rest.len() > 192 || rest.chars().count() > 64 {
+        return Err("OLED 文本须 ≤64 字符/192B 且不含控制字符（支持中文全屏 4 行）".into());
     }
     {
         let mut b = lock_bus(bus);
         b.st.last_text = rest.to_string();
+        b.st.status_mode = false;
         b.st.frame_mode = false;
         b.st.expr_mode = false;
     }

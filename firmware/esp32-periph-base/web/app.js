@@ -1,8 +1,8 @@
 "use strict";
 // SPDX-License-Identifier: Apache-2.0
 // 由 shared/ + 载体源确定性拼接生成（改源后运行 panel-frontend-build.py --write）
-// 只编入 carrier=board 目录条目（18 条）
-const RR3_BOARD_CATALOG = [{"id":"board.sys.index","group":"board","label":"板侧首页","carrier":"board","method":"GET","path":"/","kind":"static","applies":"","covers":["panel"],"schema":"board.index.v1","widget":"console","danger":"low","confirm":"none","verify":"","audit":"","cas":"none","audience":"both","title":"板侧首页","page":"overview","desc":"板侧首页（board/static）","impact":"只读","order":1},{"id":"board.sys.state","group":"board","label":"板侧运行态","carrier":"board","method":"GET","path":"/api/board/state","kind":"read","applies":"","covers":["health"],"schema":"board.state.v1","widget":"status","danger":"low","confirm":"none","verify":"","audit":"","cas":"none","audience":"both","title":"板侧运行态","page":"overview","desc":"板侧运行态（board/read）","impact":"只读","order":2},{"id":"board.sys.health","group":"board","label":"板侧健康","carrier":"board","method":"GET","path":"/api/board/health","kind":"read","applies":"","covers":["health"],"schema":"board.health.v1","widget":"status","danger":"low","confirm":"none","verify":"","audit":"","cas":"none","audience":"both","title":"板侧健康","page":"overview","desc":"板侧健康（board/read）","impact":"只读","order":3},{"id":"board.sys.bindings","group":"board","label":"板侧绑定","carrier":"board","method":"GET","path":"/api/board/bindings","kind":"read","applies":"","covers":["wiring"],"schema":"board.bindings.v1","widget":"table","danger":"low","confirm":"none","verify":"","audit":"","cas":"none","audience":"both","title":"板侧绑定","page":"overview","desc":"板侧绑定（board/read）","impact":"只读","order":4},{"id":"board.cfg.wifi","group":"board","label":"板侧 WiFi 写入","carrier":"board","method":"POST","path":"/api/board/wifi","kind":"write","applies":"live","covers":["wifi"],"schema":"board.wifi.v1","widget":"form","danger":"medium","confirm":"required","verify":"/api/board/state","audit":"board.wifi","cas":"none","audience":"both","title":"板侧 WiFi 写入","page":"overview","desc":"板侧 WiFi 写入（board/write）","impact":"写配置","order":5},{"id":"board.act.reboot","group":"board","label":"板侧重启","carrier":"board","method":"POST","path":"/api/board/reboot","kind":"action","applies":"","covers":["reboot"],"schema":"board.reboot.v1","widget":"action","danger":"high","confirm":"required","verify":"/api/board/state","audit":"board.reboot","cas":"none","audience":"both","title":"板侧重启","page":"overview","desc":"板侧重启（board/action）","impact":"动作","order":6},{"id":"board.act.oled","group":"board","label":"板侧 OLED 提示","carrier":"board","method":"POST","path":"/api/board/oled","kind":"action","applies":"","covers":["oled"],"schema":"board.oled.v1","widget":"action","danger":"low","confirm":"required","verify":"/api/board/state","audit":"board.oled","cas":"none","audience":"both","title":"板侧 OLED 提示","page":"overview","desc":"板侧 OLED 提示（board/action）","impact":"动作","order":7},{"id":"board.act.play","group":"board","label":"板侧本地播放","carrier":"board","method":"POST","path":"/api/board/play","kind":"action","applies":"","covers":["speaker"],"schema":"board.play.v1","widget":"action","danger":"low","confirm":"required","verify":"/api/board/state","audit":"board.play","cas":"none","audience":"both","title":"板侧本地播放","page":"overview","desc":"板侧本地播放（board/action）","impact":"动作","order":8},{"id":"board.cfg.cloud","group":"board","label":"板侧云 TTS 配置","carrier":"board","method":"POST","path":"/api/board/cloud","kind":"write","applies":"","covers":["cloud"],"schema":"board.cloud.v1","widget":"form","danger":"medium","confirm":"required","verify":"/api/board/state","audit":"board.cloud","cas":"none","audience":"both","title":"板侧云 TTS 配置","page":"overview","desc":"板侧云 TTS 配置（board/write）","impact":"写配置","order":9},{"id":"board.act.say","group":"board","label":"板侧云朗读","carrier":"board","method":"POST","path":"/api/board/say","kind":"action","applies":"","covers":["speaker","cloud"],"schema":"board.say.v1","widget":"action","danger":"low","confirm":"required","verify":"/api/board/state","audit":"board.say","cas":"none","audience":"both","title":"板侧云朗读","page":"overview","desc":"板侧云朗读（board/action）","impact":"动作","order":10},{"id":"board.act.stop","group":"board","label":"板侧停止播报","carrier":"board","method":"POST","path":"/api/board/stop","kind":"action","applies":"","covers":["speaker","dialog"],"schema":"board.stop.v1","widget":"action","danger":"low","confirm":"required","verify":"/api/board/state","audit":"board.stop","cas":"none","audience":"both","title":"板侧停止播报","page":"overview","desc":"板侧停止播报（board/action）","impact":"动作","order":11},{"id":"board.act.dialog","group":"board","label":"板侧对话轮触发","carrier":"board","method":"POST","path":"/api/board/dialog","kind":"action","applies":"","covers":["dialog"],"schema":"board.dialog.v1","widget":"action","danger":"low","confirm":"required","verify":"/api/board/state","audit":"board.dialog","cas":"none","audience":"both","title":"板侧对话轮触发","page":"overview","desc":"板侧对话轮触发（board/action）","impact":"动作","order":12},{"id":"board.sys.js","group":"board","label":"板侧脚本","carrier":"board","method":"GET","path":"/app.js","kind":"static","applies":"","covers":["panel"],"schema":"board.asset.v1","widget":"console","danger":"low","confirm":"none","verify":"","audit":"","cas":"none","audience":"both","title":"板侧脚本","page":"overview","desc":"板侧面板脚本（共享源 board 载体构建产物）","impact":"只读","order":13},{"id":"board.sys.css","group":"board","label":"板侧样式","carrier":"board","method":"GET","path":"/app.css","kind":"static","applies":"","covers":["panel"],"schema":"board.asset.v1","widget":"console","danger":"low","confirm":"none","verify":"","audit":"","cas":"none","audience":"both","title":"板侧样式","page":"overview","desc":"板侧面板样式（共享源 board 载体构建产物）","impact":"只读","order":14},{"id":"board.auth.status","group":"board","label":"板侧会话状态","carrier":"board","method":"GET","path":"/api/board/auth/status","kind":"auth","applies":"","covers":["auth"],"schema":"board.auth.v1","widget":"status","danger":"low","confirm":"none","verify":"","audit":"","cas":"none","audience":"both","title":"板侧会话状态","page":"overview","desc":"板侧会话态与能力读面（authenticated/csrf/cloud）","impact":"只读","order":15},{"id":"board.auth.login","group":"board","label":"板侧令牌登录","carrier":"board","method":"POST","path":"/api/board/auth/login","kind":"auth","applies":"","covers":["auth"],"schema":"board.auth.v1","widget":"form","danger":"low","confirm":"none","verify":"","audit":"board.auth.login","cas":"none","audience":"both","title":"板侧令牌登录","page":"overview","desc":"令牌登录换 HttpOnly 会话与内存 CSRF（限速锁定不绕过）","impact":"登录","order":16},{"id":"board.auth.logout","group":"board","label":"板侧会话注销","carrier":"board","method":"POST","path":"/api/board/auth/logout","kind":"auth","applies":"","covers":["auth"],"schema":"board.auth.v1","widget":"action","danger":"low","confirm":"none","verify":"","audit":"board.auth.logout","cas":"none","audience":"both","title":"板侧会话注销","page":"overview","desc":"清会话 Cookie 并注销服务端会话","impact":"登录","order":17},{"id":"board.sys.audit","group":"board","label":"板侧审计环","carrier":"board","method":"GET","path":"/api/board/audit","kind":"read","applies":"","covers":["audit"],"schema":"board.audit.v1","widget":"log","danger":"low","confirm":"none","verify":"","audit":"","cas":"none","audience":"both","title":"板侧审计环","page":"overview","desc":"板侧有界审计环只读回放（最近 12 条）","impact":"只读","order":18}];
+// 只编入 carrier=board 目录条目（21 条）
+const RR3_BOARD_CATALOG = [{"id":"board.sys.index","group":"board","label":"板侧首页","carrier":"board","method":"GET","path":"/","kind":"static","applies":"","covers":["panel"],"schema":"board.index.v1","widget":"console","danger":"low","confirm":"none","verify":"","audit":"","cas":"none","audience":"both","title":"板侧首页","page":"overview","desc":"板侧首页（board/static）","impact":"只读","order":1},{"id":"board.sys.state","group":"board","label":"板侧运行态","carrier":"board","method":"GET","path":"/api/board/state","kind":"read","applies":"","covers":["health"],"schema":"board.state.v1","widget":"status","danger":"low","confirm":"none","verify":"","audit":"","cas":"none","audience":"both","title":"板侧运行态","page":"overview","desc":"板侧运行态（board/read）","impact":"只读","order":2},{"id":"board.sys.health","group":"board","label":"板侧健康","carrier":"board","method":"GET","path":"/api/board/health","kind":"read","applies":"","covers":["health"],"schema":"board.health.v1","widget":"status","danger":"low","confirm":"none","verify":"","audit":"","cas":"none","audience":"both","title":"板侧健康","page":"overview","desc":"板侧健康（board/read）","impact":"只读","order":3},{"id":"board.sys.bindings","group":"board","label":"板侧绑定","carrier":"board","method":"GET","path":"/api/board/bindings","kind":"read","applies":"","covers":["wiring"],"schema":"board.bindings.v1","widget":"table","danger":"low","confirm":"none","verify":"","audit":"","cas":"none","audience":"both","title":"板侧绑定","page":"overview","desc":"板侧绑定（board/read）","impact":"只读","order":4},{"id":"board.cfg.wifi","group":"board","label":"板侧 WiFi 写入","carrier":"board","method":"POST","path":"/api/board/wifi","kind":"write","applies":"live","covers":["wifi"],"schema":"board.wifi.v1","widget":"form","danger":"medium","confirm":"required","verify":"/api/board/state","audit":"board.wifi","cas":"none","audience":"both","title":"板侧 WiFi 写入","page":"overview","desc":"板侧 WiFi 写入（board/write）","impact":"写配置","order":5},{"id":"board.act.reboot","group":"board","label":"板侧重启","carrier":"board","method":"POST","path":"/api/board/reboot","kind":"action","applies":"","covers":["reboot"],"schema":"board.reboot.v1","widget":"action","danger":"high","confirm":"required","verify":"/api/board/state","audit":"board.reboot","cas":"none","audience":"both","title":"板侧重启","page":"overview","desc":"板侧重启（board/action）","impact":"动作","order":6},{"id":"board.act.oled","group":"board","label":"板侧 OLED 提示","carrier":"board","method":"POST","path":"/api/board/oled","kind":"action","applies":"","covers":["oled"],"schema":"board.oled.v1","widget":"action","danger":"low","confirm":"required","verify":"/api/board/state","audit":"board.oled","cas":"none","audience":"both","title":"板侧 OLED 提示","page":"overview","desc":"板侧 OLED 提示（board/action）","impact":"动作","order":7},{"id":"board.act.play","group":"board","label":"板侧本地播放","carrier":"board","method":"POST","path":"/api/board/play","kind":"action","applies":"","covers":["speaker"],"schema":"board.play.v1","widget":"action","danger":"low","confirm":"required","verify":"/api/board/state","audit":"board.play","cas":"none","audience":"both","title":"板侧本地播放","page":"overview","desc":"板侧本地播放（board/action）","impact":"动作","order":8},{"id":"board.cfg.cloud","group":"board","label":"板侧云 TTS 配置","carrier":"board","method":"POST","path":"/api/board/cloud","kind":"write","applies":"","covers":["cloud"],"schema":"board.cloud.v1","widget":"form","danger":"medium","confirm":"required","verify":"/api/board/state","audit":"board.cloud","cas":"none","audience":"both","title":"板侧云 TTS 配置","page":"overview","desc":"板侧云 TTS 配置（board/write）","impact":"写配置","order":9},{"id":"board.act.say","group":"board","label":"板侧云朗读","carrier":"board","method":"POST","path":"/api/board/say","kind":"action","applies":"","covers":["speaker","cloud"],"schema":"board.say.v1","widget":"action","danger":"low","confirm":"required","verify":"/api/board/state","audit":"board.say","cas":"none","audience":"both","title":"板侧云朗读","page":"overview","desc":"板侧云朗读（board/action）","impact":"动作","order":10},{"id":"board.act.stop","group":"board","label":"板侧停止播报","carrier":"board","method":"POST","path":"/api/board/stop","kind":"action","applies":"","covers":["speaker","dialog"],"schema":"board.stop.v1","widget":"action","danger":"low","confirm":"required","verify":"/api/board/state","audit":"board.stop","cas":"none","audience":"both","title":"板侧停止播报","page":"overview","desc":"板侧停止播报（board/action）","impact":"动作","order":11},{"id":"board.act.dialog","group":"board","label":"板侧对话轮触发","carrier":"board","method":"POST","path":"/api/board/dialog","kind":"action","applies":"","covers":["dialog"],"schema":"board.dialog.v1","widget":"action","danger":"low","confirm":"required","verify":"/api/board/state","audit":"board.dialog","cas":"none","audience":"both","title":"板侧对话轮触发","page":"overview","desc":"板侧对话轮触发（board/action）","impact":"动作","order":12},{"id":"board.sys.js","group":"board","label":"板侧脚本","carrier":"board","method":"GET","path":"/app.js","kind":"static","applies":"","covers":["panel"],"schema":"board.asset.v1","widget":"console","danger":"low","confirm":"none","verify":"","audit":"","cas":"none","audience":"both","title":"板侧脚本","page":"overview","desc":"板侧面板脚本（共享源 board 载体构建产物）","impact":"只读","order":13},{"id":"board.sys.css","group":"board","label":"板侧样式","carrier":"board","method":"GET","path":"/app.css","kind":"static","applies":"","covers":["panel"],"schema":"board.asset.v1","widget":"console","danger":"low","confirm":"none","verify":"","audit":"","cas":"none","audience":"both","title":"板侧样式","page":"overview","desc":"板侧面板样式（共享源 board 载体构建产物）","impact":"只读","order":14},{"id":"board.auth.status","group":"board","label":"板侧会话状态","carrier":"board","method":"GET","path":"/api/board/auth/status","kind":"auth","applies":"","covers":["auth"],"schema":"board.auth.v1","widget":"status","danger":"low","confirm":"none","verify":"","audit":"","cas":"none","audience":"both","title":"板侧会话状态","page":"overview","desc":"板侧会话态与能力读面（authenticated/csrf/cloud）","impact":"只读","order":15},{"id":"board.auth.login","group":"board","label":"板侧令牌登录","carrier":"board","method":"POST","path":"/api/board/auth/login","kind":"auth","applies":"","covers":["auth"],"schema":"board.auth.v1","widget":"form","danger":"low","confirm":"none","verify":"","audit":"board.auth.login","cas":"none","audience":"both","title":"板侧令牌登录","page":"overview","desc":"令牌登录换 HttpOnly 会话与内存 CSRF（限速锁定不绕过）","impact":"登录","order":16},{"id":"board.auth.logout","group":"board","label":"板侧会话注销","carrier":"board","method":"POST","path":"/api/board/auth/logout","kind":"auth","applies":"","covers":["auth"],"schema":"board.auth.v1","widget":"action","danger":"low","confirm":"none","verify":"","audit":"board.auth.logout","cas":"none","audience":"both","title":"板侧会话注销","page":"overview","desc":"清会话 Cookie 并注销服务端会话","impact":"登录","order":17},{"id":"board.sys.audit","group":"board","label":"板侧审计环","carrier":"board","method":"GET","path":"/api/board/audit","kind":"read","applies":"","covers":["audit"],"schema":"board.audit.v1","widget":"log","danger":"low","confirm":"none","verify":"","audit":"","cas":"none","audience":"both","title":"板侧审计环","page":"overview","desc":"板侧有界审计环只读回放（最近 12 条）","impact":"只读","order":18},{"id":"board.act.servo","group":"board","label":"板侧云台舵机控制","carrier":"board","method":"POST","path":"/api/board/servo","kind":"action","applies":"","covers":["servo"],"schema":"board.servo.v1","widget":"action","danger":"low","confirm":"required","verify":"/api/board/state","audit":"board.servo","cas":"none","audience":"both","title":"板侧云台舵机控制","page":"overview","desc":"面板控制水平/俯仰舵机（行程闭门 + 作业队列，结果以 state 回读为准）","impact":"动作","order":19},{"id":"board.act.face","group":"board","label":"板侧表情触发","carrier":"board","method":"POST","path":"/api/board/face","kind":"action","applies":"","covers":["face"],"schema":"board.face.v1","widget":"action","danger":"low","confirm":"required","verify":"/api/board/state","audit":"board.face","cas":"none","audience":"both","title":"板侧表情触发","page":"overview","desc":"16 表情白名单触发，可选 hold_ms 到点回落 idle","impact":"动作","order":20},{"id":"board.cfg.cloud_get","group":"board","label":"板侧云配置读回","carrier":"board","method":"GET","path":"/api/board/cloud","kind":"read","applies":"","covers":["cloud"],"schema":"board.cloud.read.v1","widget":"form","danger":"low","confirm":"none","verify":"","audit":"","cas":"none","audience":"both","title":"板侧云配置读回","page":"overview","desc":"读回非密钥字段与 key_set 布尔（key 零回显）供面板预填","impact":"只读","order":21}];
 
 
 // SPDX-License-Identifier: Apache-2.0
@@ -222,8 +222,8 @@ function rr3Badge(text, ok) {
 }
 
 // SPDX-License-Identifier: Apache-2.0
-// board 载体核心（R4-e）：令牌登录换 HttpOnly 会话（CSRF 仅存内存）、状态单请求
-// 退避（inFlight 防重入）、审计/健康/绑定按需读取、raw JSON 仅开发者解锁后展示。
+// board 载体核心：令牌登录换 HttpOnly 会话（CSRF 仅存内存）、状态单请求退避、
+// 分页切换、状态渲染（概览/舵机回显/屏幕与表情回显/诊断表）。
 let boardCsrf = "";
 let boardCloud = false;
 let boardAuthed = false;
@@ -232,9 +232,26 @@ let boardInFlight = false;
 let boardFails = 0;
 let debugUnlocked = false;
 let boardState = null;
+let servoDirty = false;
 const BOARD_POLL_MS = 2000;
 const BOARD_POLL_MAX_MS = 30000;
-
+const BOARD_HR = "https" + "://";
+const RR3_FACES = [
+  ["idle", "待机"], ["blink", "眨眼"], ["talk", "说话"], ["think", "思考"],
+  ["happy", "开心"], ["listen", "聆听"], ["turn", "转头"], ["sleepy", "困倦"],
+  ["surprised", "惊讶"], ["angry", "生气"], ["sad", "难过"], ["confused", "困惑"],
+  ["focus", "专注"], ["love", "喜欢"], ["dizzy", "晕眩"], ["scared", "害怕"],
+];
+function boardFaceName(id) {
+  const hit = RR3_FACES.find((f) => f[0] === id);
+  return hit ? hit[1] : id;
+}
+function boardModeText(v) {
+  if (v.frame_mode) return "帧动画";
+  if (v.expr_mode) return "表情：" + boardFaceName(v.expression);
+  if (v.status_mode) return "姿态状态屏";
+  return "文字屏";
+}
 function boardBackoffNext(fails) {
   const n = Math.max(0, fails - 1);
   return Math.min(BOARD_POLL_MS * Math.pow(2, Math.min(n, 4)), BOARD_POLL_MAX_MS);
@@ -249,6 +266,7 @@ function boardShowLogin(msg) {
   $("login").style.display = "flex";
   $("app").hidden = true;
   $("logout").hidden = true;
+  $("hdr-sub").textContent = "外设底座 · 未登录";
   if (msg) setMsg("login-msg", msg, false);
 }
 function boardStop() {
@@ -314,11 +332,11 @@ async function boardLogin() {
     boardCloud = !!v.cloud;
     boardAuthed = true;
     $("login-token").value = "";
+    setMsg("login-msg", "", undefined);
     $("login").style.display = "none";
     $("app").hidden = false;
     $("logout").hidden = false;
-    boardRenderActions();
-    await boardRefreshAll();
+    boardAfterAuth();
     boardSchedule(BOARD_POLL_MS);
   } catch (e) { setMsg("login-msg", "登录失败：" + e.message, false); }
 }
@@ -328,25 +346,65 @@ async function boardLogout() {
   boardCsrf = "";
   boardCloud = false;
   debugUnlocked = false;
-  $("debug-box").hidden = true;
-  $("debug-json").textContent = "";
-  $("wifi-pass").value = "";
+  boardState = null;
+  boardResetUi();
   boardShowLogin("");
 }
+function boardSetTab(name) {
+  document.querySelectorAll(".tab-btn").forEach((b) => {
+    b.classList.toggle("on", b.getAttribute("data-tab") === name);
+  });
+  document.querySelectorAll("main section").forEach((s) => {
+    s.classList.toggle("on", s.id === "tab-" + name);
+  });
+}
 function boardRenderState(v) {
+  boardState = v;
+  RR3Store.put("state", v);
+  const mode = boardModeText(v);
+  $("ov-pan").textContent = v.pan_deg + "°";
+  $("ov-tilt").textContent = v.tilt_deg + "°";
+  $("ov-mode").textContent = mode;
+  $("ov-expr").textContent = boardFaceName(v.expression);
+  $("ov-rail").textContent = v.rail_tier + " · " + v.rail_mv + " mV" + (v.rail_valid ? "" : "（无效）");
+  $("ov-audio").textContent = (v.audio_on ? "播放中" : "空闲") + (v.audio_seq ? " · 队列 " + v.audio_seq : "");
+  $("hdr-sub").textContent = "外设底座 · P" + v.pan_deg + " T" + v.tilt_deg + " · " + mode + " · 轨压 " + v.rail_tier;
+  $("servo-cur").textContent = "当前：水平 " + v.pan_deg + "° / 俯仰 " + v.tilt_deg + "°";
+  const pmin = v.pan_min !== undefined ? v.pan_min : 60;
+  const pmax = v.pan_max !== undefined ? v.pan_max : 120;
+  const tmin = v.tilt_min !== undefined ? v.tilt_min : 80;
+  const tmax = v.tilt_max !== undefined ? v.tilt_max : 100;
+  $("pan-min").textContent = pmin; $("pan-max").textContent = pmax;
+  $("tilt-min").textContent = tmin; $("tilt-max").textContent = tmax;
+  for (const [id, lo, hi] of [["pan-slider", pmin, pmax], ["pan-num", pmin, pmax], ["tilt-slider", tmin, tmax], ["tilt-num", tmin, tmax]]) {
+    const el = $(id);
+    if (!el) continue;
+    el.min = lo; el.max = hi;
+  }
+  if (!servoDirty) {
+    $("pan-slider").value = v.pan_deg; $("pan-num").value = v.pan_deg;
+    $("tilt-slider").value = v.tilt_deg; $("tilt-num").value = v.tilt_deg;
+  }
+  $("oled-cur").textContent = "当前模式：" + mode;
+  $("face-cur").textContent = "当前：" + boardFaceName(v.expression);
+  document.querySelectorAll(".face-grid .btn").forEach((b) => {
+    b.classList.toggle("active", b.getAttribute("data-face") === v.expression);
+  });
   rr3TableSet($("state-rows"), [
-    ["水平角", v.pan_deg], ["俯仰角", v.tilt_deg],
-    ["轨压 mV", v.rail_mv], ["轨压档", v.rail_tier],
+    ["水平角", v.pan_deg + "°（行程 " + pmin + "–" + pmax + "）"],
+    ["俯仰角", v.tilt_deg + "°（行程 " + tmin + "–" + tmax + "）"],
+    ["屏幕模式", mode],
+    ["当前表情", boardFaceName(v.expression) + "（" + v.expression + "）"],
+    ["轨压 mV / 档", v.rail_mv + " / " + v.rail_tier],
     ["轨压有效", v.rail_valid ? "是" : "否"],
     ["绑定不匹配", v.binding_mismatch],
     ["移动失败", v.move_fail_events],
     ["自愈跳过", v.selfheal_skipped],
     ["音频在播", v.audio_on ? "是" : "否"],
-    ["播报队列", v.audio_seq],
+    ["播报队列序号", v.audio_seq],
     ["已发/丢弃", v.audio_sent + "/" + v.audio_dropped],
     ["TTS 门", v.tts_gate ? "开" : "关"],
     ["已播/失败", v.tts_played + "/" + v.tts_fail],
-    ["表情/帧模式", (v.expr_mode ? "表情" : "—") + "/" + (v.frame_mode ? "帧" : "—")],
     ["自主扫摆", v.wander_on ? "开" : "关"],
   ]);
   setMsg("state-msg", "状态已刷新（" + (v.rail_valid ? "轨压有效" : "轨压无效") + "）", true);
@@ -354,8 +412,6 @@ function boardRenderState(v) {
 }
 async function boardStateOnce() {
   const v = await boardApi("/api/board/state");
-  boardState = v;
-  RR3Store.put("state", v);
   boardFails = 0;
   boardRenderState(v);
   return v;
@@ -381,13 +437,65 @@ function boardTick() {
     boardSchedule(wait);
   });
 }
+async function boardRefreshAll() {
+  try { await boardStateOnce(); } catch (e) { setMsg("state-msg", "状态拉取失败：" + e.message, false); }
+  try { await boardAuditLoad(); } catch (e) { setMsg("audit-msg", "审计拉取失败：" + e.message, false); }
+  if (typeof boardCloudLoad === "function") boardCloudLoad();
+}
+async function boardCheckAuth() {
+  try {
+    const r = await rawFetch("/api/board/auth/status", { credentials: "same-origin" });
+    const v = await r.json().catch(() => ({}));
+    if (!v.authenticated) { boardShowLogin(""); return; }
+    boardCsrf = v.csrf || "";
+    boardCloud = !!v.cloud;
+    boardAuthed = true;
+    $("login").style.display = "none";
+    $("app").hidden = false;
+    $("logout").hidden = false;
+    boardAfterAuth();
+    boardSchedule(BOARD_POLL_MS);
+  } catch (e) { boardShowLogin("无法连接板侧面板：" + e.message); }
+}
+
+// SPDX-License-Identifier: Apache-2.0
+// board 载体动作面：舵机滑块/预设、OLED 全屏文字与状态屏、16 表情网格、云配置
+// 简化表单、语音/播放/对话、诊断读取、开发者操作与分页初始化。
+function confirm(text, opts) {
+  return askConfirm(text, opts);
+}
+function boardSleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+function boardEl(tag, text) {
+  const e = document.createElement(tag);
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+async function boardReadback(ms) {
+  if (ms) await boardSleep(ms);
+  try {
+    const v = await boardStateOnce();
+    return "已回读 P" + v.pan_deg + "° T" + v.tilt_deg + "° · " + boardModeText(v);
+  } catch (e) { return "回读暂不可得：" + e.message; }
+}
+async function boardExec(path, body, okMsg, msgId, opts) {
+  try {
+    const v = await boardWrite(path, body, opts);
+    const note = await boardReadback(opts && opts.delayMs);
+    boardAuditLoad().catch(() => {});
+    setMsg(msgId, okMsg + "；" + note, true);
+    return v;
+  } catch (e) {
+    setMsg(msgId, "操作失败：" + e.message, false);
+    return null;
+  }
+}
 async function boardAuditLoad() {
   const v = await boardApi("/api/board/audit");
   const items = Array.isArray(v.items) ? v.items : [];
   RR3Store.put("audit", items);
-  rr3TableSet($("audit-rows"), items.map((it) => [
-    it.seq, it.ts, it.event, it.ok ? "ok" : "拒",
-  ]));
+  rr3TableSet($("audit-rows"), items.map((it) => [it.seq, it.ts, it.event, it.ok ? "ok" : "拒"]));
   setMsg("audit-msg", "审计已刷新（" + items.length + " 条）", true);
   if (debugUnlocked) boardRenderDebug();
 }
@@ -423,39 +531,272 @@ async function boardDebugUnlock() {
   $("debug-box").hidden = false;
   boardRenderDebug();
 }
-async function boardRefreshAll() {
-  try { await boardStateOnce(); } catch (e) { setMsg("state-msg", "状态拉取失败：" + e.message, false); }
-  try { await boardAuditLoad(); } catch (e) { setMsg("audit-msg", "审计拉取失败：" + e.message, false); }
+function boardClamp(v, lo, hi) {
+  const n = Math.round(Number(v));
+  if (!Number.isFinite(n)) return lo;
+  return Math.max(lo, Math.min(hi, n));
 }
-async function boardCheckAuth() {
+function boardServoSet(pan, tilt) {
+  const ps = $("pan-slider"), pn = $("pan-num"), ts = $("tilt-slider"), tn = $("tilt-num");
+  const p = boardClamp(pan, Number(pn.min), Number(pn.max));
+  const t = boardClamp(tilt, Number(tn.min), Number(tn.max));
+  ps.value = p; pn.value = p; ts.value = t; tn.value = t;
+  servoDirty = true;
+}
+async function boardServoApply() {
+  const pn = $("pan-num"), tn = $("tilt-num");
+  const p = Number(pn.value), t = Number(tn.value);
+  if (!Number.isInteger(p) || !Number.isInteger(t)) {
+    setMsg("servo-msg", "水平/俯仰角度须为整数", false);
+    return;
+  }
+  const v = await boardExec("/api/board/servo", { pan: p, tilt: t },
+    "已受理目标角度：水平 " + p + "° / 俯仰 " + t + "°", "servo-msg", { delayMs: 700 });
+  if (v) servoDirty = false;
+}
+function boardRenderOledExamples() {
+  const box = $("oled-examples");
+  box.textContent = "";
+  for (const text of ["你好洛克", "正在思考中…", "网络已连接", "你好洛克\n外设底座已就绪"]) {
+    const b = boardEl("button", text.replace(/\n/g, " / "));
+    b.type = "button";
+    b.className = "btn off";
+    b.addEventListener("click", () => {
+      $("oled-text").value = text;
+      boardOledCount();
+    });
+    box.appendChild(b);
+  }
+}
+function boardOledCount() {
+  $("oled-count").textContent = String($("oled-text").value.length);
+}
+function boardUtf8Len(s) {
+  if (typeof TextEncoder === "function") return new TextEncoder().encode(s).length;
+  return unescape(encodeURIComponent(s)).length;
+}
+async function boardOledSend() {
+  const text = $("oled-text").value.trim();
+  if (!text) { setMsg("oled-msg", "请输入要显示的文字", false); return; }
+  if (text.length > 64 || boardUtf8Len(text) > 192) {
+    setMsg("oled-msg", "文字超限：最多 64 字符且 UTF-8 ≤192B", false);
+    return;
+  }
+  if (/[\x00-\x09\x0b-\x1f\x7f]/.test(text)) {
+    setMsg("oled-msg", "文字含不支持的控制字符（仅支持回车换行）", false);
+    return;
+  }
+  await boardExec("/api/board/oled", { mode: "text", text, hold: !!$("oled-hold").checked },
+    "文字已整屏上屏", "oled-msg", { delayMs: 120 });
+}
+async function boardOledStatus(msgId) {
+  await boardExec("/api/board/oled", { mode: "status", hold: false },
+    "已切换到姿态状态屏", msgId || "oled-msg", { delayMs: 120 });
+}
+function boardRenderFaceGrid() {
+  const box = $("face-grid");
+  box.textContent = "";
+  for (const [id, name] of RR3_FACES) {
+    const b = boardEl("button", name);
+    b.type = "button";
+    b.className = "btn";
+    b.setAttribute("data-face", id);
+    b.setAttribute("title", id);
+    b.addEventListener("click", () => withBusy(b, () => boardFaceTrigger(id)));
+    box.appendChild(b);
+  }
+}
+async function boardFaceTrigger(id) {
+  const hold = Number($("face-hold").value) || 0;
+  const suffix = hold ? "（" + hold / 1000 + " 秒后回待机）" : "（保持）";
+  await boardExec("/api/board/face", { expression: id, hold_ms: hold },
+    "已触发表情：" + boardFaceName(id) + suffix, "face-msg", { delayMs: 120 });
+}
+async function boardWifiSubmit() {
+  const ssid = $("wifi-ssid").value.trim();
+  const pass = $("wifi-pass").value;
+  if (!ssid) { setMsg("wifi-msg", "请输入 WiFi 名称 SSID", false); return; }
+  const ok = await confirm("确认写入 WiFi 凭据并重连？新连接失败会自动回滚旧凭据。", { word: dangerWord("medium") });
+  if (!ok) return;
   try {
-    const r = await rawFetch("/api/board/auth/status", { credentials: "same-origin" });
-    const v = await r.json().catch(() => ({}));
-    if (!v.authenticated) { boardShowLogin(""); return; }
-    boardCsrf = v.csrf || "";
-    boardCloud = !!v.cloud;
-    boardAuthed = true;
-    $("login").style.display = "none";
-    $("app").hidden = false;
-    $("logout").hidden = false;
-    boardRenderActions();
-    await boardRefreshAll();
-    boardSchedule(BOARD_POLL_MS);
-  } catch (e) { boardShowLogin(""); }
+    const v = await boardWrite("/api/board/wifi", { ssid, pass });
+    $("wifi-pass").value = "";
+    const text = v.connected
+      ? "已连接新 WiFi（若板子切到新网络，请用新 IP 或重新连热点访问）"
+      : (v.reverted ? "新凭据未连上，已自动回滚旧凭据" : "未连接（阶段 stage=" + v.stage + "）");
+    setMsg("wifi-msg", text, !!v.connected);
+    boardAuditLoad().catch(() => {});
+    await boardReadback(200);
+  } catch (e) {
+    setMsg("wifi-msg", "配网失败：" + e.message, false);
+  }
+}
+function boardNormUrl(s) {
+  let v = String(s || "").trim();
+  if (!v) return "";
+  if (v.indexOf("://") < 0) v = BOARD_HR + v;
+  return v.replace(/\/+$/, "");
+}
+function boardCloudUnsupported() {
+  $("cloud-unsupported").hidden = false;
+  $("cloud-state").textContent = "未启用云能力";
+  $("cloud-save").disabled = true;
+  $("cloud-reload").disabled = true;
+}
+async function boardCloudLoad() {
+  if (!boardCloud) { boardCloudUnsupported(); return; }
+  $("cloud-unsupported").hidden = true;
+  $("cloud-save").disabled = false;
+  $("cloud-reload").disabled = false;
+  try {
+    const v = await boardApi("/api/board/cloud");
+    $("cloud-base").value = v.base || "";
+    $("cloud-model").value = v.model || "";
+    $("cloud-voice").value = v.voice || "";
+    $("cloud-asr").value = v.asr_model || "";
+    $("cloud-llm").value = v.llm_model || "";
+    $("cloud-llm-base").value = v.llm_base || "";
+    $("cloud-key").value = "";
+    $("cloud-key-state").textContent = v.key_set ? "（已配置，留空保留）" : "（未配置，请填写）";
+    $("cloud-key").placeholder = v.key_set ? "已配置 Key，留空则保留旧值" : "首次配置请填写 API Key";
+    $("cloud-state").textContent = v.base
+      ? "已配置：" + v.base + " · 模型 " + v.model + " · 音色 " + v.voice
+      : "尚未配置，请填写下方必填项";
+  } catch (e) {
+    setMsg("cloud-msg", "云配置读取失败：" + e.message + "（可直接填写并保存）", false);
+  }
+}
+async function boardCloudSave() {
+  if (!boardCloud) { setMsg("cloud-msg", "当前固件未启用云能力", false); return; }
+  const base = boardNormUrl($("cloud-base").value);
+  const model = $("cloud-model").value.trim();
+  const voice = $("cloud-voice").value.trim();
+  if (!base || !model || !voice) {
+    setMsg("cloud-msg", "请先填写必填项：Base URL、TTS 模型、音色", false);
+    return;
+  }
+  const body = { base, model, voice };
+  const key = $("cloud-key").value.trim();
+  if (key) body.key = key;
+  const asr = $("cloud-asr").value.trim();
+  const llm = $("cloud-llm").value.trim();
+  const llmBase = boardNormUrl($("cloud-llm-base").value);
+  if (asr) body.asr_model = asr;
+  if (llm) body.llm_model = llm;
+  if (llmBase) body.llm_base = llmBase;
+  const ok = await confirm("确认保存云配置到板侧 NVS？", { word: dangerWord("medium") });
+  if (!ok) return;
+  try {
+    await boardWrite("/api/board/cloud", body);
+    await boardCloudLoad();
+    setMsg("cloud-msg", "已保存云配置；下一步：切到「语音播放」输入文字点「云朗读」试听。", true);
+    boardAuditLoad().catch(() => {});
+  } catch (e) {
+    setMsg("cloud-msg", "保存失败：" + e.message, false);
+  }
+}
+function boardFileRead(id) {
+  const f = $(id).files && $(id).files[0];
+  return f ? f.arrayBuffer() : null;
+}
+async function boardAudioSay(msgId) {
+  const text = $("say-text").value.trim();
+  if (!text) { setMsg("audio-msg", "请输入要朗读的文本", false); return; }
+  await boardExec("/api/board/say", { text }, "已提交云朗读请求", msgId || "audio-msg", { delayMs: 250 });
+}
+async function boardAudioStop(msgId) {
+  await boardExec("/api/board/stop", {}, "已发送停止播报", msgId || "audio-msg", { delayMs: 200 });
+}
+async function boardAudioFile(path, fileId, msgId) {
+  const raw = await boardFileRead(fileId);
+  if (!raw) { setMsg(msgId, "请先选择音频文件", false); return; }
+  await boardExec(path, raw, "已上传并提交播放", msgId, { raw: true, timeoutMs: 30000, delayMs: 300 });
+}
+async function boardRendered() {
+  boardRenderOledExamples();
+  boardRenderFaceGrid();
+  boardRenderCatalog();
+}
+function boardRenderCatalog() {
+  const rows = (typeof RR3_BOARD_CATALOG !== "undefined" ? RR3_BOARD_CATALOG : [])
+    .map((e) => [e.id, e.method, e.path, e.title || e.label]);
+  rr3TableSet($("cat-rows"), rows);
+}
+async function boardReboot() {
+  const ok = await confirm("确认重启板子？当前会话会断开，重启后需重新连接。", { word: dangerWord("high") });
+  if (!ok) return;
+  try {
+    await boardWrite("/api/board/reboot", {});
+    boardAuditLoad().catch(() => {});
+    setMsg("dev-msg", "已发送重启指令，板子即将断开重启，请稍后刷新页面重连。", true);
+  } catch (e) { setMsg("dev-msg", "重启请求失败：" + e.message, false); }
+}
+function boardAfterAuth() {
+  boardRefreshAll();
+}
+function boardResetUi() {
+  $("debug-box").hidden = true;
+  $("debug-json").textContent = "";
+  $("wifi-pass").value = "";
+  $("cloud-key").value = "";
+  $("cloud-key-state").textContent = "";
+  if (!boardCloud) boardCloudUnsupported();
 }
 function boardInit() {
+  document.querySelectorAll(".tab-btn").forEach((b) => {
+    b.addEventListener("click", () => boardSetTab(b.getAttribute("data-tab")));
+  });
+  document.querySelectorAll("[data-goto]").forEach((b) => {
+    b.addEventListener("click", () => boardSetTab(b.getAttribute("data-goto")));
+  });
   $("login-form").addEventListener("submit", (ev) => {
     ev.preventDefault();
     withBusy(null, boardLogin);
   });
-  $("logout").addEventListener("click", () => withBusy($("logout"), boardLogout));
-  $("btn-health").addEventListener("click", (ev) => withBusy(ev.target, boardHealthLoad));
-  $("btn-bindings").addEventListener("click", (ev) => withBusy(ev.target, boardBindingsLoad));
-  $("debug-unlock").addEventListener("click", (ev) => withBusy(ev.target, boardDebugUnlock));
+  $("logout").addEventListener("click", (ev) => withBusy($("logout"), boardLogout));
+  $("ov-center").addEventListener("click", (ev) => withBusy(ev.target, async () => {
+    boardServoSet(90, 90);
+    await boardServoApply();
+  }));
+  $("ov-stop").addEventListener("click", (ev) => withBusy(ev.target, () => boardAudioStop("ov-msg")));
+  $("ov-status-screen").addEventListener("click", (ev) => withBusy(ev.target, () => boardOledStatus("ov-msg")));
+  $("pan-slider").addEventListener("input", () => boardServoSet($("pan-slider").value, $("tilt-num").value));
+  $("pan-num").addEventListener("input", () => boardServoSet($("pan-num").value, $("tilt-num").value));
+  $("tilt-slider").addEventListener("input", () => boardServoSet($("pan-num").value, $("tilt-slider").value));
+  $("tilt-num").addEventListener("input", () => boardServoSet($("pan-num").value, $("tilt-num").value));
+  document.querySelectorAll("[data-pan]").forEach((b) => {
+    b.addEventListener("click", () => boardServoSet(b.getAttribute("data-pan"), $("tilt-num").value));
+  });
+  document.querySelectorAll("[data-tilt]").forEach((b) => {
+    b.addEventListener("click", () => boardServoSet($("pan-num").value, b.getAttribute("data-tilt")));
+  });
+  $("servo-apply").addEventListener("click", (ev) => withBusy(ev.target, boardServoApply));
+  $("servo-center").addEventListener("click", (ev) => withBusy(ev.target, async () => {
+    boardServoSet(90, 90);
+    await boardServoApply();
+  }));
+  $("oled-text").addEventListener("input", boardOledCount);
+  $("oled-send").addEventListener("click", (ev) => withBusy(ev.target, boardOledSend));
+  $("oled-status").addEventListener("click", (ev) => withBusy(ev.target, () => boardOledStatus("oled-msg")));
   $("wifi-form").addEventListener("submit", (ev) => {
     ev.preventDefault();
     withBusy(ev.submitter || null, boardWifiSubmit);
   });
+  $("cloud-save").addEventListener("click", (ev) => withBusy(ev.target, boardCloudSave));
+  $("cloud-reload").addEventListener("click", (ev) => withBusy(ev.target, boardCloudLoad));
+  $("say-btn").addEventListener("click", (ev) => withBusy(ev.target, () => boardAudioSay("audio-msg")));
+  $("stop-btn").addEventListener("click", (ev) => withBusy(ev.target, () => boardAudioStop("audio-msg")));
+  $("play-btn").addEventListener("click", (ev) => withBusy(ev.target, () => boardAudioFile("/api/board/play", "play-file", "play-msg")));
+  $("dialog-btn").addEventListener("click", (ev) => withBusy(ev.target, () => boardAudioFile("/api/board/dialog", "dialog-file", "dialog-msg")));
+  $("btn-state").addEventListener("click", (ev) => withBusy(ev.target, async () => {
+    try { await boardStateOnce(); setMsg("diag-state-msg", "状态已刷新", true); }
+    catch (e) { setMsg("diag-state-msg", "状态拉取失败：" + e.message, false); }
+  }));
+  $("btn-health").addEventListener("click", (ev) => withBusy(ev.target, boardHealthLoad));
+  $("btn-bindings").addEventListener("click", (ev) => withBusy(ev.target, boardBindingsLoad));
+  $("btn-audit").addEventListener("click", (ev) => withBusy(ev.target, boardAuditLoad));
+  $("btn-reboot").addEventListener("click", (ev) => withBusy(ev.target, boardReboot));
+  $("debug-unlock").addEventListener("click", (ev) => withBusy(ev.target, boardDebugUnlock));
   if (typeof document.addEventListener === "function") {
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) {
@@ -463,194 +804,7 @@ function boardInit() {
       } else if (boardAuthed && !boardPoll) boardSchedule(0);
     });
   }
+  boardRendered();
   boardCheckAuth();
 }
 boardInit();
-
-// SPDX-License-Identifier: Apache-2.0
-// board 载体动作面（R4-e）：按 carrier=board 目录渲染入口；classic 裁剪能力如实
-// 点名不支持（不隐藏冒充）；所有写/动作走确认弹窗 + CSRF + 回读 + 审计刷新。
-const BOARD_CLOUD_PATHS = [
-  "/api/board/play", "/api/board/cloud", "/api/board/say",
-  "/api/board/stop", "/api/board/dialog",
-];
-function confirm(text, opts) {
-  return askConfirm(text, opts);
-}
-function boardEntrySupported(path) {
-  return !BOARD_CLOUD_PATHS.includes(path) || boardCloud;
-}
-function boardEl(tag, text) {
-  const e = document.createElement(tag);
-  if (text !== undefined) e.textContent = text;
-  return e;
-}
-function boardInput(id, placeholder, type) {
-  const i = document.createElement("input");
-  i.id = id;
-  i.placeholder = placeholder;
-  i.setAttribute("aria-label", placeholder);
-  if (type) i.type = type;
-  i.autocomplete = "off";
-  return i;
-}
-function boardButton(text, fn) {
-  const b = document.createElement("button");
-  b.className = "btn";
-  b.type = "button";
-  b.textContent = text;
-  b.addEventListener("click", () => withBusy(b, fn));
-  return b;
-}
-function boardCard(title, nodes) {
-  const card = boardEl("div");
-  card.className = "card";
-  card.appendChild(boardEl("h2", title));
-  for (const n of nodes) card.appendChild(n);
-  return card;
-}
-function boardMarkUnsupported(label, path) {
-  const p = boardEl("p", "该板型不支持：" + label + "（" + path + "；classic 裁剪无云/播放能力）");
-  $("unsupported").appendChild(p);
-}
-async function boardReadback() {
-  try {
-    await boardStateOnce();
-    return "回读 /api/board/state 一致";
-  } catch (e) {
-    return "回读暂不可得：" + e.message;
-  }
-}
-async function boardAction(path, body, label, danger, opts) {
-  const ok = await confirm("确认执行「" + label + "」？", { word: dangerWord(danger) });
-  if (!ok) return null;
-  try {
-    const v = await boardWrite(path, body, opts);
-    await boardAuditLoad();
-    const note = await boardReadback();
-    setMsg("action-msg", "已执行：" + label + "；" + note, true);
-    return v;
-  } catch (e) {
-    setMsg("action-msg", "失败：" + label + "：" + e.message, false);
-    return null;
-  }
-}
-async function boardWifiSubmit() {
-  const ssid = $("wifi-ssid").value.trim();
-  const pass = $("wifi-pass").value;
-  if (!ssid) { setMsg("wifi-msg", "请输入 SSID", false); return; }
-  const ok = await confirm("确认写入 WiFi 凭据并重连？", { word: dangerWord("medium") });
-  if (!ok) return;
-  try {
-    const v = await boardWrite("/api/board/wifi", { ssid, pass });
-    $("wifi-pass").value = "";
-    const text = v.connected
-      ? "已连接新 WiFi（旧会话可能断开，请用新 IP 重访）"
-      : (v.reverted ? "新凭据未连上，已回滚旧凭据" : "未连接（stage=" + v.stage + "）");
-    setMsg("wifi-msg", text, !!v.connected);
-    await boardAuditLoad();
-    await boardReadback();
-  } catch (e) {
-    setMsg("wifi-msg", "配网失败：" + e.message, false);
-  }
-}
-function boardOledCard() {
-  const input = boardInput("oled-text", "ASCII 提示文本（≤63B）");
-  const hold = document.createElement("input");
-  hold.id = "oled-hold";
-  hold.type = "checkbox";
-  hold.setAttribute("aria-label", "保持提示");
-  const btn = boardButton("OLED 上屏", () => {
-    const text = input.value.trim();
-    if (!text) { setMsg("action-msg", "请输入 OLED 文本", false); return; }
-    return boardAction("/api/board/oled", { text, hold: !!hold.checked }, "OLED 提示", "low");
-  });
-  return boardCard("OLED 提示", [input, hold, boardEl("span", " 保持提示"), btn]);
-}
-function boardRebootCard() {
-  return boardCard("板侧重启", [
-    boardButton("重启板子", () => boardAction("/api/board/reboot", {}, "重启板子", "high")),
-  ]);
-}
-function boardPlayCard() {
-  const file = document.createElement("input");
-  file.id = "play-file";
-  file.type = "file";
-  file.accept = "audio/*";
-  const btn = boardButton("上传并播放", async () => {
-    const f = file.files && file.files[0];
-    if (!f) { setMsg("action-msg", "请先选择 WAV/PCM 文件", false); return; }
-    const raw = await f.arrayBuffer();
-    return boardAction("/api/board/play", raw, "本地播放", "low", { raw: true, timeoutMs: 30000 });
-  });
-  return boardCard("本地播放（WAV/PCM）", [file, btn]);
-}
-function boardCloudCard() {
-  const base = boardInput("cloud-base", "Base URL");
-  const model = boardInput("cloud-model", "TTS 模型");
-  const voice = boardInput("cloud-voice", "音色");
-  const key = boardInput("cloud-key", "API Key（可选，留空保留旧值）", "password");
-  const btn = boardButton("保存云配置", () => {
-    const body = { base: base.value.trim(), model: model.value.trim(), voice: voice.value.trim() };
-    if (key.value) body.key = key.value;
-    return boardAction("/api/board/cloud", body, "云 TTS 配置", "medium");
-  });
-  return boardCard("云 TTS 配置", [base, model, voice, key, btn]);
-}
-function boardSayCard() {
-  const input = boardInput("say-text", "朗读文本");
-  const btn = boardButton("云朗读", () => {
-    const text = input.value.trim();
-    if (!text) { setMsg("action-msg", "请输入朗读文本", false); return; }
-    return boardAction("/api/board/say", { text }, "云朗读", "low");
-  });
-  return boardCard("云朗读", [input, btn]);
-}
-function boardStopCard() {
-  return boardCard("播报控制", [
-    boardButton("停止播报", () => boardAction("/api/board/stop", {}, "停止播报", "low")),
-  ]);
-}
-function boardDialogCard() {
-  const file = document.createElement("input");
-  file.id = "dialog-file";
-  file.type = "file";
-  file.accept = "audio/*";
-  const btn = boardButton("触发对话一轮", async () => {
-    const f = file.files && file.files[0];
-    if (!f) { setMsg("action-msg", "请先选择 16k mono WAV/PCM", false); return; }
-    const raw = await f.arrayBuffer();
-    return boardAction("/api/board/dialog", raw, "对话轮触发", "low", { raw: true, timeoutMs: 30000 });
-  });
-  return boardCard("对话一轮（16k mono WAV/PCM）", [file, btn]);
-}
-function boardActionCards() {
-  return {
-    "/api/board/oled": boardOledCard,
-    "/api/board/reboot": boardRebootCard,
-    "/api/board/play": boardPlayCard,
-    "/api/board/cloud": boardCloudCard,
-    "/api/board/say": boardSayCard,
-    "/api/board/stop": boardStopCard,
-    "/api/board/dialog": boardDialogCard,
-  };
-}
-function boardRenderActions() {
-  const box = $("actions");
-  const uns = $("unsupported");
-  box.textContent = "";
-  uns.textContent = "";
-  const cards = boardActionCards();
-  const entries = (typeof RR3_BOARD_CATALOG !== "undefined" ? RR3_BOARD_CATALOG : [])
-    .filter((e) => e && (e.kind === "action" || e.kind === "write"))
-    .sort((a, b) => (a.order || 0) - (b.order || 0));
-  for (const e of entries) {
-    if (e.path === "/api/board/wifi") continue;
-    if (!boardEntrySupported(e.path)) {
-      boardMarkUnsupported(e.label || e.path, e.path);
-      continue;
-    }
-    const make = cards[e.path];
-    if (make) box.appendChild(make());
-  }
-}

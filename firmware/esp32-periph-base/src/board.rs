@@ -54,11 +54,8 @@ pub(crate) const OLED_CONTRAST_LEVELS: [u8; 4] = [0x4F, 0x3F, 0x2F, 0x1F];
 pub(crate) const OLED_RENDER_ATTEMPTS: u32 = 4;
 /// SSD1306 I2C 从机地址（0.96" 128x64 模块缺省）。
 pub(crate) const OLED_ADDR: u8 = 0x3C;
-/// OLED 每行字符数：5px 字模 + 1px 间隔 = 6px/字符，128px/6 = 21.3 → 21 列。
-pub(crate) const OLED_COLS: usize = 21;
-/// OLED 文本行数：4 行 = 文本 3 行（页 0/2/4，`OLED` 命令按 21 列硬切）+ 固定
-/// 角度行（页 6，P/T 随舵机命令刷新）——Mac 实时数据面（温度/内存/IP/时间）
-/// 同屏三行布局，批B 增量批裁定（2→4 扩行，`OLED <text>` 形状不变向后兼容）。
+/// OLED 文本行数：4 行 × 16px 整屏中英文（ASCII 8px / 全角 16px），文本与表情/
+/// 角度状态屏互斥、各自整屏，不再叠加。
 pub(crate) const OLED_ROWS: usize = 4;
 /// 指令行缓冲上限（超出整行丢弃回 ERR，fail-closed 不截半执行）。
 pub(crate) const LINE_CAP: usize = 128;

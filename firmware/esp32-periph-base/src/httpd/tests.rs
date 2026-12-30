@@ -163,20 +163,58 @@ fn index_pass_field() {
     );
 }
 
-/// OLED 提示写口：ASCII 非空 ≤63B；空/缺字段/超长拒。
+/// OLED 写口：全屏中英文 ≤64 字/192B + status 模式；空/控制字符/超长拒。
 #[test]
 fn oled_body_text_hold() {
     let w = rr3_oled_body(br#"{"text":"LEFT 1/10","hold":true}"#).unwrap();
     assert_eq!(w.text, "LEFT 1/10");
+    assert!(!w.status);
     assert!(w.hold, "hold=true 应保持提示不被表情覆盖");
     let w = rr3_oled_body(br#"{"text":"LEFT 1/10"}"#).unwrap();
     assert!(!w.hold, "hold 缺席＝不保持");
+    let w = rr3_oled_body("{\"text\":\"你好洛克\n第二行\"}".as_bytes()).unwrap();
+    assert!(w.text.contains("你好洛克"));
+    let s = rr3_oled_body(br#"{"mode":"status"}"#).unwrap();
+    assert!(s.status);
     assert!(rr3_oled_body(br#"{"text":""}"#).is_err());
     assert!(rr3_oled_body(b"{}").is_err());
     assert!(rr3_oled_body(b"not json").is_err());
     assert!(rr3_oled_body(br#"{"text":"x","hold":1}"#).is_err());
-    let long = format!("{{\"text\":\"{}\"}}", "A".repeat(64));
+    assert!(rr3_oled_body(br#"{"mode":"frame"}"#).is_err());
+    assert!(rr3_oled_body(br#"{"text":"a\u0007b"}"#).is_err());
+    let long = format!("{{\"text\":\"{}\"}}", "A".repeat(65));
     assert!(rr3_oled_body(long.as_bytes()).is_err());
+    let wide = format!("{{\"text\":\"{}\"}}", "汉".repeat(65));
+    assert!(rr3_oled_body(wide.as_bytes()).is_err());
+}
+
+/// 表情写口：白名单闭门 + hold_ms 上界。
+#[test]
+fn face_body_whitelist() {
+    let w = rr3_face_body(br#"{"expression":"happy","hold_ms":2500}"#).unwrap();
+    assert_eq!(w.expression, "happy");
+    assert_eq!(w.hold_ms, 2500);
+    let w = rr3_face_body(br#"{"expression":"idle"}"#).unwrap();
+    assert_eq!(w.hold_ms, 0);
+    assert!(rr3_face_body(br#"{"expression":"bogus"}"#).is_err());
+    assert!(rr3_face_body(b"{}").is_err());
+    assert!(rr3_face_body(br#"{"expression":"happy","hold_ms":60001}"#).is_err());
+}
+
+/// 舵机写口：至少一轴 + 行程闭门（pan 60..120 / tilt 80..100）。
+#[test]
+fn servo_body_range() {
+    let w = rr3_servo_body(br#"{"pan":75,"tilt":95}"#).unwrap();
+    assert_eq!((w.pan, w.tilt), (Some(75), Some(95)));
+    let w = rr3_servo_body(br#"{"tilt":100}"#).unwrap();
+    assert_eq!((w.pan, w.tilt), (None, Some(100)));
+    assert!(rr3_servo_body(br#"{"pan":59}"#).is_err());
+    assert!(rr3_servo_body(br#"{"pan":121}"#).is_err());
+    assert!(rr3_servo_body(br#"{"tilt":79}"#).is_err());
+    assert!(rr3_servo_body(br#"{"tilt":101}"#).is_err());
+    assert!(rr3_servo_body(b"{}").is_err());
+    assert!(rr3_servo_body(br#"{"pan":-1}"#).is_err());
+    assert!(rr3_servo_body(b"not json").is_err());
 }
 
 /// 写口 body 解析域（纯函数）：合法/空密码合法（开放网络）/坏 JSON/缺字段/
@@ -239,6 +277,12 @@ fn state_json_shape() {
         tilt_deg: 91,
         frame_mode: false,
         expr_mode: true,
+        status_mode: false,
+        expression: "idle".into(),
+        pan_lo: 60,
+        pan_hi: 120,
+        tilt_lo: 80,
+        tilt_hi: 100,
         wander_on: false,
         rail_mv: 5123,
         rail_raw: 2048,
@@ -272,7 +316,10 @@ fn state_json_shape() {
     assert_eq!(v["tts_played"], 5);
     assert_eq!(v["tts_fail"], 1);
     assert!(v["capabilities"]["voice_local"].is_boolean());
-    assert_eq!(v.as_object().unwrap().len(), 26);
+    assert_eq!(v["expression"], "idle");
+    assert_eq!(v["pan_min"], 60);
+    assert_eq!(v["tilt_max"], 100);
+    assert_eq!(v.as_object().unwrap().len(), 32);
     assert_eq!(v[rr_dialog_mech::CNT_ROUNDS_REPLIED], 0);
 }
 

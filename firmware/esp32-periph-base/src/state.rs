@@ -55,6 +55,14 @@ pub(crate) struct PeriphState {
     /// 表情模式：true=胶囊眼 + 生命感微动作（帧面 expression 专有）；位图占屏
     /// 与行面文本模式复位 false（动画只在此模式跑）。
     pub(crate) expr_mode: bool,
+    /// 独立状态屏模式：true=全屏显示云台角度/底座状态；文字模式不再叠加角度行。
+    pub(crate) status_mode: bool,
+    /// 当前表情名（面板观测 + 自动超时回落）。
+    pub(crate) expr_name: String,
+    /// 临时表情截止时刻（esp_timer ms；0=保持到下次切换）。
+    pub(crate) expr_until_ms: u64,
+    /// 最近一次表情/交互事件时刻（sleepy 自动触发基准）。
+    pub(crate) last_expr_ms: u64,
     /// 提示保持（标定/测试面）：true 时 [`rr3_expr_set`] 不切表情模式、不覆盖
     /// 文本，OLED 停在 `/api/board/oled` 写入的提示上（DoA 3×10 等现场用）。
     pub(crate) oled_hold: bool,
@@ -155,6 +163,10 @@ impl PeriphState {
             tilt_deg: Axis::Tilt.center_deg(),
             frame_mode: false,
             expr_mode: false,
+            status_mode: false,
+            expr_name: String::from("idle"),
+            expr_until_ms: 0,
+            last_expr_ms: 0,
             oled_hold: false,
             base: EYE_IDLE,
             next_blink_ms: 0,
@@ -262,6 +274,10 @@ pub(crate) fn rr3_expr_set(bus: &Arc<Mutex<Bus>>, expr: &str) {
         if b.st.oled_hold {
             return;
         }
+        b.st.status_mode = false;
+        b.st.expr_name = expr.to_string();
+        b.st.expr_until_ms = 0;
+        b.st.last_expr_ms = now_ms();
         #[cfg(feature = "face")]
         {
             b.st.expr_mode = true;
@@ -282,6 +298,22 @@ pub(crate) fn rr3_expr_set(bus: &Arc<Mutex<Bus>>, expr: &str) {
     push_job(bus, Job::RenderCapsules);
     #[cfg(not(feature = "face"))]
     push_job(bus, Job::RedrawOled);
+}
+
+/// 临时表情：设置后 `hold_ms` 到点自动回落 idle（0 保持到下次切换）。
+pub(crate) fn rr3_expr_temp(bus: &Arc<Mutex<Bus>>, expr: &str, hold_ms: u64) {
+    rr3_expr_set(bus, expr);
+    if hold_ms > 0 {
+        let mut b = lock_bus(bus);
+        if !b.st.oled_hold && b.st.expr_name == expr {
+            b.st.expr_until_ms = now_ms().saturating_add(hold_ms);
+        }
+    }
+}
+
+/// 表情名是否在契约白名单内（板侧 HTTP/命令共用单一真值）。
+pub(crate) fn rr3_expr_known(expr: &str) -> bool {
+    crate::board::RR3_FACE_EXPRS.contains(&expr)
 }
 
 /// 无胶囊表情面档（ui.face 未启用）：表情名降级为 OLED 中文状态行。

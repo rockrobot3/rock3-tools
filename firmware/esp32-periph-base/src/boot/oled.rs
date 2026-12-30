@@ -15,7 +15,7 @@ use esp_idf_hal::units::Hertz;
 
 use super::diag;
 use crate::board::{BOOT_PAN_DEG, BOOT_TILT_DEG, I2C_BAUD_HZ, OLED_ADDR, UART2_BAUD_HZ};
-use crate::oled::{i2c_bus_unstick, i2c_scan, oled_init, oled_text};
+use crate::oled::{i2c_bus_unstick, i2c_scan, oled_init, oled_text_full};
 
 /// I2C 扫描结果点名（OLED 在列 ✓ / 不在列 ✗）。
 fn i2c_scan_report(found: &[u8]) {
@@ -48,26 +48,14 @@ fn oled_init_retry(i2c: &mut I2cDriver) -> bool {
     false
 }
 
-/// boot 四行（4 行扩行能力的直证；行2/行3 从 board 真值拼出，防字面量漂移）。
+/// boot 全屏四行中文（16px 字库直证；不叠加表情/角度等其它内容）。
 fn oled_boot_rows(i2c: &mut I2cDriver) {
-    let boot_rows: [(String, &str); 4] = [
-        ("ROCK3 PERIPH BASE".into(), "boot 行0写失败"),
-        ("4-ROW OLED READY".into(), "boot 行1写失败"),
-        (format!("UART2 CMD @{UART2_BAUD_HZ}"), "boot 行2写失败"),
-        (
-            format!("P:{BOOT_PAN_DEG:03} T:{BOOT_TILT_DEG:03}"),
-            "boot 角度行写失败",
-        ),
-    ];
-    let mut boot_ok = true;
-    for (row, (text, msg)) in boot_rows.iter().enumerate() {
-        if let Err(e) = oled_text(i2c, row, text.as_bytes()) {
-            println!("[periph] {msg}: {e}");
-            boot_ok = false;
-        }
-    }
-    if boot_ok {
-        println!("[periph] OLED ✓ boot 画面已出（4 行）");
+    let boot_text = format!(
+        "洛克三号\n外设底座\n串口 {UART2_BAUD_HZ}\nP{BOOT_PAN_DEG:03} T{BOOT_TILT_DEG:03}"
+    );
+    match oled_text_full(i2c, &boot_text) {
+        Ok(()) => println!("[periph] OLED ✓ boot 全屏文本已出（4 行中文字库）"),
+        Err(e) => println!("[periph] boot 全屏文本写失败: {e}"),
     }
 }
 

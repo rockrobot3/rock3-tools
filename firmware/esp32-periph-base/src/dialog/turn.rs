@@ -12,7 +12,7 @@ use rr_dialog_runner::Rr3TurnCaps;
 use super::ports::{rr3_print_record, Rr3EspInput, Rr3EspPorts};
 use super::speak::rr3_speak_plain;
 use super::stage::rr3_spool_release;
-use super::{rr3_beat_dialog, rr3_face};
+use super::{rr3_beat_dialog, rr3_face, rr3_face_temp};
 use crate::state::{lock_bus, now_ms, Bus};
 
 /// 对话轮内部 SRAM 准入预算（S3 余量②）：mbedTLS 只走内部 SRAM（PSRAM 不计）；
@@ -56,6 +56,7 @@ fn rr3_turn_run(bus: &Arc<Mutex<Bus>>, input: Rr3EspInput) {
     rr3_count_turn(bus, &rec, out.played_ms);
     match rec.state {
         Rr3TurnState::Done => {
+            rr3_face_temp(bus, "happy", 2500);
             crate::mem::rr3_heap_mark("dialog", "done");
             if ports.is_ack() {
                 println!(
@@ -79,7 +80,7 @@ fn rr3_turn_run(bus: &Arc<Mutex<Bus>>, input: Rr3EspInput) {
             }
         }
         Rr3TurnState::Cancelled => {
-            rr3_face(bus, "idle");
+            rr3_face_temp(bus, "surprised", 1500);
             println!(
                 "[dialog] 取消（{}），终止本轮",
                 rec.cancel.map_or("-", |c| c.name())
@@ -112,7 +113,7 @@ fn rr3_count_turn(bus: &Arc<Mutex<Bus>>, rec: &rr_dialog_mech::Rr3TurnRecord, pl
 
 /// 失败收尾：点名 + 机制记录已在轮末打印；非静默类失败补一句降级播报。
 fn rr3_turn_fail(bus: &Arc<Mutex<Bus>>, ports: &Rr3EspPorts, code: Rr3ErrorCode) {
-    rr3_face(bus, "idle");
+    rr3_face_temp(bus, super::rr3_fail_face(code), 3000);
     println!(
         "[dialog] 轮失败（{}），弃轮: {}",
         code.name(),

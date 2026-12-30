@@ -8,9 +8,23 @@ use crate::face::EyeStyle;
 use crate::servo::{wander_step, Axis};
 
 impl PeriphState {
-    /// 角度行是否该刷：帧模式/表情模式占满 8 页，刷角度行会凿穿画面（跳过）。
-    pub(crate) fn angle_row_visible(&self) -> bool {
-        !(self.frame_mode || self.expr_mode)
+    /// 表情自动节拍（纯计算）：临时表情到点回落 idle；idle 空闲 60s 自动转
+    /// sleepy。返回下一个要切换的表情名（由运行面脱锁后调 `rr3_expr_set`）。
+    pub(crate) fn expr_timeout_tick(&mut self) -> Option<&'static str> {
+        if !self.expr_mode || self.oled_hold {
+            return None;
+        }
+        let now = now_ms();
+        if self.expr_until_ms != 0 && now >= self.expr_until_ms {
+            return Some("idle");
+        }
+        if self.expr_name == "idle"
+            && self.last_expr_ms != 0
+            && now.saturating_sub(self.last_expr_ms) > 60_000
+        {
+            return Some("sleepy");
+        }
+        None
     }
 
     /// 表情切换时重置微动作时钟：立即显基态，眨眼/扫视各按随机间隔推迟。

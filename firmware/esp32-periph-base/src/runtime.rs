@@ -13,7 +13,7 @@ use crate::autonomy::rr3_beat_rt;
 use crate::board::{AXIS_SETTLE_MS, DUTY_MAX, DUTY_MIN, RAIL_SAMPLE_PERIOD_MS, RUNTIME_TICK_MS};
 use crate::periph::RtPeriph;
 use crate::servo::{duty_to_deg, Axis};
-use crate::state::{lock_bus, now_ms, outbox_push, Bus, Job};
+use crate::state::{lock_bus, now_ms, outbox_push, rr3_expr_set, Bus, Job};
 use periph_mech::log_gate::Rr3LogCount;
 
 mod scan;
@@ -72,22 +72,29 @@ fn exec_job(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>, job: Job) {
 }
 
 /// 角度行刷新（`RedrawOled` 作业臂与自主节拍的扫摆后刷新共用）：刷前重读共享
-/// 状态，帧/表情模式由 `angle_row_visible` 守卫跳过。
+/// 状态，帧/表情模式各自整屏（互不叠加），状态屏由 `status_mode` 独立选择。
 fn rt_redraw_angle(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) {
-    let (text, pan, tilt, visible) = {
+    let (text, pan, tilt, status, skip) = {
         let b = lock_bus(bus);
         (
             b.st.last_text.clone(),
             b.st.pan_deg,
             b.st.tilt_deg,
-            b.st.angle_row_visible(),
+            b.st.status_mode,
+            b.st.frame_mode || b.st.expr_mode,
         )
     };
-    if visible {
-        match ph.oled_show(&text, pan, tilt) {
-            Ok(()) => ph.row_log.reset(),
-            Err(e) => rr3_note(&mut ph.row_log, "角度行刷新失败", &e),
-        }
+    if skip {
+        return;
+    }
+    let r = if status {
+        ph.oled_status_screen(pan, tilt)
+    } else {
+        ph.oled_show(&text, pan, tilt)
+    };
+    match r {
+        Ok(()) => ph.row_log.reset(),
+        Err(e) => rr3_note(&mut ph.row_log, "显示刷新失败", &e),
     }
 }
 
@@ -226,6 +233,10 @@ fn rt_move(ph: &mut RtPeriph, pan: Option<u32>, tilt: Option<u32>) -> bool {
 /// 角度行刷新，各自独立取证。
 fn autonomous_tick(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) {
     tick_rail(ph, bus);
+    let expr_next = { lock_bus(bus).st.expr_timeout_tick() };
+    if let Some(expr) = expr_next {
+        rr3_expr_set(bus, expr);
+    }
     let (render, mv, refresh) = {
         let mut b = lock_bus(bus);
         let st = &mut b.st;

@@ -11,7 +11,7 @@ use rr_cloud_proto::Rr3ErrKind;
 use rr_dialog_mech::Rr3ErrorCode;
 use rr_dialog_runner::Rr3CancelToken;
 
-use super::{rr3_beat_dialog, rr3_face};
+use super::{rr3_beat_dialog, rr3_face, rr3_face_temp};
 use crate::state::{lock_bus, now_ms, Bus};
 
 /// 播放等待轮询步长（20–50ms：cancel/预算检查窗口）与余量。
@@ -190,11 +190,15 @@ pub(super) fn rr3_speak_plain(bus: &Arc<Mutex<Bus>>, reply: &str) -> Result<Stri
     let cancel = Rr3CancelToken::new(now_ms(), max_ms.min(u64::from(u32::MAX)) as u32);
     match rr3_wait_played(bus, base, max_ms, &cancel) {
         Rr3Wait::Played => {
-            rr3_face(bus, "idle");
+            rr3_face_temp(bus, "happy", 1800);
             Ok(format!("tts_ms={want_ms} pcm={pcm}B"))
         }
-        Rr3Wait::Stopped | Rr3Wait::Timeout => {
-            rr3_face(bus, "idle");
+        Rr3Wait::Stopped => {
+            rr3_face_temp(bus, "surprised", 1500);
+            Err(Rr3ErrorCode::PlaybackFail)
+        }
+        Rr3Wait::Timeout => {
+            rr3_face_temp(bus, "sad", 2500);
             Err(Rr3ErrorCode::PlaybackFail)
         }
     }
