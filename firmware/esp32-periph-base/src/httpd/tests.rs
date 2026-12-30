@@ -201,16 +201,16 @@ fn face_body_whitelist() {
     assert!(rr3_face_body(br#"{"expression":"happy","hold_ms":60001}"#).is_err());
 }
 
-/// 舵机写口：至少一轴 + 行程闭门（pan 60..120 / tilt 80..100）。
+/// 舵机写口：至少一轴 + 行程闭门（pan 84..144 / tilt 50..100）。
 #[test]
 fn servo_body_range() {
-    let w = rr3_servo_body(br#"{"pan":75,"tilt":95}"#).unwrap();
-    assert_eq!((w.pan, w.tilt), (Some(75), Some(95)));
+    let w = rr3_servo_body(br#"{"pan":114,"tilt":50}"#).unwrap();
+    assert_eq!((w.pan, w.tilt), (Some(114), Some(50)));
     let w = rr3_servo_body(br#"{"tilt":100}"#).unwrap();
     assert_eq!((w.pan, w.tilt), (None, Some(100)));
-    assert!(rr3_servo_body(br#"{"pan":59}"#).is_err());
-    assert!(rr3_servo_body(br#"{"pan":121}"#).is_err());
-    assert!(rr3_servo_body(br#"{"tilt":79}"#).is_err());
+    assert!(rr3_servo_body(br#"{"pan":83}"#).is_err());
+    assert!(rr3_servo_body(br#"{"pan":145}"#).is_err());
+    assert!(rr3_servo_body(br#"{"tilt":49}"#).is_err());
     assert!(rr3_servo_body(br#"{"tilt":101}"#).is_err());
     assert!(rr3_servo_body(b"{}").is_err());
     assert!(rr3_servo_body(br#"{"pan":-1}"#).is_err());
@@ -281,10 +281,12 @@ fn state_json_shape() {
         expr_mode: true,
         status_mode: false,
         expression: "idle".into(),
-        pan_lo: 60,
-        pan_hi: 120,
-        tilt_lo: 80,
+        pan_lo: 84,
+        pan_hi: 144,
+        pan_center: 114,
+        tilt_lo: 50,
         tilt_hi: 100,
+        tilt_center: 75,
         wander_on: false,
         rail_mv: 5123,
         rail_raw: 2048,
@@ -321,9 +323,13 @@ fn state_json_shape() {
     assert_eq!(v["expression"], "idle");
     assert_eq!(v["pan_pwm_us"], 1500);
     assert_eq!(v["tilt_pwm_us"], 1511);
-    assert_eq!(v["pan_min"], 60);
+    assert_eq!(v["pan_min"], 84);
+    assert_eq!(v["pan_max"], 144);
+    assert_eq!(v["pan_center"], 114);
+    assert_eq!(v["tilt_min"], 50);
     assert_eq!(v["tilt_max"], 100);
-    assert_eq!(v.as_object().unwrap().len(), 32);
+    assert_eq!(v["tilt_center"], 75);
+    assert_eq!(v.as_object().unwrap().len(), 34);
     assert_eq!(v[rr_dialog_mech::CNT_ROUNDS_REPLIED], 0);
 }
 

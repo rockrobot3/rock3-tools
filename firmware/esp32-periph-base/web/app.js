@@ -233,6 +233,10 @@ let boardFails = 0;
 let debugUnlocked = false;
 let boardState = null;
 let servoDirty = false;
+let boardServoBounds = { pmin: 84, pmax: 144, pcenter: 114, tmin: 50, tmax: 100, tcenter: 75 };
+let boardTheme = "light";
+let boardMode = "user";
+const BOARD_THEME_MODES = ["light", "dark", "auto"];
 const BOARD_POLL_MS = 2000;
 const BOARD_POLL_MAX_MS = 30000;
 // 移动端锁定：禁双指缩放/双击缩放，页面按设备宽度固定渲染（移动端即移动端）。
@@ -257,6 +261,37 @@ function boardModeText(v) {
   if (v.expr_mode) return "表情：" + boardFaceName(v.expression);
   if (v.status_mode) return "姿态状态屏";
   return "文字屏";
+}
+function boardApplyTheme() {
+  let actual = boardTheme;
+  if (actual === "auto") {
+    actual = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+  document.documentElement.setAttribute("data-theme", actual);
+  const b = $("theme-btn");
+  if (b) {
+    const label = boardTheme === "light" ? "浅色" : boardTheme === "dark" ? "深色" : "自动";
+    b.textContent = label;
+    b.setAttribute("aria-label", "切换主题（当前：" + label + "）");
+  }
+}
+function boardCycleTheme() {
+  const i = BOARD_THEME_MODES.indexOf(boardTheme);
+  boardTheme = BOARD_THEME_MODES[(i + 1) % BOARD_THEME_MODES.length];
+  boardApplyTheme();
+}
+function boardSetMode(mode) {
+  boardMode = mode === "dev" ? "dev" : "user";
+  document.body.classList.toggle("dev-mode", boardMode === "dev");
+  $("mode-user").classList.toggle("on", boardMode === "user");
+  $("mode-dev").classList.toggle("on", boardMode === "dev");
+  if (boardMode === "user") {
+    const cur = document.querySelector("main section.on");
+    if (cur && cur.getAttribute("data-audience") === "dev") boardSetTab("overview");
+  }
+}
+function boardServoCenterTargets() {
+  return [boardServoBounds.pcenter, boardServoBounds.tcenter];
 }
 function boardBackoffNext(fails) {
   const n = Math.max(0, fails - 1);
@@ -386,12 +421,30 @@ function boardRenderState(v) {
   const ppwm = v.pan_pwm_us !== undefined ? v.pan_pwm_us : 0;
   const tpwm = v.tilt_pwm_us !== undefined ? v.tilt_pwm_us : 0;
   $("servo-cur").textContent = "当前：水平 " + v.pan_deg + "° / 俯仰 " + v.tilt_deg + "° · PWM " + ppwm + "/" + tpwm + "µs";
-  const pmin = v.pan_min !== undefined ? v.pan_min : 60;
-  const pmax = v.pan_max !== undefined ? v.pan_max : 120;
-  const tmin = v.tilt_min !== undefined ? v.tilt_min : 80;
-  const tmax = v.tilt_max !== undefined ? v.tilt_max : 100;
+  const pmin = Number(v.pan_min !== undefined ? v.pan_min : 84);
+  const pmax = Number(v.pan_max !== undefined ? v.pan_max : 144);
+  const tmin = Number(v.tilt_min !== undefined ? v.tilt_min : 50);
+  const tmax = Number(v.tilt_max !== undefined ? v.tilt_max : 100);
+  const pcenter = Number(v.pan_center !== undefined ? v.pan_center : Math.round((pmin + pmax) / 2));
+  const tcenter = Number(v.tilt_center !== undefined ? v.tilt_center : Math.round((tmin + tmax) / 2));
+  boardServoBounds = { pmin, pmax, pcenter, tmin, tmax, tcenter };
   $("pan-min").textContent = pmin; $("pan-max").textContent = pmax;
   $("tilt-min").textContent = tmin; $("tilt-max").textContent = tmax;
+  $("servo-center").textContent = "回中位 " + pcenter + "° / " + tcenter + "°";
+  document.querySelectorAll("[data-axis]").forEach((b) => {
+    const axis = b.getAttribute("data-axis"), role = b.getAttribute("data-role");
+    let val;
+    let label;
+    if (axis === "pan") {
+      val = role === "lo" ? pmin : role === "hi" ? pmax : pcenter;
+      label = (role === "lo" ? "左 " : role === "hi" ? "右 " : "居中 ") + val + "°";
+    } else {
+      val = role === "lo" ? tmin : role === "hi" ? tmax : tcenter;
+      label = (role === "lo" ? "抬头 " : role === "hi" ? "低头 " : "中间 ") + val + "°";
+    }
+    b.setAttribute("data-val", String(val));
+    b.textContent = label;
+  });
   for (const [id, lo, hi] of [["pan-slider", pmin, pmax], ["pan-num", pmin, pmax], ["tilt-slider", tmin, tmax], ["tilt-num", tmin, tmax]]) {
     const el = $(id);
     if (!el) continue;
@@ -779,6 +832,15 @@ function boardResetUi() {
   if (!boardCloud) boardCloudUnsupported();
 }
 function boardInit() {
+  boardApplyTheme();
+  boardSetMode("user");
+  $("theme-btn").addEventListener("click", boardCycleTheme);
+  $("mode-user").addEventListener("click", () => boardSetMode("user"));
+  $("mode-dev").addEventListener("click", () => boardSetMode("dev"));
+  if (window.matchMedia) {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    if (mq.addEventListener) mq.addEventListener("change", () => { if (boardTheme === "auto") boardApplyTheme(); });
+  }
   document.querySelectorAll(".tab-btn").forEach((b) => {
     b.addEventListener("click", () => boardSetTab(b.getAttribute("data-tab")));
   });
@@ -791,7 +853,8 @@ function boardInit() {
   });
   $("logout").addEventListener("click", (ev) => withBusy($("logout"), boardLogout));
   $("ov-center").addEventListener("click", (ev) => withBusy(ev.target, async () => {
-    boardServoSet(90, 90);
+    const [p, t] = boardServoCenterTargets();
+    boardServoSet(p, t);
     await boardServoApply();
   }));
   $("ov-stop").addEventListener("click", (ev) => withBusy(ev.target, () => boardAudioStop("ov-msg")));
@@ -800,21 +863,19 @@ function boardInit() {
   $("pan-num").addEventListener("input", () => boardServoSet($("pan-num").value, $("tilt-num").value));
   $("tilt-slider").addEventListener("input", () => boardServoSet($("pan-num").value, $("tilt-slider").value));
   $("tilt-num").addEventListener("input", () => boardServoSet($("pan-num").value, $("tilt-num").value));
-  document.querySelectorAll("[data-pan]").forEach((b) => {
+  document.querySelectorAll("[data-axis]").forEach((b) => {
     b.addEventListener("click", (ev) => withBusy(ev.target, async () => {
-      boardServoSet(b.getAttribute("data-pan"), $("tilt-num").value);
-      await boardServoApply();
-    }));
-  });
-  document.querySelectorAll("[data-tilt]").forEach((b) => {
-    b.addEventListener("click", (ev) => withBusy(ev.target, async () => {
-      boardServoSet($("pan-num").value, b.getAttribute("data-tilt"));
+      const val = b.getAttribute("data-val");
+      if (!val) return;
+      if (b.getAttribute("data-axis") === "pan") boardServoSet(val, $("tilt-num").value);
+      else boardServoSet($("pan-num").value, val);
       await boardServoApply();
     }));
   });
   $("servo-apply").addEventListener("click", (ev) => withBusy(ev.target, boardServoApply));
   $("servo-center").addEventListener("click", (ev) => withBusy(ev.target, async () => {
-    boardServoSet(90, 90);
+    const [p, t] = boardServoCenterTargets();
+    boardServoSet(p, t);
     await boardServoApply();
   }));
   $("oled-text").addEventListener("input", boardOledCount);

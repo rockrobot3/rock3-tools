@@ -144,15 +144,15 @@ mod tests {
         );
         // 行程越界点名拒收（fail-closed，不静默钳位）——文案与调用方断言同源
         assert_eq!(
-            axis_check(Axis::Pan, 59).unwrap_err(),
-            "pan 轴超出行程 [60, 120]（中位 90°）: 59"
+            axis_check(Axis::Pan, 83).unwrap_err(),
+            "pan 轴超出行程 [84, 144]（中位 114°）: 83"
         );
         assert_eq!(
-            axis_check(Axis::Tilt, 101).unwrap_err(),
-            "tilt 轴超出行程 [80, 100]（中位 90°）: 101"
+            axis_check(Axis::Tilt, 49).unwrap_err(),
+            "tilt 轴超出行程 [50, 100]（中位 75°）: 49"
         );
-        assert_eq!(axis_check(Axis::Pan, 60).unwrap(), 60);
-        assert_eq!(axis_check(Axis::Tilt, 90).unwrap(), 90);
+        assert_eq!(axis_check(Axis::Pan, 84).unwrap(), 84);
+        assert_eq!(axis_check(Axis::Tilt, 50).unwrap(), 50);
     }
 
     #[test]
@@ -166,7 +166,7 @@ mod tests {
                 assert!(w[0] < w[1], "{:?} 判据点非严格递增: {pts:?}", axis.name());
             }
         }
-        assert_eq!(axis_scan_points(Axis::Tilt), [80, 85, 90, 95, 100]);
+        assert_eq!(axis_scan_points(Axis::Tilt), [50, 62, 75, 87, 100]);
     }
 
     #[test]

@@ -94,8 +94,8 @@ fn parse_pair(parts: &mut std::str::SplitWhitespace<'_>) -> Result<(u32, u32), S
     }
 }
 
-/// `SCAN`：判据②（**串行**）——运行面按本轴行程五等分点逐点扫描（pan
-/// 70/80/90/100/110、tilt 80/85/90/95/100），每点先 pan 到位再 tilt 到位，逐点
+/// `SCAN`：判据②（**串行**）——运行面按本轴行程五等分点逐点扫描（点位由
+/// `axis_scan_points` 从轴档案行程生成，不写副本），每点先 pan 到位再 tilt 到位，逐点
 /// outbox 回包。控制面只置位 + 排队并即刻 ack——不被 ~6s 的扫描阻塞（旧版在
 /// 命令线程里跑，是"卡顿"来源之一）。
 fn cmd_scan(bus: &Arc<Mutex<Bus>>) -> Result<String, String> {
