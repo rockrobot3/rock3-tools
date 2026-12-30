@@ -85,3 +85,20 @@ fn url_trims_slash() {
     };
     assert_eq!(cfg.url(), "https://x/v1/audio/speech");
 }
+
+#[test]
+fn api_root_normalizes_openai_format() {
+    assert_eq!(rr3_api_root("api.openai.com"), "https://api.openai.com/v1");
+    assert_eq!(rr3_api_root("https://api.openai.com"), "https://api.openai.com/v1");
+    assert_eq!(rr3_api_root("https://api.openai.com/v1/"), "https://api.openai.com/v1");
+    assert_eq!(
+        rr3_api_root("https://api.openai.com/v1/audio/speech"),
+        "https://api.openai.com/v1"
+    );
+    assert_eq!(
+        rr3_api_root("https://host/openai"),
+        "https://host/openai/v1"
+    );
+    assert_eq!(rr3_api_root("https://host/v1beta"), "https://host/v1beta");
+    assert_eq!(rr3_api_root("  "), "");
+}

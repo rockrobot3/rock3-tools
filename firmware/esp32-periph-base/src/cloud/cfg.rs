@@ -13,6 +13,31 @@ use serde_json::Value;
 
 use crate::cred::RR3_CRED_NAMESPACE;
 
+/// 归一化 API 根（含版本段，如 `https://api.openai.com/v1`）：
+/// 自动补 https、去尾部 `/`、剥离误填的完整端点、缺版本段时补 `/v1`。
+pub(crate) fn rr3_api_root(raw: &str) -> String {
+    let mut s = raw.trim().trim_end_matches('/').to_string();
+    if s.is_empty() {
+        return s;
+    }
+    if !s.contains("://") {
+        s = format!("https://{s}");
+    }
+    for tail in ["/audio/speech", "/audio/transcriptions", "/chat/completions"] {
+        if let Some(head) = s.strip_suffix(tail) {
+            s = head.trim_end_matches('/').to_string();
+        }
+    }
+    let last = s.rsplit('/').next().unwrap_or("");
+    let mut chars = last.chars();
+    let has_ver = matches!(chars.next(), Some('v'))
+        && chars.next().is_some_and(|c| c.is_ascii_digit());
+    if !has_ver {
+        s.push_str("/v1");
+    }
+    s
+}
+
 /// NVS 键（≤15 B）：base URL / key / TTS 模型行 / 音色 / ASR 与 LLM 模型行。
 const K_BASE: &str = "cloud.base";
 const K_KEY: &str = "cloud.key";
@@ -41,9 +66,9 @@ pub(crate) struct Rr3CloudCfg {
 }
 
 impl Rr3CloudCfg {
-    /// 端点 URL（base 尾部斜杠容错）。
+    /// 端点 URL（OpenAI 公开格式：`{API 根}/audio/speech`，兼容旧的裸主机根）。
     pub(crate) fn url(&self) -> String {
-        format!("{}/v1/audio/speech", self.base.trim_end_matches('/'))
+        format!("{}/audio/speech", rr3_api_root(&self.base))
     }
 }
 
@@ -60,7 +85,7 @@ struct Rr3CloudWrite {
 
 /// 对话链配置（W6：ASR/LLM 两跳；key 零回显，不派生 Debug）。
 pub(crate) struct Rr3DialogCfg {
-    /// 主机根（ASR 拼 `/v1/...`）。
+    /// API 根（含版本段；ASR 拼 `/audio/transcriptions`）。
     pub(crate) base: String,
     /// 完整 API 根（LLM 拼 `/chat/completions`）。
     pub(crate) llm_base: String,
@@ -168,9 +193,9 @@ pub(crate) fn rr3_dialog_cfg() -> Result<Rr3DialogCfg, &'static str> {
     let Some(llm_model) = nvs_get(K_LLM_MODEL, MAX_MODEL) else {
         return Err("缺 llm.model");
     };
-    // LLM 基址：显式键优先，缺席回退主机根 + /v1（SiliconFlow 等常见同源部署）。
+    // LLM 基址：显式键优先，缺席回退同源 API 根（自动归一化版本段）。
     let llm_base = nvs_get(K_LLM_BASE, MAX_BASE)
-        .unwrap_or_else(|| format!("{}/v1", base.trim_end_matches('/')));
+        .unwrap_or_else(|| rr3_api_root(&base));
     let ok = base.starts_with("https://")
         && llm_base.starts_with("https://")
         && !asr_model.is_empty()
@@ -286,7 +311,9 @@ fn rr3_cloud_store(c: &Rr3CloudWrite) -> Result<(), i32> {
 
 /// 写口总入口（handler 只做 token/应答）：解析 → 形制 → NVS。
 pub(crate) fn rr3_cloud_write(body: &[u8]) -> Result<(), &'static str> {
-    let req = rr3_cloud_body(body)?;
+    let mut req = rr3_cloud_body(body)?;
+    req.base = rr3_api_root(&req.base);
+    req.llm_base = req.llm_base.as_deref().map(rr3_api_root).filter(|b| !b.is_empty());
     rr3_cloud_check(&req)?;
     let Ok(()) = rr3_cloud_store(&req) else {
         return Err("NVS 写入失败（串口有 err 码）");
@@ -312,7 +339,7 @@ pub(crate) fn rr3_cloud_summary_json() -> String {
         if base.is_empty() {
             String::new()
         } else {
-            format!("{}/v1", base.trim_end_matches('/'))
+            rr3_api_root(&base)
         }
     });
     let key_set = nvs_get(K_KEY, MAX_KEY).is_some_and(|k| !k.is_empty());

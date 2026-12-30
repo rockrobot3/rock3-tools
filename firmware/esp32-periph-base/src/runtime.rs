@@ -11,12 +11,12 @@ use std::time::Duration;
 
 use crate::autonomy::rr3_beat_rt;
 use crate::board::{
-    AXIS_SETTLE_MS, DUTY_MAX, DUTY_MIN, RAIL_SAMPLE_PERIOD_MS, RUNTIME_TICK_MS,
+    self, AXIS_SETTLE_MS, DUTY_MAX, DUTY_MIN, RAIL_SAMPLE_PERIOD_MS, RUNTIME_TICK_MS,
     SERVO_INDEPENDENT_POWER,
 };
 use crate::periph::RtPeriph;
 use crate::servo::{duty_to_deg, Axis};
-use crate::state::{lock_bus, now_ms, outbox_push, rr3_expr_set, Bus, Job};
+use crate::state::{lock_bus, now_ms, outbox_push, Bus, Job};
 use periph_mech::log_gate::Rr3LogCount;
 
 mod scan;
@@ -103,7 +103,7 @@ fn rt_redraw_angle(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) {
         return;
     }
     let r = if status {
-        ph.oled_status_screen(pan, tilt)
+        ph.oled_status_screen(board::raw_to_ui(Axis::Pan, pan), board::raw_to_ui(Axis::Tilt, tilt))
     } else {
         ph.oled_show(&text, pan, tilt)
     };
@@ -249,8 +249,8 @@ fn rt_move(ph: &mut RtPeriph, pan: Option<u32>, tilt: Option<u32>) -> bool {
 fn autonomous_tick(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) {
     tick_rail(ph, bus);
     let expr_next = { lock_bus(bus).st.expr_timeout_tick() };
-    if let Some(expr) = expr_next {
-        rr3_expr_set(bus, expr);
+    if let Some((expr, hold_ms)) = expr_next {
+        crate::state::rr3_expr_temp(bus, expr, hold_ms);
     }
     let (render, mv, refresh) = {
         let mut b = lock_bus(bus);

@@ -35,11 +35,11 @@
       <div class="nav-group">
         <span class="nav-title">运行维护</span>
         <button type="button" class="tab-btn" data-tab="audio">语音播放</button>
-        <button type="button" class="tab-btn" data-audience="dev" data-tab="diag">诊断</button>
+        <button type="button" class="tab-btn" data-tab="diag">诊断</button>
       </div>
       <div class="nav-group">
         <span class="nav-title">系统</span>
-        <button type="button" class="tab-btn" data-audience="dev" data-tab="dev">开发者</button>
+        <button type="button" class="tab-btn" data-tab="dev">开发者</button>
       </div>
     </nav>
     <div class="side-foot">
@@ -55,7 +55,7 @@
       </div>
       <div class="top-meta">
         <span id="busybar" class="busy" hidden></span>
-        <span class="pill" id="chip-cloud">云端 —</span>
+        <span class="pill" id="chip-cloud" hidden>云端 —</span>
         <button type="button" class="btn ghost sm" id="theme-btn" aria-label="切换主题">浅色</button>
         <div class="mode-switch" role="group" aria-label="管理模式">
           <button type="button" id="mode-user" class="on">用户</button>
@@ -70,8 +70,8 @@
           <div class="kpi"><span class="k-label">俯仰角 Tilt</span><b id="ov-tilt">—</b><small>俯仰行程</small></div>
           <div class="kpi"><span class="k-label">屏幕模式</span><b id="ov-mode" class="sm">—</b><small>文字 / 表情 / 状态屏</small></div>
           <div class="kpi"><span class="k-label">当前表情</span><b id="ov-expr" class="sm">—</b><small>表情白名单 16 种</small></div>
-          <div class="kpi"><span class="k-label">5V 轨压</span><b id="ov-rail" class="sm">—</b><small>供电监测</small></div>
-          <div class="kpi"><span class="k-label">播放状态</span><b id="ov-audio" class="sm">—</b><small>音频输出</small></div>
+          <div class="kpi" data-density="dev"><span class="k-label">5V 轨压</span><b id="ov-rail" class="sm">—</b><small>供电监测</small></div>
+          <div class="kpi" data-density="dev"><span class="k-label">播放状态</span><b id="ov-audio" class="sm">—</b><small>音频输出</small></div>
         </div>
         <div class="split-2">
           <div class="card">
@@ -90,7 +90,7 @@
             </div>
             <div id="ov-msg" class="msg"></div>
           </div>
-          <div class="card">
+          <div class="card" data-density="dev">
             <div class="card-head"><h2>运行摘要</h2><span class="hint">自动刷新</span></div>
             <div class="scroll"><table class="kv"><tbody id="ov-summary"></tbody></table></div>
             <div id="state-msg" class="msg"></div>
@@ -107,9 +107,9 @@
           <div class="card">
             <div class="card-head"><h2>水平 Pan</h2><span class="current" id="pan-now">—</span></div>
             <div class="field">
-              <label for="pan-slider">目标角度（<span id="pan-min">84</span>° 左 – <span id="pan-max">144</span>° 右）</label>
-              <input type="range" id="pan-slider" min="84" max="144" step="1" value="114">
-              <div class="inline-num"><span>角度</span><input type="number" id="pan-num" min="84" max="144" step="1" value="114" class="num"><span>°</span></div>
+              <label for="pan-slider">目标角度（<span id="pan-min">60</span>° 左 – <span id="pan-max">120</span>° 右，中位 90°）</label>
+              <input type="range" id="pan-slider" min="60" max="120" step="1" value="90">
+              <div class="inline-num"><span>角度</span><input type="number" id="pan-num" min="60" max="120" step="1" value="90" class="num"><span>°</span></div>
             </div>
             <div class="seg">
               <button type="button" class="btn secondary" data-axis="pan" data-role="lo">左</button>
@@ -120,9 +120,9 @@
           <div class="card">
             <div class="card-head"><h2>俯仰 Tilt</h2><span class="current" id="tilt-now">—</span></div>
             <div class="field">
-              <label for="tilt-slider">目标角度（<span id="tilt-min">50</span>° 抬头 – <span id="tilt-max">100</span>° 低头）</label>
-              <input type="range" id="tilt-slider" min="50" max="100" step="1" value="50">
-              <div class="inline-num"><span>角度</span><input type="number" id="tilt-num" min="50" max="100" step="1" value="50" class="num"><span>°</span></div>
+              <label for="tilt-slider">目标角度（<span id="tilt-min">-50</span>° 抬头 – <span id="tilt-max">50</span>° 低头，中位 0°）</label>
+              <input type="range" id="tilt-slider" min="-50" max="50" step="1" value="-50">
+              <div class="inline-num"><span>角度</span><input type="number" id="tilt-num" min="-50" max="50" step="1" value="-50" class="num"><span>°</span></div>
             </div>
             <div class="seg">
               <button type="button" class="btn secondary" data-axis="tilt" data-role="lo">抬头</button>
@@ -137,7 +137,7 @@
             <button type="button" class="btn" id="servo-apply">应用目标角度</button>
             <button type="button" class="btn secondary" id="servo-center">回中位</button>
           </div>
-          <p class="hint">俯仰角度越小越抬头：50° 最大抬头（可见脸）、75° 中位、100° 低头；水平 114° 为正前方。预设按钮点击即执行；滑块/数字修改后点「应用目标角度」，约 0.7 秒回读实际角度与 PWM 输出。</p>
+          <p class="hint">俯仰负值抬头：-50° 最大抬头（可见脸）、0° 中位、+50° 低头；水平 60°–120°，90° 为正前方居中。预设点击即执行；滑块/数字修改后点「应用目标角度」，约 0.7 秒回读实际角度与 PWM。</p>
           <div id="servo-msg" class="msg"></div>
         </div>
       </section>
@@ -158,6 +158,7 @@
             <div class="row-actions">
               <button type="button" class="btn" id="oled-send">发送文字上屏</button>
               <button type="button" class="btn secondary" id="oled-status">姿态状态屏</button>
+              <button type="button" class="btn secondary" id="oled-cancel">取消文字屏</button>
             </div>
             <p class="hint">发送文字后整屏只显示文字，表情和角度信息自动退出，不与文字叠加。</p>
             <div id="oled-msg" class="msg"></div>
@@ -167,19 +168,26 @@
             <div class="field compact">
               <label for="face-hold">触发时长</label>
               <select id="face-hold">
-                <option value="0">保持（直到下一次切换）</option>
-                <option value="2000">2 秒后自动回待机</option>
+                <option value="2500" selected>2.5 秒后自动回待机（默认）</option>
+                <option value="1500">1.5 秒后自动回待机</option>
                 <option value="5000">5 秒后自动回待机</option>
+                <option value="0">保持（直到下一次切换）</option>
               </select>
             </div>
             <div class="face-grid" id="face-grid"></div>
-            <p class="hint">点击表情立即生效；若当前处于文字保持提示，触发表情会自动解除保持。</p>
+            <p class="hint">点击表情立即生效；默认 2.5 秒自动回落待机，空闲时每 3 秒自动眨眼切换；若当前处于文字保持，触发表情会自动解除文字。</p>
             <div id="face-msg" class="msg"></div>
           </div>
         </div>
       </section>
 
       <section id="tab-wifi">
+        <div class="card">
+          <div class="card-head"><h2>WiFi 记录</h2><button type="button" class="btn ghost sm" id="wifi-refresh">刷新</button></div>
+          <div id="wifi-current" class="hint">读取中…</div>
+          <div id="wifi-history" class="net-list"></div>
+          <p class="hint">仅保留 WiFi 名称（最多 6 条，存板侧 NVS），不保存密码；点击历史名称可填入，密码需重新输入。</p>
+        </div>
         <div class="card form-card">
           <div class="card-head"><h2>WiFi 配网</h2><span class="hint">写入后事务重连，失败自动回滚</span></div>
           <form id="wifi-form">
@@ -201,10 +209,15 @@
       <section id="tab-cloud">
         <div class="card">
           <div class="card-head"><h2>云配置状态</h2><span class="pill" id="cloud-state">配置读取中…</span></div>
+          <p id="cloud-summary" class="hint">配置状态本地保留，重启后自动恢复。</p>
           <div id="cloud-unsupported" class="notice" hidden>当前固件未启用云能力（classic 裁剪），保存与朗读不可用。</div>
+          <div class="examples">
+            <button type="button" class="btn secondary sm" data-cloud-preset="openai" data-cloud-base="api.openai.com/v1" data-llm-base="api.openai.com/v1">OpenAI 官方格式</button>
+            <button type="button" class="btn secondary sm" data-cloud-preset="compat" data-cloud-base="api.openai.com/v1" data-llm-base="api.openai.com/v1">自定义兼容端点</button>
+          </div>
         </div>
         <div class="card form-card">
-          <div class="card-head"><h2>基础配置</h2><span class="hint">最少填四项即可使用云 TTS</span></div>
+          <div class="card-head"><h2>基础配置</h2><span class="hint">OpenAI 兼容格式：{Base}/v1/audio/speech</span></div>
           <div class="field-grid">
             <div class="field span-2">
               <label for="cloud-base">Base URL（必填）</label>
@@ -254,7 +267,7 @@
             <button type="button" class="btn" id="cloud-save">保存云配置</button>
             <button type="button" class="btn secondary" id="cloud-reload">重新读取配置</button>
           </div>
-          <p class="hint">Key 只写不回显；ASR/LLM 模型与 LLM Base 留空会保留已有值。保存后可到「语音播放」试听云朗读。</p>
+          <p class="hint">支持 OpenAI 公开格式（Base 含 /v1，TTS 自动请求 /audio/speech）；Key 只写不回显，配置保存在板侧 NVS，留空保留旧值。保存后可到「语音播放」试听。</p>
           <div id="cloud-msg" class="msg"></div>
         </div>
       </section>
@@ -294,7 +307,7 @@
         </div>
       </section>
 
-      <section id="tab-diag" data-audience="dev">
+      <section id="tab-diag">
         <div class="split-2">
           <div class="card">
             <div class="card-head"><h2>板侧运行态</h2><button type="button" class="btn ghost sm" id="btn-state">刷新</button></div>
@@ -321,7 +334,7 @@
         </div>
       </section>
 
-      <section id="tab-dev" data-audience="dev">
+      <section id="tab-dev">
         <div class="split-2">
           <div class="card">
             <div class="card-head"><h2>维护操作</h2><span class="hint">高危操作需输入确认词</span></div>

@@ -88,6 +88,28 @@ pub(crate) fn axis_check(axis: Axis, deg: u32) -> Result<u32, String> {
     rr3_axis_check(axis.name(), lo, hi, center, deg)
 }
 
+/// 物理 raw 角 → 用户/面板逻辑角：以本轴档案中位对齐到 `ui_center`（策略面传入）。
+/// 例：pan raw 114°(中位)→逻辑 90°；tilt raw 0°→逻辑 −50°。
+pub(crate) fn raw_to_ui(axis: Axis, raw: u32, ui_center: i32) -> i32 {
+    raw as i32 - axis.center_deg() as i32 + ui_center
+}
+
+/// 用户/面板逻辑角 → 物理 raw 角（先按逻辑口径给出点名越界文案，再交 `axis_check`）。
+pub(crate) fn ui_to_raw_check(axis: Axis, ui: i32, ui_center: i32) -> Result<u32, String> {
+    let (lo, hi) = axis.range();
+    let shift = ui_center - axis.center_deg() as i32;
+    let ui_lo = lo as i32 + shift;
+    let ui_hi = hi as i32 + shift;
+    let raw = ui - shift;
+    if raw < lo as i32 || raw > hi as i32 {
+        return Err(format!(
+            "{} 轴超出行程 [{ui_lo}, {ui_hi}]（中位 {ui_center}°）: {ui}",
+            axis.name()
+        ));
+    }
+    Ok(raw as u32)
+}
+
 /// 轴行程五等分判据点（SCAN 判据：端点 + 三分点，全部落在本轴行程内——
 /// 旧版写死的 0/45/135/180 越出机械行程，正是堵转来源）。
 pub(crate) fn axis_scan_points(axis: Axis) -> [u32; 5] {
@@ -148,11 +170,31 @@ mod tests {
             "pan 轴超出行程 [84, 144]（中位 114°）: 83"
         );
         assert_eq!(
-            axis_check(Axis::Tilt, 49).unwrap_err(),
-            "tilt 轴超出行程 [50, 100]（中位 75°）: 49"
+            axis_check(Axis::Tilt, 101).unwrap_err(),
+            "tilt 轴超出行程 [0, 100]（中位 50°）: 101"
         );
         assert_eq!(axis_check(Axis::Pan, 84).unwrap(), 84);
-        assert_eq!(axis_check(Axis::Tilt, 50).unwrap(), 50);
+        assert_eq!(axis_check(Axis::Tilt, 0).unwrap(), 0);
+    }
+
+    #[test]
+    fn ui_calibration_layer() {
+        // pan：物理中位 114° ↔ 逻辑 90°，范围 [84,144] ↔ [60,120]
+        assert_eq!(raw_to_ui(Axis::Pan, 114, 90), 90);
+        assert_eq!(ui_to_raw_check(Axis::Pan, 90, 90).unwrap(), 114);
+        assert_eq!(ui_to_raw_check(Axis::Pan, 60, 90).unwrap(), 84);
+        assert_eq!(
+            ui_to_raw_check(Axis::Pan, 59, 90).unwrap_err(),
+            "pan 轴超出行程 [60, 120]（中位 90°）: 59"
+        );
+        // tilt：物理 [0,100] 中位 50 ↔ 逻辑 [-50,50] 中位 0，负值抬头
+        assert_eq!(raw_to_ui(Axis::Tilt, 0, 0), -50);
+        assert_eq!(ui_to_raw_check(Axis::Tilt, -50, 0).unwrap(), 0);
+        assert_eq!(ui_to_raw_check(Axis::Tilt, 50, 0).unwrap(), 100);
+        assert_eq!(
+            ui_to_raw_check(Axis::Tilt, -51, 0).unwrap_err(),
+            "tilt 轴超出行程 [-50, 50]（中位 0°）: -51"
+        );
     }
 
     #[test]
@@ -166,7 +208,7 @@ mod tests {
                 assert!(w[0] < w[1], "{:?} 判据点非严格递增: {pts:?}", axis.name());
             }
         }
-        assert_eq!(axis_scan_points(Axis::Tilt), [50, 62, 75, 87, 100]);
+        assert_eq!(axis_scan_points(Axis::Tilt), [0, 25, 50, 75, 100]);
     }
 
     #[test]

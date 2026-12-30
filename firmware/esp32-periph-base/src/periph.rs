@@ -280,7 +280,7 @@ impl RtPeriph {
     }
 
     /// 独立状态屏（云台角度/底座状态），与文字/表情独立切换。
-    pub(crate) fn oled_status_screen(&mut self, pan_deg: u32, tilt_deg: u32) -> Result<(), String> {
+    pub(crate) fn oled_status_screen(&mut self, pan_deg: i32, tilt_deg: i32) -> Result<(), String> {
         self.render_with_recovery(|i2c| oled_status(i2c, pan_deg, tilt_deg))
     }
 }

@@ -9,6 +9,7 @@ pub(crate) struct Rr3OledWrite {
     pub(crate) text: String,
     pub(crate) status: bool,
     pub(crate) hold: bool,
+    pub(crate) cancel: bool,
 }
 
 const RR3_OLED_TEXT_MAX_CHARS: usize = 64;
@@ -46,14 +47,22 @@ pub(crate) fn rr3_oled_body(body: &[u8]) -> Result<Rr3OledWrite, &'static str> {
                 text: text.to_string(),
                 status: false,
                 hold,
+                cancel: false,
             })
         }
         "status" => Ok(Rr3OledWrite {
             text: String::new(),
             status: true,
             hold,
+            cancel: false,
         }),
-        _ => Err("mode 仅支持 text/status"),
+        "cancel" => Ok(Rr3OledWrite {
+            text: String::new(),
+            status: false,
+            hold: false,
+            cancel: true,
+        }),
+        _ => Err("mode 仅支持 text/status/cancel"),
     }
 }
 
@@ -73,7 +82,7 @@ pub(crate) fn rr3_face_body(body: &[u8]) -> Result<Rr3FaceWrite, &'static str> {
         return Err("expression 不在表情白名单");
     }
     let hold_ms = match v.get("hold_ms") {
-        None => 0,
+        None => 2500,
         Some(n) => n
             .as_u64()
             .ok_or("hold_ms 非无符号整数")
@@ -85,22 +94,24 @@ pub(crate) fn rr3_face_body(body: &[u8]) -> Result<Rr3FaceWrite, &'static str> {
     })
 }
 
-/// 舵机写口：pan/tilt 可选但至少一个，整数角度过轴行程门（与 PAN/TILT/SERVO 同校验）。
+/// 舵机写口（用户逻辑角）：pan 60..120 中位 90；tilt -50..50 中位 0（负抬头）。
+/// `*_raw` 为落运行面作业队列的物理 raw 角，响应只回显逻辑角。
 pub(crate) struct Rr3ServoWrite {
-    pub(crate) pan: Option<u32>,
-    pub(crate) tilt: Option<u32>,
+    pub(crate) pan: Option<i32>,
+    pub(crate) tilt: Option<i32>,
+    pub(crate) pan_raw: Option<u32>,
+    pub(crate) tilt_raw: Option<u32>,
 }
 
 pub(crate) fn rr3_servo_body(body: &[u8]) -> Result<Rr3ServoWrite, &'static str> {
-    use crate::servo::{axis_check, Axis};
+    use crate::servo::Axis;
     let v: serde_json::Value = serde_json::from_slice(body).map_err(|_| "body 非 JSON")?;
-    let get = |k: &str| -> Result<Option<u32>, &'static str> {
+    let get = |k: &str| -> Result<Option<i32>, &'static str> {
         match v.get(k) {
             None | Some(serde_json::Value::Null) => Ok(None),
             Some(x) => {
-                let n = x.as_u64().ok_or("角度须为无符号整数")?;
-                let d = u32::try_from(n).map_err(|_| "角度超整数上界")?;
-                Ok(Some(d))
+                let n = x.as_i64().ok_or("角度须为整数")?;
+                i32::try_from(n).map(Some).map_err(|_| "角度超整数上界")
             }
         }
     };
@@ -109,11 +120,13 @@ pub(crate) fn rr3_servo_body(body: &[u8]) -> Result<Rr3ServoWrite, &'static str>
     if pan.is_none() && tilt.is_none() {
         return Err("pan/tilt 至少给一个");
     }
-    if let Some(p) = pan {
-        axis_check(Axis::Pan, p).map_err(|_| "pan 超出行程")?;
-    }
-    if let Some(t) = tilt {
-        axis_check(Axis::Tilt, t).map_err(|_| "tilt 超出行程")?;
-    }
-    Ok(Rr3ServoWrite { pan, tilt })
+    let pan_raw = match pan {
+        Some(p) => Some(crate::board::ui_to_raw(Axis::Pan, p).map_err(|_| "pan 超出行程")?),
+        None => None,
+    };
+    let tilt_raw = match tilt {
+        Some(t) => Some(crate::board::ui_to_raw(Axis::Tilt, t).map_err(|_| "tilt 超出行程")?),
+        None => None,
+    };
+    Ok(Rr3ServoWrite { pan, tilt, pan_raw, tilt_raw })
 }

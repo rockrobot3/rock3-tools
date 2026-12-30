@@ -90,6 +90,7 @@ pub(crate) const RR3_BOARD_ROUTES: &[(&str, &str, &[&str], &str, Rr3Handler)] = 
     ("GET", "/api/board/state", &[], "", serve::handle_state),
     ("GET", "/api/board/health", &[], "", serve::handle_health),
     ("GET", "/api/board/bindings", &[], "", serve::handle_bindings),
+    ("GET", "/api/board/wifi", &[], "", serve::handle_wifi_history),
     ("POST", "/api/board/wifi", &[], "live", serve::handle_wifi_write),
     ("POST", "/api/board/reboot", &[], "", serve::handle_reboot),
     // 调试/标定提示面：把一行 ASCII 写进 OLED 三行文本区（DoA 3×10 等现场测试
@@ -129,19 +130,19 @@ pub(crate) fn rr3_route_lookup(method: &str, path: &str) -> Option<Rr3Handler> {
 
 /// 板侧运行态快照（锁窗内 Copy 出，出锁组 JSON——**不持锁出 JSON** 纪律）。
 pub(crate) struct Rr3BoardStateSnapshot {
-    pub(crate) pan_deg: u32,
-    pub(crate) tilt_deg: u32,
+    pub(crate) pan_deg: i32,
+    pub(crate) tilt_deg: i32,
     pub(crate) pan_pwm_us: u32,
     pub(crate) tilt_pwm_us: u32,
     pub(crate) frame_mode: bool,
     pub(crate) expr_mode: bool,
     pub(crate) status_mode: bool,
     pub(crate) expression: String,
-    pub(crate) pan_lo: u32,
-    pub(crate) pan_hi: u32,
+    pub(crate) pan_lo: i32,
+    pub(crate) pan_hi: i32,
     pub(crate) pan_center: u32,
-    pub(crate) tilt_lo: u32,
-    pub(crate) tilt_hi: u32,
+    pub(crate) tilt_lo: i32,
+    pub(crate) tilt_hi: i32,
     pub(crate) tilt_center: u32,
     pub(crate) wander_on: bool,
     pub(crate) rail_mv: u16,
@@ -170,11 +171,11 @@ pub(crate) struct Rr3BoardStateSnapshot {
 fn rr3_state_snapshot(bus: &Arc<Mutex<Bus>>) -> Rr3BoardStateSnapshot {
     let b = lock_bus(bus);
     let st = &b.st;
-    let (pan_lo, pan_hi) = crate::servo::Axis::Pan.range();
-    let (tilt_lo, tilt_hi) = crate::servo::Axis::Tilt.range();
+    let (pan_lo, pan_hi) = crate::board::ui_range(crate::servo::Axis::Pan);
+    let (tilt_lo, tilt_hi) = crate::board::ui_range(crate::servo::Axis::Tilt);
     Rr3BoardStateSnapshot {
-        pan_deg: st.pan_deg,
-        tilt_deg: st.tilt_deg,
+        pan_deg: crate::board::raw_to_ui(crate::servo::Axis::Pan, st.pan_deg),
+        tilt_deg: crate::board::raw_to_ui(crate::servo::Axis::Tilt, st.tilt_deg),
         pan_pwm_us: st.pan_pwm_us,
         tilt_pwm_us: st.tilt_pwm_us,
         frame_mode: st.frame_mode,
@@ -183,10 +184,10 @@ fn rr3_state_snapshot(bus: &Arc<Mutex<Bus>>) -> Rr3BoardStateSnapshot {
         expression: st.expr_name.clone(),
         pan_lo,
         pan_hi,
-        pan_center: crate::servo::Axis::Pan.center_deg(),
+        pan_center: crate::board::PAN_UI_CENTER as u32,
         tilt_lo,
         tilt_hi,
-        tilt_center: crate::servo::Axis::Tilt.center_deg(),
+        tilt_center: crate::board::TILT_UI_CENTER as u32,
         wander_on: st.wander_on,
         rail_mv: st.rail_mv,
         rail_raw: st.rail_raw,

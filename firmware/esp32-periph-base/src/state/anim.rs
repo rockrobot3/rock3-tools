@@ -10,19 +10,20 @@ use crate::servo::{wander_step, Axis};
 impl PeriphState {
     /// 表情自动节拍（纯计算）：临时表情到点回落 idle；idle 空闲 60s 自动转
     /// sleepy。返回下一个要切换的表情名（由运行面脱锁后调 `rr3_expr_set`）。
-    pub(crate) fn expr_timeout_tick(&mut self) -> Option<&'static str> {
+    pub(crate) fn expr_timeout_tick(&mut self) -> Option<(&'static str, u64)> {
         if !self.expr_mode || self.oled_hold {
             return None;
         }
         let now = now_ms();
         if self.expr_until_ms != 0 && now >= self.expr_until_ms {
-            return Some("idle");
+            self.expr_until_ms = 0;
+            return Some(("idle", 0));
         }
         if self.expr_name == "idle"
             && self.last_expr_ms != 0
-            && now.saturating_sub(self.last_expr_ms) > 60_000
+            && now.saturating_sub(self.last_expr_ms) >= 3_000
         {
-            return Some("sleepy");
+            return Some(("blink", 450));
         }
         None
     }

@@ -7,7 +7,7 @@ mod wifi;
 use wifi::*;
 
 mod control;
-pub(crate) use control::{handle_face, handle_servo};
+pub(crate) use control::{handle_face, handle_servo, handle_wifi_history};
 #[cfg(feature = "cloud")]
 pub(crate) use control::handle_cloud_get;
 
@@ -124,7 +124,11 @@ pub(crate) unsafe fn handle_wifi_write(req: *mut httpd_req_t, _bus: &Arc<Mutex<B
                 .map_err(|_| "form")
         })
         .map_or_else(Rr3WifiWriteResult::rejected, |(s, p)| {
-            rr3_wifi_write_apply(&s, &p)
+            let r = rr3_wifi_write_apply(&s, &p);
+            if r.ok {
+                let _ = crate::cred::rr3_cred_history_add(&s);
+            }
+            r
         });
     resp_json(req, &rr3_wifi_write_json(&result))
 }
@@ -272,6 +276,12 @@ pub(crate) unsafe fn handle_oled(req: *mut httpd_req_t, bus: &Arc<Mutex<Bus>>) -
         return r;
     }
     let reply = match rr3_oled_body(&body) {
+        Ok(w) if w.cancel => {
+            lock_bus(bus).st.last_text.clear();
+            lock_bus(bus).st.oled_hold = false;
+            crate::state::rr3_expr_set(bus, "idle");
+            serde_json::json!({"ok": true, "mode": "cancel"}).to_string()
+        }
         Ok(w) => {
             let mode = if w.status { "status" } else { "text" };
             {

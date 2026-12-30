@@ -48,9 +48,12 @@ pub(crate) unsafe fn handle_servo(req: *mut httpd_req_t, bus: &Arc<Mutex<Bus>>) 
     let reply = match rr3_servo_body(&body) {
         Ok(w) => {
             lock_bus(bus).st.wander_on = false;
-            push_job(bus, Job::Move { pan: w.pan, tilt: w.tilt });
+            push_job(bus, Job::Move { pan: w.pan_raw, tilt: w.tilt_raw });
             push_job(bus, Job::RedrawOled);
-            println!("[http] 面板舵机目标 pan={:?} tilt={:?}（已入队）", w.pan, w.tilt);
+            println!(
+                "[http] 面板舵机逻辑目标 pan={:?} tilt={:?}（物理 raw {:?}/{:?} 已入队）",
+                w.pan, w.tilt, w.pan_raw, w.tilt_raw
+            );
             serde_json::json!({
                 "ok": true,
                 "pan": w.pan,
@@ -62,6 +65,21 @@ pub(crate) unsafe fn handle_servo(req: *mut httpd_req_t, bus: &Arc<Mutex<Bus>>) 
         Err(e) => serde_json::json!({"ok": false, "err": e}).to_string(),
     };
     resp_json(req, &reply)
+}
+
+/// GET /api/board/wifi——配网记录只读面（当前 SSID + 最近 SSID 历史，密码永不出板）。
+///
+/// # Safety: req 为 esp_http_server 传入的非空有效指针，仅本次回调内使用。
+pub(crate) unsafe fn handle_wifi_history(req: *mut httpd_req_t, _bus: &Arc<Mutex<Bus>>) -> i32 {
+    if let Some(r) = rr3_auth_gate(req, "读口 wifi", None) {
+        return r;
+    }
+    let current = crate::cred::rr3_cred_read().map(|c| c.ssid);
+    let history = crate::cred::rr3_cred_history();
+    resp_json(
+        req,
+        &serde_json::json!({"ok": true, "current": current, "history": history}).to_string(),
+    )
 }
 
 /// GET /api/board/cloud——云配置读回（非密钥字段 + key_set 布尔，key 零回显）。

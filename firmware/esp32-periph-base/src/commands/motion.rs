@@ -4,7 +4,8 @@
 
 use std::sync::{Arc, Mutex};
 
-use crate::servo::{axis_check, Axis};
+use crate::board::{raw_to_ui, ui_to_raw};
+use crate::servo::Axis;
 use crate::state::{esp_random_u32, lock_bus, push_job, Bus, Job};
 
 pub(super) fn rr3_cmd_motion(
@@ -34,17 +35,18 @@ fn cmd_pan(
     parts: &mut std::str::SplitWhitespace<'_>,
     bus: &Arc<Mutex<Bus>>,
 ) -> Result<String, String> {
-    let d = axis_check(Axis::Pan, parse_deg(parts.next())?)?;
+    let ui = parse_deg(parts.next())?;
+    let raw = ui_to_raw(Axis::Pan, ui)?;
     claim_motion(bus);
     push_job(
         bus,
         Job::Move {
-            pan: Some(d),
+            pan: Some(raw),
             tilt: None,
         },
     );
     push_job(bus, Job::RedrawOled);
-    Ok(format!("OK pan={d}"))
+    Ok(format!("OK pan={ui}"))
 }
 
 /// `TILT <deg>`：单轴移动，记账口径同 `PAN`。
@@ -52,17 +54,18 @@ fn cmd_tilt(
     parts: &mut std::str::SplitWhitespace<'_>,
     bus: &Arc<Mutex<Bus>>,
 ) -> Result<String, String> {
-    let d = axis_check(Axis::Tilt, parse_deg(parts.next())?)?;
+    let ui = parse_deg(parts.next())?;
+    let raw = ui_to_raw(Axis::Tilt, ui)?;
     claim_motion(bus);
     push_job(
         bus,
         Job::Move {
             pan: None,
-            tilt: Some(d),
+            tilt: Some(raw),
         },
     );
     push_job(bus, Job::RedrawOled);
-    Ok(format!("OK tilt={d}"))
+    Ok(format!("OK tilt={ui}"))
 }
 
 /// `SERVO <pan> <tilt>`：串行降级（运行面先 pan 到位 → 整定 → 再 tilt，削峰值
@@ -71,9 +74,9 @@ fn cmd_servo(
     parts: &mut std::str::SplitWhitespace<'_>,
     bus: &Arc<Mutex<Bus>>,
 ) -> Result<String, String> {
-    let (p, t) = parse_pair(parts)?;
-    let p = axis_check(Axis::Pan, p)?;
-    let t = axis_check(Axis::Tilt, t)?;
+    let (ui_p, ui_t) = parse_pair(parts)?;
+    let p = ui_to_raw(Axis::Pan, ui_p)?;
+    let t = ui_to_raw(Axis::Tilt, ui_t)?;
     claim_motion(bus);
     push_job(
         bus,
@@ -83,14 +86,14 @@ fn cmd_servo(
         },
     );
     push_job(bus, Job::RedrawOled);
-    Ok(format!("OK pan={p} tilt={t}"))
+    Ok(format!("OK pan={ui_p} tilt={ui_t}"))
 }
 
-/// 取两个角度参数：任一缺失/非数都归为同一条参数文案（旧行为逐字保留）。
-fn parse_pair(parts: &mut std::str::SplitWhitespace<'_>) -> Result<(u32, u32), String> {
+/// 取两个逻辑角度参数：任一缺失/非数都归为同一条参数文案。
+fn parse_pair(parts: &mut std::str::SplitWhitespace<'_>) -> Result<(i32, i32), String> {
     match (parse_deg(parts.next()), parse_deg(parts.next())) {
         (Ok(p), Ok(t)) => Ok((p, t)),
-        _ => Err("SERVO 需两个 0-180 角度参数".into()),
+        _ => Err("SERVO 需两个角度参数（pan 60-120，tilt -50~50）".into()),
     }
 }
 
@@ -114,7 +117,10 @@ fn cmd_wander(
             claim_motion(bus);
             let (p, t) = {
                 let b = lock_bus(bus);
-                (b.st.pan_deg, b.st.tilt_deg)
+                (
+                    raw_to_ui(Axis::Pan, b.st.pan_deg),
+                    raw_to_ui(Axis::Tilt, b.st.tilt_deg),
+                )
             };
             Ok(format!("OK wander off pan={p} tilt={t}"))
         }
@@ -129,21 +135,20 @@ fn cmd_wander(
             }
             let (p, t) = {
                 let b = lock_bus(bus);
-                (b.st.pan_deg, b.st.tilt_deg)
+                (
+                    raw_to_ui(Axis::Pan, b.st.pan_deg),
+                    raw_to_ui(Axis::Tilt, b.st.tilt_deg),
+                )
             };
             Ok(format!("OK wander on pan={p} tilt={t}"))
         }
         Some(other) => Err(format!("WANDER 参数非法: {other}（无参=开，STOP=停）")),
     }
 }
-/// 角度参数解析（0–180 之外一律 Err——调用方不再 clamp，fail-closed）。
-fn parse_deg(s: Option<&str>) -> Result<u32, String> {
+/// 逻辑角参数解析（有符号：tilt 负值抬头；行程越界由 `ui_to_raw` fail-closed）。
+fn parse_deg(s: Option<&str>) -> Result<i32, String> {
     let Some(s) = s else {
         return Err("缺角度参数".into());
     };
-    let deg: u32 = s.parse().map_err(|_| format!("角度参数非法: \"{s}\""))?;
-    if deg > 180 {
-        return Err(format!("角度超范围 0-180: {deg}"));
-    }
-    Ok(deg)
+    s.parse().map_err(|_| format!("角度参数非法: \"{s}\""))
 }

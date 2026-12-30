@@ -176,6 +176,8 @@ fn oled_body_text_hold() {
     assert!(w.text.contains("你好洛克"));
     let s = rr3_oled_body(br#"{"mode":"status"}"#).unwrap();
     assert!(s.status);
+    let c = rr3_oled_body(br#"{"mode":"cancel"}"#).unwrap();
+    assert!(c.cancel && !c.status && !c.hold);
     assert!(rr3_oled_body(br#"{"text":""}"#).is_err());
     assert!(rr3_oled_body(b"{}").is_err());
     assert!(rr3_oled_body(b"not json").is_err());
@@ -195,25 +197,28 @@ fn face_body_whitelist() {
     assert_eq!(w.expression, "happy");
     assert_eq!(w.hold_ms, 2500);
     let w = rr3_face_body(br#"{"expression":"idle"}"#).unwrap();
-    assert_eq!(w.hold_ms, 0);
+    assert_eq!(w.hold_ms, 2500, "缺省 2.5s 自动回落");
+    let w = rr3_face_body(br#"{"expression":"idle","hold_ms":0}"#).unwrap();
+    assert_eq!(w.hold_ms, 0, "显式 0＝保持");
     assert!(rr3_face_body(br#"{"expression":"bogus"}"#).is_err());
     assert!(rr3_face_body(b"{}").is_err());
     assert!(rr3_face_body(br#"{"expression":"happy","hold_ms":60001}"#).is_err());
 }
 
-/// 舵机写口：至少一轴 + 行程闭门（pan 84..144 / tilt 50..100）。
+/// 舵机写口：逻辑有限行程（pan 60..120 中位 90；tilt -50..50 中位 0，负值抬头）。
 #[test]
 fn servo_body_range() {
-    let w = rr3_servo_body(br#"{"pan":114,"tilt":50}"#).unwrap();
-    assert_eq!((w.pan, w.tilt), (Some(114), Some(50)));
-    let w = rr3_servo_body(br#"{"tilt":100}"#).unwrap();
-    assert_eq!((w.pan, w.tilt), (None, Some(100)));
-    assert!(rr3_servo_body(br#"{"pan":83}"#).is_err());
-    assert!(rr3_servo_body(br#"{"pan":145}"#).is_err());
-    assert!(rr3_servo_body(br#"{"tilt":49}"#).is_err());
-    assert!(rr3_servo_body(br#"{"tilt":101}"#).is_err());
+    let w = rr3_servo_body(br#"{"pan":90,"tilt":-50}"#).unwrap();
+    assert_eq!((w.pan, w.tilt), (Some(90), Some(-50)));
+    assert_eq!((w.pan_raw, w.tilt_raw), (Some(114), Some(0)));
+    let w = rr3_servo_body(br#"{"tilt":50}"#).unwrap();
+    assert_eq!((w.pan, w.tilt), (None, Some(50)));
+    assert_eq!(w.tilt_raw, Some(100));
+    assert!(rr3_servo_body(br#"{"pan":59}"#).is_err());
+    assert!(rr3_servo_body(br#"{"pan":121}"#).is_err());
+    assert!(rr3_servo_body(br#"{"tilt":-51}"#).is_err());
+    assert!(rr3_servo_body(br#"{"tilt":51}"#).is_err());
     assert!(rr3_servo_body(b"{}").is_err());
-    assert!(rr3_servo_body(br#"{"pan":-1}"#).is_err());
     assert!(rr3_servo_body(b"not json").is_err());
 }
 
@@ -274,19 +279,19 @@ fn wifi_json_shape() {
 fn state_json_shape() {
     let s = Rr3BoardStateSnapshot {
         pan_deg: 90,
-        tilt_deg: 91,
+        tilt_deg: -50,
         pan_pwm_us: 1500,
         tilt_pwm_us: 1511,
         frame_mode: false,
         expr_mode: true,
         status_mode: false,
         expression: "idle".into(),
-        pan_lo: 84,
-        pan_hi: 144,
-        pan_center: 114,
-        tilt_lo: 50,
-        tilt_hi: 100,
-        tilt_center: 75,
+        pan_lo: 60,
+        pan_hi: 120,
+        pan_center: 90,
+        tilt_lo: -50,
+        tilt_hi: 50,
+        tilt_center: 0,
         wander_on: false,
         rail_mv: 5123,
         rail_raw: 2048,
@@ -323,12 +328,13 @@ fn state_json_shape() {
     assert_eq!(v["expression"], "idle");
     assert_eq!(v["pan_pwm_us"], 1500);
     assert_eq!(v["tilt_pwm_us"], 1511);
-    assert_eq!(v["pan_min"], 84);
-    assert_eq!(v["pan_max"], 144);
-    assert_eq!(v["pan_center"], 114);
-    assert_eq!(v["tilt_min"], 50);
-    assert_eq!(v["tilt_max"], 100);
-    assert_eq!(v["tilt_center"], 75);
+    assert_eq!(v["pan_min"], 60);
+    assert_eq!(v["pan_max"], 120);
+    assert_eq!(v["pan_center"], 90);
+    assert_eq!(v["tilt_min"], -50);
+    assert_eq!(v["tilt_max"], 50);
+    assert_eq!(v["tilt_center"], 0);
+    assert_eq!(v["tilt_deg"], -50);
     assert_eq!(v.as_object().unwrap().len(), 34);
     assert_eq!(v[rr_dialog_mech::CNT_ROUNDS_REPLIED], 0);
 }

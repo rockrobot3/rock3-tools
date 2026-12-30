@@ -32,6 +32,86 @@ pub(crate) const RR3_CRED_KEY_PASS: &str = "wifi.pass";
 /// 仅形制校验，legacy"至少 8 位"是宿主面板契约字面量不随批）。
 pub(crate) const RR3_CRED_SSID_MAX: usize = 32;
 pub(crate) const RR3_CRED_PASS_MAX: usize = 64;
+/// 配网记录：只记 SSID（非机密），密码永不进历史也不回显；最多 6 条，新→旧。
+const RR3_CRED_KEY_HIST: &str = "wifi.hist";
+const RR3_CRED_HIST_MAX: usize = 6;
+const RR3_CRED_HIST_BYTES: usize = 512;
+
+/// 读配网 SSID 记录（JSON 数组，坏形/缺失一律空表——fail-honest）。
+pub(crate) fn rr3_cred_history() -> Vec<String> {
+    let Some(raw) = rr3_hist_get() else {
+        return Vec::new();
+    };
+    serde_json::from_str::<Vec<String>>(&raw)
+        .map(|mut v| {
+            v.retain(|s| !s.is_empty() && s.len() <= RR3_CRED_SSID_MAX);
+            v.truncate(RR3_CRED_HIST_MAX);
+            v
+        })
+        .unwrap_or_default()
+}
+
+/// 追加一条配网 SSID 记录（去重前置，截断到 6 条；失败只点名键名不出值）。
+pub(crate) fn rr3_cred_history_add(ssid: &str) -> Result<(), i32> {
+    if ssid.is_empty() || ssid.len() > RR3_CRED_SSID_MAX {
+        return Ok(());
+    }
+    let mut list = rr3_cred_history();
+    list.retain(|s| s != ssid);
+    list.insert(0, ssid.to_string());
+    list.truncate(RR3_CRED_HIST_MAX);
+    let json = serde_json::to_string(&list).map_err(|_| -1)?;
+    if json.len() > RR3_CRED_HIST_BYTES {
+        return Err(-1);
+    }
+    rr3_hist_set(&json)
+}
+
+fn rr3_hist_get() -> Option<String> {
+    let ns = CString::new(RR3_CRED_NAMESPACE).ok()?;
+    let key = CString::new(RR3_CRED_KEY_HIST).ok()?;
+    let mut h: nvs_handle_t = 0;
+    // SAFETY: 句柄本地零初始化，C 串活到调用结束；open 成功才读。
+    let opened = unsafe { nvs_open(ns.as_ptr(), nvs_open_mode_t_NVS_READONLY, &mut h) } == ESP_OK;
+    if !opened {
+        return None;
+    }
+    let mut buf = [0u8; RR3_CRED_HIST_BYTES + 1];
+    let mut len = buf.len();
+    // SAFETY: h 已打开，缓冲容量匹配；长度指针初值为容量。
+    let r = unsafe { nvs_get_str(h, key.as_ptr(), buf.as_mut_ptr() as *mut _, &mut len) };
+    // SAFETY: 句柄成对关闭。
+    unsafe { nvs_close(h) };
+    if r != ESP_OK {
+        return None;
+    }
+    let end = buf.iter().position(|&b| b == 0).unwrap_or(len.min(buf.len()));
+    String::from_utf8(buf[..end].to_vec()).ok()
+}
+
+fn rr3_hist_set(json: &str) -> Result<(), i32> {
+    let ns = CString::new(RR3_CRED_NAMESPACE).map_err(|_| -1)?;
+    let key = CString::new(RR3_CRED_KEY_HIST).map_err(|_| -1)?;
+    let val = CString::new(json).map_err(|_| -1)?;
+    let mut h: nvs_handle_t = 0;
+    // SAFETY: 句柄本地零初始化，C 串活到调用结束；open 成功才写。
+    let opened = unsafe { nvs_open(ns.as_ptr(), nvs_open_mode_t_NVS_READWRITE, &mut h) } == ESP_OK;
+    if !opened {
+        return Err(-3);
+    }
+    // SAFETY: h 有效，键值 C 串有效；写后 commit，句柄成对关闭。
+    let r = unsafe { nvs_set_str(h, key.as_ptr(), val.as_ptr()) };
+    let r = if r == ESP_OK {
+        unsafe { nvs_commit(h) }
+    } else {
+        r
+    };
+    unsafe { nvs_close(h) };
+    (r == ESP_OK).then_some(()).ok_or_else(|| {
+        eprintln!("[periph] NVS 写 {RR3_CRED_KEY_HIST} 失败 err={r:#x}");
+        r
+    })
+}
 
 /// 凭据值类型（零回显机器墙：**不派生 `Debug`/`Display`**——`#[derive]` 里没有它们，
 /// 任何 `{:?}`/`{}` 格式化在编译期即红；`Clone` 仅供事务域内旧值暂驻，用后即弃）。

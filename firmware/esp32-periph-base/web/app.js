@@ -1,8 +1,8 @@
 "use strict";
 // SPDX-License-Identifier: Apache-2.0
 // 由 shared/ + 载体源确定性拼接生成（改源后运行 panel-frontend-build.py --write）
-// 只编入 carrier=board 目录条目（21 条）
-const RR3_BOARD_CATALOG = [{"id":"board.sys.index","group":"board","label":"板侧首页","carrier":"board","method":"GET","path":"/","kind":"static","applies":"","covers":["panel"],"schema":"board.index.v1","widget":"console","danger":"low","confirm":"none","verify":"","audit":"","cas":"none","audience":"both","title":"板侧首页","page":"overview","desc":"板侧首页（board/static）","impact":"只读","order":1},{"id":"board.sys.state","group":"board","label":"板侧运行态","carrier":"board","method":"GET","path":"/api/board/state","kind":"read","applies":"","covers":["health"],"schema":"board.state.v1","widget":"status","danger":"low","confirm":"none","verify":"","audit":"","cas":"none","audience":"both","title":"板侧运行态","page":"overview","desc":"板侧运行态（board/read）","impact":"只读","order":2},{"id":"board.sys.health","group":"board","label":"板侧健康","carrier":"board","method":"GET","path":"/api/board/health","kind":"read","applies":"","covers":["health"],"schema":"board.health.v1","widget":"status","danger":"low","confirm":"none","verify":"","audit":"","cas":"none","audience":"both","title":"板侧健康","page":"overview","desc":"板侧健康（board/read）","impact":"只读","order":3},{"id":"board.sys.bindings","group":"board","label":"板侧绑定","carrier":"board","method":"GET","path":"/api/board/bindings","kind":"read","applies":"","covers":["wiring"],"schema":"board.bindings.v1","widget":"table","danger":"low","confirm":"none","verify":"","audit":"","cas":"none","audience":"both","title":"板侧绑定","page":"overview","desc":"板侧绑定（board/read）","impact":"只读","order":4},{"id":"board.cfg.wifi","group":"board","label":"板侧 WiFi 写入","carrier":"board","method":"POST","path":"/api/board/wifi","kind":"write","applies":"live","covers":["wifi"],"schema":"board.wifi.v1","widget":"form","danger":"medium","confirm":"required","verify":"/api/board/state","audit":"board.wifi","cas":"none","audience":"both","title":"板侧 WiFi 写入","page":"overview","desc":"板侧 WiFi 写入（board/write）","impact":"写配置","order":5},{"id":"board.act.reboot","group":"board","label":"板侧重启","carrier":"board","method":"POST","path":"/api/board/reboot","kind":"action","applies":"","covers":["reboot"],"schema":"board.reboot.v1","widget":"action","danger":"high","confirm":"required","verify":"/api/board/state","audit":"board.reboot","cas":"none","audience":"both","title":"板侧重启","page":"overview","desc":"板侧重启（board/action）","impact":"动作","order":6},{"id":"board.act.oled","group":"board","label":"板侧 OLED 提示","carrier":"board","method":"POST","path":"/api/board/oled","kind":"action","applies":"","covers":["oled"],"schema":"board.oled.v1","widget":"action","danger":"low","confirm":"required","verify":"/api/board/state","audit":"board.oled","cas":"none","audience":"both","title":"板侧 OLED 提示","page":"overview","desc":"板侧 OLED 提示（board/action）","impact":"动作","order":7},{"id":"board.act.play","group":"board","label":"板侧本地播放","carrier":"board","method":"POST","path":"/api/board/play","kind":"action","applies":"","covers":["speaker"],"schema":"board.play.v1","widget":"action","danger":"low","confirm":"required","verify":"/api/board/state","audit":"board.play","cas":"none","audience":"both","title":"板侧本地播放","page":"overview","desc":"板侧本地播放（board/action）","impact":"动作","order":8},{"id":"board.cfg.cloud","group":"board","label":"板侧云 TTS 配置","carrier":"board","method":"POST","path":"/api/board/cloud","kind":"write","applies":"","covers":["cloud"],"schema":"board.cloud.v1","widget":"form","danger":"medium","confirm":"required","verify":"/api/board/state","audit":"board.cloud","cas":"none","audience":"both","title":"板侧云 TTS 配置","page":"overview","desc":"板侧云 TTS 配置（board/write）","impact":"写配置","order":9},{"id":"board.act.say","group":"board","label":"板侧云朗读","carrier":"board","method":"POST","path":"/api/board/say","kind":"action","applies":"","covers":["speaker","cloud"],"schema":"board.say.v1","widget":"action","danger":"low","confirm":"required","verify":"/api/board/state","audit":"board.say","cas":"none","audience":"both","title":"板侧云朗读","page":"overview","desc":"板侧云朗读（board/action）","impact":"动作","order":10},{"id":"board.act.stop","group":"board","label":"板侧停止播报","carrier":"board","method":"POST","path":"/api/board/stop","kind":"action","applies":"","covers":["speaker","dialog"],"schema":"board.stop.v1","widget":"action","danger":"low","confirm":"required","verify":"/api/board/state","audit":"board.stop","cas":"none","audience":"both","title":"板侧停止播报","page":"overview","desc":"板侧停止播报（board/action）","impact":"动作","order":11},{"id":"board.act.dialog","group":"board","label":"板侧对话轮触发","carrier":"board","method":"POST","path":"/api/board/dialog","kind":"action","applies":"","covers":["dialog"],"schema":"board.dialog.v1","widget":"action","danger":"low","confirm":"required","verify":"/api/board/state","audit":"board.dialog","cas":"none","audience":"both","title":"板侧对话轮触发","page":"overview","desc":"板侧对话轮触发（board/action）","impact":"动作","order":12},{"id":"board.sys.js","group":"board","label":"板侧脚本","carrier":"board","method":"GET","path":"/app.js","kind":"static","applies":"","covers":["panel"],"schema":"board.asset.v1","widget":"console","danger":"low","confirm":"none","verify":"","audit":"","cas":"none","audience":"both","title":"板侧脚本","page":"overview","desc":"板侧面板脚本（共享源 board 载体构建产物）","impact":"只读","order":13},{"id":"board.sys.css","group":"board","label":"板侧样式","carrier":"board","method":"GET","path":"/app.css","kind":"static","applies":"","covers":["panel"],"schema":"board.asset.v1","widget":"console","danger":"low","confirm":"none","verify":"","audit":"","cas":"none","audience":"both","title":"板侧样式","page":"overview","desc":"板侧面板样式（共享源 board 载体构建产物）","impact":"只读","order":14},{"id":"board.auth.status","group":"board","label":"板侧会话状态","carrier":"board","method":"GET","path":"/api/board/auth/status","kind":"auth","applies":"","covers":["auth"],"schema":"board.auth.v1","widget":"status","danger":"low","confirm":"none","verify":"","audit":"","cas":"none","audience":"both","title":"板侧会话状态","page":"overview","desc":"板侧会话态与能力读面（authenticated/csrf/cloud）","impact":"只读","order":15},{"id":"board.auth.login","group":"board","label":"板侧令牌登录","carrier":"board","method":"POST","path":"/api/board/auth/login","kind":"auth","applies":"","covers":["auth"],"schema":"board.auth.v1","widget":"form","danger":"low","confirm":"none","verify":"","audit":"board.auth.login","cas":"none","audience":"both","title":"板侧令牌登录","page":"overview","desc":"令牌登录换 HttpOnly 会话与内存 CSRF（限速锁定不绕过）","impact":"登录","order":16},{"id":"board.auth.logout","group":"board","label":"板侧会话注销","carrier":"board","method":"POST","path":"/api/board/auth/logout","kind":"auth","applies":"","covers":["auth"],"schema":"board.auth.v1","widget":"action","danger":"low","confirm":"none","verify":"","audit":"board.auth.logout","cas":"none","audience":"both","title":"板侧会话注销","page":"overview","desc":"清会话 Cookie 并注销服务端会话","impact":"登录","order":17},{"id":"board.sys.audit","group":"board","label":"板侧审计环","carrier":"board","method":"GET","path":"/api/board/audit","kind":"read","applies":"","covers":["audit"],"schema":"board.audit.v1","widget":"log","danger":"low","confirm":"none","verify":"","audit":"","cas":"none","audience":"both","title":"板侧审计环","page":"overview","desc":"板侧有界审计环只读回放（最近 12 条）","impact":"只读","order":18},{"id":"board.act.servo","group":"board","label":"板侧云台舵机控制","carrier":"board","method":"POST","path":"/api/board/servo","kind":"action","applies":"","covers":["servo"],"schema":"board.servo.v1","widget":"action","danger":"low","confirm":"required","verify":"/api/board/state","audit":"board.servo","cas":"none","audience":"both","title":"板侧云台舵机控制","page":"overview","desc":"面板控制水平/俯仰舵机（行程闭门 + 作业队列，结果以 state 回读为准）","impact":"动作","order":19},{"id":"board.act.face","group":"board","label":"板侧表情触发","carrier":"board","method":"POST","path":"/api/board/face","kind":"action","applies":"","covers":["face"],"schema":"board.face.v1","widget":"action","danger":"low","confirm":"required","verify":"/api/board/state","audit":"board.face","cas":"none","audience":"both","title":"板侧表情触发","page":"overview","desc":"16 表情白名单触发，可选 hold_ms 到点回落 idle","impact":"动作","order":20},{"id":"board.cfg.cloud_get","group":"board","label":"板侧云配置读回","carrier":"board","method":"GET","path":"/api/board/cloud","kind":"read","applies":"","covers":["cloud"],"schema":"board.cloud.read.v1","widget":"form","danger":"low","confirm":"none","verify":"","audit":"","cas":"none","audience":"both","title":"板侧云配置读回","page":"overview","desc":"读回非密钥字段与 key_set 布尔（key 零回显）供面板预填","impact":"只读","order":21}];
+// 只编入 carrier=board 目录条目（22 条）
+const RR3_BOARD_CATALOG = [{"id":"board.sys.index","group":"board","label":"板侧首页","carrier":"board","method":"GET","path":"/","kind":"static","applies":"","covers":["panel"],"schema":"board.index.v1","widget":"console","danger":"low","confirm":"none","verify":"","audit":"","cas":"none","audience":"both","title":"板侧首页","page":"overview","desc":"板侧首页（board/static）","impact":"只读","order":1},{"id":"board.sys.state","group":"board","label":"板侧运行态","carrier":"board","method":"GET","path":"/api/board/state","kind":"read","applies":"","covers":["health"],"schema":"board.state.v1","widget":"status","danger":"low","confirm":"none","verify":"","audit":"","cas":"none","audience":"both","title":"板侧运行态","page":"overview","desc":"板侧运行态（board/read）","impact":"只读","order":2},{"id":"board.sys.health","group":"board","label":"板侧健康","carrier":"board","method":"GET","path":"/api/board/health","kind":"read","applies":"","covers":["health"],"schema":"board.health.v1","widget":"status","danger":"low","confirm":"none","verify":"","audit":"","cas":"none","audience":"both","title":"板侧健康","page":"overview","desc":"板侧健康（board/read）","impact":"只读","order":3},{"id":"board.sys.bindings","group":"board","label":"板侧绑定","carrier":"board","method":"GET","path":"/api/board/bindings","kind":"read","applies":"","covers":["wiring"],"schema":"board.bindings.v1","widget":"table","danger":"low","confirm":"none","verify":"","audit":"","cas":"none","audience":"both","title":"板侧绑定","page":"overview","desc":"板侧绑定（board/read）","impact":"只读","order":4},{"id":"board.cfg.wifi","group":"board","label":"板侧 WiFi 写入","carrier":"board","method":"POST","path":"/api/board/wifi","kind":"write","applies":"live","covers":["wifi"],"schema":"board.wifi.v1","widget":"form","danger":"medium","confirm":"required","verify":"/api/board/state","audit":"board.wifi","cas":"none","audience":"both","title":"板侧 WiFi 写入","page":"overview","desc":"板侧 WiFi 写入（board/write）","impact":"写配置","order":5},{"id":"board.act.reboot","group":"board","label":"板侧重启","carrier":"board","method":"POST","path":"/api/board/reboot","kind":"action","applies":"","covers":["reboot"],"schema":"board.reboot.v1","widget":"action","danger":"high","confirm":"required","verify":"/api/board/state","audit":"board.reboot","cas":"none","audience":"both","title":"板侧重启","page":"overview","desc":"板侧重启（board/action）","impact":"动作","order":6},{"id":"board.act.oled","group":"board","label":"板侧 OLED 提示","carrier":"board","method":"POST","path":"/api/board/oled","kind":"action","applies":"","covers":["oled"],"schema":"board.oled.v1","widget":"action","danger":"low","confirm":"required","verify":"/api/board/state","audit":"board.oled","cas":"none","audience":"both","title":"板侧 OLED 提示","page":"overview","desc":"板侧 OLED 提示（board/action）","impact":"动作","order":7},{"id":"board.act.play","group":"board","label":"板侧本地播放","carrier":"board","method":"POST","path":"/api/board/play","kind":"action","applies":"","covers":["speaker"],"schema":"board.play.v1","widget":"action","danger":"low","confirm":"required","verify":"/api/board/state","audit":"board.play","cas":"none","audience":"both","title":"板侧本地播放","page":"overview","desc":"板侧本地播放（board/action）","impact":"动作","order":8},{"id":"board.cfg.cloud","group":"board","label":"板侧云 TTS 配置","carrier":"board","method":"POST","path":"/api/board/cloud","kind":"write","applies":"","covers":["cloud"],"schema":"board.cloud.v1","widget":"form","danger":"medium","confirm":"required","verify":"/api/board/state","audit":"board.cloud","cas":"none","audience":"both","title":"板侧云 TTS 配置","page":"overview","desc":"板侧云 TTS 配置（board/write）","impact":"写配置","order":9},{"id":"board.act.say","group":"board","label":"板侧云朗读","carrier":"board","method":"POST","path":"/api/board/say","kind":"action","applies":"","covers":["speaker","cloud"],"schema":"board.say.v1","widget":"action","danger":"low","confirm":"required","verify":"/api/board/state","audit":"board.say","cas":"none","audience":"both","title":"板侧云朗读","page":"overview","desc":"板侧云朗读（board/action）","impact":"动作","order":10},{"id":"board.act.stop","group":"board","label":"板侧停止播报","carrier":"board","method":"POST","path":"/api/board/stop","kind":"action","applies":"","covers":["speaker","dialog"],"schema":"board.stop.v1","widget":"action","danger":"low","confirm":"required","verify":"/api/board/state","audit":"board.stop","cas":"none","audience":"both","title":"板侧停止播报","page":"overview","desc":"板侧停止播报（board/action）","impact":"动作","order":11},{"id":"board.act.dialog","group":"board","label":"板侧对话轮触发","carrier":"board","method":"POST","path":"/api/board/dialog","kind":"action","applies":"","covers":["dialog"],"schema":"board.dialog.v1","widget":"action","danger":"low","confirm":"required","verify":"/api/board/state","audit":"board.dialog","cas":"none","audience":"both","title":"板侧对话轮触发","page":"overview","desc":"板侧对话轮触发（board/action）","impact":"动作","order":12},{"id":"board.sys.js","group":"board","label":"板侧脚本","carrier":"board","method":"GET","path":"/app.js","kind":"static","applies":"","covers":["panel"],"schema":"board.asset.v1","widget":"console","danger":"low","confirm":"none","verify":"","audit":"","cas":"none","audience":"both","title":"板侧脚本","page":"overview","desc":"板侧面板脚本（共享源 board 载体构建产物）","impact":"只读","order":13},{"id":"board.sys.css","group":"board","label":"板侧样式","carrier":"board","method":"GET","path":"/app.css","kind":"static","applies":"","covers":["panel"],"schema":"board.asset.v1","widget":"console","danger":"low","confirm":"none","verify":"","audit":"","cas":"none","audience":"both","title":"板侧样式","page":"overview","desc":"板侧面板样式（共享源 board 载体构建产物）","impact":"只读","order":14},{"id":"board.auth.status","group":"board","label":"板侧会话状态","carrier":"board","method":"GET","path":"/api/board/auth/status","kind":"auth","applies":"","covers":["auth"],"schema":"board.auth.v1","widget":"status","danger":"low","confirm":"none","verify":"","audit":"","cas":"none","audience":"both","title":"板侧会话状态","page":"overview","desc":"板侧会话态与能力读面（authenticated/csrf/cloud）","impact":"只读","order":15},{"id":"board.auth.login","group":"board","label":"板侧令牌登录","carrier":"board","method":"POST","path":"/api/board/auth/login","kind":"auth","applies":"","covers":["auth"],"schema":"board.auth.v1","widget":"form","danger":"low","confirm":"none","verify":"","audit":"board.auth.login","cas":"none","audience":"both","title":"板侧令牌登录","page":"overview","desc":"令牌登录换 HttpOnly 会话与内存 CSRF（限速锁定不绕过）","impact":"登录","order":16},{"id":"board.auth.logout","group":"board","label":"板侧会话注销","carrier":"board","method":"POST","path":"/api/board/auth/logout","kind":"auth","applies":"","covers":["auth"],"schema":"board.auth.v1","widget":"action","danger":"low","confirm":"none","verify":"","audit":"board.auth.logout","cas":"none","audience":"both","title":"板侧会话注销","page":"overview","desc":"清会话 Cookie 并注销服务端会话","impact":"登录","order":17},{"id":"board.sys.audit","group":"board","label":"板侧审计环","carrier":"board","method":"GET","path":"/api/board/audit","kind":"read","applies":"","covers":["audit"],"schema":"board.audit.v1","widget":"log","danger":"low","confirm":"none","verify":"","audit":"","cas":"none","audience":"both","title":"板侧审计环","page":"overview","desc":"板侧有界审计环只读回放（最近 12 条）","impact":"只读","order":18},{"id":"board.act.servo","group":"board","label":"板侧云台舵机控制","carrier":"board","method":"POST","path":"/api/board/servo","kind":"action","applies":"","covers":["servo"],"schema":"board.servo.v1","widget":"action","danger":"low","confirm":"required","verify":"/api/board/state","audit":"board.servo","cas":"none","audience":"both","title":"板侧云台舵机控制","page":"overview","desc":"面板控制水平/俯仰舵机（行程闭门 + 作业队列，结果以 state 回读为准）","impact":"动作","order":19},{"id":"board.act.face","group":"board","label":"板侧表情触发","carrier":"board","method":"POST","path":"/api/board/face","kind":"action","applies":"","covers":["face"],"schema":"board.face.v1","widget":"action","danger":"low","confirm":"required","verify":"/api/board/state","audit":"board.face","cas":"none","audience":"both","title":"板侧表情触发","page":"overview","desc":"16 表情白名单触发，可选 hold_ms 到点回落 idle","impact":"动作","order":20},{"id":"board.cfg.cloud_get","group":"board","label":"板侧云配置读回","carrier":"board","method":"GET","path":"/api/board/cloud","kind":"read","applies":"","covers":["cloud"],"schema":"board.cloud.read.v1","widget":"form","danger":"low","confirm":"none","verify":"","audit":"","cas":"none","audience":"both","title":"板侧云配置读回","page":"overview","desc":"读回非密钥字段与 key_set 布尔（key 零回显）供面板预填","impact":"只读","order":21},{"id":"board.cfg.wifi_get","group":"board","label":"板侧 WiFi 记录读回","carrier":"board","method":"GET","path":"/api/board/wifi","kind":"read","applies":"","covers":["wifi"],"schema":"board.wifi.read.v1","widget":"table","danger":"low","confirm":"none","verify":"","audit":"","cas":"none","audience":"both","title":"板侧 WiFi 记录读回","page":"overview","desc":"读回当前 SSID 与历史 WiFi 名称记录（不保存/不回显密码）","impact":"只读","order":22}];
 
 
 // SPDX-License-Identifier: Apache-2.0
@@ -233,7 +233,7 @@ let boardFails = 0;
 let debugUnlocked = false;
 let boardState = null;
 let servoDirty = false;
-let boardServoBounds = { pmin: 84, pmax: 144, pcenter: 114, tmin: 50, tmax: 100, tcenter: 75 };
+let boardServoBounds = { pmin: 60, pmax: 120, pcenter: 90, tmin: -50, tmax: 50, tcenter: 0 };
 let boardTheme = "light";
 let boardMode = "user";
 const BOARD_THEME_MODES = ["light", "dark", "auto"];
@@ -246,6 +246,19 @@ document.addEventListener("touchmove", (e) => {
 }, { passive: false });
 const BOARD_HR = "https" + "://";
 const BOARD_PAGES = { overview: "概览", servo: "云台舵机", display: "屏幕与表情", wifi: "网络配网", cloud: "云端模型", audio: "语音播放", diag: "诊断", dev: "开发者" };
+const BOARD_DESC = {
+  overview: "设备状态与常用入口",
+  servo: "水平与俯仰逻辑角控制（水平中位 90°，俯仰 -50° 最大抬头）",
+  display: "OLED 全屏文字、姿态状态屏与表情触发",
+  wifi: "WiFi 配网与连接记录",
+  cloud: "OpenAI 兼容模型与 TTS 配置",
+  audio: "云朗读、播放与对话测试",
+  diag: "运行态、自检、事件与审计",
+  dev: "维护操作、调试 JSON 与能力目录",
+};
+function boardTabDesc(name) {
+  return BOARD_DESC[name] || "设备管理";
+}
 const RR3_FACES = [
   ["idle", "待机"], ["blink", "眨眼"], ["talk", "说话"], ["think", "思考"],
   ["happy", "开心"], ["listen", "聆听"], ["turn", "转头"], ["sleepy", "困倦"],
@@ -285,10 +298,6 @@ function boardSetMode(mode) {
   document.body.classList.toggle("dev-mode", boardMode === "dev");
   $("mode-user").classList.toggle("on", boardMode === "user");
   $("mode-dev").classList.toggle("on", boardMode === "dev");
-  if (boardMode === "user") {
-    const cur = document.querySelector("main section.on");
-    if (cur && cur.getAttribute("data-audience") === "dev") boardSetTab("overview");
-  }
 }
 function boardServoCenterTargets() {
   return [boardServoBounds.pcenter, boardServoBounds.tcenter];
@@ -310,7 +319,7 @@ function boardShowLogin(msg) {
   $("hdr-sub").textContent = "未登录，请先验证管理令牌";
   $("side-dot").className = "dot";
   $("side-text").textContent = "未连接";
-  $("chip-cloud").textContent = "云端 —";
+  if ($("chip-cloud")) $("chip-cloud").textContent = "云端 —";
   if (msg) setMsg("login-msg", msg, false);
 }
 function boardStop() {
@@ -402,6 +411,7 @@ function boardSetTab(name) {
     s.classList.toggle("on", s.id === "tab-" + name);
   });
   if ($("page-title")) $("page-title").textContent = BOARD_PAGES[name] || "概览";
+  if ($("hdr-sub") && boardAuthed) $("hdr-sub").textContent = boardTabDesc(name);
 }
 function boardRenderState(v) {
   boardState = v;
@@ -413,7 +423,8 @@ function boardRenderState(v) {
   $("ov-expr").textContent = boardFaceName(v.expression);
   $("ov-rail").textContent = v.rail_tier + " · " + v.rail_mv + " mV" + (v.rail_valid ? "" : "（无效）");
   $("ov-audio").textContent = (v.audio_on ? "播放中" : "空闲") + (v.audio_seq ? " · 队列 " + v.audio_seq : "");
-  $("hdr-sub").textContent = "P" + v.pan_deg + "° / T" + v.tilt_deg + "° · " + mode + " · 轨压 " + v.rail_tier;
+  const curTab = document.querySelector(".tab-btn.on");
+  $("hdr-sub").textContent = boardTabDesc(curTab ? curTab.getAttribute("data-tab") : "overview");
   $("side-dot").className = "dot on";
   $("side-text").textContent = "设备在线";
   $("pan-now").textContent = v.pan_deg + "°";
@@ -421,12 +432,12 @@ function boardRenderState(v) {
   const ppwm = v.pan_pwm_us !== undefined ? v.pan_pwm_us : 0;
   const tpwm = v.tilt_pwm_us !== undefined ? v.tilt_pwm_us : 0;
   $("servo-cur").textContent = "当前：水平 " + v.pan_deg + "° / 俯仰 " + v.tilt_deg + "° · PWM " + ppwm + "/" + tpwm + "µs";
-  const pmin = Number(v.pan_min !== undefined ? v.pan_min : 84);
-  const pmax = Number(v.pan_max !== undefined ? v.pan_max : 144);
-  const tmin = Number(v.tilt_min !== undefined ? v.tilt_min : 50);
-  const tmax = Number(v.tilt_max !== undefined ? v.tilt_max : 100);
-  const pcenter = Number(v.pan_center !== undefined ? v.pan_center : Math.round((pmin + pmax) / 2));
-  const tcenter = Number(v.tilt_center !== undefined ? v.tilt_center : Math.round((tmin + tmax) / 2));
+  const pmin = Number(v.pan_min !== undefined ? v.pan_min : 60);
+  const pmax = Number(v.pan_max !== undefined ? v.pan_max : 120);
+  const tmin = Number(v.tilt_min !== undefined ? v.tilt_min : -50);
+  const tmax = Number(v.tilt_max !== undefined ? v.tilt_max : 50);
+  const pcenter = Number(v.pan_center !== undefined ? v.pan_center : 90);
+  const tcenter = Number(v.tilt_center !== undefined ? v.tilt_center : 0);
   boardServoBounds = { pmin, pmax, pcenter, tmin, tmax, tcenter };
   $("pan-min").textContent = pmin; $("pan-max").textContent = pmax;
   $("tilt-min").textContent = tmin; $("tilt-max").textContent = tmax;
@@ -522,6 +533,7 @@ async function boardRefreshAll() {
   try { await boardStateOnce(); } catch (e) { setMsg("state-msg", "状态拉取失败：" + e.message, false); }
   try { await boardAuditLoad(); } catch (e) { setMsg("audit-msg", "审计拉取失败：" + e.message, false); }
   if (typeof boardCloudLoad === "function") boardCloudLoad();
+  if (typeof boardWifiLoad === "function") boardWifiLoad();
 }
 async function boardCheckAuth() {
   try {
@@ -678,6 +690,10 @@ async function boardOledStatus(msgId) {
   await boardExec("/api/board/oled", { mode: "status", hold: false },
     "已切换到姿态状态屏", msgId || "oled-msg", { delayMs: 120 });
 }
+async function boardOledCancel(msgId) {
+  await boardExec("/api/board/oled", { mode: "cancel" },
+    "已取消文字屏，恢复待机表情", msgId || "oled-msg", { delayMs: 120 });
+}
 function boardRenderFaceGrid() {
   const box = $("face-grid");
   box.textContent = "";
@@ -697,6 +713,37 @@ async function boardFaceTrigger(id) {
   await boardExec("/api/board/face", { expression: id, hold_ms: hold },
     "已触发表情：" + boardFaceName(id) + suffix, "face-msg", { delayMs: 120 });
 }
+async function boardWifiLoad() {
+  try {
+    const v = await boardApi("/api/board/wifi");
+    const cur = v.current || "";
+    const hist = Array.isArray(v.history) ? v.history : [];
+    if ($("wifi-current")) $("wifi-current").textContent = cur ? "当前已配置：" + cur : "当前未配置 WiFi";
+    const box = $("wifi-history");
+    if (box) {
+      box.textContent = "";
+      const list = hist.length ? hist : [];
+      if (!list.length) {
+        const empty = boardEl("div", "暂无历史记录；保存配网成功后会保留 WiFi 名称。");
+        empty.className = "hint";
+        box.appendChild(empty);
+      }
+      for (const ssid of list) {
+        const b = boardEl("button", ssid);
+        b.type = "button";
+        b.className = "btn secondary net-item";
+        b.title = "填入该 WiFi 名称（密码需重新输入）";
+        b.addEventListener("click", () => {
+          if ($("wifi-ssid")) $("wifi-ssid").value = ssid;
+          if ($("wifi-pass")) { $("wifi-pass").value = ""; $("wifi-pass").focus(); }
+        });
+        box.appendChild(b);
+      }
+    }
+  } catch (e) {
+    if ($("wifi-current")) $("wifi-current").textContent = "读取配网记录失败：" + e.message;
+  }
+}
 async function boardWifiSubmit() {
   const ssid = $("wifi-ssid").value.trim();
   const pass = $("wifi-pass").value;
@@ -711,6 +758,7 @@ async function boardWifiSubmit() {
       : (v.reverted ? "新凭据未连上，已自动回滚旧凭据" : "未连接（阶段 stage=" + v.stage + "）");
     setMsg("wifi-msg", text, !!v.connected);
     boardAuditLoad().catch(() => {});
+    await boardWifiLoad();
     await boardReadback(200);
   } catch (e) {
     setMsg("wifi-msg", "配网失败：" + e.message, false);
@@ -725,7 +773,7 @@ function boardNormUrl(s) {
 function boardCloudUnsupported() {
   $("cloud-unsupported").hidden = false;
   $("cloud-state").textContent = "未启用";
-  $("chip-cloud").textContent = "云端：未启用";
+  if ($("chip-cloud")) $("chip-cloud").textContent = "云端：未启用";
   $("cloud-save").disabled = true;
   $("cloud-reload").disabled = true;
 }
@@ -745,10 +793,16 @@ async function boardCloudLoad() {
     $("cloud-key").value = "";
     $("cloud-key-state").textContent = v.key_set ? "（已配置，留空保留）" : "（未配置，请填写）";
     $("cloud-key").placeholder = v.key_set ? "已配置 Key，留空则保留旧值" : "首次配置请填写 API Key";
-    $("cloud-state").textContent = v.base ? "已配置" : "未配置";
-    $("chip-cloud").textContent = v.base ? "云端：已配置" : "云端：未配置";
+    $("cloud-state").textContent = v.base ? "已配置（本地 NVS 持久化）" : "未配置";
+    if ($("chip-cloud")) $("chip-cloud").textContent = v.base ? "云端：已配置" : "云端：未配置";
     if (v.base) {
-      setMsg("cloud-msg", "当前：Base " + v.base + " · TTS " + v.model + " · 音色 " + v.voice + (v.key_set ? " · Key 已设置" : " · Key 未设置"), true);
+      const state = "配置已本地保存：Base " + v.base + " · TTS " + v.model + " · 音色 " + v.voice
+        + (v.asr_model ? " · ASR " + v.asr_model : "") + (v.llm_model ? " · LLM " + v.llm_model : "")
+        + (v.llm_base ? " · LLM Base " + v.llm_base : "") + (v.key_set ? " · Key 已设置" : " · Key 未设置");
+      setMsg("cloud-msg", state, true);
+      if ($("cloud-summary")) $("cloud-summary").textContent = state;
+    } else if ($("cloud-summary")) {
+      $("cloud-summary").textContent = "尚未配置云模型；支持 OpenAI 兼容 TTS/LLM 接口。";
     }
   } catch (e) {
     setMsg("cloud-msg", "云配置读取失败：" + e.message + "（可直接填写并保存）", false);
@@ -820,7 +874,7 @@ async function boardReboot() {
   } catch (e) { setMsg("dev-msg", "重启请求失败：" + e.message, false); }
 }
 function boardAfterAuth() {
-  $("chip-cloud").textContent = boardCloud ? "云端：可用" : "云端：未启用";
+  if ($("chip-cloud")) $("chip-cloud").textContent = boardCloud ? "云端：可用" : "云端：未启用";
   boardRefreshAll();
 }
 function boardResetUi() {
@@ -881,12 +935,23 @@ function boardInit() {
   $("oled-text").addEventListener("input", boardOledCount);
   $("oled-send").addEventListener("click", (ev) => withBusy(ev.target, boardOledSend));
   $("oled-status").addEventListener("click", (ev) => withBusy(ev.target, () => boardOledStatus("oled-msg")));
+  $("oled-cancel").addEventListener("click", (ev) => withBusy(ev.target, () => boardOledCancel("oled-msg")));
   $("wifi-form").addEventListener("submit", (ev) => {
     ev.preventDefault();
     withBusy(ev.submitter || null, boardWifiSubmit);
   });
   $("cloud-save").addEventListener("click", (ev) => withBusy(ev.target, boardCloudSave));
   $("cloud-reload").addEventListener("click", (ev) => withBusy(ev.target, boardCloudLoad));
+  $("wifi-refresh").addEventListener("click", (ev) => withBusy(ev.target, boardWifiLoad));
+  document.querySelectorAll("[data-cloud-preset]").forEach((b) => {
+    b.addEventListener("click", () => {
+      const u = b.getAttribute("data-cloud-base") || "";
+      const l = b.getAttribute("data-llm-base") || "";
+      if ($("cloud-base") && u) $("cloud-base").value = u;
+      if ($("cloud-llm-base") && l) $("cloud-llm-base").value = l;
+      setMsg("cloud-msg", "已填入 OpenAI 兼容预设，请补全模型、音色与 API Key 后保存。", true);
+    });
+  });
   $("say-btn").addEventListener("click", (ev) => withBusy(ev.target, () => boardAudioSay("audio-msg")));
   $("stop-btn").addEventListener("click", (ev) => withBusy(ev.target, () => boardAudioStop("audio-msg")));
   $("play-btn").addEventListener("click", (ev) => withBusy(ev.target, () => boardAudioFile("/api/board/play", "play-file", "play-msg")));
