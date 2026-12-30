@@ -9,6 +9,11 @@ CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
 # 而配网入口是"板子能否上线"的唯一通路。
 CONFIG_ESP_WIFI_SOFTAP_SUPPORT=y
 CONFIG_LWIP_DHCPS=y
+
+# 2026-12-30 真板实锤（S3 登录后刷新 431）：IDF 缺省 HTTPD_MAX_REQ_HDR_LEN=512，
+# Safari/移动端带 Cookie 后请求头很快越限，httpd 直接回 431 HEADERFIELDSARETOOLONG。
+# 抬到 2048 覆盖常见 UA/Accept/Cookie 组合；按并发请求从堆分配，不改变板级内存档位。
+CONFIG_HTTPD_MAX_REQ_HDR_LEN=2048
 # 控制台回 UART0 缺省（USB 串口可观测 boot 横幅：凭据源 + SoftAP SSID 点名）。
 # S3 的 USB-Serial/JTAG 副通道与波特率钉死在 sdkconfig.defaults.esp32s3
 # （classic 无该 CHOICE，不写跨芯片未知符号）。
