@@ -81,10 +81,13 @@ pub(crate) unsafe fn handle_wifi_history(req: *mut httpd_req_t, _bus: &Arc<Mutex
             history.insert(0, c.clone());
         }
     }
-    resp_json(
-        req,
-        &serde_json::json!({"ok": true, "current": current, "history": history}).to_string(),
-    )
+    let mut v = serde_json::json!({"ok": true, "current": current, "history": history});
+    if let Some(obj) = v.as_object_mut() {
+        if let Some(extra) = super::wifi::wifi_status_fields().as_object() {
+            obj.extend(extra.clone());
+        }
+    }
+    resp_json(req, &v.to_string())
 }
 
 /// GET /api/board/cloud——云配置读回（非密钥字段 + key_set 布尔，key 零回显）。

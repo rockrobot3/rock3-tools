@@ -24,15 +24,23 @@ fn cloud_body_three_key() {
         "asr_model": "sensevoice",
         "llm_model": "chat-1",
         "llm_base": "https://api.example.com/v1",
+        "llm_key": "sk-llm",
     }));
     let c = rr3_cloud_body(&b).unwrap();
-    assert_eq!(c.base, "https://api.example.com");
+    assert_eq!(c.base.as_deref(), Some("https://api.example.com"));
     assert!(c.key.is_none(), "key 缺席＝保留旧值");
     assert_eq!(c.asr_model.as_deref(), Some("sensevoice"));
     assert_eq!(c.llm_model.as_deref(), Some("chat-1"));
     assert_eq!(c.llm_base.as_deref(), Some("https://api.example.com/v1"));
+    assert_eq!(c.llm_key.as_deref(), Some("sk-llm"));
+    // LLM 可独立提交，不要求 TTS 字段
+    let llm_only = rr3_cloud_body(&body(serde_json::json!({
+        "llm_model": "chat-2", "llm_base": "https://llm.example.com/v1"
+    })))
+    .unwrap();
+    assert!(llm_only.base.is_none() && llm_only.llm_model.is_some());
     // 不用 unwrap_err：Rr3CloudWrite 故意不派生 Debug（key 零回显墙）。
-    assert!(matches!(rr3_cloud_body(b"{}"), Err(e) if e.contains("base")));
+    assert!(matches!(rr3_cloud_body(b"{}"), Err(e) if e.contains("缺少")));
     assert!(matches!(rr3_cloud_body(b"not json"), Err(e) if e.contains("JSON")));
     let bad = body(serde_json::json!({
         "base": "https://a", "model": "m", "voice": "v", "asr_model": 1,
@@ -43,13 +51,14 @@ fn cloud_body_three_key() {
 #[test]
 fn cloud_rej_values() {
     let ok = Rr3CloudWrite {
-        base: "https://a".into(),
-        model: "m".into(),
-        voice: "v".into(),
+        base: Some("https://a".into()),
+        model: Some("m".into()),
+        voice: Some("v".into()),
         key: None,
         asr_model: None,
         llm_model: None,
         llm_base: None,
+        llm_key: None,
     };
     assert_eq!(rr3_cloud_check(&ok), Ok(()));
     let empty_asr = Rr3CloudWrite {
@@ -58,7 +67,7 @@ fn cloud_rej_values() {
     };
     assert!(rr3_cloud_check(&empty_asr).unwrap_err().contains("形制"));
     let http = Rr3CloudWrite {
-        base: "http://a".into(),
+        base: Some("http://a".into()),
         ..empty_asr
     };
     assert!(rr3_cloud_check(&http).unwrap_err().contains("形制"));

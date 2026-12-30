@@ -233,7 +233,7 @@ let boardFails = 0;
 let debugUnlocked = false;
 let boardState = null;
 let servoDirty = false;
-let boardServoBounds = { pmin: 60, pmax: 120, pcenter: 90, tmin: 0, tmax: 100, tcenter: 0 };
+let boardServoBounds = { pmin: 60, pmax: 120, pcenter: 90, tmin: -50, tmax: 0, tcenter: 0 };
 let boardTheme = "light";
 let boardMode = "user";
 const BOARD_THEME_MODES = ["light", "dark", "auto"];
@@ -248,7 +248,7 @@ const BOARD_HR = "https" + "://";
 const BOARD_PAGES = { overview: "概览", servo: "云台舵机", display: "屏幕与表情", wifi: "网络配网", cloud: "云端模型", audio: "语音播放", diag: "诊断", dev: "开发者" };
 const BOARD_DESC = {
   overview: "设备状态与常用入口",
-  servo: "水平 90° 居中 · 俯仰 0° 垂直正常",
+  servo: "水平 90° 居中 · 俯仰 -50° 抬头~0° 垂直",
   display: "OLED 预览、全屏文字与表情控制",
   wifi: "WiFi 连接、记录与配网",
   cloud: "OpenAI 兼容 TTS / ASR / LLM 配置",
@@ -435,8 +435,8 @@ function boardRenderState(v) {
   $("servo-cur").textContent = "当前：水平 " + v.pan_deg + "° / 俯仰 " + v.tilt_deg + "° · PWM " + ppwm + "/" + tpwm + "µs";
   const pmin = Number(v.pan_min !== undefined ? v.pan_min : 60);
   const pmax = Number(v.pan_max !== undefined ? v.pan_max : 120);
-  const tmin = Number(v.tilt_min !== undefined ? v.tilt_min : 0);
-  const tmax = Number(v.tilt_max !== undefined ? v.tilt_max : 100);
+  const tmin = Number(v.tilt_min !== undefined ? v.tilt_min : -50);
+  const tmax = Number(v.tilt_max !== undefined ? v.tilt_max : 0);
   const pcenter = Number(v.pan_center !== undefined ? v.pan_center : 90);
   const tcenter = Number(v.tilt_center !== undefined ? v.tilt_center : 0);
   boardServoBounds = { pmin, pmax, pcenter, tmin, tmax, tcenter };
@@ -451,20 +451,20 @@ function boardRenderState(v) {
       val = role === "lo" ? pmin : role === "hi" ? pmax : pcenter;
       label = (role === "lo" ? "左 " : role === "hi" ? "右 " : "居中 ") + val + "°";
     } else {
-      val = role === "lo" ? tmin : role === "hi" ? tmax : Math.round((tmin + tmax) / 2);
-      label = (role === "lo" ? "垂直 " : role === "hi" ? "低头 " : "半低 ") + val + "°";
+      val = role === "lo" ? tmin : role === "mid" ? Math.round((tmin + tmax) / 2) : tcenter;
+      label = val < 0 ? "抬头 " + Math.abs(val) + "°" : "垂直";
     }
     b.setAttribute("data-val", String(val));
     b.textContent = label;
   });
-  for (const [id, lo, hi] of [["pan-slider", pmin, pmax], ["pan-num", pmin, pmax], ["tilt-slider", tmin, tmax], ["tilt-num", tmin, tmax]]) {
+  for (const [id, lo, hi] of [["pan-slider", pmin, pmax], ["tilt-slider", tmin, tmax]]) {
     const el = $(id);
     if (!el) continue;
     el.min = lo; el.max = hi;
   }
   if (!servoDirty) {
-    $("pan-slider").value = v.pan_deg; $("pan-num").value = v.pan_deg;
-    $("tilt-slider").value = v.tilt_deg; $("tilt-num").value = v.tilt_deg;
+    $("pan-slider").value = v.pan_deg;
+    $("tilt-slider").value = v.tilt_deg;
   }
   $("oled-cur").textContent = "当前模式：" + mode;
   $("face-cur").textContent = "当前：" + boardFaceName(v.expression);
@@ -636,15 +636,14 @@ function boardClamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, n));
 }
 function boardServoSet(pan, tilt) {
-  const ps = $("pan-slider"), pn = $("pan-num"), ts = $("tilt-slider"), tn = $("tilt-num");
-  const p = boardClamp(pan, Number(pn.min), Number(pn.max));
-  const t = boardClamp(tilt, Number(tn.min), Number(tn.max));
-  ps.value = p; pn.value = p; ts.value = t; tn.value = t;
+  const ps = $("pan-slider"), ts = $("tilt-slider");
+  const p = boardClamp(pan, Number(ps.min), Number(ps.max));
+  const t = boardClamp(tilt, Number(ts.min), Number(ts.max));
+  ps.value = p; ts.value = t;
   servoDirty = true;
 }
 async function boardServoApply() {
-  const pn = $("pan-num"), tn = $("tilt-num");
-  const p = Number(pn.value), t = Number(tn.value);
+  const p = Number($("pan-slider").value), t = Number($("tilt-slider").value);
   if (!Number.isInteger(p) || !Number.isInteger(t)) {
     setMsg("servo-msg", "水平/俯仰角度须为整数", false);
     return;
@@ -771,7 +770,9 @@ function boardResetUi() {
   $("wifi-pass").type = "password";
   $("wifi-pass-toggle").textContent = "显示";
   $("cloud-key").value = "";
+  $("cloud-llm-key").value = "";
   $("cloud-key-state").textContent = "";
+  $("cloud-llm-key-state").textContent = "";
   if (!boardCloud) boardCloudUnsupported();
 }
 function boardInit() {
@@ -802,16 +803,14 @@ function boardInit() {
   }));
   $("ov-stop").addEventListener("click", (ev) => withBusy(ev.target, () => boardAudioStop("ov-msg")));
   $("ov-status-screen").addEventListener("click", (ev) => withBusy(ev.target, () => boardOledStatus("ov-msg")));
-  $("pan-slider").addEventListener("input", () => boardServoSet($("pan-slider").value, $("tilt-num").value));
-  $("pan-num").addEventListener("input", () => boardServoSet($("pan-num").value, $("tilt-num").value));
-  $("tilt-slider").addEventListener("input", () => boardServoSet($("pan-num").value, $("tilt-slider").value));
-  $("tilt-num").addEventListener("input", () => boardServoSet($("pan-num").value, $("tilt-num").value));
+  $("pan-slider").addEventListener("input", () => boardServoSet($("pan-slider").value, $("tilt-slider").value));
+  $("tilt-slider").addEventListener("input", () => boardServoSet($("pan-slider").value, $("tilt-slider").value));
   document.querySelectorAll("[data-axis]").forEach((b) => {
     b.addEventListener("click", (ev) => withBusy(ev.target, async () => {
       const val = b.getAttribute("data-val");
       if (!val) return;
-      if (b.getAttribute("data-axis") === "pan") boardServoSet(val, $("tilt-num").value);
-      else boardServoSet($("pan-num").value, val);
+      if (b.getAttribute("data-axis") === "pan") boardServoSet(val, $("tilt-slider").value);
+      else boardServoSet($("pan-slider").value, val);
       await boardServoApply();
     }));
   });
@@ -829,7 +828,8 @@ function boardInit() {
     ev.preventDefault();
     withBusy(ev.submitter || null, boardWifiSubmit);
   });
-  $("cloud-save").addEventListener("click", (ev) => withBusy(ev.target, boardCloudSave));
+  $("cloud-tts-save").addEventListener("click", (ev) => withBusy(ev.target, boardCloudSaveTts));
+  $("cloud-llm-save").addEventListener("click", (ev) => withBusy(ev.target, boardCloudSaveLlm));
   $("cloud-reload").addEventListener("click", (ev) => withBusy(ev.target, boardCloudLoad));
   $("wifi-refresh").addEventListener("click", (ev) => withBusy(ev.target, boardWifiLoad));
   $("wifi-pass-toggle").addEventListener("click", boardWifiPassToggle);
@@ -876,10 +876,24 @@ async function boardWifiLoad() {
     const curEl = $("wifi-current");
     if (curEl) {
       curEl.textContent = "";
-      const dot = boardEl("span", "");
-      dot.className = "dot " + (cur ? "on" : "");
-      curEl.appendChild(dot);
-      curEl.appendChild(boardEl("span", cur ? "当前已配置：" + cur : "当前未配置 WiFi"));
+      const add = (cls, text) => {
+        const row = boardEl("div", "");
+        row.className = "wifi-row";
+        const dot = boardEl("span", "");
+        dot.className = "dot " + (cls ? "on" : "");
+        row.appendChild(dot);
+        row.appendChild(boardEl("span", text));
+        curEl.appendChild(row);
+      };
+      add(!!v.sta_connected, v.sta_connected
+        ? "局域网已连接：" + (cur || "WiFi") + " · IP " + v.sta_ip
+        : (cur ? "已保存 WiFi：" + cur + "（STA 未连接）" : "未配置 WiFi"));
+      add(!!v.ap_ip, "配网热点：" + (v.ap_ssid || "RR3-BOARD") + (v.ap_ip ? " · IP " + v.ap_ip : ""));
+      if (v.sta_ip) {
+        const tip = boardEl("div", "同一 WiFi 访问地址：" + v.sta_ip + "（端口 80）");
+        tip.className = "hint";
+        curEl.appendChild(tip);
+      }
     }
     const box = $("wifi-history");
     if (box) {
@@ -957,13 +971,15 @@ function boardCloudUnsupported() {
   $("cloud-unsupported").hidden = false;
   $("cloud-state").textContent = "未启用";
   if ($("chip-cloud")) $("chip-cloud").textContent = "云端：未启用";
-  $("cloud-save").disabled = true;
+  $("cloud-tts-save").disabled = true;
+  $("cloud-llm-save").disabled = true;
   $("cloud-reload").disabled = true;
 }
 async function boardCloudLoad() {
   if (!boardCloud) { boardCloudUnsupported(); return; }
   $("cloud-unsupported").hidden = true;
-  $("cloud-save").disabled = false;
+  $("cloud-tts-save").disabled = false;
+  $("cloud-llm-save").disabled = false;
   $("cloud-reload").disabled = false;
   try {
     const v = await boardApi("/api/board/cloud");
@@ -974,50 +990,70 @@ async function boardCloudLoad() {
     $("cloud-llm").value = v.llm_model || "";
     $("cloud-llm-base").value = v.llm_base || "";
     $("cloud-key").value = "";
+    $("cloud-llm-key").value = "";
     $("cloud-key-state").textContent = v.key_set ? "已配置（留空保留）" : "未配置";
-    $("cloud-key").placeholder = v.key_set ? "已配置 Key，留空保留旧值" : "首次配置请填写 API Key";
-    $("cloud-state").textContent = v.base ? "已配置 · 本地持久化" : "未配置";
-    if ($("chip-cloud")) $("chip-cloud").textContent = v.base ? "云端：已配置" : "云端：未配置";
+    $("cloud-llm-key-state").textContent = v.llm_key_set ? "已配置（留空保留）" : "未配置";
+    $("cloud-key").placeholder = v.key_set ? "已配置，留空保留" : "填写音频服务 Key";
+    $("cloud-llm-key").placeholder = v.llm_key_set ? "已配置，留空保留" : "留空回退音频 Key";
+    const any = !!(v.base || v.llm_model);
+    $("cloud-state").textContent = any ? "已配置 · 本地持久化" : "未配置";
+    if ($("chip-cloud")) $("chip-cloud").textContent = any ? "云端：已配置" : "云端：未配置";
     if ($("cloud-summary")) {
-      const state = v.base
-        ? "Base " + v.base + " · TTS " + v.model + " / " + v.voice
-          + (v.asr_model ? " · ASR " + v.asr_model : "") + (v.llm_model ? " · LLM " + v.llm_model : "")
-          + (v.key_set ? " · Key 已设置" : " · Key 未设置")
-        : "尚未配置云模型；支持 OpenAI 兼容 TTS / ASR / LLM 接口。";
-      $("cloud-summary").textContent = state;
+      $("cloud-summary").textContent = any
+        ? "TTS " + (v.base || "-") + " / " + (v.model || "-") + " / " + (v.voice || "-")
+          + (v.asr_model ? " / ASR " + v.asr_model : "")
+          + (v.key_set ? " · Key已设" : " · Key未设")
+          + "；LLM " + (v.llm_base || "同音频") + " / " + (v.llm_model || "-")
+          + (v.llm_key_set ? " · Key已设" : " · Key未设")
+        : "未配置云模型；TTS/ASR 与 LLM 可独立配置。";
     }
-    setMsg("cloud-msg", v.base ? "已读取本地保存的云配置" : "尚未保存云配置", !!v.base);
+    setMsg("cloud-msg", any ? "已读取本地保存的云配置" : "尚未保存云配置", any);
   } catch (e) {
     setMsg("cloud-msg", "云配置读取失败：" + e.message + "（可直接填写并保存）", false);
   }
 }
-async function boardCloudSave() {
-  if (!boardCloud) { setMsg("cloud-msg", "当前固件未启用云能力", false); return; }
+async function boardCloudSaveTts() {
+  if (!boardCloud) { setMsg("cloud-tts-msg", "当前固件未启用云能力", false); return; }
   const base = boardNormUrl($("cloud-base").value);
   const model = $("cloud-model").value.trim();
   const voice = $("cloud-voice").value.trim();
   if (!base || !model || !voice) {
-    setMsg("cloud-msg", "请先填写必填项：Base URL、TTS 模型、音色", false);
+    setMsg("cloud-tts-msg", "请先填写音频 Base URL、TTS 模型、音色", false);
     return;
   }
   const body = { base, model, voice };
   const key = $("cloud-key").value.trim();
   if (key) body.key = key;
   const asr = $("cloud-asr").value.trim();
-  const llm = $("cloud-llm").value.trim();
-  const llmRaw = $("cloud-llm-base").value.trim();
-  const llmBase = llmRaw ? boardNormUrl(llmRaw) : "";
   if (asr) body.asr_model = asr;
-  if (llm) body.llm_model = llm;
-  if (llmBase) body.llm_base = llmBase;
-  const ok = await confirm("确认保存云配置到板侧 NVS？", { word: dangerWord("medium") });
+  const ok = await confirm("确认保存 TTS/ASR 配置到板侧 NVS？", { word: dangerWord("medium") });
   if (!ok) return;
   try {
     await boardWrite("/api/board/cloud", body);
     await boardCloudLoad();
-    setMsg("cloud-msg", "已保存云配置，可到「语音播放」试听云朗读。", true);
+    setMsg("cloud-tts-msg", "已保存 TTS/ASR 配置，可到「语音播放」试听云朗读。", true);
     boardAuditLoad().catch(() => {});
   } catch (e) {
-    setMsg("cloud-msg", "保存失败：" + e.message, false);
+    setMsg("cloud-tts-msg", "保存失败：" + e.message, false);
+  }
+}
+async function boardCloudSaveLlm() {
+  if (!boardCloud) { setMsg("cloud-llm-msg", "当前固件未启用云能力", false); return; }
+  const llm = $("cloud-llm").value.trim();
+  if (!llm) { setMsg("cloud-llm-msg", "请填写 LLM 模型", false); return; }
+  const body = { llm_model: llm };
+  const llmRaw = $("cloud-llm-base").value.trim();
+  if (llmRaw) body.llm_base = boardNormUrl(llmRaw);
+  const llmKey = $("cloud-llm-key").value.trim();
+  if (llmKey) body.llm_key = llmKey;
+  const ok = await confirm("确认保存 LLM 配置到板侧 NVS？", { word: dangerWord("medium") });
+  if (!ok) return;
+  try {
+    await boardWrite("/api/board/cloud", body);
+    await boardCloudLoad();
+    setMsg("cloud-llm-msg", "已保存 LLM 独立配置。", true);
+    boardAuditLoad().catch(() => {});
+  } catch (e) {
+    setMsg("cloud-llm-msg", "保存失败：" + e.message, false);
   }
 }

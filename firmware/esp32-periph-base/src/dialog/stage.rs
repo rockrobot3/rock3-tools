@@ -85,7 +85,7 @@ pub(super) fn rr3_llm_stage(text: &str, budget_ms: u32) -> Result<String, Rr3Tra
     let resp = crate::cloud::rr3_post_once(
         "大模型接口",
         &url,
-        &cfg.key,
+        &cfg.llm_key,
         &body,
         "application/json",
         crate::cloud::MAX_JSON,

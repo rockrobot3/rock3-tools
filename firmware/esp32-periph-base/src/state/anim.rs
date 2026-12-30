@@ -23,7 +23,7 @@ impl PeriphState {
             && self.last_expr_ms != 0
             && now.saturating_sub(self.last_expr_ms) >= 3_000
         {
-            return Some(("blink", 450));
+            return Some(("blink", 160));
         }
         None
     }
@@ -33,14 +33,14 @@ impl PeriphState {
         let now = now_ms();
         self.blink_until_ms = 0;
         self.glance_until_ms = 0;
-        self.next_blink_ms = now + 2800 + (esp_random_u32() % 2400) as u64;
-        self.next_glance_ms = now + 4000 + (esp_random_u32() % 4000) as u64;
+        self.next_blink_ms = now + 1800 + (esp_random_u32() % 2400) as u64;
+        self.next_glance_ms = now + 2600 + (esp_random_u32() % 3600) as u64;
     }
 
     /// 表情微动作决策（**纯计算，不碰硬件**——运行面决策段持锁调用）：自动眨眼
-    /// （2.8–5.2s 随机间隔，闭 130ms）+ 随机微扫视（4–8s 间隔，水平 ±6px、垂直
-    /// ±2 行，500–900ms 回位）。返回需要重绘的合成参数（None = 与上次一致，
-    /// 省 I2C 不重绘）；非表情模式恒 None。渲染由运行面脱锁执行。
+    /// （1.8–4.2s 随机间隔，闭 120ms）+ 扫视（2.6–6.2s 间隔，±10px/±3 行四段缓动）
+    /// + 表情专属生命动作（说话开合、开心轻跳、爱心脉动、眩晕环绕、惊讶弹跳等）。
+    /// 返回需要重绘的合成参数（None = 与上次一致，省 I2C 不重绘）；非表情模式恒 None。
     pub(crate) fn anim_decide(&mut self) -> Option<EyeStyle> {
         if !self.expr_mode {
             return None;
@@ -52,6 +52,7 @@ impl PeriphState {
             style.open = 4;
         }
         self.anim_glance(now, &mut style);
+        self.anim_life(now, &mut style);
         if style != self.drawn {
             self.drawn = style;
             Some(style)
@@ -60,42 +61,73 @@ impl PeriphState {
         }
     }
 
-    /// 眨眼一步：起眨（闭 130ms + 2.8–5.2s 后下次）/ 到点收眨 / 待触发。
+    /// 眨眼一步：起眨（闭 120ms + 1.8–4.2s 后下次）/ 到点收眨 / 待触发。
     fn anim_blink(&mut self, now: u64) {
         if self.blink_until_ms == 0 {
             if now >= self.next_blink_ms {
-                self.blink_until_ms = now + 130;
-                self.next_blink_ms = now + 2800 + (esp_random_u32() % 2400) as u64;
+                self.blink_until_ms = now + 120;
+                self.next_blink_ms = now + 1800 + (esp_random_u32() % 2400) as u64;
             }
         } else if now >= self.blink_until_ms {
             self.blink_until_ms = 0;
         }
     }
 
-    /// 微扫视一步：扫视中叠偏移到 style；否则起扫（±6px/±2 行，500–900ms）或收扫。
+    /// 扫视一步：640ms 四段缓动（0→半程→目标→半程→0），叠加到 style。
     fn anim_glance(&mut self, now: u64, style: &mut EyeStyle) {
         if self.glance_until_ms == 0 {
             if now >= self.next_glance_ms {
                 self.glance_start(now);
             }
-        } else if now >= self.glance_until_ms {
-            self.glance_until_ms = 0;
-        } else {
-            style.dx += self.glance_dx;
-            style.dy += self.glance_dy;
+            return;
         }
-    }
-
-    /// 起扫：随机偏移与起止时刻（±6px/±2 行，500–900ms，下次 4–8s）。
-    fn glance_start(&mut self, now: u64) {
-        self.glance_dx = (esp_random_u32() % 13) as i16 - 6;
-        self.glance_dy = match esp_random_u32() % 3 {
-            0 => -2,
-            1 => 2,
+        if now >= self.glance_until_ms {
+            self.glance_until_ms = 0;
+            return;
+        }
+        let elapsed = 640u64.saturating_sub(self.glance_until_ms.saturating_sub(now));
+        let k = match elapsed {
+            0..=79 => 0,
+            80..=239 => 1,
+            240..=459 => 2,
+            460..=579 => 1,
             _ => 0,
         };
-        self.glance_until_ms = now + 500 + (esp_random_u32() % 400) as u64;
-        self.next_glance_ms = now + 4000 + (esp_random_u32() % 4000) as u64;
+        style.dx += self.glance_dx * k / 2;
+        style.dy += self.glance_dy * k / 2;
+    }
+
+    /// 起扫：随机目标偏移（±10px/±3 行）与固定 640ms 缓动窗，下次 2.6–6.2s。
+    fn glance_start(&mut self, now: u64) {
+        self.glance_dx = (esp_random_u32() % 21) as i16 - 10;
+        self.glance_dy = (esp_random_u32() % 7) as i16 - 3;
+        self.glance_until_ms = now + 640;
+        self.next_glance_ms = now + 2600 + (esp_random_u32() % 3600) as u64;
+    }
+
+    /// 表情专属生命动作：按 100ms 级节拍量化，同拍不重绘，避免 I2C 刷屏。
+    fn anim_life(&self, now: u64, style: &mut EyeStyle) {
+        match self.expr_name.as_str() {
+            "idle" => style.height_pct = 100 + (if (now / 900) % 2 == 0 { 4 } else { 0 }),
+            "talk" => style.open = 55 + if (now / 180) % 2 == 0 { 15 } else { 0 },
+            "happy" => style.dy += [0, 1, 0, -1][(now / 220) as usize % 4],
+            "love" => {
+                style.height_pct = 100 + if (now / 300) % 2 == 0 { 12 } else { 0 };
+                style.dx += if (now / 450) % 2 == 0 { -2 } else { 2 };
+            }
+            "dizzy" => {
+                let p = (now / 160) as usize % 8;
+                style.dx += [6, 4, 0, -4, -6, -4, 0, 4][p];
+                style.dy += [0, -2, -3, -2, 0, 2, 3, 2][p];
+            }
+            "surprised" => style.dy += if (now / 300) % 2 == 0 { -3 } else { -1 },
+            "sleepy" => style.open = 18 + if (now / 1100) % 2 == 0 { 8 } else { 0 },
+            "think" => style.dx += if (now / 850) % 2 == 0 { 0 } else { 3 },
+            "listen" => style.dx += if (now / 900) % 2 == 0 { 0 } else { -3 },
+            "turn" => style.dx += if (now / 900) % 2 == 0 { 0 } else { 2 },
+            "focus" | "angry" => style.dy += if (now / 700) % 2 == 0 { 0 } else { 1 },
+            _ => {}
+        }
     }
 
     /// 云台自主扫摆决策（**纯计算**，60ms 一拍）：pan 每 2 拍走 2°（≈16.7°/s，

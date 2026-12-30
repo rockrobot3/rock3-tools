@@ -94,7 +94,7 @@ pub(crate) fn rr3_face_body(body: &[u8]) -> Result<Rr3FaceWrite, &'static str> {
     })
 }
 
-/// 舵机写口（用户逻辑角）：pan 60..120 中位 90；tilt 0..100（0=屏幕垂直正常位，越大越低头）。
+/// 舵机写口（用户逻辑角）：pan 60..120 中位 90；tilt -50..0（0=屏幕垂直正常位，负值抬头，-50=最大抬头）。
 /// `*_raw` 为落运行面作业队列的物理 raw 角，响应只回显逻辑角。
 pub(crate) struct Rr3ServoWrite {
     pub(crate) pan: Option<i32>,

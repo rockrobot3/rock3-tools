@@ -77,7 +77,7 @@
         </div>
         <div class="kpi-grid">
           <div class="kpi"><span class="k-label">水平 Pan</span><b id="ov-pan">—</b><small>居中 90°</small></div>
-          <div class="kpi"><span class="k-label">俯仰 Tilt</span><b id="ov-tilt">—</b><small>0° 垂直正常</small></div>
+          <div class="kpi"><span class="k-label">俯仰 Tilt</span><b id="ov-tilt">—</b><small>-50° 抬头~0° 垂直</small></div>
           <div class="kpi"><span class="k-label">屏幕模式</span><b id="ov-mode" class="sm">—</b><small>文字/表情/状态</small></div>
           <div class="kpi"><span class="k-label">表情</span><b id="ov-expr" class="sm">—</b><small>16 种状态</small></div>
           <div class="kpi" data-density="dev"><span class="k-label">5V 轨压</span><b id="ov-rail" class="sm">—</b><small>供电</small></div>
@@ -107,9 +107,8 @@
           <div class="card axis-card">
             <div class="card-head"><h2>水平 Pan</h2><span class="current" id="pan-now">—</span></div>
             <div class="field">
-              <label for="pan-slider">目标角度（<span id="pan-min">60</span>° 左 – <span id="pan-max">120</span>° 右，居中 90°）</label>
+              <label for="pan-slider">范围 <span id="pan-min">60</span>°–<span id="pan-max">120</span>°（居中 90°）</label>
               <input type="range" id="pan-slider" min="60" max="120" step="1" value="90">
-              <div class="inline-num"><span>目标</span><input type="number" id="pan-num" min="60" max="120" step="1" value="90" class="num"><span>°</span></div>
             </div>
             <div class="seg">
               <button type="button" class="btn secondary" data-axis="pan" data-role="lo">左</button>
@@ -120,14 +119,13 @@
           <div class="card axis-card">
             <div class="card-head"><h2>俯仰 Tilt</h2><span class="current" id="tilt-now">—</span></div>
             <div class="field">
-              <label for="tilt-slider">目标角度（<span id="tilt-min">0</span>° 垂直正常 – <span id="tilt-max">100</span>° 低头）</label>
-              <input type="range" id="tilt-slider" min="0" max="100" step="1" value="0">
-              <div class="inline-num"><span>目标</span><input type="number" id="tilt-num" min="0" max="100" step="1" value="0" class="num"><span>°</span></div>
+              <label for="tilt-slider">范围 <span id="tilt-min">-50</span>° 抬头 – <span id="tilt-max">0</span>° 垂直</label>
+              <input type="range" id="tilt-slider" min="-50" max="0" step="1" value="0">
             </div>
             <div class="seg">
-              <button type="button" class="btn secondary" data-axis="tilt" data-role="lo">垂直正常</button>
-              <button type="button" class="btn secondary" data-axis="tilt" data-role="center">半低</button>
-              <button type="button" class="btn secondary" data-axis="tilt" data-role="hi">低头</button>
+              <button type="button" class="btn secondary" data-axis="tilt" data-role="lo">抬头 50°</button>
+              <button type="button" class="btn secondary" data-axis="tilt" data-role="mid">抬头 25°</button>
+              <button type="button" class="btn secondary" data-axis="tilt" data-role="center">垂直</button>
             </div>
           </div>
         </div>
@@ -137,7 +135,7 @@
             <button type="button" class="btn" id="servo-apply">应用目标角度</button>
             <button type="button" class="btn secondary" id="servo-center">恢复正常姿态</button>
           </div>
-          <p class="hint">水平 90° 居中；俯仰 0° 屏幕垂直正常，数值越大越低头。</p>
+          <p class="hint">俯仰 0° 垂直，负值抬头。</p>
           <div id="servo-msg" class="msg"></div>
         </div>
       </section>
@@ -161,7 +159,7 @@
               <button type="button" class="btn secondary" id="oled-status">姿态状态屏</button>
               <button type="button" class="btn secondary" id="oled-cancel">取消文字屏</button>
             </div>
-            <p class="hint">取消文字屏后恢复待机表情。</p>
+            <p class="hint">取消后恢复待机表情。</p>
             <div id="oled-msg" class="msg"></div>
           </div>
           <div class="card">
@@ -176,7 +174,7 @@
               </select>
             </div>
             <div class="face-grid" id="face-grid"></div>
-            <p class="hint">点击立即生效；到点自动回落待机，空闲每 3 秒眨眼。</p>
+            <p class="hint">点击生效，到点回落；空闲自动眨眼与微动作。</p>
             <div id="face-msg" class="msg"></div>
           </div>
         </div>
@@ -187,7 +185,7 @@
           <div class="card-head"><h2>当前连接与记录</h2><button type="button" class="btn ghost sm" id="wifi-refresh">刷新</button></div>
           <div id="wifi-current" class="wifi-state">读取中…</div>
           <div class="list" id="wifi-history"></div>
-          <p class="hint">保留最多 6 条名称（不存密码），点击填入。</p>
+          <p class="hint">最多 6 条名称（不存密码），点击填入。</p>
         </div>
         <div class="card form-card">
           <div class="card-head"><h2>配置 WiFi</h2><span class="hint">失败自动回滚旧凭据</span></div>
@@ -205,7 +203,7 @@
             </div>
             <div class="row-actions"><button class="btn block-sm" type="submit">保存并连接</button></div>
           </form>
-          <p class="hint">切换网络会断开热点会话，请重连新网络访问。</p>
+          <p class="hint">热点始终保留；同一 WiFi 可用 STA IP 访问。</p>
           <div id="wifi-msg" class="msg"></div>
         </div>
       </section>
@@ -213,65 +211,59 @@
       <section id="tab-cloud">
         <div class="card">
           <div class="card-head"><h2>配置状态</h2><span class="pill" id="cloud-state">读取中…</span></div>
-          <div id="cloud-summary" class="hint">配置自动保存到板侧 NVS。</div>
+          <div id="cloud-summary" class="hint">TTS/ASR 与 LLM 独立保存到 NVS。</div>
           <div id="cloud-unsupported" class="notice" hidden>当前固件未启用云能力（classic 裁剪），保存与朗读不可用。</div>
           <div class="examples">
             <button type="button" class="btn secondary sm" data-cloud-preset="openai" data-cloud-base="api.openai.com/v1" data-llm-base="api.openai.com/v1">填入 OpenAI 兼容格式</button>
             <button type="button" class="btn secondary sm" data-goto="audio">去语音播放试听</button>
           </div>
         </div>
-        <div class="card form-card">
-          <div class="card-head"><h2>接口与密钥</h2><span class="hint">OpenAI 公开格式</span></div>
-          <div class="field-grid">
-            <div class="field span-2">
-              <label for="cloud-base">Base URL（必填，API 根）</label>
-              <input id="cloud-base" placeholder="例：api.openai.com/v1（自动补 https 与 /v1）">
-            </div>
-            <div class="field span-2">
-              <label for="cloud-key">API Key <span id="cloud-key-state" class="hint"></span></label>
-              <input id="cloud-key" type="password" placeholder="首次请填写；已配置时留空保留" autocomplete="off">
+        <div class="split-2">
+          <div class="card form-card">
+            <div class="card-head"><h2>语音 TTS / ASR</h2><span class="hint">OpenAI 格式</span></div>
+            <div class="field">
+              <label for="cloud-base">音频 Base URL</label>
+              <input id="cloud-base" placeholder="api.openai.com/v1">
             </div>
             <div class="field">
-              <label for="cloud-model">TTS 模型（必填）</label>
-              <input id="cloud-model" list="cloud-model-list" placeholder="如 tts-1">
-              <datalist id="cloud-model-list">
-                <option value="tts-1"></option><option value="tts-1-hd"></option><option value="gpt-4o-mini-tts"></option>
-              </datalist>
+              <label for="cloud-key">音频 Key <span id="cloud-key-state" class="hint"></span></label>
+              <input id="cloud-key" type="password" placeholder="留空保留" autocomplete="off">
             </div>
-            <div class="field">
-              <label for="cloud-voice">音色 Voice（必填）</label>
-              <input id="cloud-voice" list="cloud-voice-list" placeholder="如 alloy">
-              <datalist id="cloud-voice-list">
-                <option value="alloy"></option><option value="echo"></option><option value="fable"></option>
-                <option value="onyx"></option><option value="nova"></option><option value="shimmer"></option>
-              </datalist>
-            </div>
-          </div>
-          <details id="cloud-adv" class="adv">
-            <summary>进阶：ASR 与对话模型（通常留空保留旧值）</summary>
             <div class="field-grid">
-              <div class="field">
-                <label for="cloud-asr">ASR 模型</label>
-                <input id="cloud-asr" placeholder="如 whisper-1">
+              <div class="field"><label for="cloud-model">TTS 模型</label><input id="cloud-model" list="cloud-model-list" placeholder="tts-1">
+                <datalist id="cloud-model-list"><option value="tts-1"></option><option value="tts-1-hd"></option><option value="gpt-4o-mini-tts"></option></datalist>
               </div>
-              <div class="field">
-                <label for="cloud-llm">LLM 模型</label>
-                <input id="cloud-llm" list="cloud-llm-list" placeholder="如 deepseek-chat">
-                <datalist id="cloud-llm-list">
-                  <option value="deepseek-chat"></option><option value="gpt-4o-mini"></option><option value="qwen-plus"></option>
-                </datalist>
+              <div class="field"><label for="cloud-voice">音色 Voice</label><input id="cloud-voice" list="cloud-voice-list" placeholder="alloy">
+                <datalist id="cloud-voice-list"><option value="alloy"></option><option value="echo"></option><option value="nova"></option><option value="shimmer"></option></datalist>
               </div>
-              <div class="field span-2">
-                <label for="cloud-llm-base">LLM Base URL（完整 API 根）</label>
-                <input id="cloud-llm-base" placeholder="留空则与 Base URL 同源">
-              </div>
+              <div class="field span-2"><label for="cloud-asr">ASR 模型</label><input id="cloud-asr" placeholder="如 whisper-1"></div>
             </div>
-          </details>
+            <div class="row-actions"><button type="button" class="btn" id="cloud-tts-save">保存 TTS/ASR</button></div>
+            <div id="cloud-tts-msg" class="msg"></div>
+          </div>
+          <div class="card form-card">
+            <div class="card-head"><h2>对话 LLM</h2><span class="hint">可独立供应商</span></div>
+            <div class="field">
+              <label for="cloud-llm-base">LLM Base URL</label>
+              <input id="cloud-llm-base" placeholder="留空同音频 Base">
+            </div>
+            <div class="field">
+              <label for="cloud-llm-key">LLM Key <span id="cloud-llm-key-state" class="hint"></span></label>
+              <input id="cloud-llm-key" type="password" placeholder="留空回退音频 Key" autocomplete="off">
+            </div>
+            <div class="field">
+              <label for="cloud-llm">LLM 模型</label>
+              <input id="cloud-llm" list="cloud-llm-list" placeholder="如 deepseek-chat">
+              <datalist id="cloud-llm-list"><option value="deepseek-chat"></option><option value="gpt-4o-mini"></option><option value="qwen-plus"></option></datalist>
+            </div>
+            <div class="row-actions"><button type="button" class="btn" id="cloud-llm-save">保存 LLM</button></div>
+            <div id="cloud-llm-msg" class="msg"></div>
+          </div>
+        </div>
+        <div class="card">
           <div class="row-actions">
-            <button type="button" class="btn" id="cloud-save">保存云配置</button>
             <button type="button" class="btn secondary" id="cloud-reload">重新读取</button>
           </div>
-          <p class="hint">Key 只写不回显；Base 自动归一化，兼容 OpenAI 格式。</p>
           <div id="cloud-msg" class="msg"></div>
         </div>
       </section>

@@ -171,6 +171,35 @@ unsafe fn wifi_wait_ip_clear() -> bool {
     false
 }
 
+/// 读取 netif 当前 IPv4 字符串（未连接/未就绪返回空串）。
+fn netif_ipv4(slot: Option<&usize>) -> String {
+    let Some(p) = slot else {
+        return String::new();
+    };
+    let netif = *p as *mut esp_netif_t;
+    // SAFETY：slot 为起栈期写入的进程级 netif 句柄，只读查询；零初始化为 C 结构。
+    let mut info: esp_netif_ip_info_t = unsafe { std::mem::zeroed() };
+    let ok = unsafe { esp_netif_get_ip_info(netif, &mut info) } == ESP_OK && info.ip.addr != 0;
+    if !ok {
+        return String::new();
+    }
+    let b = info.ip.addr.to_le_bytes();
+    format!("{}.{}.{}.{}", b[0], b[1], b[2], b[3])
+}
+
+/// 面板网络状态：STA 是否在线/IP、常开 SoftAP SSID/IP。
+pub(super) fn wifi_status_fields() -> serde_json::Value {
+    let sta_ip = netif_ipv4(STA_NETIF.get());
+    let ap_ip = netif_ipv4(AP_NETIF.get());
+    let ap_ssid = option_env!("RR3_BOARD_AP_SSID").unwrap_or("RR3-BOARD");
+    serde_json::json!({
+        "sta_connected": !sta_ip.is_empty(),
+        "sta_ip": sta_ip,
+        "ap_ssid": ap_ssid,
+        "ap_ip": ap_ip,
+    })
+}
+
 /// 配网事务（批N14 件二，fail-safe 方向——消灭"写坏凭据板掉网"砖路径）：
 /// 读旧值 → 写 NVS → apply（disconnect→set→connect）→ 有界等连 → 败即回退
 /// 旧值（Some→写回 / None→erase 回原空态）重连 → 如实应答。全程**不持 bus 锁**

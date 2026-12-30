@@ -100,6 +100,10 @@ main { padding:18px 24px 44px; max-width:1280px; width:100%; margin:0; }
 section { display:none; }
 section.on { display:block; }
 .card { background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:16px 18px; margin-bottom:16px; min-width:0; box-shadow:var(--shadow); }
+.axis-card { padding:12px 14px; }
+.axis-card .card-head { margin-bottom:6px; }
+.axis-card .field { margin-bottom:4px; }
+.axis-card .seg { margin-top:6px; }
 .card-head { display:flex; align-items:center; gap:10px; margin-bottom:12px; min-height:24px; flex-wrap:wrap; }
 .card-head h2 { margin:0; font-size:15px; color:var(--fg); font-weight:650; }
 .card-head .hint, .card-head .pill, .card-head .btn, .card-head .current, .card-head .badge { margin-left:auto; }
@@ -153,8 +157,6 @@ input[type="checkbox"] { width:auto; accent-color:var(--acc); }
 input[type="file"] { padding:7px; border-style:dashed; }
 .input-row { display:flex; gap:8px; align-items:center; }
 .input-row input { flex:1 1 auto; min-width:0; }
-.inline-num { display:flex; align-items:center; gap:8px; color:var(--dim); font-size:12px; margin-top:6px; }
-.inline-num input.num { width:84px; text-align:center; font-weight:700; font-size:15px; }
 .field-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 14px; }
 .field-grid .span-2 { grid-column:1 / -1; }
 .meta-row { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin:-4px 0 8px; }
@@ -170,7 +172,8 @@ input[type="file"] { padding:7px; border-style:dashed; }
 .msg.bad, .bad { color:var(--bad); }
 .notice { background:var(--danger-bg); border:1px solid var(--danger-line); color:var(--bad); border-radius:9px; padding:8px 10px; font-size:12px; margin-top:8px; }
 .form-card { max-width:860px; }
-.wifi-state { display:flex; align-items:center; gap:8px; color:var(--fg); font-size:13px; font-weight:600; margin-bottom:10px; word-break:break-all; }
+.wifi-state { display:flex; flex-direction:column; gap:6px; color:var(--fg); font-size:13px; font-weight:600; margin-bottom:10px; word-break:break-all; }
+.wifi-row { display:flex; align-items:center; gap:8px; }
 .adv { margin:8px 0 12px; border:1px solid var(--line); border-radius:10px; padding:9px 12px; background:var(--panel-2); }
 .adv summary { cursor:pointer; color:var(--acc); font-size:12px; }
 .adv[open] summary { margin-bottom:10px; }

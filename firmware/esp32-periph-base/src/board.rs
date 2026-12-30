@@ -208,31 +208,21 @@ pub(crate) const DUTY_MIN: u32 = 410;
 /// 180° 对应 duty ticks（2.5ms = 2048）。
 pub(crate) const DUTY_MAX: u32 = 2048;
 
-// ---------------------------------------------------------------------------
-// 分轴行程（批N3 件五门 g 收敛：真值 = 轴档案；批N23 件一收编：机制面迁
-// atoms/servo/mech.rs，本文件只留 boot 姿态策略）
-// ---------------------------------------------------------------------------
-//
-// 行程三元组（lo, hi, center）与其消费（Axis::range/center_deg、axis_check、
-// axis_scan_points、wander_step）已迁 servo 机制件（行程唯一真值点 =
-// rock3-hardware/machines/axis/esp32-mini-*.toml，生成物 axis_gen.rs 随迁）。
-//
-// 真板实锤（批C v0.3.2 与现场排障）：云台机械行程远小于 SG90 全程 0–180°——
-// 旧版 WANDER 全行程扫摆 / SCAN 五点（0/45/90/135/180）会把舵机推到机械死点
-// 并**持续施力**，表现为"卡住不动 + 舵机发烫"（堵转电流 ~700mA/只持续流动），
-// 叠加板载 USB 5V 直供时触发欠压复位与 USB 链路反复掉线。故本轴行程按档案校准
-// 校准（2026-12-30 五轮现场实测）：面板/命令用**逻辑角**——pan 60..120 中位 90°
-// （正中间），tilt 0..100（0° = 屏幕垂直地面/物理 raw 0，数值越大越低头）。
-// 物理 raw 轴档（生成表）：pan [84,144] 中位 114°；tilt [0,100] 零点 raw0
-// （实测原 -50° 口径即屏幕垂直位，归零为 0°；raw0 为舵机行程上限，向下到 raw100）。
-// 换算只在 [`ui_to_raw`]/[`raw_to_ui`] 边界做一次，内部运行面仍按物理 raw 记账。
-// 越界**拒收点名**（fail-closed），WANDER/SCAN 端点收在 raw 行程内。
+// 分轴行程真值 = rock3-hardware 轴档 → axis_gen.rs；本文件只留逻辑角与 boot 策略。
+// 六轮现场实测（2026-12-30）：tilt raw0=屏幕垂直正常位、raw 增大=抬头 50°；
+// 逻辑角 pan 60..120 中位 90°；tilt -50..0（负值抬头，0° 垂直，无无效低头行程）。
+// 越界拒收点名（fail-closed），WANDER/SCAN 端点收在 raw 行程内。
 
-/// 用户/面板逻辑行程与归零参考：pan [60,120] 中位 90°；tilt [0,100] 归零 0°。
+/// 用户/面板逻辑行程：pan [60,120] 中位 90°；tilt [-50,0]，0° 垂直、负值抬头。
 pub(crate) const PAN_UI_RANGE: (i32, i32) = (60, 120);
-pub(crate) const TILT_UI_RANGE: (i32, i32) = (0, 100);
+pub(crate) const TILT_UI_RANGE: (i32, i32) = (-50, 0);
 pub(crate) const PAN_UI_CENTER: i32 = 90;
 pub(crate) const TILT_UI_CENTER: i32 = 0;
+/// raw 两端对应的逻辑角（tilt 方向反转：raw0→0°，raw50→-50° 抬头）。
+pub(crate) const PAN_UI_AT_RLO: i32 = 60;
+pub(crate) const PAN_UI_AT_RHI: i32 = 120;
+pub(crate) const TILT_UI_AT_RLO: i32 = 0;
+pub(crate) const TILT_UI_AT_RHI: i32 = -50;
 /// 物理零点锚：pan 取轴档案中位 114；tilt 实测 raw0 = 屏幕垂直正常位。
 pub(crate) const TILT_RAW_ZERO: u32 = 0;
 
@@ -249,30 +239,24 @@ pub(crate) fn ui_range(axis: crate::servo::Axis) -> (i32, i32) {
     }
 }
 
-/// 本轴逻辑零点与物理零点锚。
-fn axis_ui_zero(axis: crate::servo::Axis) -> i32 {
+/// 本轴 raw 两端对应的逻辑角（tilt 反向：raw 增大 = 抬头）。
+fn axis_ui_ends(axis: crate::servo::Axis) -> (i32, i32) {
     match axis {
-        crate::servo::Axis::Pan => PAN_UI_CENTER,
-        crate::servo::Axis::Tilt => TILT_UI_CENTER,
-    }
-}
-fn axis_raw_zero(axis: crate::servo::Axis) -> u32 {
-    match axis {
-        crate::servo::Axis::Pan => RR3_AXIS_PAN.2,
-        crate::servo::Axis::Tilt => TILT_RAW_ZERO,
+        crate::servo::Axis::Pan => (PAN_UI_AT_RLO, PAN_UI_AT_RHI),
+        crate::servo::Axis::Tilt => (TILT_UI_AT_RLO, TILT_UI_AT_RHI),
     }
 }
 
 /// 用户逻辑角 → 物理 raw 角（带逻辑行程点名拒收）。
 pub(crate) fn ui_to_raw(axis: crate::servo::Axis, ui: i32) -> Result<u32, String> {
-    let (lo, hi) = ui_range(axis);
-    crate::servo::ui_to_raw_check(axis, ui, lo, hi, axis_ui_zero(axis), axis_raw_zero(axis))
+    let (a, b) = axis_ui_ends(axis);
+    crate::servo::ui_to_raw_check(axis, ui, a, b)
 }
 
-/// 物理 raw 角 → 用户逻辑角（以策略零点锚校准）。
+/// 物理 raw 角 → 用户逻辑角（按 raw 端点逻辑角线性校准）。
 pub(crate) fn raw_to_ui(axis: crate::servo::Axis, raw: u32) -> i32 {
-    let (lo, hi) = ui_range(axis);
-    crate::servo::raw_to_ui(axis, raw, lo, hi, axis_ui_zero(axis), axis_raw_zero(axis))
+    let (a, b) = axis_ui_ends(axis);
+    crate::servo::raw_to_ui(axis, raw, a, b)
 }
 
 // ---------------------------------------------------------------------------
