@@ -57,18 +57,18 @@ pub(crate) unsafe fn handle_login(req: *mut httpd_req_t, _bus: &Arc<Mutex<Bus>>)
     let now = rr3_auth_now();
     match rr3_auth_check(token.as_deref(), now) {
         Rr3AuthRes::Ok => {
-            let sess = rr3_sess_new(now, esp_random_u32(), esp_random_u32(), esp_random_u32());
+            let sess = rr3_sess_new(now, esp_random_u32);
             let cookie = format!(
                 "rr3_board_sid={}; HttpOnly; SameSite=Strict; Path=/",
                 sess.sid
             );
-            if !resp_cookie(req, &cookie) {
+            let Some(_cookie_guard) = resp_cookie(req, &cookie) else {
                 return resp_err(
                     req,
                     httpd_err_code_t_HTTPD_400_BAD_REQUEST,
                     b"set cookie failed\0",
                 );
-            }
+            };
             let out = serde_json::json!({
                 "ok": true,
                 "csrf": sess.csrf,
@@ -96,7 +96,7 @@ pub(crate) unsafe fn handle_logout(req: *mut httpd_req_t, _bus: &Arc<Mutex<Bus>>
     if let Some(sid) = req_cookie_sid(req) {
         let _ = rr3_sess_drop(&sid);
     }
-    let _ = resp_cookie(
+    let _cookie_guard = resp_cookie(
         req,
         "rr3_board_sid=; Max-Age=0; HttpOnly; SameSite=Strict; Path=/",
     );

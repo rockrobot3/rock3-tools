@@ -2,7 +2,9 @@
 //! 板侧会话/CSRF/审计/限速纯逻辑单测（R4-e）。
 
 use super::audit::{rr3_route_event, Rr3AuditRing, RR3_AUDIT_MAX};
-use super::session::{rr3_cookie_sid, rr3_csrf_ok, Rr3SessStore, RR3_SESS_TTL_SECS};
+use super::session::{
+    rr3_cookie_sid, rr3_csrf_ok, rr3_sess_find, rr3_sess_new, Rr3SessStore, RR3_SESS_TTL_SECS,
+};
 use super::{rr3_route_lookup, Rr3AuthLimiter, Rr3AuthRes, RR3_AUTH_FAIL_MAX, RR3_AUTH_WIN_SECS};
 
 #[test]
@@ -36,6 +38,29 @@ fn session_add_find_drop_ttl() {
     );
     assert!(st.rr3_drop(&sid));
     assert!(!st.rr3_drop(&sid));
+}
+
+#[test]
+fn new_session_ids_match_cookie_contract() {
+    let vals = [
+        0x1111_1111u32,
+        0x2222_2222,
+        0x3333_3333,
+        0x4444_4444,
+        0x5555_5555,
+        0x6666_6666,
+    ];
+    let mut it = vals.into_iter();
+    let s = rr3_sess_new(10_000, || it.next().expect("rng 供 6 字"));
+    assert_eq!(s.sid.len(), 32, "SID 必须为 32 hex 才能被 Cookie 解析");
+    assert!(s.sid.bytes().all(|b| b.is_ascii_hexdigit()));
+    assert_eq!(s.csrf.len(), 16);
+    assert_eq!(
+        rr3_cookie_sid(&format!("rr3_board_sid={}", s.sid)).as_deref(),
+        Some(s.sid.as_str()),
+        "新建会话的 SID 必须通过 Cookie 契约解析"
+    );
+    assert!(rr3_sess_find(&s.sid, 10_000).is_some(), "新会话可查到");
 }
 
 #[test]

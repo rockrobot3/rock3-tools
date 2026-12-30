@@ -36,12 +36,18 @@ pub(super) unsafe fn resp_403(req: *mut httpd_req_t, msg: &'static str) -> i32 {
 
 /// 写 Set-Cookie 头（会话 HttpOnly + SameSite=Strict；值须已转义）。
 ///
+/// 返回的 `CString` 必须由调用方持有到响应发送完成：IDF `httpd_resp_set_hdr`
+/// 只保存指针、不拷贝值（esp_http_server/src/httpd_txrx.c），提前 drop 会让
+/// 发送阶段读到悬空内存，Set-Cookie 变成乱码、会话无法建立。
+///
 /// # Safety: req 为有效请求指针；`httpd_resp_set_hdr` 只读 C 串。
-pub(super) unsafe fn resp_cookie(req: *mut httpd_req_t, value: &str) -> bool {
-    let Ok(v) = std::ffi::CString::new(value) else {
-        return false;
-    };
-    httpd_resp_set_hdr(req, c"Set-Cookie".as_ptr(), v.as_ptr()) == ESP_OK
+pub(super) unsafe fn resp_cookie(req: *mut httpd_req_t, value: &str) -> Option<std::ffi::CString> {
+    let v = std::ffi::CString::new(value).ok()?;
+    if httpd_resp_set_hdr(req, c"Set-Cookie".as_ptr(), v.as_ptr()) == ESP_OK {
+        Some(v)
+    } else {
+        None
+    }
 }
 
 /// JSON 应答（`application/json`；body 由调用点组好，出锁纪律在调用点）。

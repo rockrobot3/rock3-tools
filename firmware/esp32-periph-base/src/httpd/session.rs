@@ -87,10 +87,18 @@ impl Rr3SessStore {
 
 static RR3_SESS: Mutex<Rr3SessStore> = Mutex::new(Rr3SessStore::new());
 
-/// 令牌登录成功后建会话：`r1/r2` 来自硬件 RNG，拼 32 hex sid；csrf 另 16 hex。
-pub(crate) fn rr3_sess_new(now: u64, r1: u32, r2: u32, r3: u32) -> Rr3Sess {
-    let sid = format!("{r1:08x}{r2:08x}");
-    let csrf = format!("{r3:08x}{:08x}", r3.rotate_left(13));
+/// 令牌登录成功后建会话：从硬件 RNG 取 6 个字，4 个拼 32 hex sid、2 个拼 16 hex
+/// csrf（两段互不派生，避免 sid 泄露 csrf 熵）。`rr3_cookie_sid` 只收 32 hex，
+/// SID 长度必须与 Cookie 契约保持一致。
+pub(crate) fn rr3_sess_new(now: u64, mut rng: impl FnMut() -> u32) -> Rr3Sess {
+    let r1 = rng();
+    let r2 = rng();
+    let r3 = rng();
+    let r4 = rng();
+    let c1 = rng();
+    let c2 = rng();
+    let sid = format!("{r1:08x}{r2:08x}{r3:08x}{r4:08x}");
+    let csrf = format!("{c1:08x}{c2:08x}");
     let mut st = RR3_SESS.lock().unwrap_or_else(|e| e.into_inner());
     st.rr3_add(sid.clone(), csrf.clone(), now);
     let expires = now.saturating_add(RR3_SESS_TTL_SECS);
