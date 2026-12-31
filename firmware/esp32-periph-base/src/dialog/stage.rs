@@ -57,7 +57,10 @@ fn rr3_asr_upload(
     let plan =
         rr_cloud_proto::rr3_asr_plan(&cfg.asr_model, bytes, MIC_SR_HZ, &boundary, Some("zh"));
     let ctype = format!("multipart/form-data; boundary={boundary}");
-    let url = format!("{}/audio/transcriptions", crate::cloud::rr3_api_root(&cfg.base));
+    let url = format!(
+        "{}/audio/transcriptions",
+        crate::cloud::rr3_api_root(&cfg.base)
+    );
     let resp = crate::cloud::rr3_post_asr(
         "识别接口",
         &url,

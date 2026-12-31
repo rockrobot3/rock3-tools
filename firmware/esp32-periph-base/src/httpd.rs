@@ -55,10 +55,10 @@ const _: () = assert!(
 mod audit;
 mod auth;
 mod body;
-pub(crate) use body::{rr3_face_body, rr3_oled_body, rr3_servo_body};
 pub(crate) use auth::{rr3_auth_check, rr3_body_token, rr3_ct_eq, Rr3AuthRes, RR3_AUTH_WIN_SECS};
 #[cfg(test)]
 pub(crate) use auth::{Rr3AuthLimiter, RR3_AUTH_FAIL_MAX};
+pub(crate) use body::{rr3_face_body, rr3_oled_body, rr3_servo_body};
 mod session;
 
 // ---------------------------------------------------------------------------

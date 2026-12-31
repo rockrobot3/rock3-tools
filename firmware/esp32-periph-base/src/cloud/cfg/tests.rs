@@ -98,8 +98,14 @@ fn url_trims_slash() {
 #[test]
 fn api_root_normalizes_openai_format() {
     assert_eq!(rr3_api_root("api.openai.com"), "https://api.openai.com/v1");
-    assert_eq!(rr3_api_root("https://api.openai.com"), "https://api.openai.com/v1");
-    assert_eq!(rr3_api_root("https://api.openai.com/v1/"), "https://api.openai.com/v1");
+    assert_eq!(
+        rr3_api_root("https://api.openai.com"),
+        "https://api.openai.com/v1"
+    );
+    assert_eq!(
+        rr3_api_root("https://api.openai.com/v1/"),
+        "https://api.openai.com/v1"
+    );
     assert_eq!(
         rr3_api_root("https://api.openai.com/v1/audio/speech"),
         "https://api.openai.com/v1"

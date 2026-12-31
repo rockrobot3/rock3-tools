@@ -21,15 +21,19 @@ pub(crate) fn rr3_api_root(raw: &str) -> String {
     if !s.contains("://") {
         s = format!("https://{s}");
     }
-    for tail in ["/audio/speech", "/audio/transcriptions", "/chat/completions"] {
+    for tail in [
+        "/audio/speech",
+        "/audio/transcriptions",
+        "/chat/completions",
+    ] {
         if let Some(head) = s.strip_suffix(tail) {
             s = head.trim_end_matches('/').to_string();
         }
     }
     let last = s.rsplit('/').next().unwrap_or("");
     let mut chars = last.chars();
-    let has_ver = matches!(chars.next(), Some('v'))
-        && chars.next().is_some_and(|c| c.is_ascii_digit());
+    let has_ver =
+        matches!(chars.next(), Some('v')) && chars.next().is_some_and(|c| c.is_ascii_digit());
     if !has_ver {
         s.push_str("/v1");
     }
@@ -237,7 +241,14 @@ fn rr3_cloud_body(body: &[u8]) -> Result<Rr3CloudWrite, &'static str> {
 fn rr3_cloud_opts(v: &Value) -> Result<[Option<String>; 8], &'static str> {
     let mut out: [Option<String>; 8] = Default::default();
     for (i, k) in [
-        "base", "model", "voice", "key", "asr_model", "llm_model", "llm_base", "llm_key",
+        "base",
+        "model",
+        "voice",
+        "key",
+        "asr_model",
+        "llm_model",
+        "llm_base",
+        "llm_key",
     ]
     .iter()
     .enumerate()
@@ -249,7 +260,11 @@ fn rr3_cloud_opts(v: &Value) -> Result<[Option<String>; 8], &'static str> {
 
 fn rr3_cloud_fields(v: &Value) -> Result<Rr3CloudWrite, &'static str> {
     let [base, model, voice, key, asr_model, llm_model, llm_base, llm_key] = rr3_cloud_opts(v)?;
-    let tts_any = base.is_some() || model.is_some() || voice.is_some() || key.is_some() || asr_model.is_some();
+    let tts_any = base.is_some()
+        || model.is_some()
+        || voice.is_some()
+        || key.is_some()
+        || asr_model.is_some();
     let llm_any = llm_model.is_some() || llm_base.is_some() || llm_key.is_some();
     if !tts_any && !llm_any {
         return Err("缺少云配置字段（base/llm_model）");
@@ -278,8 +293,14 @@ fn rr3_cloud_check(c: &Rr3CloudWrite) -> Result<(), &'static str> {
         .base
         .as_ref()
         .is_none_or(|b| b.starts_with("https://") && b.len() <= MAX_BASE);
-    let model_ok = c.model.as_ref().is_none_or(|m| !m.is_empty() && m.len() <= MAX_MODEL);
-    let voice_ok = c.voice.as_ref().is_none_or(|v| !v.is_empty() && v.len() <= MAX_VOICE);
+    let model_ok = c
+        .model
+        .as_ref()
+        .is_none_or(|m| !m.is_empty() && m.len() <= MAX_MODEL);
+    let voice_ok = c
+        .voice
+        .as_ref()
+        .is_none_or(|v| !v.is_empty() && v.len() <= MAX_VOICE);
     let llm_base_ok = c
         .llm_base
         .as_ref()
@@ -337,7 +358,11 @@ fn rr3_cloud_store(c: &Rr3CloudWrite) -> Result<(), i32> {
 pub(crate) fn rr3_cloud_write(body: &[u8]) -> Result<(), &'static str> {
     let mut req = rr3_cloud_body(body)?;
     req.base = req.base.as_deref().map(rr3_api_root);
-    req.llm_base = req.llm_base.as_deref().map(rr3_api_root).filter(|b| !b.is_empty());
+    req.llm_base = req
+        .llm_base
+        .as_deref()
+        .map(rr3_api_root)
+        .filter(|b| !b.is_empty());
     rr3_cloud_check(&req)?;
     let Ok(()) = rr3_cloud_store(&req) else {
         return Err("NVS 写入失败（串口有 err 码）");

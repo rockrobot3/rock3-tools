@@ -48,7 +48,13 @@ pub(crate) unsafe fn handle_servo(req: *mut httpd_req_t, bus: &Arc<Mutex<Bus>>) 
     let reply = match rr3_servo_body(&body) {
         Ok(w) => {
             lock_bus(bus).st.wander_on = false;
-            push_job(bus, Job::Move { pan: w.pan_raw, tilt: w.tilt_raw });
+            push_job(
+                bus,
+                Job::Move {
+                    pan: w.pan_raw,
+                    tilt: w.tilt_raw,
+                },
+            );
             push_job(bus, Job::RedrawOled);
             println!(
                 "[http] 面板舵机逻辑目标 pan={:?} tilt={:?}（物理 raw {:?}/{:?} 已入队）",

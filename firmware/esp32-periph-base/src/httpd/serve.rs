@@ -7,9 +7,9 @@ mod wifi;
 use wifi::*;
 
 mod control;
-pub(crate) use control::{handle_face, handle_servo, handle_wifi_history};
 #[cfg(feature = "cloud")]
 pub(crate) use control::handle_cloud_get;
+pub(crate) use control::{handle_face, handle_servo, handle_wifi_history};
 
 mod start;
 pub(crate) use start::rr3_httpd_spawn;

@@ -103,7 +103,10 @@ fn rt_redraw_angle(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) {
         return;
     }
     let r = if status {
-        ph.oled_status_screen(board::raw_to_ui(Axis::Pan, pan), board::raw_to_ui(Axis::Tilt, tilt))
+        ph.oled_status_screen(
+            board::raw_to_ui(Axis::Pan, pan),
+            board::raw_to_ui(Axis::Tilt, tilt),
+        )
     } else {
         ph.oled_show(&text, pan, tilt)
     };

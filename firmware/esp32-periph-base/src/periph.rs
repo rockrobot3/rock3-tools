@@ -12,9 +12,8 @@ use esp_idf_hal::ledc::LedcDriver;
 use esp_idf_hal::uart::UartDriver;
 
 use crate::board::{
-    DUTY_MAX, DUTY_MIN, OLED_CONTRAST_LEVELS, OLED_RENDER_ATTEMPTS,
-    RAIL_GATE_ARMED, RAIL_MILD_MV, RAIL_SEVERE_MV, RR3_BIND_ADC_RAIL, SERVO_SLEW_STEP_DEG,
-    SERVO_SLEW_STEP_MS,
+    DUTY_MAX, DUTY_MIN, OLED_CONTRAST_LEVELS, OLED_RENDER_ATTEMPTS, RAIL_GATE_ARMED, RAIL_MILD_MV,
+    RAIL_SEVERE_MV, RR3_BIND_ADC_RAIL, SERVO_SLEW_STEP_DEG, SERVO_SLEW_STEP_MS,
 };
 use crate::face::EyeStyle;
 use crate::oled::{oled_capsules, oled_cmd, oled_frame, oled_init, oled_status, oled_text_full};

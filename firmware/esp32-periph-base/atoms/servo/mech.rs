@@ -107,13 +107,7 @@ fn lerp_round(x: i32, x0: i32, x1: i32, y0: i32, y1: i32) -> i32 {
 /// `ui_at_rlo`/`ui_at_rhi`，允许轴方向反转（tilt 实测 raw 增大为抬头）。
 pub(crate) fn raw_to_ui(axis: Axis, raw: u32, ui_at_rlo: i32, ui_at_rhi: i32) -> i32 {
     let (rlo, rhi) = axis.range();
-    lerp_round(
-        raw as i32,
-        rlo as i32,
-        rhi as i32,
-        ui_at_rlo,
-        ui_at_rhi,
-    )
+    lerp_round(raw as i32, rlo as i32, rhi as i32, ui_at_rlo, ui_at_rhi)
 }
 
 /// 用户/面板逻辑角 → 物理 raw 角（先按逻辑行程点名越界，再按端点线性反算 raw）。

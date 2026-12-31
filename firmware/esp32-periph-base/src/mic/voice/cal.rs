@@ -14,10 +14,7 @@ impl VoiceRun {
         // p90 随环境漂移（实测 484→528）由空闲复标跟随，避免 tail 落到均值以下。
         // 空闲复标若把 start 一路推高（实录 450→706），会高过日常语音持续电平
         // （均值 ~520 / 峰值 ~680）导致唤不醒；故阈值设上限，只允许向下适应更安静环境。
-        let start = p90
-            .max(base.rms_start)
-            .min(VAD_TUNE.start_max)
-            .min(530);
+        let start = p90.max(base.rms_start).min(VAD_TUNE.start_max).min(530);
         let tail = ((p90 * 95) / 100)
             .max(base.rms_tail)
             .clamp(VAD_TUNE.tail_min, 490.max(VAD_TUNE.tail_min))

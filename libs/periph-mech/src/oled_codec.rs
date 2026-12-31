@@ -199,8 +199,8 @@ pub fn rr3_text_pages16(text: &str, rows: usize) -> [[u8; RR3_OLED_PAGE_BYTES]; 
                 break;
             }
         }
-        let glyph = crate::font16::rr3_font16_glyph(ch)
-            .or_else(|| crate::font16::rr3_font16_glyph('?'));
+        let glyph =
+            crate::font16::rr3_font16_glyph(ch).or_else(|| crate::font16::rr3_font16_glyph('?'));
         if let Some((gw, g)) = glyph {
             let draw_w = (gw as usize).min(w);
             for row in 0..16usize {

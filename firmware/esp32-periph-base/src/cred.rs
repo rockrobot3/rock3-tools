@@ -85,7 +85,10 @@ fn rr3_hist_get() -> Option<String> {
     if r != ESP_OK {
         return None;
     }
-    let end = buf.iter().position(|&b| b == 0).unwrap_or(len.min(buf.len()));
+    let end = buf
+        .iter()
+        .position(|&b| b == 0)
+        .unwrap_or(len.min(buf.len()));
     String::from_utf8(buf[..end].to_vec()).ok()
 }
 

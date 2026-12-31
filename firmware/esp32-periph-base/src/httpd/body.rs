@@ -128,5 +128,10 @@ pub(crate) fn rr3_servo_body(body: &[u8]) -> Result<Rr3ServoWrite, &'static str>
         Some(t) => Some(crate::board::ui_to_raw(Axis::Tilt, t).map_err(|_| "tilt 超出行程")?),
         None => None,
     };
-    Ok(Rr3ServoWrite { pan, tilt, pan_raw, tilt_raw })
+    Ok(Rr3ServoWrite {
+        pan,
+        tilt,
+        pan_raw,
+        tilt_raw,
+    })
 }
