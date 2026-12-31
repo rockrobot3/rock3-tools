@@ -51,15 +51,25 @@ impl Rr3EspPorts {
         self.actions = rr_intent_mech::rr3_extract_actions(&input);
         let mut set = Rr3ActSet::empty();
         for action in &self.actions {
-            let Some(deg) = action.rr3_angle_deg().and_then(|a| u32::try_from(a).ok()) else {
+            let Some(deg) = action.rr3_angle_deg().and_then(|a| i32::try_from(a).ok()) else {
                 println!(
                     "[dialog] 意图动作跳过 topic={}（S3 无 relay 执行面或角非法）",
                     action.rr3_topic()
                 );
                 continue;
             };
+            // 意图词表给的是逻辑角（左 70/中 90/右 110），动作执行面吃物理 raw；
+            // 经板侧同一套 ui→raw 映射换算（左 94/中 114/右 134），否则中位偏左
+            // 24°、左档直接越出行程 [84,144] 被拒（2026-12-31 验收实录同源缺陷）。
+            let raw = match crate::board::ui_to_raw(crate::servo::Axis::Pan, deg) {
+                Ok(v) => v,
+                Err(e) => {
+                    println!("[dialog] 意图动作跳过：{e}");
+                    continue;
+                }
+            };
             let _ = set.rr3_push(Rr3Action {
-                id: deg as u16,
+                id: raw as u16,
                 arg: 0,
             });
         }

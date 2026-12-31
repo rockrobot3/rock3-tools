@@ -64,7 +64,11 @@ fn rr3_text_plan(text: &str) -> Rr3LocalPlan {
     let mut moves = Vec::new();
     for a in rr3_extract_actions(text) {
         if let Rr3IntentAction::Servo { angle_deg } = a {
-            moves.push((Some(angle_deg.clamp(0, 180) as u32), None));
+            if let Ok(deg) = i32::try_from(angle_deg) {
+                if let Ok(raw) = crate::board::ui_to_raw(crate::servo::Axis::Pan, deg) {
+                    moves.push((Some(raw), None));
+                }
+            }
         }
     }
     if moves.is_empty() {

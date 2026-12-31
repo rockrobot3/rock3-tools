@@ -104,6 +104,8 @@ pub(crate) struct VoiceRun {
     cal: Rr3NoiseEst,
     calibrated: bool,
     cal_tries: u32,
+    /// 上次整定使用的底噪 p90（空闲复标变化判据）。
+    cal_p90: i64,
     /// 周期判向的稳定滤波与节拍。
     track: Rr3DoaTrack,
     doa_blocks: u32,
@@ -176,6 +178,7 @@ impl VoiceRun {
             cal: Rr3NoiseEst::rr3_new(),
             calibrated: true,
             cal_tries: 0,
+            cal_p90: 0,
             track: Rr3DoaTrack::rr3_new(DOA_TRACK_NEED),
             doa_blocks: 0,
             last_bin: None,
@@ -245,6 +248,9 @@ impl VoiceRun {
             self.vad_rms_smooth = rms.max(0);
             self.cal_tick(rms);
             return;
+        }
+        if !self.recording {
+            self.cal_idle(rms, self.blocks);
         }
         // VAD 域用 EMA 平滑后的 RMS 包络（α=1/4 ≈ 80ms）：低信噪比下底噪尖峰
         // 反复打断静音计数，平滑后静音尾才能稳定攒满；ASR 段仍用原始 mono/block。

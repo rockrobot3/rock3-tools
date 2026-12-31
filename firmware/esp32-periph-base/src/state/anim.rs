@@ -40,6 +40,7 @@ impl PeriphState {
     /// 表情微动作决策（**纯计算，不碰硬件**——运行面决策段持锁调用）：自动眨眼
     /// （1.8–4.2s 随机间隔，闭 120ms）+ 扫视（2.6–6.2s 间隔，±10px/±3 行四段缓动）
     /// + 表情专属生命动作（说话开合、开心轻跳、爱心脉动、眩晕环绕、惊讶弹跳等）。
+    ///
     /// 返回需要重绘的合成参数（None = 与上次一致，省 I2C 不重绘）；非表情模式恒 None。
     pub(crate) fn anim_decide(&mut self) -> Option<EyeStyle> {
         if !self.expr_mode {
