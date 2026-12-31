@@ -9,7 +9,7 @@ fn body(v: Value) -> Vec<u8> {
 
 #[test]
 fn cloud_summary_has_no_secret() {
-    let s = rr3_cloud_summary_json();
+    let s = rr3_cloud_json();
     assert!(s.contains("\"ok\":true"));
     assert!(s.contains("\"key_set\""));
     assert!(!s.contains("sk-"), "读回不得带密钥值");

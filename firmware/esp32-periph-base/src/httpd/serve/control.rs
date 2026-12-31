@@ -104,5 +104,5 @@ pub(crate) unsafe fn handle_cloud_get(req: *mut httpd_req_t, _bus: &Arc<Mutex<Bu
     if let Some(r) = rr3_auth_gate(req, "读口 cloud", None) {
         return r;
     }
-    resp_json(req, &crate::cloud::rr3_cloud_summary_json())
+    resp_json(req, &crate::cloud::rr3_cloud_json())
 }

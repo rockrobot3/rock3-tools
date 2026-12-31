@@ -379,7 +379,7 @@ pub(crate) fn rr3_cloud_write(body: &[u8]) -> Result<(), &'static str> {
 }
 
 /// 云配置读回（面板预填用）：只暴露非密钥字段与 key_set 布尔，key 零回显。
-pub(crate) fn rr3_cloud_summary_json() -> String {
+pub(crate) fn rr3_cloud_json() -> String {
     let base = tts_base().unwrap_or_default();
     let model = nvs_get(K_MODEL, MAX_MODEL).unwrap_or_default();
     let voice = nvs_get(K_VOICE, MAX_VOICE).unwrap_or_default();
