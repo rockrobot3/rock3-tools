@@ -85,12 +85,13 @@ const MAX_UTTER_MS: usize = 6_000;
 pub(super) const MAX_UTTER_SAMPLES: usize = (MIC_SR_HZ as usize / 1000) * MAX_UTTER_MS * 2;
 /// spool 路径上限是单声道样本数（6 s × 16 kHz = 96 k 样本）。
 const MAX_SEG_MONO: usize = MAX_UTTER_SAMPLES / 2;
-/// DoA 落 pan：**收进 70/90/110**（与意图三档同值）。2026-11-20 真板实锤：右转
-/// 落 120（机械行程上限）时舵机顶死堵转，300 s 内 13 次 BOD；左 60 偶发但同样
-/// 贴边。留 10° 机械余量，中档回正 90（3×3 与"回到中间"都要有确定落位）。
-const PAN_LEFT_DEG: u32 = 70;
-const PAN_CENTER_DEG: u32 = 90;
-const PAN_RIGHT_DEG: u32 = 110;
+/// DoA 落 pan：按物理轴档 [84,144]、中位 114 收进 94/114/134。**2026-12-31 真板
+/// 实锤**：旧值 70/90/110 是逻辑角口径，传入 raw 运行时后左档 70 越出 [84,144]
+/// 被拒（[mic] 判向反复 Move 失败）；留 20° 机械余量，中档回正 114（实际物理
+/// 正前方），三档全部落在 raw 行程内。
+const PAN_LEFT_DEG: u32 = 94;
+const PAN_CENTER_DEG: u32 = 114;
+const PAN_RIGHT_DEG: u32 = 134;
 
 /// 语音分段运行态（单线程：mic 采集线程独占）。
 pub(crate) struct VoiceRun {

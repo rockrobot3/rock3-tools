@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! voice 判向策略：起音即时判向 + 语音态周期重估（置信度门槛 + 稳定共识 +
-//! 防抖），中档回正 90。
+//! 防抖），中档回正 114（物理中位）。
 
 use rr_audio_mech::rr3_doa_fix;
 
@@ -52,7 +52,7 @@ impl VoiceRun {
         }
     }
 
-    /// 档位落 pan：中档回正 90；同档或间隔不足不下发。
+    /// 档位落 pan：中档回正 114；同档或间隔不足不下发。
     fn apply_steer(
         &mut self,
         bus: &Arc<Mutex<Bus>>,

@@ -22,3 +22,14 @@ CONFIG_SPIRAM_USE_MALLOC=y
 # N-33：S3 独立分区表（factory+ota_0+ota_1+spool）与 OTA 回滚使能
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_s3.csv"
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# 2026-12-31 真板实录（云对话 TLS）：
+# ① 硬件 MPI（RSA）默认用中断协调长运算；WiFi/双 I2S/LEDC/httpd 已占满可用
+#    中断后 intr_alloc 失败会直接 abort 复位（实测首次云对话必现），故关闭硬件
+#    MPI，退回 mbedTLS 软件大数运算（TLS 握手多几十毫秒，可接受且不再抢中断）。
+# ② mbedTLS 默认只从内部 SRAM 分配，ASR 完成后内部堆碎片导致后续 TTS 的
+#    mbedtls_ssl_setup 返回 -0x7F00（ALLOC_FAILED）；S3 有 8MB PSRAM，按 IDF
+#    推荐把 mbedTLS 缓冲改由 PSRAM 分配，内部 SRAM 专注 DMA/协议栈。
+# CONFIG_MBEDTLS_HARDWARE_MPI is not set
+CONFIG_MBEDTLS_MPI_USE_INTERRUPT=n
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
