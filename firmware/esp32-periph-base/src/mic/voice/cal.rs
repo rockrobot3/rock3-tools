@@ -20,7 +20,27 @@ impl VoiceRun {
             return;
         }
         let p90 = self.cal.rr3_pct(90).unwrap_or(med);
-        let cfg = rr3_vad_tune(med, &VAD_TUNE, VAD_BASE);
+        let base_cfg = rr3_vad_tune(med, &VAD_TUNE, VAD_BASE);
+        // 2026-12-31 真板实录（三轮现场回归）：房间底噪与语音电平仅差 ~1.5dB
+        // （底噪均值 430 / p90 522，语音均值 ~520 / 峰值 671），逐块硬阈值必死：
+        // ① tail=1.25×median(380) 远低于底噪 p90 → 永远收不了段，每段录满 6s；
+        // ② tail=0.9×p90(453)/1.0×p90(522) 仍被底噪尖峰频繁清零静音计数；
+        // ③ start=1.15×p90(607) 高于语音持续电平 → 直接唤不醒。
+        // 收敛：VAD 前对慢变 RMS 包络做 EMA 平滑（削尖峰，见 voice.rs block），
+        // 收尾取 0.95×p90，起音取 1.05×p90；静音尾 350ms 容忍 200ms 句中停顿。
+        let start = ((p90 * 105) / 100)
+            .max(base_cfg.rms_start)
+            .min(VAD_TUNE.start_max);
+        let tail = ((p90 * 95) / 100)
+            .max(base_cfg.rms_tail)
+            .max(VAD_TUNE.tail_min)
+            .min((start - 20).max(VAD_TUNE.tail_min))
+            .min(start);
+        let cfg = Rr3VadConfig {
+            rms_start: start,
+            rms_tail: tail,
+            ..base_cfg
+        };
         self.vad.rr3_vad_retune(cfg);
         self.vad_cfg = cfg;
         self.doa_cfg.window_rms_min = cfg.rms_start;

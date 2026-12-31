@@ -33,7 +33,7 @@ use mode::{rr3_bufs, rr3_mode_tag, rr3_pre_blocks, rr3_voice_mode, rr3_voice_mod
 const VAD_BASE: Rr3VadConfig = Rr3VadConfig {
     rms_start: 450,
     rms_tail: 380,
-    silence_tail_ms: 400,
+    silence_tail_ms: 350,
     min_speech_ms: 200,
 };
 /// 阈值剖面：起音 1.5× 噪声中位、收尾 1.25×；下限保证数字静音也能起音，上限
@@ -133,6 +133,12 @@ pub(crate) struct VoiceRun {
     blocks: u32,
     rms_acc: u64,
     rms_peak: i64,
+    /// 当前语音段能量统计（收段日志用于 VAD 现场调参/验收）。
+    seg_rms_sum: u64,
+    seg_rms_n: u32,
+    seg_rms_peak: i64,
+    /// VAD 域 RMS 包络 EMA（削底噪尖峰，避免静音计数被瞬态反复打断）。
+    vad_rms_smooth: i64,
     last_gate: bool,
 }
 
@@ -190,6 +196,10 @@ impl VoiceRun {
             blocks: 0,
             rms_acc: 0,
             rms_peak: 0,
+            seg_rms_sum: 0,
+            seg_rms_n: 0,
+            seg_rms_peak: 0,
+            vad_rms_smooth: 0,
             last_gate: false,
         }
     }
@@ -232,10 +242,24 @@ impl VoiceRun {
         let rms = self.voice_stats(&mono);
         self.pre_extend(block);
         if !self.calibrated {
+            self.vad_rms_smooth = rms.max(0);
             self.cal_tick(rms);
             return;
         }
-        match self.vad.rr3_vad_feed(&mono) {
+        // VAD 域用 EMA 平滑后的 RMS 包络（α=1/4 ≈ 80ms）：低信噪比下底噪尖峰
+        // 反复打断静音计数，平滑后静音尾才能稳定攒满；ASR 段仍用原始 mono/block。
+        let smooth = (self.vad_rms_smooth * 3 + rms.max(0)) / 4;
+        self.vad_rms_smooth = smooth;
+        let mut vad_blk = [0i16; BLK_MONO];
+        for (i, &s) in mono.iter().enumerate() {
+            let v = if rms > 0 {
+                (s as i64 * smooth / rms).clamp(i16::MIN as i64, i16::MAX as i64)
+            } else {
+                0
+            };
+            vad_blk[i] = v as i16;
+        }
+        match self.vad.rr3_vad_feed(&vad_blk) {
             Some(Rr3VadEdge::Onset { .. }) => self.onset(bus),
             Some(Rr3VadEdge::Offset { .. }) => self.finish(bus, "offset"),
             None => {
@@ -245,6 +269,9 @@ impl VoiceRun {
             }
         }
         if self.recording {
+            self.seg_rms_n = self.seg_rms_n.wrapping_add(1);
+            self.seg_rms_sum = self.seg_rms_sum.saturating_add(rms.max(0) as u64);
+            self.seg_rms_peak = self.seg_rms_peak.max(rms);
             self.doa_tick(bus);
         }
     }
@@ -305,6 +332,7 @@ impl VoiceRun {
         }
         self.recording = false;
         self.vad = Rr3VadState::rr3_vad_new(self.vad_cfg, FRAME_MS);
+        self.vad_rms_smooth = 0;
         self.dc.reset();
         self.raw.clear();
         self.pending.clear();

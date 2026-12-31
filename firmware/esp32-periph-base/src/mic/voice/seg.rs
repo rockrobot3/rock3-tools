@@ -15,6 +15,9 @@ impl VoiceRun {
     /// 标定节奏，也避免无谓的 flash 写入。
     pub(super) fn onset(&mut self, bus: &Arc<Mutex<Bus>>) {
         self.recording = true;
+        self.seg_rms_sum = 0;
+        self.seg_rms_n = 0;
+        self.seg_rms_peak = 0;
         self.doa_blocks = 0;
         self.track.rr3_reset();
         let steered = self.steer(bus, "onset");
@@ -182,12 +185,17 @@ impl VoiceRun {
         self.finish_cloud(bus, why);
         #[cfg(not(feature = "cloud"))]
         let _ = why;
+        self.vad_rms_smooth = 0;
     }
 
     #[cfg(feature = "voice-local")]
     fn finish_local(&mut self, bus: &Arc<Mutex<Bus>>) {
         self.recording = false;
         self.sent = 0;
+        self.seg_rms_sum = 0;
+        self.seg_rms_n = 0;
+        self.seg_rms_peak = 0;
+        self.vad_rms_smooth = 0;
         self.utter.clear();
         self.vad = Rr3VadState::rr3_vad_new(self.vad_cfg, FRAME_MS);
         crate::dialog::rr3_local_end(bus);
@@ -200,7 +208,17 @@ impl VoiceRun {
         }
         let mono = rr3_pcm_best_channel(&self.utter, 2);
         let ms = mono.len() * 1000 / MIC_SR_HZ as usize;
+        let avg = if self.seg_rms_n > 0 {
+            self.seg_rms_sum / self.seg_rms_n as u64
+        } else {
+            0
+        };
+        let peak = self.seg_rms_peak;
         self.recording = false;
+        self.seg_rms_sum = 0;
+        self.seg_rms_n = 0;
+        self.seg_rms_peak = 0;
+        self.vad_rms_smooth = 0;
         self.utter.clear();
         self.vad = Rr3VadState::rr3_vad_new(self.vad_cfg, FRAME_MS);
         if mono.is_empty() {
@@ -210,12 +228,12 @@ impl VoiceRun {
             self.dropped = self.dropped.saturating_add(1);
             if self.dropped == 1 || self.dropped % 20 == 0 {
                 println!(
-                    "[mic] 语音段入队失败 {ms}ms（{why}）: {e}（累计 {}）",
+                    "[mic] 语音段入队失败 {ms}ms（{why} peak={peak} avg={avg}）: {e}（累计 {}）",
                     self.dropped
                 );
             }
         } else {
-            println!("[mic] 语音段入队 {ms}ms（{why}）");
+            println!("[mic] 语音段入队 {ms}ms（{why} peak={peak} avg={avg}）");
         }
         rr3_expr_set(bus, "think");
     }
@@ -224,14 +242,24 @@ impl VoiceRun {
     #[cfg(feature = "cloud")]
     fn finish_flash(&mut self, bus: &Arc<Mutex<Bus>>, why: &str) {
         let ms = self.sent * 1000 / MIC_SR_HZ as usize;
+        let avg = if self.seg_rms_n > 0 {
+            self.seg_rms_sum / self.seg_rms_n as u64
+        } else {
+            0
+        };
+        let peak = self.seg_rms_peak;
         let seg = self.seg;
         self.seg = false;
         self.sent = 0;
         self.recording = false;
+        self.seg_rms_sum = 0;
+        self.seg_rms_n = 0;
+        self.seg_rms_peak = 0;
+        self.vad_rms_smooth = 0;
         self.vad = Rr3VadState::rr3_vad_new(self.vad_cfg, FRAME_MS);
         if seg {
             if crate::spool::rr3_spool_finish() {
-                println!("[mic] 语音段 {ms}ms 已提交 spool（{why}）");
+                println!("[mic] 语音段 {ms}ms 已提交 spool（{why} peak={peak} avg={avg}）");
             } else {
                 self.dropped = self.dropped.saturating_add(1);
                 println!(
