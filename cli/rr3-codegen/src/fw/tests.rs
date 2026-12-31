@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+//! 固件能力推导与生成单元测试。
+
 use super::*;
 
 const CLASSIC: &str = "schema_version = 5\n[enabled_slots]\n\

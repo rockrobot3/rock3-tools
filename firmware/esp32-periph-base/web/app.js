@@ -567,7 +567,7 @@ function boardEl(tag, text) {
   if (text !== undefined) e.textContent = text;
   return e;
 }
-async const BOARD_CLOUD_PATHS = ["/api/board/play","/api/board/cloud","/api/board/say","/api/board/stop","/api/board/dialog"];
+const BOARD_CLOUD_PATHS = ["/api/board/play","/api/board/cloud","/api/board/say","/api/board/stop","/api/board/dialog"];
 async function boardReadback(ms) {
   if (ms) await boardSleep(ms);
   try {

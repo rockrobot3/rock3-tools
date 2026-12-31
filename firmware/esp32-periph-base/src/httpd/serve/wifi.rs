@@ -384,4 +384,3 @@ pub(super) unsafe fn wifi_sta_supervise(configured: bool) {
 pub(super) unsafe fn rr3_net_up() -> bool {
     netif_has_ip(STA_NETIF.get()) || netif_has_ip(AP_NETIF.get())
 }
-

@@ -8,10 +8,10 @@ use esp_idf_sys::{
     nvs_open_mode_t_NVS_READWRITE, nvs_set_str, ESP_OK,
 };
 
-use crate::cred::RR3_CRED_NAMESPACE;
 use super::{
     rr3_api_root, K_BASE, K_KEY, K_LLM_BASE, K_LLM_KEY, K_TTS_BASE, K_TTS_KEY, MAX_BASE, MAX_KEY,
 };
+use crate::cred::RR3_CRED_NAMESPACE;
 
 /// 单键读出：缺失/超形/坏 UTF-8 一律 None。
 pub(super) fn nvs_get(key: &str, max: usize) -> Option<String> {
