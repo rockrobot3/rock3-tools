@@ -209,24 +209,23 @@ pub(crate) const DUTY_MIN: u32 = 410;
 pub(crate) const DUTY_MAX: u32 = 2048;
 
 // 分轴行程真值 = rock3-hardware 轴档 → axis_gen.rs；本文件只留逻辑角与 boot 策略。
-// 现场实测：SG90 俯仰原装盘在 0° 端点，raw0=垂直但只能单向向下；为支持
-// 抬头/低头各 25°，机械将舵盘重装到舵机中位 90°（屏幕垂直），物理行程
-// raw [65,115]（raw90=垂直 0°，raw 减小抬头、增大低头）；pan 60..120 中位 90°。
-// 越界拒收点名（fail-closed），WANDER/SCAN 端点收在 raw 行程内。
+// 现场实测：俯仰重装后当前装盘垂直位落在 raw115（面板低头25即 raw115 实测垂直），
+// 故软件零点校准到 raw115；物理行程 raw [90,140]（raw90=抬头25，raw115=垂直，
+// raw140=低头25）；pan 60..120 中位 90°。越界点名拒收，SCAN/WANDER 收在 raw 内。
 
 /// 用户/面板逻辑行程：pan [60,120] 中位 90°；tilt [-25,+25]，0° 垂直。
 pub(crate) const PAN_UI_RANGE: (i32, i32) = (60, 120);
 pub(crate) const TILT_UI_RANGE: (i32, i32) = (-25, 25);
 pub(crate) const PAN_UI_CENTER: i32 = 90;
 pub(crate) const TILT_UI_CENTER: i32 = 0;
-/// raw 两端对应的逻辑角（tilt raw65→-25 抬头，raw115→+25 低头）。
+/// raw 两端对应的逻辑角（tilt raw90→-25 抬头，raw140→+25 低头）。
 pub(crate) const PAN_UI_AT_RLO: i32 = 60;
 pub(crate) const PAN_UI_AT_RHI: i32 = 120;
 pub(crate) const TILT_UI_AT_RLO: i32 = -25;
 pub(crate) const TILT_UI_AT_RHI: i32 = 25;
 
-/// 开机默认姿态：pan 物理中位 114°（逻辑 90° 正前方）、tilt 物理中位 raw90°
-/// （重装舵盘后屏幕垂直 0°，逻辑 0°）。
+/// 开机默认姿态：pan 物理中位 114°（逻辑 90° 正前方）、tilt 物理 raw115°
+/// （当前装盘实测垂直位，逻辑 0°）。
 pub(crate) const BOOT_PAN_DEG: u32 = RR3_AXIS_PAN.2;
 pub(crate) const BOOT_TILT_DEG: u32 = RR3_AXIS_TILT.2;
 

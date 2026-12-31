@@ -210,13 +210,13 @@ fn face_body_whitelist() {
 fn servo_body_range() {
     let w = rr3_servo_body(br#"{"pan":90,"tilt":0}"#).unwrap();
     assert_eq!((w.pan, w.tilt), (Some(90), Some(0)));
-    assert_eq!((w.pan_raw, w.tilt_raw), (Some(114), Some(90)));
+    assert_eq!((w.pan_raw, w.tilt_raw), (Some(114), Some(115)));
     let w = rr3_servo_body(br#"{"tilt":-25}"#).unwrap();
     assert_eq!((w.pan, w.tilt), (None, Some(-25)));
-    assert_eq!(w.tilt_raw, Some(65));
+    assert_eq!(w.tilt_raw, Some(90));
     let w = rr3_servo_body(br#"{"tilt":25}"#).unwrap();
     assert_eq!((w.pan, w.tilt), (None, Some(25)));
-    assert_eq!(w.tilt_raw, Some(115));
+    assert_eq!(w.tilt_raw, Some(140));
     assert!(rr3_servo_body(br#"{"pan":59}"#).is_err());
     assert!(rr3_servo_body(br#"{"pan":121}"#).is_err());
     assert!(rr3_servo_body(br#"{"tilt":-26}"#).is_err());

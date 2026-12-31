@@ -202,11 +202,11 @@ mod tests {
             "pan 轴超出行程 [84, 144]（中位 114°）: 83"
         );
         assert_eq!(
-            axis_check(Axis::Tilt, 64).unwrap_err(),
-            "tilt 轴超出行程 [65, 115]（中位 90°）: 64"
+            axis_check(Axis::Tilt, 89).unwrap_err(),
+            "tilt 轴超出行程 [90, 140]（中位 115°）: 89"
         );
         assert_eq!(axis_check(Axis::Pan, 84).unwrap(), 84);
-        assert_eq!(axis_check(Axis::Tilt, 65).unwrap(), 65);
+        assert_eq!(axis_check(Axis::Tilt, 90).unwrap(), 90);
     }
 
     #[test]
@@ -219,13 +219,13 @@ mod tests {
             ui_to_raw_check(Axis::Pan, 59, 60, 120).unwrap_err(),
             "pan 轴超出行程 [60, 120]: 59"
         );
-        // tilt：机械重装中位 raw [65,115]，raw90=垂直=0°，raw65=抬头-25°，raw115=低头+25°
-        assert_eq!(raw_to_ui(Axis::Tilt, 65, -25, 25), -25);
-        assert_eq!(raw_to_ui(Axis::Tilt, 90, -25, 25), 0);
-        assert_eq!(raw_to_ui(Axis::Tilt, 115, -25, 25), 25);
-        assert_eq!(ui_to_raw_check(Axis::Tilt, -25, -25, 25).unwrap(), 65);
-        assert_eq!(ui_to_raw_check(Axis::Tilt, 0, -25, 25).unwrap(), 90);
-        assert_eq!(ui_to_raw_check(Axis::Tilt, 25, -25, 25).unwrap(), 115);
+        // tilt：实测垂直位 raw115，物理 [90,140]；raw90=抬头-25°，raw115=0°，raw140=低头+25°
+        assert_eq!(raw_to_ui(Axis::Tilt, 90, -25, 25), -25);
+        assert_eq!(raw_to_ui(Axis::Tilt, 115, -25, 25), 0);
+        assert_eq!(raw_to_ui(Axis::Tilt, 140, -25, 25), 25);
+        assert_eq!(ui_to_raw_check(Axis::Tilt, -25, -25, 25).unwrap(), 90);
+        assert_eq!(ui_to_raw_check(Axis::Tilt, 0, -25, 25).unwrap(), 115);
+        assert_eq!(ui_to_raw_check(Axis::Tilt, 25, -25, 25).unwrap(), 140);
         assert_eq!(
             ui_to_raw_check(Axis::Tilt, -26, -25, 25).unwrap_err(),
             "tilt 轴超出行程 [-25, 25]: -26"
@@ -234,7 +234,7 @@ mod tests {
             ui_to_raw_check(Axis::Tilt, 26, -25, 25).unwrap_err(),
             "tilt 轴超出行程 [-25, 25]: 26"
         );
-        for raw in 65..=115 {
+        for raw in 90..=140 {
             let ui = raw_to_ui(Axis::Tilt, raw, -25, 25);
             assert_eq!(ui_to_raw_check(Axis::Tilt, ui, -25, 25).unwrap(), raw);
         }
@@ -251,7 +251,7 @@ mod tests {
                 assert!(w[0] < w[1], "{:?} 判据点非严格递增: {pts:?}", axis.name());
             }
         }
-        assert_eq!(axis_scan_points(Axis::Tilt), [65, 77, 90, 102, 115]);
+        assert_eq!(axis_scan_points(Axis::Tilt), [90, 102, 115, 127, 140]);
     }
 
     #[test]

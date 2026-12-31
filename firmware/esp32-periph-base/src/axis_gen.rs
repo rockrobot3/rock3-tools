@@ -12,7 +12,7 @@
 pub(crate) const RR3_AXIS_PAN: (u32, u32, u32) = (84, 144, 114);
 /// 轴 tilt 行程真值三元组（lo, hi, center）——档案
 /// rock3-hardware/machines/axis/esp32-mini-tilt.toml 的三键投影。
-pub(crate) const RR3_AXIS_TILT: (u32, u32, u32) = (65, 115, 90);
+pub(crate) const RR3_AXIS_TILT: (u32, u32, u32) = (90, 140, 115);
 
 /// 按轴名查行程（板侧 fail-closed：查无此轴回 None，调用方显式红，
 /// 不猜缺省——行程缺真相就拒，不静默收窄或放行）。
