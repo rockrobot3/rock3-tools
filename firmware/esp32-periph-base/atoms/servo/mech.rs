@@ -202,11 +202,11 @@ mod tests {
             "pan 轴超出行程 [84, 144]（中位 114°）: 83"
         );
         assert_eq!(
-            axis_check(Axis::Tilt, 51).unwrap_err(),
-            "tilt 轴超出行程 [0, 50]（中位 25°）: 51"
+            axis_check(Axis::Tilt, 64).unwrap_err(),
+            "tilt 轴超出行程 [65, 115]（中位 90°）: 64"
         );
         assert_eq!(axis_check(Axis::Pan, 84).unwrap(), 84);
-        assert_eq!(axis_check(Axis::Tilt, 0).unwrap(), 0);
+        assert_eq!(axis_check(Axis::Tilt, 65).unwrap(), 65);
     }
 
     #[test]
@@ -219,19 +219,24 @@ mod tests {
             ui_to_raw_check(Axis::Pan, 59, 60, 120).unwrap_err(),
             "pan 轴超出行程 [60, 120]: 59"
         );
-        // tilt：物理 [0,50]，raw0=垂直正常=逻辑 0°，raw50=最大抬头=逻辑 -50°
-        assert_eq!(raw_to_ui(Axis::Tilt, 0, 0, -50), 0);
-        assert_eq!(raw_to_ui(Axis::Tilt, 50, 0, -50), -50);
-        assert_eq!(ui_to_raw_check(Axis::Tilt, 0, 0, -50).unwrap(), 0);
-        assert_eq!(ui_to_raw_check(Axis::Tilt, -50, 0, -50).unwrap(), 50);
-        assert_eq!(ui_to_raw_check(Axis::Tilt, -25, 0, -50).unwrap(), 25);
+        // tilt：机械重装中位 raw [65,115]，raw90=垂直=0°，raw65=抬头-25°，raw115=低头+25°
+        assert_eq!(raw_to_ui(Axis::Tilt, 65, -25, 25), -25);
+        assert_eq!(raw_to_ui(Axis::Tilt, 90, -25, 25), 0);
+        assert_eq!(raw_to_ui(Axis::Tilt, 115, -25, 25), 25);
+        assert_eq!(ui_to_raw_check(Axis::Tilt, -25, -25, 25).unwrap(), 65);
+        assert_eq!(ui_to_raw_check(Axis::Tilt, 0, -25, 25).unwrap(), 90);
+        assert_eq!(ui_to_raw_check(Axis::Tilt, 25, -25, 25).unwrap(), 115);
         assert_eq!(
-            ui_to_raw_check(Axis::Tilt, 1, 0, -50).unwrap_err(),
-            "tilt 轴超出行程 [-50, 0]: 1"
+            ui_to_raw_check(Axis::Tilt, -26, -25, 25).unwrap_err(),
+            "tilt 轴超出行程 [-25, 25]: -26"
         );
-        for raw in 0..=50 {
-            let ui = raw_to_ui(Axis::Tilt, raw, 0, -50);
-            assert_eq!(ui_to_raw_check(Axis::Tilt, ui, 0, -50).unwrap(), raw);
+        assert_eq!(
+            ui_to_raw_check(Axis::Tilt, 26, -25, 25).unwrap_err(),
+            "tilt 轴超出行程 [-25, 25]: 26"
+        );
+        for raw in 65..=115 {
+            let ui = raw_to_ui(Axis::Tilt, raw, -25, 25);
+            assert_eq!(ui_to_raw_check(Axis::Tilt, ui, -25, 25).unwrap(), raw);
         }
     }
 
@@ -246,7 +251,7 @@ mod tests {
                 assert!(w[0] < w[1], "{:?} 判据点非严格递增: {pts:?}", axis.name());
             }
         }
-        assert_eq!(axis_scan_points(Axis::Tilt), [0, 12, 25, 37, 50]);
+        assert_eq!(axis_scan_points(Axis::Tilt), [65, 77, 90, 102, 115]);
     }
 
     #[test]

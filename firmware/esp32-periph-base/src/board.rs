@@ -14,7 +14,7 @@ use esp_idf_sys::TickType_t;
 
 // 行程生成物中位锚（boot 姿态策略的基准）——生成物自 servo 机制件引入
 // （批N23 件一收编：机制面收拢 atoms/servo/mech.rs，策略→机制单向依赖）。
-use crate::servo::RR3_AXIS_PAN;
+use crate::servo::{RR3_AXIS_PAN, RR3_AXIS_TILT};
 
 /// I2C 事务超时（TickType_t；portMAX_DELAY 同义 u32::MAX——阻塞至传输完成）。
 pub(crate) const I2C_TIMEOUT: TickType_t = u32::MAX;
@@ -209,27 +209,26 @@ pub(crate) const DUTY_MIN: u32 = 410;
 pub(crate) const DUTY_MAX: u32 = 2048;
 
 // 分轴行程真值 = rock3-hardware 轴档 → axis_gen.rs；本文件只留逻辑角与 boot 策略。
-// 六轮现场实测（2026-12-30）：tilt raw0=屏幕垂直正常位、raw 增大=抬头 50°；
-// 逻辑角 pan 60..120 中位 90°；tilt -50..0（负值抬头，0° 垂直，无无效低头行程）。
+// 现场实测：SG90 俯仰原装盘在 0° 端点，raw0=垂直但只能单向向下；为支持
+// 抬头/低头各 25°，机械将舵盘重装到舵机中位 90°（屏幕垂直），物理行程
+// raw [65,115]（raw90=垂直 0°，raw 减小抬头、增大低头）；pan 60..120 中位 90°。
 // 越界拒收点名（fail-closed），WANDER/SCAN 端点收在 raw 行程内。
 
-/// 用户/面板逻辑行程：pan [60,120] 中位 90°；tilt [-50,0]，0° 垂直、负值抬头。
+/// 用户/面板逻辑行程：pan [60,120] 中位 90°；tilt [-25,+25]，0° 垂直。
 pub(crate) const PAN_UI_RANGE: (i32, i32) = (60, 120);
-pub(crate) const TILT_UI_RANGE: (i32, i32) = (-50, 0);
+pub(crate) const TILT_UI_RANGE: (i32, i32) = (-25, 25);
 pub(crate) const PAN_UI_CENTER: i32 = 90;
 pub(crate) const TILT_UI_CENTER: i32 = 0;
-/// raw 两端对应的逻辑角（tilt 方向反转：raw0→0°，raw50→-50° 抬头）。
+/// raw 两端对应的逻辑角（tilt raw65→-25 抬头，raw115→+25 低头）。
 pub(crate) const PAN_UI_AT_RLO: i32 = 60;
 pub(crate) const PAN_UI_AT_RHI: i32 = 120;
-pub(crate) const TILT_UI_AT_RLO: i32 = 0;
-pub(crate) const TILT_UI_AT_RHI: i32 = -50;
-/// 物理零点锚：pan 取轴档案中位 114；tilt 实测 raw0 = 屏幕垂直正常位。
-pub(crate) const TILT_RAW_ZERO: u32 = 0;
+pub(crate) const TILT_UI_AT_RLO: i32 = -25;
+pub(crate) const TILT_UI_AT_RHI: i32 = 25;
 
-/// 开机默认姿态：pan 物理中位 114°（逻辑 90° 正前方）、tilt 物理 raw0
-/// （逻辑 0° 屏幕垂直正常位）。
+/// 开机默认姿态：pan 物理中位 114°（逻辑 90° 正前方）、tilt 物理中位 raw90°
+/// （重装舵盘后屏幕垂直 0°，逻辑 0°）。
 pub(crate) const BOOT_PAN_DEG: u32 = RR3_AXIS_PAN.2;
-pub(crate) const BOOT_TILT_DEG: u32 = TILT_RAW_ZERO;
+pub(crate) const BOOT_TILT_DEG: u32 = RR3_AXIS_TILT.2;
 
 /// 本轴用户逻辑行程（策略面唯一处；机制核按参接收）。
 pub(crate) fn ui_range(axis: crate::servo::Axis) -> (i32, i32) {

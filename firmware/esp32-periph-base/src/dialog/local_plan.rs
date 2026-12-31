@@ -9,10 +9,10 @@ use rr_intent_mech::{rr3_extract_actions, Rr3IntentAction};
 
 /// 本地固定应答文案（OLED/串口）。
 pub(crate) const LOCAL_ACK: &str = "我在";
-/// 舵机应答动作：pan 取档案中位正前方，tilt 取档案中位（抬头 25° 应答位）。
-/// 两常量同源于轴档案生成表，面板/固件不再各写一份 90/98 字面量。
+/// 舵机应答动作：pan 取档案中位正前方，tilt 取档案高限（低头 25° 应答位）。
+/// 两常量同源于轴档案生成表，面板/固件不再各写一份字面量。
 pub(crate) const LOCAL_CENTER_DEG: u32 = crate::servo::RR3_AXIS_PAN.2;
-pub(crate) const LOCAL_NOD_DEG: u32 = crate::servo::RR3_AXIS_TILT.2;
+pub(crate) const LOCAL_NOD_DEG: u32 = crate::servo::RR3_AXIS_TILT.1;
 
 /// 本地输入：VAD 唤醒（无文本）或桥/串口文本。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

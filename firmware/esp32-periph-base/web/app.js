@@ -233,7 +233,7 @@ let boardFails = 0;
 let debugUnlocked = false;
 let boardState = null;
 let servoDirty = false;
-let boardServoBounds = { pmin: 60, pmax: 120, pcenter: 90, tmin: -50, tmax: 0, tcenter: 0 };
+let boardServoBounds = { pmin: 60, pmax: 120, pcenter: 90, tmin: -25, tmax: 25, tcenter: 0 };
 let boardTheme = "light";
 let boardMode = "user";
 const BOARD_THEME_MODES = ["light", "dark", "auto"];
@@ -248,7 +248,7 @@ const BOARD_HR = "https" + "://";
 const BOARD_PAGES = { overview: "概览", servo: "云台舵机", display: "屏幕与表情", wifi: "网络配网", cloud: "云端模型", audio: "语音播放", diag: "诊断", dev: "开发者" };
 const BOARD_DESC = {
   overview: "设备状态与常用入口",
-  servo: "水平 90° 居中 · 俯仰 -50° 抬头~0° 垂直",
+  servo: "水平 90° 居中 · 俯仰 ±25°",
   display: "OLED 预览、全屏文字与表情控制",
   wifi: "WiFi 连接、记录与配网",
   cloud: "OpenAI 兼容 TTS / ASR / LLM 配置",
@@ -435,8 +435,8 @@ function boardRenderState(v) {
   $("servo-cur").textContent = "当前：水平 " + v.pan_deg + "° / 俯仰 " + v.tilt_deg + "° · PWM " + ppwm + "/" + tpwm + "µs";
   const pmin = Number(v.pan_min !== undefined ? v.pan_min : 60);
   const pmax = Number(v.pan_max !== undefined ? v.pan_max : 120);
-  const tmin = Number(v.tilt_min !== undefined ? v.tilt_min : -50);
-  const tmax = Number(v.tilt_max !== undefined ? v.tilt_max : 0);
+  const tmin = Number(v.tilt_min !== undefined ? v.tilt_min : -25);
+  const tmax = Number(v.tilt_max !== undefined ? v.tilt_max : 25);
   const pcenter = Number(v.pan_center !== undefined ? v.pan_center : 90);
   const tcenter = Number(v.tilt_center !== undefined ? v.tilt_center : 0);
   boardServoBounds = { pmin, pmax, pcenter, tmin, tmax, tcenter };
@@ -451,8 +451,8 @@ function boardRenderState(v) {
       val = role === "lo" ? pmin : role === "hi" ? pmax : pcenter;
       label = (role === "lo" ? "左 " : role === "hi" ? "右 " : "居中 ") + val + "°";
     } else {
-      val = role === "lo" ? tmin : role === "mid" ? Math.round((tmin + tmax) / 2) : tcenter;
-      label = val < 0 ? "抬头 " + Math.abs(val) + "°" : "垂直";
+      val = role === "lo" ? tmin : role === "hi" ? tmax : tcenter;
+      label = val < 0 ? "抬头 " + Math.abs(val) + "°" : val > 0 ? "低头 " + val + "°" : "垂直";
     }
     b.setAttribute("data-val", String(val));
     b.textContent = label;
