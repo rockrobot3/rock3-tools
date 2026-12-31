@@ -567,6 +567,7 @@ function boardEl(tag, text) {
   if (text !== undefined) e.textContent = text;
   return e;
 }
+async const BOARD_CLOUD_PATHS = ["/api/board/play","/api/board/cloud","/api/board/say","/api/board/stop","/api/board/dialog"];
 async function boardReadback(ms) {
   if (ms) await boardSleep(ms);
   try {
@@ -803,7 +804,7 @@ function boardResetUi() {
   $("cloud-llm-key").value = "";
   $("cloud-key-state").textContent = "";
   $("cloud-llm-key-state").textContent = "";
-  if (!boardCloud) boardCloudUnsupported();
+  if (!boardCloud) { boardCloudUnsupported(); setMsg("audio-msg", "该板型不支持云能力", false); }
 }
 function boardInit() {
   boardApplyTheme();
