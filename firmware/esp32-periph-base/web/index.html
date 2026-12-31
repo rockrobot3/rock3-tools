@@ -13,7 +13,7 @@
   <aside class="sidebar">
     <div class="brand">
       <span class="brand-mark">R3</span>
-      <span class="brand-text"><b>洛克三号</b><small>设备管理后台</small></span>
+      <span class="brand-text"><b>洛克三号</b></span>
     </div>
     <nav id="tabs" aria-label="功能导航">
       <div class="nav-group">
@@ -85,7 +85,7 @@
         </div>
         <div class="split-2">
           <div class="card">
-            <div class="card-head"><h2>快捷入口</h2><span class="hint">点击进入</span></div>
+            <div class="card-head"><h2>快捷入口</h2></div>
             <div class="list">
               <button type="button" class="list-row" data-goto="servo"><b>云台舵机</b><i>›</i></button>
               <button type="button" class="list-row" data-goto="display"><b>屏幕与表情</b><i>›</i></button>
@@ -95,7 +95,7 @@
             </div>
           </div>
           <div class="card" data-density="dev">
-            <div class="card-head"><h2>运行摘要</h2><span class="hint">自动刷新</span></div>
+            <div class="card-head"><h2>运行摘要</h2></div>
             <div class="scroll"><table class="kv"><tbody id="ov-summary"></tbody></table></div>
             <div id="state-msg" class="msg"></div>
           </div>
@@ -135,7 +135,6 @@
             <button type="button" class="btn" id="servo-apply">应用目标角度</button>
             <button type="button" class="btn secondary" id="servo-center">恢复正常姿态</button>
           </div>
-          <p class="hint">俯仰 0° 垂直，负值抬头、正值低头。</p>
           <div id="servo-msg" class="msg"></div>
         </div>
       </section>
@@ -159,7 +158,6 @@
               <button type="button" class="btn secondary" id="oled-status">姿态状态屏</button>
               <button type="button" class="btn secondary" id="oled-cancel">取消文字屏</button>
             </div>
-            <p class="hint">取消后恢复待机表情。</p>
             <div id="oled-msg" class="msg"></div>
           </div>
           <div class="card">
@@ -174,7 +172,6 @@
               </select>
             </div>
             <div class="face-grid" id="face-grid"></div>
-            <p class="hint">点击生效，到点回落；空闲自动眨眼与微动作。</p>
             <div id="face-msg" class="msg"></div>
           </div>
         </div>
@@ -185,25 +182,25 @@
           <div class="card-head"><h2>当前连接与记录</h2><button type="button" class="btn ghost sm" id="wifi-refresh">刷新</button></div>
           <div id="wifi-current" class="wifi-state">读取中…</div>
           <div class="list" id="wifi-history"></div>
-          <p class="hint">最多 6 条名称（不存密码），点击填入。</p>
+          <p class="hint">最多 6 条，点击填入。</p>
         </div>
         <div class="card form-card">
-          <div class="card-head"><h2>配置 WiFi</h2><span class="hint">失败自动回滚旧凭据</span></div>
+          <div class="card-head"><h2>配置 WiFi</h2></div>
           <form id="wifi-form">
             <div class="field">
               <label for="wifi-ssid">WiFi 名称 SSID</label>
-              <input id="wifi-ssid" placeholder="输入或选择上方 WiFi 名称" maxlength="32" autocomplete="off" required>
+              <input id="wifi-ssid" placeholder="WiFi 名称" maxlength="32" autocomplete="off" required>
             </div>
             <div class="field">
               <label for="wifi-pass">WiFi 密码（开放网络留空）</label>
               <div class="input-row">
-                <input id="wifi-pass" type="password" placeholder="8–64 位密码，开放网络留空" maxlength="64" autocomplete="off">
+                <input id="wifi-pass" type="password" placeholder="密码（开放网络留空）" maxlength="64" autocomplete="off">
                 <button type="button" class="btn secondary sm" id="wifi-pass-toggle">显示</button>
               </div>
             </div>
             <div class="row-actions"><button class="btn block-sm" type="submit">保存并连接</button></div>
           </form>
-          <p class="hint">热点始终保留；同一 WiFi 可用 STA IP 访问。</p>
+          <p class="hint">热点保留，同一 WiFi 可用 STA IP 访问。</p>
           <div id="wifi-msg" class="msg"></div>
         </div>
       </section>
@@ -211,7 +208,7 @@
       <section id="tab-cloud">
         <div class="card">
           <div class="card-head"><h2>配置状态</h2><span class="pill" id="cloud-state">读取中…</span></div>
-          <div id="cloud-summary" class="hint">TTS/ASR 与 LLM 独立保存到 NVS。</div>
+          <div id="cloud-summary" class="hint">TTS/ASR 与 LLM 独立保存。</div>
           <div id="cloud-unsupported" class="notice" hidden>当前固件未启用云能力（classic 裁剪），保存与朗读不可用。</div>
           <div class="examples">
             <button type="button" class="btn secondary sm" data-cloud-preset="openai" data-cloud-base="api.openai.com/v1" data-llm-base="api.openai.com/v1">填入 OpenAI 兼容格式</button>
@@ -220,7 +217,7 @@
         </div>
         <div class="split-2">
           <div class="card form-card">
-            <div class="card-head"><h2>语音 TTS / ASR</h2><span class="hint">OpenAI 格式</span></div>
+            <div class="card-head"><h2>语音 TTS / ASR</h2></div>
             <div class="field">
               <label for="cloud-base">音频 Base URL</label>
               <input id="cloud-base" placeholder="api.openai.com/v1">
@@ -230,19 +227,15 @@
               <input id="cloud-key" type="password" placeholder="留空保留" autocomplete="off">
             </div>
             <div class="field-grid">
-              <div class="field"><label for="cloud-model">TTS 模型</label><input id="cloud-model" list="cloud-model-list" placeholder="tts-1">
-                <datalist id="cloud-model-list"><option value="tts-1"></option><option value="tts-1-hd"></option><option value="gpt-4o-mini-tts"></option></datalist>
-              </div>
-              <div class="field"><label for="cloud-voice">音色 Voice</label><input id="cloud-voice" list="cloud-voice-list" placeholder="alloy">
-                <datalist id="cloud-voice-list"><option value="alloy"></option><option value="echo"></option><option value="nova"></option><option value="shimmer"></option></datalist>
-              </div>
+              <div class="field"><label for="cloud-model">TTS 模型</label><input id="cloud-model" placeholder="tts-1"></div>
+              <div class="field"><label for="cloud-voice">音色 Voice</label><input id="cloud-voice" placeholder="alloy"></div>
               <div class="field span-2"><label for="cloud-asr">ASR 模型</label><input id="cloud-asr" placeholder="如 whisper-1"></div>
             </div>
             <div class="row-actions"><button type="button" class="btn" id="cloud-tts-save">保存 TTS/ASR</button></div>
             <div id="cloud-tts-msg" class="msg"></div>
           </div>
           <div class="card form-card">
-            <div class="card-head"><h2>对话 LLM</h2><span class="hint">可独立供应商</span></div>
+            <div class="card-head"><h2>对话 LLM</h2></div>
             <div class="field">
               <label for="cloud-llm-base">LLM Base URL</label>
               <input id="cloud-llm-base" placeholder="留空同音频 Base">
@@ -253,8 +246,7 @@
             </div>
             <div class="field">
               <label for="cloud-llm">LLM 模型</label>
-              <input id="cloud-llm" list="cloud-llm-list" placeholder="如 deepseek-chat">
-              <datalist id="cloud-llm-list"><option value="deepseek-chat"></option><option value="gpt-4o-mini"></option><option value="qwen-plus"></option></datalist>
+              <input id="cloud-llm" placeholder="如 deepseek-chat">
             </div>
             <div class="row-actions"><button type="button" class="btn" id="cloud-llm-save">保存 LLM</button></div>
             <div id="cloud-llm-msg" class="msg"></div>
@@ -271,10 +263,10 @@
       <section id="tab-audio">
         <div class="grid-3">
           <div class="card">
-            <div class="card-head"><h2>云朗读</h2><span class="hint">TTS</span></div>
+            <div class="card-head"><h2>云朗读</h2></div>
             <div class="field">
               <label for="say-text">朗读文本（≤512B）</label>
-              <input id="say-text" placeholder="输入要朗读的文字">
+              <input id="say-text" placeholder="朗读文本">
             </div>
             <div class="row-actions">
               <button type="button" class="btn" id="say-btn">开始朗读</button>
@@ -283,7 +275,7 @@
             <div id="audio-msg" class="msg"></div>
           </div>
           <div class="card">
-            <div class="card-head"><h2>本地播放</h2><span class="hint">WAV / PCM</span></div>
+            <div class="card-head"><h2>本地播放</h2></div>
             <div class="field">
               <label for="play-file">选择音频文件</label>
               <input id="play-file" type="file" accept="audio/*">
@@ -292,7 +284,7 @@
             <div id="play-msg" class="msg"></div>
           </div>
           <div class="card">
-            <div class="card-head"><h2>对话触发</h2><span class="hint">16k 单声道</span></div>
+            <div class="card-head"><h2>对话触发</h2></div>
             <div class="field">
               <label for="dialog-file">选择一轮语音</label>
               <input id="dialog-file" type="file" accept="audio/*">
@@ -324,7 +316,7 @@
           </div>
         </div>
         <div class="card">
-          <div class="card-head"><h2>审计记录</h2><span class="hint">最近 12 条</span><button type="button" class="btn ghost sm" id="btn-audit">刷新</button></div>
+          <div class="card-head"><h2>审计记录</h2><button type="button" class="btn ghost sm" id="btn-audit">刷新</button></div>
           <div class="scroll"><table><thead><tr><th>序号</th><th>时间</th><th>事件</th><th>结果</th></tr></thead><tbody id="audit-rows"></tbody></table></div>
           <div id="audit-msg" class="msg"></div>
         </div>
@@ -368,11 +360,10 @@
 <div id="login" class="login" role="dialog" aria-modal="true" aria-label="板侧面板登录">
   <div class="card modal-card">
     <h2>连接洛克三号</h2>
-    <p class="hint">输入板侧管理令牌登录。</p>
     <form id="login-form">
       <div class="field">
         <label for="login-token">管理令牌</label>
-        <input id="login-token" type="password" placeholder="输入板侧管理令牌" autocomplete="off" required>
+        <input id="login-token" type="password" placeholder="管理令牌" autocomplete="off" required>
       </div>
       <div class="row-actions"><button class="btn" type="submit">登录后台</button></div>
     </form>

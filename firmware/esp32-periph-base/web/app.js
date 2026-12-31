@@ -727,12 +727,42 @@ function boardFileRead(id) {
   const f = $(id).files && $(id).files[0];
   return f ? f.arrayBuffer() : null;
 }
+let boardSayBusy = false;
+let boardSayStop = false;
+async function boardSayWait(d0, o0) {
+  const end = Date.now() + 30000;
+  while (Date.now() < end) {
+    if (boardSayStop) return "stop";
+    await boardSleep(350);
+    let st;
+    try { st = await boardStateOnce(); } catch (e) { continue; }
+    if (Number(st.say_done || 0) > d0) return Number(st.say_ok || 0) > o0 ? "ok" : "fail";
+  }
+  return "timeout";
+}
 async function boardAudioSay(msgId) {
+  if (boardSayBusy) return;
   const text = $("say-text").value.trim();
-  if (!text) { setMsg("audio-msg", "请输入要朗读的文本", false); return; }
-  await boardExec("/api/board/say", { text }, "已提交云朗读请求", msgId || "audio-msg", { delayMs: 250 });
+  const box = msgId || "audio-msg";
+  if (!text) { setMsg("audio-msg", "请输入文本", false); return; }
+  boardSayBusy = true;
+  boardSayStop = false;
+  try {
+    let st = boardState;
+    try { st = await boardStateOnce(); } catch (e) {}
+    const d0 = Number((st && st.say_done) || 0), o0 = Number((st && st.say_ok) || 0);
+    try { await boardWrite("/api/board/say", { text }, { timeoutMs: 8000 }); }
+    catch (e) { setMsg(box, "朗读拒绝：" + e.message, false); return; }
+    boardAuditLoad().catch(() => {});
+    setMsg(box, "朗读合成播放中…", true);
+    const v = await boardSayWait(d0, o0);
+    const r = { ok: ["朗读完成", true], fail: ["朗读失败，请查云端配置或日志", false],
+      stop: ["已停止朗读", true], timeout: ["朗读仍在处理中，可点击停止", true] }[v];
+    setMsg(box, r[0], r[1]);
+  } finally { boardSayBusy = false; }
 }
 async function boardAudioStop(msgId) {
+  boardSayStop = true;
   await boardExec("/api/board/stop", {}, "已发送停止播报", msgId || "audio-msg", { delayMs: 200 });
 }
 async function boardAudioFile(path, fileId, msgId) {

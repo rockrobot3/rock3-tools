@@ -160,6 +160,8 @@ pub(crate) struct Rr3BoardStateSnapshot {
     pub(crate) tts_gate: bool,
     pub(crate) tts_played: u64,
     pub(crate) tts_fail: u32,
+    pub(crate) say_done: u64,
+    pub(crate) say_ok: u64,
     pub(crate) rounds_replied: u32,
     pub(crate) rounds_audible: u32,
     pub(crate) mech_cancel: u32,
@@ -208,6 +210,8 @@ fn rr3_state_snapshot(bus: &Arc<Mutex<Bus>>) -> Rr3BoardStateSnapshot {
         tts_gate: st.tts_gate,
         tts_played: st.tts_played,
         tts_fail: st.tts_fail,
+        say_done: st.say_done,
+        say_ok: st.say_ok,
         rounds_replied: st.rounds_replied,
         rounds_audible: st.rounds_audible,
         mech_cancel: st.mech_cancel,
@@ -249,6 +253,8 @@ pub(crate) fn rr3_state_json(s: &Rr3BoardStateSnapshot) -> String {
         "tts_gate": s.tts_gate,
         "tts_played": s.tts_played,
         "tts_fail": s.tts_fail,
+        "say_done": s.say_done,
+        "say_ok": s.say_ok,
         "capabilities": crate::boot::caps::rr3_caps_value(),
     });
     if let Some(m) = v.as_object_mut() {

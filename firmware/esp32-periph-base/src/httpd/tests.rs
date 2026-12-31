@@ -311,6 +311,8 @@ fn state_json_shape() {
         tts_gate: false,
         tts_played: 5,
         tts_fail: 1,
+        say_done: 3,
+        say_ok: 2,
         rounds_replied: 0,
         rounds_audible: 0,
         mech_cancel: 0,
@@ -327,6 +329,8 @@ fn state_json_shape() {
     assert_eq!(v["expr_mode"], true);
     assert_eq!(v["tts_played"], 5);
     assert_eq!(v["tts_fail"], 1);
+    assert_eq!(v["say_done"], 3);
+    assert_eq!(v["say_ok"], 2);
     assert!(v["capabilities"]["voice_local"].is_boolean());
     assert_eq!(v["expression"], "idle");
     assert_eq!(v["pan_pwm_us"], 1500);

@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use crate::state::Bus;
+use crate::state::{lock_bus, Bus};
 
 mod cfg;
 mod http;
@@ -54,6 +54,8 @@ pub(crate) enum Rr3CloudJob {
 
 /// 云端 worker 发送端（未装配 = None）。
 static TTS_TX: Mutex<Option<SyncSender<Rr3CloudJob>>> = Mutex::new(None);
+/// 朗读独占门：同一时刻只允许一条 Say 在跑，重复点击不再堆满下游队列。
+static SAY_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 /// 对话整轮策略入口（由装配面注入，cloud 只持机制：队列/传输/线程）。
 pub(crate) type Rr3TurnFn = fn(&Arc<Mutex<Bus>>, Vec<i16>);
@@ -76,7 +78,19 @@ pub(crate) fn spawn_tts(bus: Arc<Mutex<Bus>>, turn: Rr3TurnFn, spool: Rr3SpoolFn
 
 /// 入队一条朗读请求（满/未装配/线程退出都如实回错，绝不阻塞 HTTP 任务）。
 pub(crate) fn rr3_say(text: String) -> Result<(), &'static str> {
-    rr3_enqueue(Rr3CloudJob::Say(text))
+    if SAY_ACTIVE
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return Err("上一条朗读尚未结束，请稍候再试");
+    }
+    match rr3_enqueue(Rr3CloudJob::Say(text)) {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            SAY_ACTIVE.store(false, Ordering::Release);
+            Err(e)
+        }
+    }
 }
 
 /// 入队一整轮对话（mic 切段 / `/api/board/dialog` 共用；不阻塞调用方）。
@@ -104,7 +118,7 @@ fn rr3_enqueue(job: Rr3CloudJob) -> Result<(), &'static str> {
     };
     tx.try_send(job).map_err(|e| {
         if matches!(e, TrySendError::Full(_)) {
-            "云队列满"
+            "云任务排队中，请稍候再试"
         } else {
             "云线程已退出"
         }
@@ -157,7 +171,7 @@ fn rr3_cloud_job(job: Rr3CloudJob, bus: &Arc<Mutex<Bus>>, turn: Rr3TurnFn, spool
     match job {
         Rr3CloudJob::Say(text) => {
             RR3_DIALOG_BEAT.store(false, Ordering::Relaxed);
-            tts_say(&text);
+            tts_say(&text, bus);
         }
         Rr3CloudJob::Turn(pcm) => {
             RR3_DIALOG_BEAT.store(true, Ordering::Relaxed);
@@ -202,16 +216,26 @@ fn rr3_play(pcm: &[u8]) {
 }
 
 /// 朗读一条：云端 TTS 4 KB 流式收包 → 16 KB 播放环（半双工门由播放面收尾）。
-fn tts_say(text: &str) {
+fn tts_say(text: &str, bus: &Arc<Mutex<Bus>>) {
+    let before_played = lock_bus(bus).st.tts_played;
     if !crate::autonomy::rr3_sntp_synced() {
         println!("[cloud] TTS 拒绝：SNTP 未同步（TLS 证书校验依赖墙钟）");
-        return;
-    }
-    let chars = text.chars().count();
-    match rr3_tts_stream(text, None) {
-        Ok((pcm, want_ms)) => {
-            println!("[cloud] TTS流 ok chars={chars} pcm={pcm}B 应播={want_ms}ms（16KB 环）")
+    } else {
+        let chars = text.chars().count();
+        match rr3_tts_stream(text, None) {
+            Ok((pcm, want_ms)) => {
+                println!("[cloud] TTS流 ok chars={chars} pcm={pcm}B 应播={want_ms}ms（16KB 环）")
+            }
+            Err(e) => println!("[cloud] TTS 失败 chars={chars}: {e}"),
         }
-        Err(e) => println!("[cloud] TTS 失败 chars={chars}: {e}"),
+        let _ = crate::playout::rr3_play_wait_idle();
     }
+    {
+        let mut b = lock_bus(bus);
+        b.st.say_done = b.st.say_done.saturating_add(1);
+        if b.st.tts_played > before_played {
+            b.st.say_ok = b.st.say_ok.saturating_add(1);
+        }
+    }
+    SAY_ACTIVE.store(false, Ordering::Release);
 }

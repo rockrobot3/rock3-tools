@@ -12,7 +12,9 @@ use esp_idf_hal::uart::UartDriver;
 use esp_idf_sys::{esp_random, esp_timer_get_time};
 use periph_mech::log_gate::Rr3LogCount;
 
-use crate::face::{expr_eye_base, EyeStyle, EYE_IDLE};
+#[cfg(feature = "face")]
+use crate::face::expr_eye_base;
+use crate::face::{EyeStyle, EYE_IDLE};
 use crate::link::{reply, UartIo};
 use crate::power::RailTier;
 use crate::servo::Axis;
@@ -144,6 +146,10 @@ pub(crate) struct PeriphState {
     pub(crate) tts_played: u64,
     /// 播放失败条数（容器/采样率/I2S 写错；W4-2 观测面）。
     pub(crate) tts_fail: u32,
+    /// 云朗读 Say 作业完成次数（成功/失败均计；面板锁忙收敛判据）。
+    pub(crate) say_done: u64,
+    /// 云朗读 Say 作业成功条数（播放完成判据）。
+    pub(crate) say_ok: u64,
     /// 对话计数（R6-b）：键名与 host `rr-dialog-mech::CNT_*` 对齐，面板/健康聚合通用。
     pub(crate) rounds_replied: u32,
     pub(crate) rounds_audible: u32,
@@ -205,6 +211,8 @@ impl PeriphState {
             tts_gate: false,
             tts_played: 0,
             tts_fail: 0,
+            say_done: 0,
+            say_ok: 0,
             rounds_replied: 0,
             rounds_audible: 0,
             mech_cancel: 0,
