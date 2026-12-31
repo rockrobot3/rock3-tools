@@ -148,6 +148,19 @@ mod cal;
 mod doa;
 mod seg;
 
+fn rr3_norm_blk(mono: &[i16], rms: i64, smooth: i64) -> [i16; BLK_MONO] {
+    let mut out = [0i16; BLK_MONO];
+    for (i, &s) in mono.iter().enumerate() {
+        let v = if rms > 0 {
+            (s as i64 * smooth / rms).clamp(i16::MIN as i64, i16::MAX as i64)
+        } else {
+            0
+        };
+        out[i] = v as i16;
+    }
+    out
+}
+
 impl VoiceRun {
     pub(crate) fn new() -> Self {
         let mode = rr3_voice_mode();
@@ -256,15 +269,7 @@ impl VoiceRun {
         // 反复打断静音计数，平滑后静音尾才能稳定攒满；ASR 段仍用原始 mono/block。
         let smooth = (self.vad_rms_smooth * 3 + rms.max(0)) / 4;
         self.vad_rms_smooth = smooth;
-        let mut vad_blk = [0i16; BLK_MONO];
-        for (i, &s) in mono.iter().enumerate() {
-            let v = if rms > 0 {
-                (s as i64 * smooth / rms).clamp(i16::MIN as i64, i16::MAX as i64)
-            } else {
-                0
-            };
-            vad_blk[i] = v as i16;
-        }
+        let vad_blk = rr3_norm_blk(&mono, rms, smooth);
         match self.vad.rr3_vad_feed(&vad_blk) {
             Some(Rr3VadEdge::Onset { .. }) => self.onset(bus),
             Some(Rr3VadEdge::Offset { .. }) => self.finish(bus, "offset"),
@@ -274,12 +279,17 @@ impl VoiceRun {
                 }
             }
         }
-        if self.recording {
-            self.seg_rms_n = self.seg_rms_n.wrapping_add(1);
-            self.seg_rms_sum = self.seg_rms_sum.saturating_add(rms.max(0) as u64);
-            self.seg_rms_peak = self.seg_rms_peak.max(rms);
-            self.doa_tick(bus);
+        self.seg_tail(bus, rms);
+    }
+
+    fn seg_tail(&mut self, bus: &Arc<Mutex<Bus>>, rms: i64) {
+        if !self.recording {
+            return;
         }
+        self.seg_rms_n = self.seg_rms_n.wrapping_add(1);
+        self.seg_rms_sum = self.seg_rms_sum.saturating_add(rms.max(0) as u64);
+        self.seg_rms_peak = self.seg_rms_peak.max(rms);
+        self.doa_tick(bus);
     }
 
     /// 本块择声道：spool 起音后固定段内声道，其余按块能量择高。

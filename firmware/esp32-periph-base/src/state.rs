@@ -42,6 +42,20 @@ pub(crate) use jobs::push_job;
 
 pub(crate) use bindings::{rr3_board_binds_set, rr3_board_binds_snap, rr3_i2c_recovery};
 
+/// 运行计数聚合（单点定义：板侧状态与只读快照共用，避免字段清单双写）。
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Rr3BoardStats {
+    pub(crate) tts_played: u64,
+    pub(crate) tts_fail: u32,
+    pub(crate) say_done: u64,
+    pub(crate) say_ok: u64,
+    pub(crate) rounds_replied: u32,
+    pub(crate) rounds_audible: u32,
+    pub(crate) mech_cancel: u32,
+    pub(crate) mech_timeout: u32,
+    pub(crate) barge_in_detected: u32,
+}
+
 /// 控制面/运行面共享状态（[`Bus`] 内，`Arc<Mutex<..>>` 护）：行面/帧面的文本与
 /// 角度记账 + 自主行为（表情/扫摆）时钟。**不含任何硬件句柄**（故自动 Send）——
 /// 控制面改策略字段，运行面读之执行 + 回写自主推进的角度/拍号。帧面 expression
@@ -142,20 +156,8 @@ pub(crate) struct PeriphState {
     /// 半双工门（W4-2）：TTS 播放期为 true，mic 线停攒上行分片（防本板扬声器
     /// 回授进云端 VAD）；播放结束/失败由播放面 Drop 清门。
     pub(crate) tts_gate: bool,
-    /// 成功播放条数（W4-2 观测面）。
-    pub(crate) tts_played: u64,
-    /// 播放失败条数（容器/采样率/I2S 写错；W4-2 观测面）。
-    pub(crate) tts_fail: u32,
-    /// 云朗读 Say 作业完成次数（成功/失败均计；面板锁忙收敛判据）。
-    pub(crate) say_done: u64,
-    /// 云朗读 Say 作业成功条数（播放完成判据）。
-    pub(crate) say_ok: u64,
-    /// 对话计数（R6-b）：键名与 host `rr-dialog-mech::CNT_*` 对齐，面板/健康聚合通用。
-    pub(crate) rounds_replied: u32,
-    pub(crate) rounds_audible: u32,
-    pub(crate) mech_cancel: u32,
-    pub(crate) mech_timeout: u32,
-    pub(crate) barge_in_detected: u32,
+    /// 播放/朗读/对话计数聚合（见 [`Rr3BoardStats`]）。
+    pub(crate) stats: Rr3BoardStats,
     /// 本地显式停播标志（R1-d）：宿主 stop/面板停止置位，轮首清；播放等待
     /// 每 50ms 轮询并收敛 tts_fail（L0 半双工只认显式取消，不冒称 AEC）。
     #[cfg(feature = "cloud")]
@@ -209,15 +211,7 @@ impl PeriphState {
             reply_drop: 0,
             audio_write_fail: 0,
             tts_gate: false,
-            tts_played: 0,
-            tts_fail: 0,
-            say_done: 0,
-            say_ok: 0,
-            rounds_replied: 0,
-            rounds_audible: 0,
-            mech_cancel: 0,
-            mech_timeout: 0,
-            barge_in_detected: 0,
+            stats: Rr3BoardStats::default(),
             #[cfg(feature = "cloud")]
             tts_stop: false,
         }
@@ -332,13 +326,15 @@ pub(crate) fn rr3_expr_known(expr: &str) -> bool {
 /// 无胶囊表情面档（ui.face 未启用）：表情名降级为 OLED 中文状态行。
 #[cfg(not(feature = "face"))]
 fn rr3_face_text(expr: &str) -> &'static str {
-    match expr {
-        "listen" => "在听",
-        "think" => "思考",
-        "talk" => "我在",
-        "happy" => "开心",
-        _ => "就绪",
-    }
+    const MAP: &[(&str, &str)] = &[
+        ("listen", "在听"),
+        ("think", "思考"),
+        ("talk", "我在"),
+        ("happy", "开心"),
+    ];
+    MAP.iter()
+        .find(|(k, _)| *k == expr)
+        .map_or("就绪", |(_, v)| *v)
 }
 
 /// 运行面 → 控制面的异步回包行（SCAN 逐点等；控制面每轮取空）。

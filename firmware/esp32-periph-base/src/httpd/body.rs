@@ -16,54 +16,65 @@ const RR3_OLED_TEXT_MAX_CHARS: usize = 64;
 const RR3_OLED_TEXT_MAX_BYTES: usize = 192;
 
 fn rr3_oled_text_ok(text: &str) -> bool {
-    !text.is_empty()
-        && text.len() <= RR3_OLED_TEXT_MAX_BYTES
-        && text.chars().count() <= RR3_OLED_TEXT_MAX_CHARS
-        && !text.chars().any(|c| c.is_control() && c != '\n')
+    let bad = text
+        .chars()
+        .any(|c| [c.is_control(), c != '\n'].iter().all(|x| *x));
+    let checks = [
+        !text.is_empty(),
+        text.len() <= RR3_OLED_TEXT_MAX_BYTES,
+        text.chars().count() <= RR3_OLED_TEXT_MAX_CHARS,
+        !bad,
+    ];
+    checks.iter().all(|ok| *ok)
+}
+
+fn rr3_oled_mode(v: &serde_json::Value) -> Result<&str, &'static str> {
+    let Some(x) = v.get("mode") else {
+        return Ok("text");
+    };
+    x.as_str().ok_or("mode 非串")
+}
+
+fn rr3_oled_hold(v: &serde_json::Value) -> Result<bool, &'static str> {
+    let Some(x) = v.get("hold") else {
+        return Ok(false);
+    };
+    x.as_bool().ok_or("hold 非布尔")
+}
+
+fn rr3_oled_text(v: &serde_json::Value, needs: bool) -> Result<String, &'static str> {
+    if !needs {
+        return Ok(String::new());
+    }
+    let text = v
+        .get("text")
+        .and_then(serde_json::Value::as_str)
+        .ok_or("text 字段缺席或非串")?;
+    if !rr3_oled_text_ok(text) {
+        return Err("text 空或超 64 字/192B 或含控制字符");
+    }
+    Ok(text.to_string())
 }
 
 pub(crate) fn rr3_oled_body(body: &[u8]) -> Result<Rr3OledWrite, &'static str> {
     let v: serde_json::Value = serde_json::from_slice(body).map_err(|_| "body 非 JSON")?;
-    let mode = match v.get("mode") {
-        None => "text",
-        Some(serde_json::Value::String(s)) => s.as_str(),
-        Some(_) => return Err("mode 非串"),
-    };
-    let hold = match v.get("hold") {
-        None => false,
-        Some(serde_json::Value::Bool(b)) => *b,
-        Some(_) => return Err("hold 非布尔"),
-    };
-    match mode {
-        "text" => {
-            let text = v
-                .get("text")
-                .and_then(serde_json::Value::as_str)
-                .ok_or("text 字段缺席或非串")?;
-            let true = rr3_oled_text_ok(text) else {
-                return Err("text 空或超 64 字/192B 或含控制字符");
-            };
-            Ok(Rr3OledWrite {
-                text: text.to_string(),
-                status: false,
-                hold,
-                cancel: false,
-            })
-        }
-        "status" => Ok(Rr3OledWrite {
-            text: String::new(),
-            status: true,
-            hold,
-            cancel: false,
-        }),
-        "cancel" => Ok(Rr3OledWrite {
-            text: String::new(),
-            status: false,
-            hold: false,
-            cancel: true,
-        }),
-        _ => Err("mode 仅支持 text/status/cancel"),
+    let mode = rr3_oled_mode(&v)?;
+    let hold = rr3_oled_hold(&v)?;
+    let known = ["text", "status", "cancel"].contains(&mode);
+    if !known {
+        return Err("mode 仅支持 text/status/cancel");
     }
+    let status = mode == "status";
+    let cancel = mode == "cancel";
+    let needs_text = [status, cancel].iter().all(|x| !*x);
+    let out_hold = [hold, !cancel].iter().all(|x| *x);
+    let text = rr3_oled_text(&v, needs_text)?;
+    Ok(Rr3OledWrite {
+        text,
+        status,
+        hold: out_hold,
+        cancel,
+    })
 }
 
 /// 表情触发写口：expression 必填且在白名单；hold_ms 可选（0..=60000，0=保持）。
@@ -103,31 +114,38 @@ pub(crate) struct Rr3ServoWrite {
     pub(crate) tilt_raw: Option<u32>,
 }
 
+fn rr3_angle(v: &serde_json::Value, k: &str) -> Result<Option<i32>, &'static str> {
+    match v.get(k) {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(x) => {
+            let n = x.as_i64().ok_or("角度须为整数")?;
+            i32::try_from(n).map(Some).map_err(|_| "角度超整数上界")
+        }
+    }
+}
+
+fn rr3_raw(
+    axis: crate::servo::Axis,
+    deg: Option<i32>,
+    bad: &'static str,
+) -> Result<Option<u32>, &'static str> {
+    match deg {
+        Some(d) => crate::board::ui_to_raw(axis, d).map(Some).map_err(|_| bad),
+        None => Ok(None),
+    }
+}
+
 pub(crate) fn rr3_servo_body(body: &[u8]) -> Result<Rr3ServoWrite, &'static str> {
     use crate::servo::Axis;
     let v: serde_json::Value = serde_json::from_slice(body).map_err(|_| "body 非 JSON")?;
-    let get = |k: &str| -> Result<Option<i32>, &'static str> {
-        match v.get(k) {
-            None | Some(serde_json::Value::Null) => Ok(None),
-            Some(x) => {
-                let n = x.as_i64().ok_or("角度须为整数")?;
-                i32::try_from(n).map(Some).map_err(|_| "角度超整数上界")
-            }
-        }
-    };
-    let pan = get("pan")?;
-    let tilt = get("tilt")?;
-    if pan.is_none() && tilt.is_none() {
+    let pan = rr3_angle(&v, "pan")?;
+    let tilt = rr3_angle(&v, "tilt")?;
+    let none = [pan.is_none(), tilt.is_none()].iter().all(|x| *x);
+    if none {
         return Err("pan/tilt 至少给一个");
     }
-    let pan_raw = match pan {
-        Some(p) => Some(crate::board::ui_to_raw(Axis::Pan, p).map_err(|_| "pan 超出行程")?),
-        None => None,
-    };
-    let tilt_raw = match tilt {
-        Some(t) => Some(crate::board::ui_to_raw(Axis::Tilt, t).map_err(|_| "tilt 超出行程")?),
-        None => None,
-    };
+    let pan_raw = rr3_raw(Axis::Pan, pan, "pan 超出行程")?;
+    let tilt_raw = rr3_raw(Axis::Tilt, tilt, "tilt 超出行程")?;
     Ok(Rr3ServoWrite {
         pan,
         tilt,

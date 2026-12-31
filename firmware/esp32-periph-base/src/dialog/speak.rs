@@ -50,7 +50,7 @@ pub(super) fn rr3_wait_fail(bus: &Arc<Mutex<Bus>>, base: (u64, u32)) -> bool {
         now_ms,
         || {
             let b = lock_bus(bus);
-            (b.st.tts_fail > base.1).then_some(Rr3Wait::Played)
+            (b.st.stats.tts_fail > base.1).then_some(Rr3Wait::Played)
         },
         || false,
         || thread::sleep(Duration::from_millis(5)),
@@ -82,7 +82,7 @@ pub(super) fn rr3_tts_open(
 /// 播放计数基线（起播前抓取；之后按增量判三态）。
 pub(super) fn rr3_play_base(bus: &Arc<Mutex<Bus>>) -> (u64, u32) {
     let b = lock_bus(bus);
-    (b.st.tts_played, b.st.tts_fail)
+    (b.st.stats.tts_played, b.st.stats.tts_fail)
 }
 
 /// 按应播时长 + 余量求等待窗，执行三态等待（端口与降级播报共用）。
@@ -107,7 +107,7 @@ pub(super) fn rr3_wait_played(
         now_ms,
         || {
             let b = lock_bus(bus);
-            rr3_wait_verdict(b.st.tts_played, b.st.tts_fail, base)
+            rr3_wait_verdict(b.st.stats.tts_played, b.st.stats.tts_fail, base)
         },
         || rr3_cancelled(bus, cancel),
         || {

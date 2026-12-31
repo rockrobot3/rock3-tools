@@ -223,9 +223,23 @@ pub(super) unsafe fn rr3_wifi_write_apply(ssid: &str, pass: &str) -> Rr3WifiWrit
     // set/connect 任一败一律进回退分支）
     esp_wifi_disconnect();
     let cleared = wifi_wait_ip_clear();
-    let mut apply_ok = cleared && wifi_sta_set_cred(ssid.as_bytes(), pass.as_bytes()) == ESP_OK;
-    apply_ok = apply_ok && esp_wifi_connect() == ESP_OK;
-    if apply_ok && wifi_sta_wait_conn() {
+    let set_ok = [
+        cleared,
+        wifi_sta_set_cred(ssid.as_bytes(), pass.as_bytes()) == ESP_OK,
+    ]
+    .iter()
+    .all(|x| *x);
+    let apply_ok = if set_ok {
+        esp_wifi_connect() == ESP_OK
+    } else {
+        false
+    };
+    let connected = if apply_ok {
+        wifi_sta_wait_conn()
+    } else {
+        false
+    };
+    if connected {
         // AP-only 档在本次配网前没有监督线程：连上后补起，后续掉线可自愈。
         wifi_sta_supervise(true);
         return Rr3WifiWriteResult {

@@ -260,19 +260,33 @@ fn rr3_cloud_opts(v: &Value) -> Result<[Option<String>; 8], &'static str> {
 
 fn rr3_cloud_fields(v: &Value) -> Result<Rr3CloudWrite, &'static str> {
     let [base, model, voice, key, asr_model, llm_model, llm_base, llm_key] = rr3_cloud_opts(v)?;
-    let tts_any = base.is_some()
-        || model.is_some()
-        || voice.is_some()
-        || key.is_some()
-        || asr_model.is_some();
-    let llm_any = llm_model.is_some() || llm_base.is_some() || llm_key.is_some();
-    if !tts_any && !llm_any {
+    let tts_any = [
+        base.is_some(),
+        model.is_some(),
+        voice.is_some(),
+        key.is_some(),
+        asr_model.is_some(),
+    ]
+    .iter()
+    .any(|x| *x);
+    let llm_any = [llm_model.is_some(), llm_base.is_some(), llm_key.is_some()]
+        .iter()
+        .any(|x| *x);
+    let tts_missing = [base.is_none(), model.is_none(), voice.is_none()]
+        .iter()
+        .any(|x| *x);
+    let tts_need = [tts_any, tts_missing].iter().all(|x| *x);
+    let llm_bad = [llm_any, llm_model.as_deref().is_none_or(str::is_empty)]
+        .iter()
+        .all(|x| *x);
+    let any = [tts_any, llm_any].iter().any(|x| *x);
+    if !any {
         return Err("缺少云配置字段（base/llm_model）");
     }
-    if tts_any && (base.is_none() || model.is_none() || voice.is_none()) {
+    if tts_need {
         return Err("TTS 配置须含 base/model/voice");
     }
-    if llm_any && llm_model.as_deref().is_none_or(str::is_empty) {
+    if llm_bad {
         return Err("LLM 配置须含 llm_model");
     }
     Ok(Rr3CloudWrite {
@@ -289,36 +303,30 @@ fn rr3_cloud_fields(v: &Value) -> Result<Rr3CloudWrite, &'static str> {
 
 /// 形制门（清单式：https 前缀、非空、长度上限；key 可缺省）。
 fn rr3_cloud_check(c: &Rr3CloudWrite) -> Result<(), &'static str> {
-    let base_ok = c
-        .base
-        .as_ref()
-        .is_none_or(|b| b.starts_with("https://") && b.len() <= MAX_BASE);
-    let model_ok = c
-        .model
-        .as_ref()
-        .is_none_or(|m| !m.is_empty() && m.len() <= MAX_MODEL);
-    let voice_ok = c
-        .voice
-        .as_ref()
-        .is_none_or(|v| !v.is_empty() && v.len() <= MAX_VOICE);
-    let llm_base_ok = c
-        .llm_base
-        .as_ref()
-        .is_none_or(|b| b.starts_with("https://") && b.len() <= MAX_BASE);
-    let keys_ok = c.key.as_ref().is_none_or(|k| k.len() <= MAX_KEY)
-        && c.llm_key.as_ref().is_none_or(|k| k.len() <= MAX_KEY);
+    let url_ok = |b: &Option<String>| {
+        b.as_ref().is_none_or(|s| {
+            [s.starts_with("https://"), s.len() <= MAX_BASE]
+                .iter()
+                .all(|x| *x)
+        })
+    };
+    let str_ok = |s: &Option<String>, max: usize| {
+        s.as_ref()
+            .is_none_or(|v| [!v.is_empty(), v.len() <= max].iter().all(|x| *x))
+    };
+    let key_ok = |k: &Option<String>| k.as_ref().is_none_or(|v| v.len() <= MAX_KEY);
     let checks = [
-        base_ok,
-        model_ok,
-        voice_ok,
-        keys_ok,
+        url_ok(&c.base),
+        str_ok(&c.model, MAX_MODEL),
+        str_ok(&c.voice, MAX_VOICE),
+        [key_ok(&c.key), key_ok(&c.llm_key)].iter().all(|x| *x),
         rr3_opt_len_ok(&c.asr_model),
         rr3_opt_len_ok(&c.llm_model),
-        llm_base_ok,
+        url_ok(&c.llm_base),
     ];
-    let true = checks.iter().all(|b| *b) else {
+    if !checks.iter().all(|b| *b) {
         return Err("云配置形制不合（https/长度门）");
-    };
+    }
     Ok(())
 }
 

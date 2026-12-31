@@ -7,22 +7,126 @@ use super::{esp_random_u32, now_ms, PeriphState};
 use crate::face::EyeStyle;
 use crate::servo::{wander_step, Axis};
 
+struct Rr3Life {
+    names: &'static [&'static str],
+    open: Option<(u64, u32, u32)>,
+    height: Option<(u64, u32, u32)>,
+    dx: Option<(u64, &'static [i16])>,
+    dy: Option<(u64, &'static [i16])>,
+}
+
+const RR3_LIFE_TABLE: &[Rr3Life] = &[
+    Rr3Life {
+        names: &["idle"],
+        open: None,
+        height: Some((900, 100, 4)),
+        dx: None,
+        dy: None,
+    },
+    Rr3Life {
+        names: &["talk"],
+        open: Some((180, 55, 15)),
+        height: None,
+        dx: None,
+        dy: None,
+    },
+    Rr3Life {
+        names: &["happy"],
+        open: None,
+        height: None,
+        dx: None,
+        dy: Some((220, &[0, 1, 0, -1])),
+    },
+    Rr3Life {
+        names: &["love"],
+        open: None,
+        height: Some((300, 100, 12)),
+        dx: Some((450, &[-2, 2])),
+        dy: None,
+    },
+    Rr3Life {
+        names: &["dizzy"],
+        open: None,
+        height: None,
+        dx: Some((160, &[6, 4, 0, -4, -6, -4, 0, 4])),
+        dy: Some((160, &[0, -2, -3, -2, 0, 2, 3, 2])),
+    },
+    Rr3Life {
+        names: &["surprised"],
+        open: None,
+        height: None,
+        dx: None,
+        dy: Some((300, &[-3, -1])),
+    },
+    Rr3Life {
+        names: &["sleepy"],
+        open: Some((1100, 18, 8)),
+        height: None,
+        dx: None,
+        dy: None,
+    },
+    Rr3Life {
+        names: &["think"],
+        open: None,
+        height: None,
+        dx: Some((850, &[0, 3])),
+        dy: None,
+    },
+    Rr3Life {
+        names: &["listen"],
+        open: None,
+        height: None,
+        dx: Some((900, &[0, -3])),
+        dy: None,
+    },
+    Rr3Life {
+        names: &["turn"],
+        open: None,
+        height: None,
+        dx: Some((900, &[0, 2])),
+        dy: None,
+    },
+    Rr3Life {
+        names: &["focus", "angry"],
+        open: None,
+        height: None,
+        dx: None,
+        dy: Some((700, &[0, 1])),
+    },
+];
+
+fn rr3_pulse(now: u64, period: u64, amp: u32) -> u32 {
+    if (now / period) % 2 == 0 {
+        amp
+    } else {
+        0
+    }
+}
+
 impl PeriphState {
     /// 表情自动节拍（纯计算）：临时表情到点回落 idle；idle 空闲 60s 自动转
     /// sleepy。返回下一个要切换的表情名（由运行面脱锁后调 `rr3_expr_set`）。
     pub(crate) fn expr_timeout_tick(&mut self) -> Option<(&'static str, u64)> {
-        if !self.expr_mode || self.oled_hold {
+        let off = [!self.expr_mode, self.oled_hold].iter().any(|x| *x);
+        if off {
             return None;
         }
         let now = now_ms();
-        if self.expr_until_ms != 0 && now >= self.expr_until_ms {
+        let due = [self.expr_until_ms != 0, now >= self.expr_until_ms]
+            .iter()
+            .all(|x| *x);
+        if due {
             self.expr_until_ms = 0;
             return Some(("idle", 0));
         }
-        if self.expr_name == "idle"
-            && self.last_expr_ms != 0
-            && now.saturating_sub(self.last_expr_ms) >= 3_000
-        {
+        let idle = [
+            self.expr_name == "idle",
+            self.last_expr_ms != 0,
+            now.saturating_sub(self.last_expr_ms) >= 3_000,
+        ]
+        .iter()
+        .all(|x| *x);
+        if idle {
             return Some(("blink", 160));
         }
         None
@@ -87,13 +191,9 @@ impl PeriphState {
             return;
         }
         let elapsed = 640u64.saturating_sub(self.glance_until_ms.saturating_sub(now));
-        let k = match elapsed {
-            0..=79 => 0,
-            80..=239 => 1,
-            240..=459 => 2,
-            460..=579 => 1,
-            _ => 0,
-        };
+        let k = (elapsed >= 80) as i16 + (elapsed >= 240) as i16
+            - (elapsed >= 460) as i16
+            - (elapsed >= 580) as i16;
         style.dx += self.glance_dx * k / 2;
         style.dy += self.glance_dy * k / 2;
     }
@@ -108,26 +208,21 @@ impl PeriphState {
 
     /// 表情专属生命动作：按 100ms 级节拍量化，同拍不重绘，避免 I2C 刷屏。
     fn anim_life(&self, now: u64, style: &mut EyeStyle) {
-        match self.expr_name.as_str() {
-            "idle" => style.height_pct = 100 + (if (now / 900) % 2 == 0 { 4 } else { 0 }),
-            "talk" => style.open = 55 + if (now / 180) % 2 == 0 { 15 } else { 0 },
-            "happy" => style.dy += [0, 1, 0, -1][(now / 220) as usize % 4],
-            "love" => {
-                style.height_pct = 100 + if (now / 300) % 2 == 0 { 12 } else { 0 };
-                style.dx += if (now / 450) % 2 == 0 { -2 } else { 2 };
-            }
-            "dizzy" => {
-                let p = (now / 160) as usize % 8;
-                style.dx += [6, 4, 0, -4, -6, -4, 0, 4][p];
-                style.dy += [0, -2, -3, -2, 0, 2, 3, 2][p];
-            }
-            "surprised" => style.dy += if (now / 300) % 2 == 0 { -3 } else { -1 },
-            "sleepy" => style.open = 18 + if (now / 1100) % 2 == 0 { 8 } else { 0 },
-            "think" => style.dx += if (now / 850) % 2 == 0 { 0 } else { 3 },
-            "listen" => style.dx += if (now / 900) % 2 == 0 { 0 } else { -3 },
-            "turn" => style.dx += if (now / 900) % 2 == 0 { 0 } else { 2 },
-            "focus" | "angry" => style.dy += if (now / 700) % 2 == 0 { 0 } else { 1 },
-            _ => {}
+        let name = self.expr_name.as_str();
+        let Some(life) = RR3_LIFE_TABLE.iter().find(|l| l.names.contains(&name)) else {
+            return;
+        };
+        if let Some((p, base, amp)) = life.open {
+            style.open = base + rr3_pulse(now, p, amp);
+        }
+        if let Some((p, base, amp)) = life.height {
+            style.height_pct = base + rr3_pulse(now, p, amp);
+        }
+        if let Some((p, arr)) = life.dx {
+            style.dx += arr[(now / p) as usize % arr.len()];
+        }
+        if let Some((p, arr)) = life.dy {
+            style.dy += arr[(now / p) as usize % arr.len()];
         }
     }
 

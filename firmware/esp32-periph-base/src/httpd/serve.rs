@@ -280,30 +280,32 @@ pub(crate) unsafe fn handle_oled(req: *mut httpd_req_t, bus: &Arc<Mutex<Bus>>) -
         return r;
     }
     let reply = match rr3_oled_body(&body) {
-        Ok(w) if w.cancel => {
-            lock_bus(bus).st.last_text.clear();
-            lock_bus(bus).st.oled_hold = false;
-            crate::state::rr3_expr_set(bus, "idle");
-            serde_json::json!({"ok": true, "mode": "cancel"}).to_string()
-        }
-        Ok(w) => {
-            let mode = if w.status { "status" } else { "text" };
-            {
-                let mut b = lock_bus(bus);
-                if !w.status {
-                    b.st.last_text = w.text;
-                }
-                b.st.status_mode = w.status;
-                b.st.expr_mode = false;
-                b.st.frame_mode = false;
-                b.st.oled_hold = w.hold;
-            }
-            push_job(bus, Job::RedrawOled);
-            serde_json::json!({"ok": true, "mode": mode}).to_string()
-        }
+        Ok(w) => rr3_oled_apply(bus, w),
         Err(e) => serde_json::json!({"ok": false, "err": e}).to_string(),
     };
     resp_json(req, &reply)
+}
+
+fn rr3_oled_apply(bus: &Arc<Mutex<Bus>>, w: super::body::Rr3OledWrite) -> String {
+    if w.cancel {
+        lock_bus(bus).st.last_text.clear();
+        lock_bus(bus).st.oled_hold = false;
+        crate::state::rr3_expr_set(bus, "idle");
+        return serde_json::json!({"ok": true, "mode": "cancel"}).to_string();
+    }
+    let mode = ["text", "status"][w.status as usize];
+    {
+        let mut b = lock_bus(bus);
+        if !w.status {
+            b.st.last_text = w.text;
+        }
+        b.st.status_mode = w.status;
+        b.st.expr_mode = false;
+        b.st.frame_mode = false;
+        b.st.oled_hold = w.hold;
+    }
+    push_job(bus, Job::RedrawOled);
+    serde_json::json!({"ok": true, "mode": mode}).to_string()
 }
 
 /// POST /api/board/reboot——动作面：应答先行落链再重启（`esp_restart` 不返回；

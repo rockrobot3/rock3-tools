@@ -174,16 +174,17 @@ fn rr3_req_check(doc: &Value) -> Result<(), Rr3Err> {
 /// 清单内相对文件名形制门：只收单一路径分量（首字节字母/数字，后续字母数字/'.'/'-'/'_'，
 /// 不得含 `..`、目录分隔、反斜杠、NUL），防清单把读取带出清单所在目录。
 pub(crate) fn rr3_rel_name_ok(s: &str) -> bool {
-    if s.is_empty() || s.len() > 128 || s.contains("..") {
-        return false;
-    }
     let bytes = s.as_bytes();
-    if !bytes[0].is_ascii_alphanumeric() {
-        return false;
-    }
-    bytes
-        .iter()
-        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+    let checks = [
+        !s.is_empty(),
+        s.len() <= 128,
+        !s.contains(".."),
+        bytes.first().is_some_and(|b| b.is_ascii_alphanumeric()),
+        bytes
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_')),
+    ];
+    checks.iter().all(|ok| *ok)
 }
 
 fn rr3_art_parse(v: &Value, ctx: &str) -> Result<(String, String, String, String, u64), Rr3Err> {

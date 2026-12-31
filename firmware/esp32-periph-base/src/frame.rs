@@ -121,15 +121,14 @@ fn frame_handle_servo(bus: &Arc<Mutex<Bus>>, args: &Value) -> Result<Value, Stri
 
 /// `axis` 参数裁决：缺省/`null` = pan，只认 pan/tilt（其余点名拒绝）。
 fn rr3_axis_arg(args: &Value) -> Result<Axis, String> {
-    let v = match args.get("axis") {
-        None | Some(Value::Null) => return Ok(Axis::Pan),
-        Some(v) => v,
+    let Some(v) = args.get("axis").filter(|v| !v.is_null()) else {
+        return Ok(Axis::Pan);
     };
-    match v.as_str() {
-        Some("pan") => Ok(Axis::Pan),
-        Some("tilt") => Ok(Axis::Tilt),
-        _ => Err(format!("axis 非法: {v}（pan|tilt）")),
-    }
+    let idx = ["pan", "tilt"]
+        .iter()
+        .position(|k| v.as_str() == Some(k))
+        .ok_or_else(|| format!("axis 非法: {v}（pan|tilt）"))?;
+    Ok([Axis::Pan, Axis::Tilt][idx])
 }
 
 /// 写路径：范围校验 → 让位自主扫摆 → 推 `Job::Move` + 重绘（角度只由运行面

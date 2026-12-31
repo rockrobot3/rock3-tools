@@ -32,7 +32,7 @@ use esp_idf_sys::{
 
 use rr_ipc::Rr3BoardBindings;
 
-use crate::state::{lock_bus, push_job, Bus, Job};
+use crate::state::{lock_bus, push_job, Bus, Job, Rr3BoardStats};
 
 /// 板侧 HTTP 写口管理令牌（P1-3）：POST /api/board/wifi 与 /api/board/reboot
 /// 须在 JSON body 带 `token` 字段且与本值相等，否则 401。生产构建必须经
@@ -158,15 +158,7 @@ pub(crate) struct Rr3BoardStateSnapshot {
     pub(crate) audio_sent: u64,
     pub(crate) audio_dropped: u64,
     pub(crate) tts_gate: bool,
-    pub(crate) tts_played: u64,
-    pub(crate) tts_fail: u32,
-    pub(crate) say_done: u64,
-    pub(crate) say_ok: u64,
-    pub(crate) rounds_replied: u32,
-    pub(crate) rounds_audible: u32,
-    pub(crate) mech_cancel: u32,
-    pub(crate) mech_timeout: u32,
-    pub(crate) barge_in_detected: u32,
+    pub(crate) stats: Rr3BoardStats,
 }
 
 /// 快照取窗（锁内只 Copy/查名，不组串）。
@@ -208,15 +200,7 @@ fn rr3_state_snapshot(bus: &Arc<Mutex<Bus>>) -> Rr3BoardStateSnapshot {
         audio_sent: st.audio_sent,
         audio_dropped: st.audio_dropped,
         tts_gate: st.tts_gate,
-        tts_played: st.tts_played,
-        tts_fail: st.tts_fail,
-        say_done: st.say_done,
-        say_ok: st.say_ok,
-        rounds_replied: st.rounds_replied,
-        rounds_audible: st.rounds_audible,
-        mech_cancel: st.mech_cancel,
-        mech_timeout: st.mech_timeout,
-        barge_in_detected: st.barge_in_detected,
+        stats: st.stats,
     }
 }
 
@@ -251,24 +235,28 @@ pub(crate) fn rr3_state_json(s: &Rr3BoardStateSnapshot) -> String {
         "audio_sent": s.audio_sent,
         "audio_dropped": s.audio_dropped,
         "tts_gate": s.tts_gate,
-        "tts_played": s.tts_played,
-        "tts_fail": s.tts_fail,
-        "say_done": s.say_done,
-        "say_ok": s.say_ok,
+        "tts_played": s.stats.tts_played,
+        "tts_fail": s.stats.tts_fail,
+        "say_done": s.stats.say_done,
+        "say_ok": s.stats.say_ok,
         "capabilities": crate::boot::caps::rr3_caps_value(),
     });
+    rr3_add_counts(&mut v, &s.stats);
+    v.to_string()
+}
+
+fn rr3_add_counts(v: &mut serde_json::Value, st: &Rr3BoardStats) {
     if let Some(m) = v.as_object_mut() {
         for (k, n) in [
-            (rr_dialog_mech::CNT_ROUNDS_REPLIED, s.rounds_replied),
-            (rr_dialog_mech::CNT_ROUNDS_AUDIBLE, s.rounds_audible),
-            (rr_dialog_mech::CNT_MECH_CANCEL, s.mech_cancel),
-            (rr_dialog_mech::CNT_MECH_TIMEOUT, s.mech_timeout),
-            (rr_dialog_mech::CNT_BARGE_IN_DETECTED, s.barge_in_detected),
+            (rr_dialog_mech::CNT_ROUNDS_REPLIED, st.rounds_replied),
+            (rr_dialog_mech::CNT_ROUNDS_AUDIBLE, st.rounds_audible),
+            (rr_dialog_mech::CNT_MECH_CANCEL, st.mech_cancel),
+            (rr_dialog_mech::CNT_MECH_TIMEOUT, st.mech_timeout),
+            (rr_dialog_mech::CNT_BARGE_IN_DETECTED, st.barge_in_detected),
         ] {
             m.insert(k.to_string(), serde_json::json!(n));
         }
     }
-    v.to_string()
 }
 
 /// 注入绑定快照（state.rs 读窄缝自持锁、Clone 出整体 [`Rr3BoardBindings`]——

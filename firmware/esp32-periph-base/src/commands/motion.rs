@@ -8,20 +8,26 @@ use crate::board::{raw_to_ui, ui_to_raw};
 use crate::servo::Axis;
 use crate::state::{esp_random_u32, lock_bus, push_job, Bus, Job};
 
+type Rr3MotionFn = for<'a, 'b> fn(
+    &mut std::str::SplitWhitespace<'a>,
+    &'b Arc<Mutex<Bus>>,
+) -> Result<String, String>;
+
+const RR3_MOTION_CMDS: [(&str, Rr3MotionFn); 5] = [
+    ("PAN", cmd_pan),
+    ("TILT", cmd_tilt),
+    ("SERVO", cmd_servo),
+    ("SCAN", cmd_scan),
+    ("WANDER", cmd_wander),
+];
+
 pub(super) fn rr3_cmd_motion(
     head: &str,
     parts: &mut std::str::SplitWhitespace<'_>,
     bus: &Arc<Mutex<Bus>>,
 ) -> Option<Result<String, String>> {
-    let r = match head {
-        "PAN" => cmd_pan(parts, bus),
-        "TILT" => cmd_tilt(parts, bus),
-        "SERVO" => cmd_servo(parts, bus),
-        "SCAN" => cmd_scan(bus),
-        "WANDER" => cmd_wander(parts, bus),
-        _ => return None,
-    };
-    Some(r)
+    let (_, f) = RR3_MOTION_CMDS.iter().find(|(k, _)| *k == head)?;
+    Some(f(parts, bus))
 }
 
 /// 外部点名让位：写死动作命令一到，自主扫摆必须停（否则动作被自主节拍打断）。
@@ -101,7 +107,10 @@ fn parse_pair(parts: &mut std::str::SplitWhitespace<'_>) -> Result<(i32, i32), S
 /// `axis_scan_points` 从轴档案行程生成，不写副本），每点先 pan 到位再 tilt 到位，逐点
 /// outbox 回包。控制面只置位 + 排队并即刻 ack——不被 ~6s 的扫描阻塞（旧版在
 /// 命令线程里跑，是"卡顿"来源之一）。
-fn cmd_scan(bus: &Arc<Mutex<Bus>>) -> Result<String, String> {
+fn cmd_scan(
+    _parts: &mut std::str::SplitWhitespace<'_>,
+    bus: &Arc<Mutex<Bus>>,
+) -> Result<String, String> {
     claim_motion(bus); // 判据测试不被自主扫摆扰动
     push_job(bus, Job::Scan);
     Ok("OK scan queued (串行 pan→tilt，逐点回包)".into())

@@ -173,15 +173,11 @@ pub fn rr3_frame_pages(frame: &[u8; 8]) -> [[u8; RR3_OLED_PAGE_BYTES]; 8] {
 /// r*2/r*2+1，全屏文字与表情/角度/点阵模式互斥，不与额外信息叠加）。
 pub fn rr3_text_pages16(text: &str, rows: usize) -> [[u8; RR3_OLED_PAGE_BYTES]; 8] {
     let mut pages = [RR3_OLED_ZERO_PAGE; 8];
+    let (mut r, mut x) = (0usize, 0usize);
     let max_rows = rows.min(4);
-    let mut r = 0usize;
-    let mut x = 0usize;
     for ch in text.chars() {
         if r >= max_rows {
             break;
-        }
-        if ch == '\r' {
-            continue;
         }
         if ch == '\n' {
             r += 1;
@@ -199,30 +195,40 @@ pub fn rr3_text_pages16(text: &str, rows: usize) -> [[u8; RR3_OLED_PAGE_BYTES]; 
                 break;
             }
         }
-        let glyph =
-            crate::font16::rr3_font16_glyph(ch).or_else(|| crate::font16::rr3_font16_glyph('?'));
-        if let Some((gw, g)) = glyph {
-            let draw_w = (gw as usize).min(w);
-            for row in 0..16usize {
-                let y = r * 16 + row;
-                let page = y / 8;
-                let bit = y % 8;
-                for col in 0..draw_w {
-                    let on = if gw == 8 {
-                        (g[row] >> (7 - col)) & 1 == 1
-                    } else {
-                        let b = if col < 8 { g[row * 2] } else { g[row * 2 + 1] };
-                        (b >> (7 - (col % 8))) & 1 == 1
-                    };
-                    if on {
-                        pages[page][x + col] |= 1 << bit;
-                    }
-                }
-            }
-        }
+        rr3_blit_glyph(&mut pages, x, r, ch, w);
         x += w;
     }
     pages
+}
+
+/// 单字写入页缓冲（16px 高，按字宽 8/16 位图逐行置位；未知字形用 `?`）。
+fn rr3_blit_glyph(
+    pages: &mut [[u8; RR3_OLED_PAGE_BYTES]; 8],
+    x: usize,
+    r: usize,
+    ch: char,
+    w: usize,
+) {
+    let glyph =
+        crate::font16::rr3_font16_glyph(ch).or_else(|| crate::font16::rr3_font16_glyph('?'));
+    let Some((gw, g)) = glyph else { return };
+    let draw_w = (gw as usize).min(w);
+    for row in 0..16usize {
+        let y = r * 16 + row;
+        let page = y / 8;
+        let bit = y % 8;
+        for col in 0..draw_w {
+            let on = if gw == 8 {
+                (g[row] >> (7 - col)) & 1 == 1
+            } else {
+                let b = if col < 8 { g[row * 2] } else { g[row * 2 + 1] };
+                (b >> (7 - (col % 8))) & 1 == 1
+            };
+            if on {
+                pages[page][x + col] |= 1 << bit;
+            }
+        }
+    }
 }
 
 /// 页地址命令（页寻址模式三字节：页号 + 列低/高四位清零；每次整页从确定性起点写）。

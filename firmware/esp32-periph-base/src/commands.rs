@@ -228,37 +228,40 @@ fn rr3_cmd_face(
     bus: &Arc<Mutex<Bus>>,
     ctl: &mut CtlState,
 ) -> Option<Result<String, String>> {
-    let r = match head {
-        "FACE" => match parts.next() {
-            Some(expr) if RR3_FACE_EXPRS.contains(&expr) => {
-                ctl.prev_expr = expr.to_string();
-                lock_bus(bus).st.oled_hold = false;
-                crate::state::rr3_expr_set(bus, expr);
-                Ok(format!("OK face={expr}"))
-            }
-            Some(other) => Err(format!(
-                "expression 不在白名单: \"{other}\"（可选: {}）",
-                RR3_FACE_EXPRS.join("/")
-            )),
-            None => Err(format!(
-                "FACE 需表情参数（可选: {}）",
-                RR3_FACE_EXPRS.join("/")
-            )),
-        },
-        _ => return None,
+    if head != "FACE" {
+        return None;
+    }
+    let r = match parts.next() {
+        Some(expr) if RR3_FACE_EXPRS.contains(&expr) => {
+            ctl.prev_expr = expr.to_string();
+            lock_bus(bus).st.oled_hold = false;
+            crate::state::rr3_expr_set(bus, expr);
+            Ok(format!("OK face={expr}"))
+        }
+        Some(other) => Err(format!(
+            "expression 不在白名单: \"{other}\"（可选: {}）",
+            RR3_FACE_EXPRS.join("/")
+        )),
+        None => Err(format!(
+            "FACE 需表情参数（可选: {}）",
+            RR3_FACE_EXPRS.join("/")
+        )),
     };
     Some(r)
 }
 
+type Rr3UiFn = fn(&Arc<Mutex<Bus>>) -> Result<String, String>;
+
+const RR3_UI_CMDS: [(&str, Rr3UiFn); 4] = [
+    ("HELP", cmd_help),
+    ("RAIL", cmd_rail),
+    ("INFO", cmd_info),
+    ("FONT", cmd_font),
+];
+
 fn rr3_ui_bus(head: &str, bus: &Arc<Mutex<Bus>>) -> Option<Result<String, String>> {
-    let r = match head {
-        "HELP" => cmd_help(),
-        "RAIL" => cmd_rail(bus),
-        "INFO" => cmd_info(bus),
-        "FONT" => cmd_font(),
-        _ => return None,
-    };
-    Some(r)
+    let (_, f) = RR3_UI_CMDS.iter().find(|(k, _)| *k == head)?;
+    Some(f(bus))
 }
 
 fn rr3_cmd_ui(
@@ -292,7 +295,7 @@ fn rr3_cmd_text(head: &str, line: &str, bus: &Arc<Mutex<Bus>>) -> Option<Result<
     Some(Ok("OK text local".into()))
 }
 
-fn cmd_help() -> Result<String, String> {
+fn cmd_help(_bus: &Arc<Mutex<Bus>>) -> Result<String, String> {
     let mut help = String::from("CMDS: OLED <text>（全屏 4 行中英文，≤64 字） | FACE <idle|blink|talk|think|happy|listen|turn|sleepy|surprised|angry|sad|confused|focus|love|dizzy|scared> | PAN <deg> | TILT <deg> | SERVO <pan> <tilt> | SCAN | WANDER [STOP] | RAIL | AUDIO ON|OFF | INFO | HELP  (面板/命令逻辑角：pan 60-120 中位 90；tilt -25~25，0=屏幕垂直、负值抬头、正值低头；物理 raw 档 pan [84,144]/114、tilt [90,140]/115；SERVO/SCAN 串行先左右后俯仰；RAIL 采一次 5V 轨压；");
     help.push_str(&format!("AUDIO ON 起双麦 16k 双声道分片上行@{UART2_BAUD_HZ}，宿主 rr3-audio-rec 收流落 wav；开机默认表情 idle + 姿态 P090 T000)"));
     #[cfg(feature = "cloud")]
@@ -350,7 +353,7 @@ fn cmd_audio(
 }
 
 /// `FONT` 字模自检护栏：打印 "ABC123" 的 5x7 字模 hex，供人工比对。
-fn cmd_font() -> Result<String, String> {
+fn cmd_font(_bus: &Arc<Mutex<Bus>>) -> Result<String, String> {
     let hex: Vec<String> = "ABC123"
         .bytes()
         .map(|c| {

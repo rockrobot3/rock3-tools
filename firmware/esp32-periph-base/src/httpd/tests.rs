@@ -309,15 +309,13 @@ fn state_json_shape() {
         audio_sent: 100,
         audio_dropped: 3,
         tts_gate: false,
-        tts_played: 5,
-        tts_fail: 1,
-        say_done: 3,
-        say_ok: 2,
-        rounds_replied: 0,
-        rounds_audible: 0,
-        mech_cancel: 0,
-        mech_timeout: 0,
-        barge_in_detected: 0,
+        stats: Rr3BoardStats {
+            tts_played: 5,
+            tts_fail: 1,
+            say_done: 3,
+            say_ok: 2,
+            ..Default::default()
+        },
     };
     let v: serde_json::Value = serde_json::from_str(&rr3_state_json(&s)).unwrap();
     assert_eq!(v["pan_deg"], 90);

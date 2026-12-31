@@ -58,26 +58,7 @@ fn rr3_turn_run(bus: &Arc<Mutex<Bus>>, input: Rr3EspInput) {
         Rr3TurnState::Done => {
             rr3_face_temp(bus, "happy", 2500);
             crate::mem::rr3_heap_mark("dialog", "done");
-            if ports.is_ack() {
-                println!(
-                    "[dialog] 唤醒应答 {}ms asr='{}' ack='{}' tts_ms={} pcm={}B",
-                    now_ms().saturating_sub(t0),
-                    ports.user_text(),
-                    ports.reply_text(),
-                    ports.want_ms(),
-                    ports.pcm_bytes()
-                );
-            } else {
-                println!(
-                    "[dialog] 轮完成 {}ms asr='{}' reply='{}' actions={} tts_ms={} pcm={}B",
-                    now_ms().saturating_sub(t0),
-                    ports.user_text(),
-                    ports.reply_text(),
-                    ports.acted(),
-                    ports.want_ms(),
-                    ports.pcm_bytes()
-                );
-            }
+            rr3_log_done(t0, &ports);
         }
         Rr3TurnState::Cancelled => {
             rr3_face_temp(bus, "surprised", 1500);
@@ -90,21 +71,44 @@ fn rr3_turn_run(bus: &Arc<Mutex<Bus>>, input: Rr3EspInput) {
     }
 }
 
+fn rr3_log_done(t0: u64, ports: &Rr3EspPorts) {
+    if ports.is_ack() {
+        println!(
+            "[dialog] 唤醒应答 {}ms asr='{}' ack='{}' tts_ms={} pcm={}B",
+            now_ms().saturating_sub(t0),
+            ports.user_text(),
+            ports.reply_text(),
+            ports.want_ms(),
+            ports.pcm_bytes()
+        );
+    } else {
+        println!(
+            "[dialog] 轮完成 {}ms asr='{}' reply='{}' actions={} tts_ms={} pcm={}B",
+            now_ms().saturating_sub(t0),
+            ports.user_text(),
+            ports.reply_text(),
+            ports.acted(),
+            ports.want_ms(),
+            ports.pcm_bytes()
+        );
+    }
+}
+
 /// 对话计数落账（R6-b）：键名与 host `CNT_*` 对齐，供面板/健康聚合通用读取。
 fn rr3_count_turn(bus: &Arc<Mutex<Bus>>, rec: &rr_dialog_mech::Rr3TurnRecord, played_ms: u32) {
     let mut b = lock_bus(bus);
     if played_ms > 0 {
-        b.st.rounds_audible = b.st.rounds_audible.saturating_add(1);
+        b.st.stats.rounds_audible = b.st.stats.rounds_audible.saturating_add(1);
     }
     match rec.state {
         Rr3TurnState::Done => {
-            b.st.rounds_replied = b.st.rounds_replied.saturating_add(1);
+            b.st.stats.rounds_replied = b.st.stats.rounds_replied.saturating_add(1);
         }
         Rr3TurnState::Cancelled => {
             if rec.cancel == Some(rr_dialog_mech::Rr3CancelReason::Deadline) {
-                b.st.mech_timeout = b.st.mech_timeout.saturating_add(1);
+                b.st.stats.mech_timeout = b.st.stats.mech_timeout.saturating_add(1);
             } else {
-                b.st.mech_cancel = b.st.mech_cancel.saturating_add(1);
+                b.st.stats.mech_cancel = b.st.stats.mech_cancel.saturating_add(1);
             }
         }
         _ => {}

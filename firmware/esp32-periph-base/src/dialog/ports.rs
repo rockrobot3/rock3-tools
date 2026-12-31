@@ -97,7 +97,7 @@ impl Rr3EspPorts {
 
     /// 停播判定：取消/本地 stop 为正常 Stopped；否则 tts_fail 增量即播放失败。
     fn rr3_stopped_ack(&self, cancel: &Rr3CancelToken) -> Result<Rr3PlayAck, Rr3PortErr> {
-        let failed = lock_bus(&self.bus).st.tts_fail > self.base.1;
+        let failed = lock_bus(&self.bus).st.stats.tts_fail > self.base.1;
         if rr3_cancelled(&self.bus, cancel) || !failed {
             Ok(Rr3PlayAck::Stopped)
         } else {

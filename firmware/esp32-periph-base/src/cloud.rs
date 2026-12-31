@@ -217,7 +217,7 @@ fn rr3_play(pcm: &[u8]) {
 
 /// 朗读一条：云端 TTS 4 KB 流式收包 → 16 KB 播放环（半双工门由播放面收尾）。
 fn tts_say(text: &str, bus: &Arc<Mutex<Bus>>) {
-    let before_played = lock_bus(bus).st.tts_played;
+    let before_played = lock_bus(bus).st.stats.tts_played;
     if !crate::autonomy::rr3_sntp_synced() {
         println!("[cloud] TTS 拒绝：SNTP 未同步（TLS 证书校验依赖墙钟）");
     } else {
@@ -232,9 +232,9 @@ fn tts_say(text: &str, bus: &Arc<Mutex<Bus>>) {
     }
     {
         let mut b = lock_bus(bus);
-        b.st.say_done = b.st.say_done.saturating_add(1);
-        if b.st.tts_played > before_played {
-            b.st.say_ok = b.st.say_ok.saturating_add(1);
+        b.st.stats.say_done = b.st.stats.say_done.saturating_add(1);
+        if b.st.stats.tts_played > before_played {
+            b.st.stats.say_ok = b.st.stats.say_ok.saturating_add(1);
         }
     }
     SAY_ACTIVE.store(false, Ordering::Release);

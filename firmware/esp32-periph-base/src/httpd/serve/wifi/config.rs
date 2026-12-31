@@ -56,7 +56,8 @@ pub(super) unsafe fn wifi_ap_configure() -> Result<&'static str, i32> {
     let s = ssid.as_bytes();
     let p = pass.as_bytes();
     // 形制：SSID ≤32B（IDF 硬限）、WPA2 口令 8..=63B
-    if s.is_empty() || s.len() > 32 || p.len() < 8 || p.len() > 63 {
+    let bad = [s.is_empty(), s.len() > 32, p.len() < 8, p.len() > 63];
+    if bad.iter().any(|x| *x) {
         return Err(-1);
     }
     let ap = esp_netif_create_default_wifi_ap();

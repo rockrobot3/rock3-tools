@@ -63,15 +63,20 @@ fn rr3_flags(slots: &[String]) -> [bool; 5] {
 }
 
 fn rr3_feat_errs(tag: &str, flags: [bool; 5], errs: &mut Vec<String>) {
-    if flags[4] && !flags[0] {
-        errs.push(format!(
-            "{tag} 启用 cognition.* 但缺 audio.capture/vad（cloud 需 voice-local）"
-        ));
-    }
-    if flags[4] && !flags[2] {
-        errs.push(format!(
-            "{tag} 启用 cognition.* 但缺 audio.playback（cloud 需 playout）"
-        ));
+    let checks = [
+        (
+            [flags[4], !flags[0]].iter().all(|x| *x),
+            "启用 cognition.* 但缺 audio.capture/vad（cloud 需 voice-local）",
+        ),
+        (
+            [flags[4], !flags[2]].iter().all(|x| *x),
+            "启用 cognition.* 但缺 audio.playback（cloud 需 playout）",
+        ),
+    ];
+    for (hit, msg) in checks {
+        if hit {
+            errs.push(format!("{tag} {msg}"));
+        }
     }
 }
 

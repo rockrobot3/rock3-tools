@@ -121,7 +121,7 @@ fn play_write(
     println!("[spk] I2S 写失败（DMA 不排空？查功放供电/时钟）——中止本条流");
     {
         let mut b = lock_bus(bus);
-        b.st.tts_fail = b.st.tts_fail.saturating_add(1);
+        b.st.stats.tts_fail = b.st.stats.tts_fail.saturating_add(1);
         b.st.tts_gate = false;
     }
     if let Ok(mut st) = state.lock() {
@@ -145,7 +145,7 @@ fn play_done(
     if abort || src_bytes == 0 {
         {
             let mut b = lock_bus(bus);
-            b.st.tts_fail = b.st.tts_fail.saturating_add(1);
+            b.st.stats.tts_fail = b.st.stats.tts_fail.saturating_add(1);
         }
         crate::mem::rr3_heap_mark("playout", "fail");
         println!(
@@ -155,7 +155,7 @@ fn play_done(
     } else {
         {
             let mut b = lock_bus(bus);
-            b.st.tts_played = b.st.tts_played.saturating_add(1);
+            b.st.stats.tts_played = b.st.stats.tts_played.saturating_add(1);
         }
         crate::mem::rr3_heap_mark("playout", "done");
         println!(

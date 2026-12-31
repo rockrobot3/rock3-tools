@@ -49,16 +49,7 @@ pub(super) fn job_rail(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) {
 pub(super) fn sample_rail(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) -> Result<(u16, u16), String> {
     let (mv, raw) = ph.rail_sample()?;
     if !rr3_rail_raw_valid(raw) {
-        // 武装态下 ADC 悬空/饱和视为测点失效：fail-closed 落到 severe 拒动档，
-        // 不沿用旧档位放行舵机（未武装仍只观测，维持原口径）。
-        if ph.rail_gate_armed() {
-            ph.rail_tier = RailTier::Severe;
-        }
-        let mut b = lock_bus(bus);
-        b.st.rail_valid = false;
-        b.st.rail_mv = 0;
-        b.st.rail_raw = raw;
-        return Ok((0, raw));
+        return Ok(rr3_rail_absent(ph, bus, raw));
     }
     let prev_tier = ph.rail_tier;
     let (tier, event) = ph.rail_judge.feed(mv);
@@ -69,25 +60,40 @@ pub(super) fn sample_rail(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) -> Result<(u
         b.st.rail_mv = mv;
         b.st.rail_raw = raw;
         b.st.rail_tier = tier;
-        if event {
-            b.st.rail_low_events = b.st.rail_low_events.saturating_add(1);
-        }
+        b.st.rail_low_events = b.st.rail_low_events.saturating_add(event as u32);
     }
-    if event && (ph.rail_gate_armed() || prev_tier != tier) {
-        // 未接闸时把"只观测、不拒动"写在同一行：无标定表/表坏时 ADC 浮空或占位阈值
-        // 会读出伪欠压，运维看到 severe 不该去追一个不存在的电源故障；同档抖动只在
-        // 档位变化时打一行，避免伪欠压反复刷日志。
-        let gate = if ph.rail_gate_armed() {
-            ""
-        } else {
-            "（未接闸：无合法标定表，仅观测不拒动）"
-        };
-        println!(
-            "[periph] 5V 轨欠压越阈 tier={} rail={mv}mV raw={raw}{gate}",
-            tier.name()
-        );
-    }
+    let armed = ph.rail_gate_armed();
+    rr3_rail_log(armed, mv, raw, tier, event, prev_tier);
     Ok((mv, raw))
+}
+
+/// ADC 悬空/饱和：武装态 fail-closed 落 severe，未武装只观测；清零有效采样。
+fn rr3_rail_absent(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>, raw: u16) -> (u16, u16) {
+    if ph.rail_gate_armed() {
+        ph.rail_tier = RailTier::Severe;
+    }
+    let mut b = lock_bus(bus);
+    b.st.rail_valid = false;
+    b.st.rail_mv = 0;
+    b.st.rail_raw = raw;
+    (0, raw)
+}
+
+/// 欠压越阈日志：仅新事件且（已接闸或档位变化）时打一行，闸位如实注明。
+fn rr3_rail_log(armed: bool, mv: u16, raw: u16, tier: RailTier, event: bool, prev: RailTier) {
+    let changed = [armed, prev != tier].iter().any(|x| *x);
+    if ![event, changed].iter().all(|x| *x) {
+        return;
+    }
+    let gate = if armed {
+        ""
+    } else {
+        "（未接闸：无合法标定表，仅观测不拒动）"
+    };
+    println!(
+        "[periph] 5V 轨欠压越阈 tier={} rail={mv}mV raw={raw}{gate}",
+        tier.name()
+    );
 }
 
 /// SCAN 判据②（运行面执行）：两轴各按本轴行程五等分点**串行**扫描——每点先 pan

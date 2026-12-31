@@ -187,13 +187,11 @@ fn rr3_ota_reboot(ctl: &mut CtlState) -> Result<String, String> {
 }
 
 fn rr3_ota_abort(ctl: &mut CtlState) -> String {
-    match ctl.ota.take() {
-        Some(s) => {
-            rr3_ota_abort_h(s.handle);
-            "OK ota abort".to_string()
-        }
-        None => "OK ota idle".to_string(),
-    }
+    let Some(s) = ctl.ota.take() else {
+        return "OK ota idle".to_string();
+    };
+    rr3_ota_abort_h(s.handle);
+    "OK ota abort".to_string()
 }
 
 fn rr3_ota_do(req: Rr3OtaReq, ctl: &mut CtlState) -> Result<String, String> {

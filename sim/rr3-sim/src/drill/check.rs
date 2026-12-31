@@ -184,8 +184,16 @@ fn rr3_url_http_ok(u: &str) -> bool {
     let rest = u
         .strip_prefix("http://")
         .or_else(|| u.strip_prefix("https://"));
-    matches!(rest, Some(r) if !r.is_empty())
-        && !u
-            .bytes()
-            .any(|b| b.is_ascii_control() || b.is_ascii_whitespace() || b == b'"' || b == b'\\')
+    let bad = u.bytes().any(|b| {
+        [
+            b.is_ascii_control(),
+            b.is_ascii_whitespace(),
+            b == b'"',
+            b == b'\\',
+        ]
+        .iter()
+        .any(|x| *x)
+    });
+    let checks = [matches!(rest, Some(r) if !r.is_empty()), !bad];
+    checks.iter().all(|ok| *ok)
 }

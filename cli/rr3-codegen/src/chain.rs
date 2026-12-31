@@ -307,9 +307,16 @@ fn rr3_chain_consts(cfg: &Rr3ChainCfg) -> String {
 }
 
 fn rr3_chain_key_errs(keys: &[String], k: &str, errs: &mut Vec<String>) {
-    let valid = !k.is_empty()
-        && k.chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+    let valid = [
+        !k.is_empty(),
+        k.chars().all(|c| {
+            [c.is_ascii_lowercase(), c.is_ascii_digit(), c == '_']
+                .iter()
+                .any(|x| *x)
+        }),
+    ]
+    .iter()
+    .all(|x| *x);
     if !valid {
         errs.push(format!("chain-contract [counters].keys 非法键名: {k:?}"));
     }
