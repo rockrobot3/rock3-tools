@@ -5,6 +5,8 @@
 //! 键：`gw.host`（空=未配置，网关线程空闲）、`gw.port`（1..=65535，缺省 8765）、
 //! `gw.token`（可选，仅 Hello 携带，不进日志/读口）、`gw.mode`（gateway|local）。
 
+use std::net::Ipv6Addr;
+
 use super::{rr3_gw_live, rr3_gw_stat_snap};
 
 const RR3_GW_NS: &str = crate::cred::RR3_CRED_NAMESPACE;
@@ -73,9 +75,10 @@ pub(crate) struct Rr3GwPatch {
 }
 
 fn host_ok(s: &str) -> bool {
-    (s.len() <= HOST_MAX)
+    let text_ok = (s.len() <= HOST_MAX)
         & s.bytes()
-            .all(|b| b.is_ascii_alphanumeric() | matches!(b, b'.' | b'-' | b':' | b'_'))
+            .all(|b| b.is_ascii_alphanumeric() | matches!(b, b'.' | b'-' | b':' | b'_'));
+    text_ok & (!s.contains(':') | s.parse::<Ipv6Addr>().is_ok())
 }
 
 fn token_ok(s: &str) -> bool {
@@ -141,19 +144,19 @@ fn rr3_cfg_ok(cfg: &Rr3GwCfg) -> Result<(), &'static str> {
 
 /// 写入 NVS 并递增配置代次（网关线程下一轮即重连）；返回落盘后的配置。
 pub(crate) fn rr3_gw_cfg_set(p: &Rr3GwPatch) -> Result<Rr3GwCfg, &'static str> {
-    let cfg = rr3_gw_patch_apply(rr3_gw_cfg_get(), p)?;
-    let port_s = cfg.port.to_string();
-    let pairs = [
-        (KEY_HOST, cfg.host.as_str()),
-        (KEY_PORT, port_s.as_str()),
-        (KEY_TOKEN, cfg.token.as_str()),
-        (KEY_MODE, cfg.mode.as_str()),
+    let old = rr3_gw_cfg_get();
+    let cfg = rr3_gw_patch_apply(old.clone(), p)?;
+    let old_port = old.port.to_string();
+    let new_port = cfg.port.to_string();
+    let items = [
+        (KEY_HOST, old.host.as_str(), cfg.host.as_str()),
+        (KEY_PORT, old_port.as_str(), new_port.as_str()),
+        (KEY_TOKEN, old.token.as_str(), cfg.token.as_str()),
+        (KEY_MODE, old.mode.as_str(), cfg.mode.as_str()),
     ];
-    let rc = pairs.iter().try_for_each(|(k, v)| {
-        crate::cred::rr3_nvs_str_set(RR3_GW_NS, k, v)
-            .inspect_err(|e| println!("[gw] 配置写 NVS 失败 key={k} err={e:#x}"))
-    });
-    if rc.is_err() {
+    let rc = crate::cred::rr3_nvs_set_tx(RR3_GW_NS, &items);
+    if rc != 0 {
+        println!("[gw] 配置写 NVS 失败 err={rc:#x}");
         return Err("NVS 写入失败");
     }
     super::GW_EPOCH.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
@@ -293,7 +296,18 @@ mod tests {
             token: Some("has space".into()),
             ..Default::default()
         };
-        assert!(rr3_gw_patch_apply(cfg, &bad_tok).is_err());
+        assert!(rr3_gw_patch_apply(cfg.clone(), &bad_tok).is_err());
+        assert!(host_ok("fe80::1"));
+        assert!(host_ok("::ffff:192.168.1.9"));
+        assert!(!host_ok("fe80:::1"));
+        let v6 = Rr3GwPatch {
+            host: Some("fe80::1".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            rr3_gw_patch_apply(cfg, &v6).map(|c| c.host),
+            Ok("fe80::1".into())
+        );
     }
 
     #[test]

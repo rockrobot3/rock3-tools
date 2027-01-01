@@ -39,11 +39,11 @@ pub(super) struct Rr3WsCli {
 pub(super) fn rr3_gw_connect(host: &str, port: u16) -> Result<Rr3WsCli, String> {
     let addr = (host, port)
         .to_socket_addrs()
-        .map_err(|e| format!("解析 {host}:{port} 失败: {e}"))?
+        .map_err(|e| format!("解析 [{host}]:{port} 失败: {e}"))?
         .next()
-        .ok_or_else(|| format!("解析 {host}:{port} 无可用地址"))?;
+        .ok_or_else(|| format!("解析 [{host}]:{port} 无可用地址"))?;
     let stream = TcpStream::connect_timeout(&addr, Duration::from_millis(RR3_GW_CONN_MS))
-        .map_err(|e| format!("TCP 连接 {host}:{port} 失败: {e}"))?;
+        .map_err(|e| format!("TCP 连接 [{host}]:{port} 失败: {e}"))?;
     let _ = stream.set_nodelay(true);
     let _ = stream.set_read_timeout(Some(Duration::from_millis(RR3_GW_CONN_MS)));
     let _ = stream.set_write_timeout(Some(Duration::from_millis(RR3_GW_CONN_MS)));
