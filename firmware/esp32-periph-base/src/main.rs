@@ -25,6 +25,7 @@ mod boot;
 mod capture;
 mod commands;
 mod cred;
+mod degrade;
 // face 原子件机制核（批N23 件二收编：atoms/face/mech.rs——ui.face 板侧执行面
 // 的胶囊眼位图几何与表情基态预设，文件级机制/策略分离；接线照 modules 先例
 // #[path = "../atoms/<名>/<文件>.rs"]）。

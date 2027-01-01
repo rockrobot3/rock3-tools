@@ -45,7 +45,7 @@ pub(crate) fn rr3_httpd_spawn(bus: &Arc<Mutex<Bus>>) {
     }
     match cred_read() {
         Ok((cred_source, ssid, pass)) => thread_spawn(bus, cred_source, ssid, pass),
-        Err(e) => println!("[periph] 配置腿装配失败（{e}）——缺席照常"),
+        Err(e) => crate::degrade::rr3_mark("httpd", format!("配置腿装配失败（{e}）")),
     }
 }
 
@@ -54,7 +54,7 @@ fn nvs_ready() -> bool {
     // SAFETY：nvs_flash_init 是 IDF 的一次性初始化，配置腿线程起栈前调用；
     // 失败即返回，不重复调用、不 erase 既有分区。
     if unsafe { nvs_flash_init() } != ESP_OK {
-        println!("[periph] 配置腿未装配（nvs_flash_init 失败）——N-13 服务面缺席，板其余功能照常");
+        crate::degrade::rr3_mark("httpd", "nvs_flash_init 失败，配置面未装配".to_string());
         return false;
     }
     true
@@ -119,7 +119,7 @@ fn net_watch_spawn() {
             }
         });
     if let Err(e) = spawned {
-        println!("[periph] net 监控线程起失败: {e:?}（net 任务将按 timeout 判死）");
+        crate::degrade::rr3_mark("net_watch", format!("net 监控线程起失败: {e:?}"));
     }
 }
 
@@ -133,11 +133,11 @@ fn thread_spawn(bus: Arc<Mutex<Bus>>, cred_source: &'static str, ssid: Vec<u8>, 
         // 捕获的 Arc/Vec 均 Send，无裸指针跨线程传递。
         .spawn(move || unsafe {
             if let Err(e) = start_httpd(&bus, cred_source, &ssid, &pass) {
-                println!("[periph] 配置腿启动失败 esp_err={e}（缺席照常；负值＝IDF 错误码）");
+                crate::degrade::rr3_mark("httpd", format!("配置腿启动失败 esp_err={e}"));
             }
         });
     if let Err(e) = spawned {
-        println!("[periph] 配置腿线程起失败: {e:?}（配置面缺席，既有链路照常）");
+        crate::degrade::rr3_mark("httpd", format!("配置腿线程起失败: {e:?}"));
     }
 }
 

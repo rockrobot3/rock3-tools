@@ -119,7 +119,7 @@ pub(crate) fn rr3_start() {
         .stack_size(crate::board::THREAD_STACK)
         .spawn(move || rr3_tick_loop(sup));
     if let Err(e) = spawned {
-        println!("[autonomy] 起监督壳线程失败: {e:?}");
+        crate::degrade::rr3_mark("autonomy", format!("起监督壳线程失败: {e:?}"));
     }
 }
 
@@ -281,17 +281,21 @@ pub(crate) fn rr3_health_json() -> String {
         None => format!("{{\"shell\":\"off\",\"sntp\":\"{}\"}}", sntp_word(sntp)),
     };
     let caps = crate::boot::caps::rr3_caps_json();
+    let deg = crate::degrade::rr3_json();
     #[cfg(feature = "cloud")]
     {
         let word = crate::ota_gate::rr3_ota_word();
         format!(
-            "{},\"ota_confirm\":\"{word}\",\"capabilities\":{caps}}}",
+            "{},\"degraded_runtime\":{deg},\"ota_confirm\":\"{word}\",\"capabilities\":{caps}}}",
             base.trim_end_matches('}')
         )
     }
     #[cfg(not(feature = "cloud"))]
     {
-        format!("{},\"capabilities\":{caps}}}", base.trim_end_matches('}'))
+        format!(
+            "{},\"degraded_runtime\":{deg},\"capabilities\":{caps}}}",
+            base.trim_end_matches('}')
+        )
     }
 }
 

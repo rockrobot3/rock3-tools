@@ -140,7 +140,7 @@ pub(crate) fn spawn_player(
         .stack_size(PLAY_STACK)
         .spawn(move || play_run(i2s1, bclk, dout, ws, state, bus));
     if let Err(e) = spawned {
-        println!("[spk] 起播放线程失败: {e:?}");
+        crate::degrade::rr3_mark("playout", format!("起播放线程失败: {e:?}"));
         if let Ok(st) = PLAY_SLOT.lock() {
             if let Some(state) = st.as_ref() {
                 if let Ok(mut s) = state.lock() {

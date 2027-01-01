@@ -44,7 +44,7 @@ pub(crate) fn spawn_tone(
         .stack_size(SPK_STACK)
         .spawn(move || spk_run(i2s1, bclk, dout, ws));
     if let Err(e) = spawned {
-        println!("[spk] 起 spk-tone 线程失败: {e:?}");
+        crate::degrade::rr3_mark("speaker", format!("起 spk-tone 线程失败: {e:?}"));
     }
 }
 

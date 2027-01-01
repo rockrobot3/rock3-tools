@@ -69,11 +69,13 @@ pub(crate) fn spawn_tts(bus: Arc<Mutex<Bus>>, turn: Rr3TurnFn, spool: Rr3SpoolFn
     let (tx, rx) = sync_channel(TTS_Q_CAP);
     let _ = TTS_TX.lock().map(|mut slot| *slot = Some(tx));
     println!("[cloud] 云端 worker 起（TTS 流式 + 对话整轮 + spool 段；单条 TLS 栈）");
-    let _ = thread::Builder::new()
+    let spawned = thread::Builder::new()
         .name("cloud-dialog".into())
         .stack_size(TTS_STACK)
-        .spawn(move || cloud_run(rx, bus, turn, spool))
-        .map_err(|e| println!("[cloud] 起云端线程失败: {e:?}"));
+        .spawn(move || cloud_run(rx, bus, turn, spool));
+    if let Err(e) = spawned {
+        crate::degrade::rr3_mark("cloud", format!("起云端线程失败: {e:?}"));
+    }
 }
 
 /// 入队一条朗读请求（满/未装配/线程退出都如实回错，绝不阻塞 HTTP 任务）。

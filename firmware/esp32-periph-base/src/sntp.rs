@@ -37,7 +37,7 @@ pub(crate) fn spawn_sntp() {
         .stack_size(16 * 1024)
         .spawn(sntp_run);
     if let Err(e) = spawned {
-        println!("[sntp] 起对时线程失败: {e:?}");
+        crate::degrade::rr3_mark("sntp", format!("起对时线程失败: {e:?}"));
     }
 }
 
