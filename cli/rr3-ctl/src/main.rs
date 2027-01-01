@@ -41,6 +41,7 @@ fn usage() -> ! {
     );
     eprintln!("      diag --out <目录>（导出脱敏诊断包：状态/健康/计数/契约/装配/日志+单元日志+manifest）");
     eprintln!("      panel token --path|--show|--rotate [--file <path>]（面板令牌文件运维）");
+    eprintln!("      ble pin --path|--show|--rotate [--file <path>]（BLE 配对码受控展示/轮换）");
     std::process::exit(2)
 }
 
@@ -134,8 +135,8 @@ fn main() {
 /// 日志文件（不走总线）；其余九个走一次性 ctl 连接，不接受余参（多传即错，
 /// 避免脚本里的参数被静默吞掉）。
 fn rr3_dispatch(cmd: &str, bus: &str, rest: &[String]) -> Result<String, String> {
-    if cmd == "panel" {
-        return commands::rr3_panel_run(rest);
+    if let Some(done) = rr3_cred_cmd(cmd, rest) {
+        return done;
     }
     if cmd == "diag" {
         return commands::diag::rr3_diag_run(bus, rest);
@@ -153,6 +154,15 @@ fn rr3_dispatch(cmd: &str, bus: &str, rest: &[String]) -> Result<String, String>
         return Err(format!("{cmd} 不接受参数：{}", rest.join(" ")));
     }
     commands::run(cmd, bus)
+}
+
+/// 凭据文件运维子命令（`panel` 令牌 / `ble` 配对码）：不触总线，余参自有解析。
+fn rr3_cred_cmd(cmd: &str, rest: &[String]) -> Option<Result<String, String>> {
+    match cmd {
+        "panel" => Some(commands::rr3_panel_run(rest)),
+        "ble" => Some(commands::rr3_ble_run(rest)),
+        _ => None,
+    }
 }
 
 /// 文件直读的两个子命令（批1167 自 [`rr3_dispatch`] 拆出）：`tail` 是注册型观察者，

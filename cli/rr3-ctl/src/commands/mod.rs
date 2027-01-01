@@ -15,10 +15,12 @@
 //! `tail` 是唯一的注册型子命令：rrd 只向在册连接广播 Event，一次性控制连接收不到业务帧，
 //! 故它走模块侧客户端（见 [`tail`]），与本文件的一次性查询分属两种连接语义。
 
+pub mod ble;
 pub mod diag;
 pub mod panel;
 pub mod tail;
 mod unit_log;
+pub use ble::rr3_ble_run;
 pub use panel::rr3_panel_run;
 pub use unit_log::rr3_unit_log_tail;
 
@@ -104,6 +106,49 @@ pub(super) fn rr3_open_regular(path: &std::path::Path) -> Result<std::fs::File, 
             )
         }
     })
+}
+
+/// 文件运维面 `--file <path>` 余参解析（面板令牌/BLE 配对码共用）：只认唯一
+/// `--file`，缺值/空值/以 '-' 开头/重复/未知参数均点名拒，不静默落缺省文件。
+pub(super) fn rr3_file_flag(rest: &[String], hint: &str) -> Result<Option<String>, String> {
+    let mut file: Option<String> = None;
+    let mut i = 0;
+    while i < rest.len() {
+        let a = rest[i].as_str();
+        if a != "--file" {
+            return Err(format!("未知参数 {a}（{hint}）"));
+        }
+        let Some(v) = rest.get(i + 1) else {
+            return Err("--file 缺路径".to_string());
+        };
+        if v.trim().is_empty() || v.starts_with('-') {
+            return Err(format!("--file 缺路径（收到疑似开关或空值 {v:?}）"));
+        }
+        if file.is_some() {
+            return Err("--file 重复".to_string());
+        }
+        file = Some(v.clone());
+        i += 2;
+    }
+    Ok(file)
+}
+
+/// 文件路径环境变量裁决（面板令牌/BLE 配对码共用）：未设走缺省；已设但空白或
+/// 非 UTF-8 点名拒，不回落缺省（坏值当缺席会改错文件）。
+pub(super) fn rr3_file_env(
+    env: &str,
+    def: &str,
+    raw: Option<std::ffi::OsString>,
+) -> Result<std::path::PathBuf, String> {
+    let Some(os) = raw else {
+        return Ok(std::path::PathBuf::from(def));
+    };
+    let Some(s) = os.to_str().map(str::trim).filter(|s| !s.is_empty()) else {
+        return Err(format!(
+            "环境变量 {env} 已设置但为空或非 UTF-8（拒绝回落缺省文件路径）"
+        ));
+    };
+    Ok(std::path::PathBuf::from(s))
 }
 
 /// 命令必须在白名单（未知命令点名可用项）。

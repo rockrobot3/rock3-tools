@@ -13,45 +13,16 @@ pub const RR3_PANEL_TOKEN_ENV: &str = "RR3_PANEL_TOKEN";
 pub const RR3_PANEL_TOKEN_FILE_DEFAULT: &str = "/etc/rockrobot3/panel-token";
 
 fn rr3_panel_path(rest: &[String]) -> Result<PathBuf, String> {
-    let mut file: Option<String> = None;
-    let mut i = 0;
-    while i < rest.len() {
-        let a = rest[i].as_str();
-        if a == "--file" {
-            let Some(v) = rest.get(i + 1) else {
-                return Err("--file 缺路径".to_string());
-            };
-            if v.trim().is_empty() | v.starts_with('-') {
-                return Err(format!("--file 缺路径（收到疑似开关或空值 {v:?}）"));
-            }
-            if file.is_some() {
-                return Err("--file 重复".to_string());
-            }
-            file = Some(v.clone());
-            i += 2;
-        } else {
-            return Err(format!(
-                "未知参数 {a}（panel token 支持 --path|--show|--rotate [--file <path>]）"
-            ));
-        }
+    let hint = "panel token 支持 --path|--show|--rotate [--file <path>]";
+    match super::rr3_file_flag(rest, hint)? {
+        Some(f) => Ok(PathBuf::from(f)),
+        None => rr3_panel_env(std::env::var_os(RR3_PANEL_TOKEN_FILE_ENV)),
     }
-    let Some(f) = file else {
-        return rr3_panel_env(std::env::var_os(RR3_PANEL_TOKEN_FILE_ENV));
-    };
-    Ok(PathBuf::from(f))
 }
 
 /// 环境变量令牌路径：未设走缺省；已设但为空/非 UTF-8 点名拒（不回落缺省去轮换错文件）。
 fn rr3_panel_env(raw: Option<std::ffi::OsString>) -> Result<PathBuf, String> {
-    let Some(os) = raw else {
-        return Ok(PathBuf::from(RR3_PANEL_TOKEN_FILE_DEFAULT));
-    };
-    let Some(s) = os.to_str().map(str::trim).filter(|s| !s.is_empty()) else {
-        return Err(format!(
-            "环境变量 {RR3_PANEL_TOKEN_FILE_ENV} 已设置但为空或非 UTF-8（拒绝回落缺省令牌路径）"
-        ));
-    };
-    Ok(PathBuf::from(s))
+    super::rr3_file_env(RR3_PANEL_TOKEN_FILE_ENV, RR3_PANEL_TOKEN_FILE_DEFAULT, raw)
 }
 
 fn rr3_panel_read(path: &Path) -> Result<String, String> {
