@@ -11,6 +11,11 @@ description = "外设机制核（P0-A A2）：帧面收发 / OLED 编码 / 舵�
 # workspace（机制核不是运行时成员，也不绑任何平台构建面）。
 [workspace]
 
+# tests/esp_pure.rs 以 #[path] 编入 esp32-periph-base/atoms/servo/mech.rs 及其
+# axis_gen.rs；声明该 feature 让 check-cfg 通过（测试不启用，取 classic 轴档）。
+[features]
+esp32s3 = []
+
 [lib]
 name = "periph_mech"
 path = "src/lib.rs"
