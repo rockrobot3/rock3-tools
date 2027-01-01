@@ -10,6 +10,7 @@ use std::time::Duration;
 mod baud;
 mod caps;
 mod diag;
+mod host;
 mod ssh;
 mod unify;
 

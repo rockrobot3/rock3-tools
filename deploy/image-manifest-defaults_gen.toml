@@ -30,5 +30,5 @@ boot_markers = ["Linux version"]
 negative_markers = ["Kernel panic"]
 
 [target."host-distro"]
-boot_markers = ["Linux version"]
+boot_markers = ["RR3_HEALTH rrd=active", "RR3_HEALTH panel=ok"]
 negative_markers = ["Kernel panic"]

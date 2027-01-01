@@ -26,15 +26,34 @@ fn rr3_unify_ssh(dir: &std::path::Path, body: &str) -> String {
     p.to_string_lossy().to_string()
 }
 
+fn rr3_host_fixture(phase: &str) -> String {
+    let rows: String = [
+        "rr3-act",
+        "rr3-brain",
+        "rr3-connect",
+        "rr3-interact",
+        "rr3-power",
+        "rr3-sense",
+    ]
+    .iter()
+    .map(|n| {
+        let ph = if *n == "rr3-act" { phase } else { "running" };
+        format!("{n} 1 {ph} 100 5000 10 120 20 0 0 false")
+    })
+    .collect::<Vec<_>>()
+    .join("\n");
+    format!(
+        "RR3_HEALTH rrd=active\nRR3_HEALTH panel=ok\nRR3_HEALTH stable=5\n{{\"ok\":true,\"module\":\"rr3-interact\",\"version\":\"0.0.8\"}}\nNAME  TASK  PHASE\n{rows}\nboot = tier=host audio=null\nNAME  TASK  PHASE  HB_MS  WD_MS  SINCE_BEAT_MS  PEAK_MS  BOOT_MS  FAN_DROP  CRASH  EXHAUSTED\n{rows}\nrestart_exhausted=0 watchdog_overruns=0\n"
+    )
+}
+
 #[test]
 fn vboot_host_ssh_and_priority() {
     let _g = RR3_SSH_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = rr3_tmp("vbunifyhost");
     let (p, _) = rr3_unify_plan(&dir, "host-distro");
-    let ssh = rr3_unify_ssh(
-        &dir,
-        "#!/bin/sh\necho 'Linux version 6.6.0-rockrobot3'\necho 'RockRobot3 boot'\necho ready\n",
-    );
+    let body = rr3_host_fixture("running");
+    let ssh = rr3_unify_ssh(&dir, &format!("#!/bin/sh\ncat <<'EOF'\n{body}EOF\n"));
     let old = std::env::var("RR3_SSH").ok();
     std::env::set_var("RR3_SSH", &ssh);
     let a = rr3_args(&["verify-boot", "--host", "root@host", "--json"]);
@@ -65,6 +84,27 @@ fn vboot_host_ssh_and_priority() {
         "{}",
         e.msg
     );
+}
+
+#[test]
+fn vboot_host_health_degraded() {
+    let _g = RR3_SSH_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = rr3_tmp("vbunifydeg");
+    let (p, _) = rr3_unify_plan(&dir, "host-distro");
+    let body = rr3_host_fixture("degraded");
+    let ssh = rr3_unify_ssh(&dir, &format!("#!/bin/sh\ncat <<'EOF'\n{body}EOF\n"));
+    let old = std::env::var("RR3_SSH").ok();
+    std::env::set_var("RR3_SSH", &ssh);
+    let a = rr3_args(&["verify-boot", "--host", "root@host", "--json"]);
+    let out = rr3_esp_vboot(&p, &a);
+    match old {
+        Some(v) => std::env::set_var("RR3_SSH", v),
+        None => std::env::remove_var("RR3_SSH"),
+    }
+    let e = out.unwrap_err();
+    assert_eq!(e.code, RR3_VERIFY_BOOT);
+    assert!(e.msg.contains("健康门="), "{}", e.msg);
+    assert!(e.msg.contains("rr3-act=degraded"), "{}", e.msg);
 }
 
 #[test]
