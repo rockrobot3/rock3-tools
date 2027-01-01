@@ -75,6 +75,28 @@ pub(super) unsafe fn req_body_read(req: *mut httpd_req_t) -> Result<Vec<u8>, Bod
     req_body_read_max(req, RR3_WIFI_BODY_MAX)
 }
 
+/// 写口 body 有界收 + 400 统一出口：Bounds/Recv 分别点名并带端点文案（逐字保留）。
+///
+/// # Safety: 同 [`req_body_read`]。
+pub(super) unsafe fn rr3_body_or_400(
+    req: *mut httpd_req_t,
+    tag: &str,
+    bounds: &'static [u8],
+    recv: &'static [u8],
+) -> Result<Vec<u8>, i32> {
+    match req_body_read(req) {
+        Ok(b) => Ok(b),
+        Err(BodyErr::Bounds) => {
+            println!("[periph] 写口 {tag} 拒收：body 空或超 {RR3_WIFI_BODY_MAX}B");
+            Err(resp_err(req, httpd_err_code_t_HTTPD_400_BAD_REQUEST, bounds))
+        }
+        Err(BodyErr::Recv) => {
+            println!("[periph] 写口 {tag} 拒收：body 收包不完整");
+            Err(resp_err(req, httpd_err_code_t_HTTPD_400_BAD_REQUEST, recv))
+        }
+    }
+}
+
 /// 有界 body 收（上界按端点给：配网 512B、播放 128KB——同名 `BodyErr` 语义）。
 ///
 /// # Safety: 同 [`req_body_read`]。

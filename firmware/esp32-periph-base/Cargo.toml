@@ -37,7 +37,8 @@ voice-local = ["dep:rr-audio-mech", "dep:rr-intent-mech"]
 # 表情面轴：OLED 胶囊表情与微动作（ui.face）。
 face = []
 # 播放面轴：I2S1 常驻播放、半双工门（audio.playback）；隐含 autonomy 心跳基准。
-playout = ["dep:rr-audio-mech", "autonomy"]
+# 局域网网关协议共享层随播放面启用（classic 网关档消费；无 playout 档不链接）。
+playout = ["dep:rr-audio-mech", "dep:rr-gateway-proto", "autonomy"]
 # 云认知轴：ASR/LLM/TTS 全链（cognition.*）；隐含 voice-local/autonomy/playout。
 cloud = [
     "voice-local",
@@ -96,7 +97,7 @@ rr-periph-proto = { path = "../../../rock3-base/runtime/protocols/rr-periph-prot
 periph-mech = { path = "../../libs/periph-mech" }
 # 局域网语音网关协议共享层：应用层帧 + WebSocket 线协议（零依赖 no_std），
 # 与宿主 rr3-gateway 同源复用（握手摘要/掩码帧/负载形状单点真值）。
-rr-gateway-proto = { path = "../../../rock3-base/runtime/protocols/rr-gateway-proto" }
+rr-gateway-proto = { path = "../../../rock3-base/runtime/protocols/rr-gateway-proto", optional = true }
 # 判定核（方案A Q2）：欠压迟滞边沿 `Rr3LowEdge` 取用 rr-mech 安全核下沉件——板档
 # 直接消费判定核（安全核离线仍须成立），rr-mech 是零依赖 no_std 叶子（不牵总线栈，
 # 故不违反本 crate"不依赖 rr-core"的裁线）。

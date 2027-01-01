@@ -11,6 +11,11 @@ mod control;
 pub(crate) use control::handle_cloud_get;
 pub(crate) use control::{handle_face, handle_servo, handle_wifi_history};
 
+#[cfg(all(feature = "playout", feature = "voice-local", not(feature = "cloud")))]
+mod gw;
+#[cfg(all(feature = "playout", feature = "voice-local", not(feature = "cloud")))]
+pub(crate) use gw::{handle_gw_get, handle_gw_write};
+
 mod start;
 pub(crate) use start::rr3_httpd_spawn;
 
@@ -25,7 +30,7 @@ mod req;
 use crate::httpd::audit::{rr3_audit_push, rr3_route_event};
 #[cfg(feature = "cloud")]
 use req::req_body_read_max;
-use req::{req_body_read, req_method, req_uri, resp_err, resp_json, BodyErr};
+use req::{req_body_read, req_method, req_uri, resp_err, resp_json, rr3_body_or_400};
 
 // ---------------------------------------------------------------------------
 // HTTP 原语与 endpoint 处理臂；配置腿起栈面在 `start.rs`
@@ -92,24 +97,14 @@ pub(crate) unsafe fn handle_bindings(req: *mut httpd_req_t, _bus: &Arc<Mutex<Bus
 ///
 /// # Safety: req 为 esp_http_server 传入的非空有效指针，仅本次回调内使用。
 pub(crate) unsafe fn handle_wifi_write(req: *mut httpd_req_t, _bus: &Arc<Mutex<Bus>>) -> i32 {
-    let body = match req_body_read(req) {
+    let body = match rr3_body_or_400(
+        req,
+        "wifi",
+        b"wifi body out of bounds\0",
+        b"wifi body recv failed\0",
+    ) {
         Ok(b) => b,
-        Err(BodyErr::Bounds) => {
-            println!("[periph] 写口 wifi 拒收：body 空或超 {RR3_WIFI_BODY_MAX}B");
-            return resp_err(
-                req,
-                httpd_err_code_t_HTTPD_400_BAD_REQUEST,
-                b"wifi body out of bounds\0",
-            );
-        }
-        Err(BodyErr::Recv) => {
-            println!("[periph] 写口 wifi 拒收：body 收包不完整");
-            return resp_err(
-                req,
-                httpd_err_code_t_HTTPD_400_BAD_REQUEST,
-                b"wifi body recv failed\0",
-            );
-        }
+        Err(r) => return r,
     };
     if let Some(r) = rr3_auth_gate(req, "写口 wifi", Some(&body)) {
         return r;

@@ -52,6 +52,7 @@ fn busy_claim_keeps_stream() {
 }
 
 /// 开流失败（未存活）不得 abort 播放面：整段失败路径只在开流成功后中止本条流。
+#[cfg(feature = "cloud")]
 #[test]
 fn begin_fail_no_abort() {
     let state = Arc::new(Mutex::new(Rr3PlayState::new()));

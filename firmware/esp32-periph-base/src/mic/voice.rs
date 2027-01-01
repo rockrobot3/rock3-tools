@@ -127,6 +127,9 @@ pub(crate) struct VoiceRun {
     sel: usize,
     sent: usize,
     seg: bool,
+    /// 局域网网关上行态（classic voice-local+playout 档）：本段是否已切网关上送。
+    #[cfg(all(feature = "playout", feature = "voice-local", not(feature = "cloud")))]
+    gw_stream: bool,
     /// 弃段计数（spool 忙/写失败/入队失败；串口抽样点名）。
     #[cfg(feature = "cloud")]
     dropped: u32,
@@ -206,6 +209,8 @@ impl VoiceRun {
             sel: 0,
             sent: 0,
             seg: false,
+            #[cfg(all(feature = "playout", feature = "voice-local", not(feature = "cloud")))]
+            gw_stream: false,
             #[cfg(feature = "cloud")]
             dropped: 0,
             blocks: 0,
@@ -291,8 +296,12 @@ impl VoiceRun {
         self.doa_tick(bus);
     }
 
-    /// 本块择声道：spool 起音后固定段内声道，其余按块能量择高。
+    /// 本块择声道：spool 段内与网关上行段固定起音声道，其余按块能量择高。
     fn block_sel(&self, block: &[i16]) -> usize {
+        #[cfg(all(feature = "playout", feature = "voice-local", not(feature = "cloud")))]
+        if self.recording && self.mode == Rr3VoiceMode::Local && self.gw_stream {
+            return self.sel;
+        }
         if self.recording && self.mode == Rr3VoiceMode::Flash {
             self.sel
         } else {
@@ -339,6 +348,10 @@ impl VoiceRun {
             crate::spool::rr3_spool_abort();
         }
         self.sent = 0;
+        #[cfg(all(feature = "playout", feature = "voice-local", not(feature = "cloud")))]
+        {
+            self.gw_stream = false;
+        }
         self.track.rr3_reset();
         self.last_bin = None;
         self.doa_blocks = 0;

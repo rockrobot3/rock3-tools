@@ -24,6 +24,7 @@ use esp_idf_hal::i2s::config::{DataBitWidth, StdConfig};
 use esp_idf_hal::i2s::{I2sDriver, I2sTx, I2S1};
 use esp_idf_hal::peripheral::Peripheral;
 use esp_idf_sys::TickType_t;
+#[cfg(feature = "cloud")]
 use rr_audio_mech::{rr3_pcm_ms, rr3_wav_pcm, Rr3PcmStream};
 use rr_autonomy::Rr3Task;
 
@@ -48,6 +49,7 @@ const PLAY_RING_BYTES: usize = crate::res_gen::RR3_BUF_PLAY_RING;
 /// 播放线程单次 I2S 写块（4 KB = 64 ms @16k 双声道；栈上）。
 const PLAY_CHUNK: usize = 4_096;
 /// 生产者源分块（喂 `Rr3PcmStream` 的粒度；4 KB 栈上）。
+#[cfg(feature = "cloud")]
 const PLAY_SRC_CHUNK: usize = 4_096;
 /// 等待上一条流播完的上限（`/say` 连发时串行化，不丢也不叠播）。
 const PLAY_BUSY_MS: u64 = 30_000;
@@ -164,6 +166,7 @@ pub(crate) fn rr3_play_begin() -> Result<(), &'static str> {
 }
 
 /// 等待上一条流播完并完成计账（有界）：调用方在取播放计数基线前先归零到空闲态。
+#[cfg(feature = "cloud")]
 pub(crate) fn rr3_play_wait_idle() -> Result<(), &'static str> {
     let state = play_state()?;
     let t0 = Instant::now();
@@ -258,6 +261,7 @@ pub(crate) fn rr3_play_abort() {
 ///
 /// 源 Vec 由云 worker 持有（HTTP 已收全的短消息路径）；播放本身走 16 KB 环，
 /// 不再把整段拷进播放队列。失败路径中止并点名，不残留半条流。
+#[cfg(feature = "cloud")]
 pub(crate) fn rr3_play_stream(src: &[u8]) -> Result<(), &'static str> {
     crate::mem::rr3_heap_mark("playout", "start");
     let rc = rr3_play_feed_all(src);
@@ -268,6 +272,7 @@ pub(crate) fn rr3_play_stream(src: &[u8]) -> Result<(), &'static str> {
 }
 
 /// 整段源字节的流式整形（WAV 头剥离、声道/采样率门、全局淡入淡出）。
+#[cfg(feature = "cloud")]
 fn rr3_play_feed_all(src: &[u8]) -> Result<(), &'static str> {
     let (channels, data) = rr3_play_fmt(src)?;
     if data.is_empty() {
@@ -277,6 +282,7 @@ fn rr3_play_feed_all(src: &[u8]) -> Result<(), &'static str> {
 }
 
 /// 容器/格式门：WAV 校验采样率，裸流按 16k 单声道。
+#[cfg(feature = "cloud")]
 fn rr3_play_fmt(src: &[u8]) -> Result<(u16, &[u8]), &'static str> {
     let wav = rr3_wav_pcm(src).map_err(|_| "WAV 容器不合法（缺 fmt/data 或非 16bit PCM）")?;
     let Some(w) = wav else {
@@ -289,6 +295,7 @@ fn rr3_play_fmt(src: &[u8]) -> Result<(u16, &[u8]), &'static str> {
 }
 
 /// 逐块整形喂环（不含开流/收尾；错误由 [`rr3_feed_pcm`] 统一中止本条流）。
+#[cfg(feature = "cloud")]
 fn rr3_feed_chunks(
     data: &[u8],
     stream: &mut Rr3PcmStream,
@@ -304,6 +311,7 @@ fn rr3_feed_chunks(
 
 /// 源载荷 → 整形 → 播放环 → end（单条流的完整喂入）。开流失败（忙/未存活）只回错
 /// 不动上一条流；开流成功后的任何失败才中止本条流，不残留半条流。
+#[cfg(feature = "cloud")]
 fn rr3_feed_pcm(data: &[u8], channels: u16) -> Result<(), &'static str> {
     let want_ms = rr3_pcm_ms(data.len(), channels, PLAY_RATE_HZ);
     let mut stream = Rr3PcmStream::rr3_new(channels, Some(data.len()), PLAY_FADE_FRAMES)?;

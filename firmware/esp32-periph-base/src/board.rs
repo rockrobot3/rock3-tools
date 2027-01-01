@@ -105,7 +105,7 @@ pub(crate) const RUNTIME_TICK_MS: u64 = 10;
 /// 播放面空闲心跳基准（tts 档；自治壳 audio-out 看门狗窗按它留余量）。
 /// 置策略量集中处：autonomy 的编译期断言与超时窗消费它。playout 空闲已改为
 /// 持续喂静音帧（不再长睡），本值只作"最长静默仍算活着"的判据基准。
-#[cfg(feature = "playout")]
+#[cfg(all(feature = "playout", feature = "cloud"))]
 pub(crate) const PLAY_IDLE_MS: u64 = 1_000;
 
 // 帧面协议真值（ADR-0024）：task 位形/magic 单点在 rr-periph-proto（与宿主

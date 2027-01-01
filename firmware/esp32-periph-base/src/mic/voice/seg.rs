@@ -8,6 +8,18 @@ use crate::state::{lock_bus, rr3_expr_set};
 
 use super::*;
 
+/// DoA 档位映射到网关协议枚举（无判向即 Unknown）。
+#[cfg(all(feature = "playout", feature = "voice-local", not(feature = "cloud")))]
+fn gw_doa_of(bin: Option<Rr3DoaBin>) -> rr_gateway_proto::Rr3GwDoa {
+    use rr_gateway_proto::Rr3GwDoa;
+    match bin {
+        Some(Rr3DoaBin::Left) => Rr3GwDoa::Left,
+        Some(Rr3DoaBin::Center) => Rr3GwDoa::Center,
+        Some(Rr3DoaBin::Right) => Rr3GwDoa::Right,
+        None => Rr3GwDoa::Unknown,
+    }
+}
+
 impl VoiceRun {
     /// 起音：DoA 转向/聆听表情 → 按承载方式开段（内存补预滚 / spool 逐块落盘）。
     ///
@@ -42,7 +54,7 @@ impl VoiceRun {
     fn onset_open(&mut self, bus: &Arc<Mutex<Bus>>, pre_ms: usize, doa: &str) {
         #[cfg(feature = "voice-local")]
         if self.mode == Rr3VoiceMode::Local {
-            crate::dialog::rr3_local_wake(bus);
+            self.onset_local(bus);
             return;
         }
         #[cfg(feature = "cloud")]
@@ -133,8 +145,39 @@ impl VoiceRun {
     }
 
     #[cfg(feature = "voice-local")]
+    fn onset_local(&mut self, bus: &Arc<Mutex<Bus>>) {
+        #[cfg(all(feature = "playout", not(feature = "cloud")))]
+        if crate::gateway::rr3_gw_begin(bus) {
+            self.gw_stream = true;
+            self.sel = rr3_chan_pick(&self.pre, 2);
+            self.gw_pre_roll(bus);
+            return;
+        }
+        crate::dialog::rr3_local_wake(bus);
+    }
+
+    /// 网关上行预滚：起音窗按固定声道转单声道，逐块上送（补 VAD 起音晚的前缀）。
+    #[cfg(all(feature = "playout", feature = "voice-local", not(feature = "cloud")))]
+    fn gw_pre_roll(&mut self, bus: &Arc<Mutex<Bus>>) {
+        let doa = gw_doa_of(self.last_bin);
+        let pre = std::mem::take(&mut self.pre);
+        let mut mono = [0i16; BLK_MONO];
+        for chunk in pre.chunks_exact(BLOCK_SAMPLES) {
+            rr3_chan_take(chunk, 2, self.sel, &mut mono);
+            crate::gateway::rr3_gw_block(bus, doa, &mono);
+        }
+        let blocks = pre.len() / BLOCK_SAMPLES;
+        self.pre = pre;
+        println!("[mic] 网关上行预滚 {blocks} 块 doa={doa:?} sel={}", self.sel);
+    }
+
+    #[cfg(feature = "voice-local")]
     fn append_local(&mut self, bus: &Arc<Mutex<Bus>>, mono: &[i16; BLK_MONO]) {
         self.sent += mono.len();
+        #[cfg(all(feature = "playout", not(feature = "cloud")))]
+        if self.gw_stream {
+            crate::gateway::rr3_gw_block(bus, gw_doa_of(self.last_bin), mono);
+        }
         if self.sent >= MAX_SEG_MONO {
             self.finish(bus, "max-utterance");
         }
@@ -190,6 +233,12 @@ impl VoiceRun {
 
     #[cfg(feature = "voice-local")]
     fn finish_local(&mut self, bus: &Arc<Mutex<Bus>>) {
+        #[cfg(all(feature = "playout", not(feature = "cloud")))]
+        let gw = std::mem::take(&mut self.gw_stream);
+        #[cfg(all(feature = "playout", not(feature = "cloud")))]
+        let ms = (self.sent * 1000 / MIC_SR_HZ as usize) as u32;
+        #[cfg(not(all(feature = "playout", not(feature = "cloud"))))]
+        let gw = false;
         self.recording = false;
         self.sent = 0;
         self.seg_rms_sum = 0;
@@ -198,6 +247,12 @@ impl VoiceRun {
         self.vad_rms_smooth = 0;
         self.utter.clear();
         self.vad = Rr3VadState::rr3_vad_new(self.vad_cfg, FRAME_MS);
+        #[cfg(all(feature = "playout", not(feature = "cloud")))]
+        if gw {
+            crate::gateway::rr3_gw_end(bus, ms);
+            return;
+        }
+        let _ = gw;
         crate::dialog::rr3_local_end(bus);
     }
 

@@ -140,6 +140,8 @@ fn start_services(bus: &Arc<Mutex<Bus>>) {
         crate::dialog::rr3_turn_spool,
     );
     crate::httpd::rr3_httpd_spawn(bus);
+    #[cfg(all(feature = "playout", feature = "voice-local", not(feature = "cloud")))]
+    crate::gateway::rr3_gw_start(bus);
     #[cfg(feature = "autonomy")]
     crate::sntp::spawn_sntp();
 }

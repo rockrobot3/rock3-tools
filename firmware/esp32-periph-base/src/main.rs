@@ -46,6 +46,13 @@ mod cloud;
 // 对话整轮执行（W6-1/W6-2）：语音段 → ASR → 意图 → LLM → TTS → 本板播放。
 #[cfg(any(feature = "cloud", feature = "voice-local"))]
 mod dialog;
+// 局域网语音网关客户端（classic voice-local+playout 档）：LAN WS 音频上行/回传播放。
+#[cfg(all(feature = "playout", feature = "voice-local", not(feature = "cloud")))]
+mod gateway;
+// 网关协议共享层随播放面链接：classic 网关档由 gateway 消费，其余 playout 档
+// （S3/cloud）仅作依赖锚定，避免清单未用依赖告警。
+#[cfg(feature = "playout")]
+use rr_gateway_proto as _;
 // PSRAM 定容缓冲（W6-3 内存门）：大块音频缓冲放外部 PSRAM。
 #[cfg(feature = "cloud")]
 mod ota;

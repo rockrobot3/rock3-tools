@@ -117,6 +117,11 @@ pub(crate) const RR3_BOARD_ROUTES: &[(&str, &str, &[&str], &str, Rr3Handler)] = 
     // 的逐跳验收入口；令牌同 play 走 `X-RR3-Token` 头）。
     #[cfg(feature = "cloud")]
     ("POST", "/api/board/dialog", &[], "", serve::handle_dialog),
+    // 局域网语音网关配置/状态面（classic playout 档）：读口状态 + 写口 NVS 配置。
+    #[cfg(all(feature = "playout", feature = "voice-local", not(feature = "cloud")))]
+    ("GET", "/api/board/gateway", &[], "", serve::handle_gw_get),
+    #[cfg(all(feature = "playout", feature = "voice-local", not(feature = "cloud")))]
+    ("POST", "/api/board/gateway", &[], "live", serve::handle_gw_write),
 ];
 
 /// 路由查表：method + path 全等才命中（fail-closed，同 host 面板语义；

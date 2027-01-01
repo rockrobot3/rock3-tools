@@ -68,42 +68,57 @@ pub(crate) fn rr3_cred_history_add(ssid: &str) -> Result<(), i32> {
 }
 
 fn rr3_hist_get() -> Option<String> {
-    let ns = CString::new(RR3_CRED_NAMESPACE).ok()?;
-    let key = CString::new(RR3_CRED_KEY_HIST).ok()?;
-    let mut h: nvs_handle_t = 0;
-    // SAFETY: 句柄本地零初始化，C 串活到调用结束；open 成功才读。
-    let opened = unsafe { nvs_open(ns.as_ptr(), nvs_open_mode_t_NVS_READONLY, &mut h) } == ESP_OK;
-    if !opened {
-        return None;
-    }
-    let mut buf = [0u8; RR3_CRED_HIST_BYTES + 1];
-    let mut len = buf.len();
-    // SAFETY: h 已打开，缓冲容量匹配；长度指针初值为容量。
-    let r = unsafe { nvs_get_str(h, key.as_ptr(), buf.as_mut_ptr() as *mut _, &mut len) };
-    // SAFETY: 句柄成对关闭。
-    unsafe { nvs_close(h) };
-    if r != ESP_OK {
-        return None;
-    }
-    let end = buf
-        .iter()
-        .position(|&b| b == 0)
-        .unwrap_or(len.min(buf.len()));
-    String::from_utf8(buf[..end].to_vec()).ok()
+    rr3_nvs_str_get(RR3_CRED_NAMESPACE, RR3_CRED_KEY_HIST, RR3_CRED_HIST_BYTES)
 }
 
 fn rr3_hist_set(json: &str) -> Result<(), i32> {
-    let ns = CString::new(RR3_CRED_NAMESPACE).map_err(|_| -1)?;
-    let key = CString::new(RR3_CRED_KEY_HIST).map_err(|_| -1)?;
-    let val = CString::new(json).map_err(|_| -1)?;
+    rr3_nvs_str_set(RR3_CRED_NAMESPACE, RR3_CRED_KEY_HIST, json)
+}
+
+/// 通用 NVS 字符串读取（固定上限缓冲，NUL 截断 + UTF-8 校验；缺件/超形/坏形
+/// 一律 None，由调用方按缺省值处理；不泄露值到日志）。
+pub(crate) fn rr3_nvs_str_get(ns: &str, key: &str, max: usize) -> Option<String> {
+    let cns = CString::new(ns).unwrap_or_default();
+    let ckey = CString::new(key).unwrap_or_default();
+    let mut h: nvs_handle_t = 0;
+    // SAFETY: 句柄本地零初始化，C 串活到调用结束；open 成功才读。
+    let opened =
+        unsafe { nvs_open(cns.as_ptr(), nvs_open_mode_t_NVS_READONLY, &mut h) } == ESP_OK;
+    let true = opened else {
+        return None;
+    };
+    let mut buf = vec![0u8; max + 1];
+    let mut len = buf.len();
+    // SAFETY: h 已打开，缓冲容量匹配；长度指针初值为容量。
+    let r = unsafe { nvs_get_str(h, ckey.as_ptr(), buf.as_mut_ptr() as *mut _, &mut len) };
+    // SAFETY: 句柄成对关闭。
+    unsafe { nvs_close(h) };
+    let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+    let ok = (r == ESP_OK) & (end <= max);
+    ok.then(|| String::from_utf8(buf[..end].to_vec()).ok())
+        .flatten()
+}
+
+/// 通用 NVS 字符串写入（单键 set_str + commit；错误码回传调用方点名）。
+pub(crate) fn rr3_nvs_str_set(ns: &str, key: &str, val: &str) -> Result<(), i32> {
+    let Ok(cns) = CString::new(ns) else {
+        return Err(-1);
+    };
+    let Ok(ckey) = CString::new(key) else {
+        return Err(-1);
+    };
+    let Ok(cval) = CString::new(val) else {
+        return Err(-1);
+    };
     let mut h: nvs_handle_t = 0;
     // SAFETY: 句柄本地零初始化，C 串活到调用结束；open 成功才写。
-    let opened = unsafe { nvs_open(ns.as_ptr(), nvs_open_mode_t_NVS_READWRITE, &mut h) } == ESP_OK;
-    if !opened {
+    let opened =
+        unsafe { nvs_open(cns.as_ptr(), nvs_open_mode_t_NVS_READWRITE, &mut h) } == ESP_OK;
+    let true = opened else {
         return Err(-3);
-    }
+    };
     // SAFETY: h 有效，键值 C 串有效；写后 commit，句柄成对关闭。
-    let r = unsafe { nvs_set_str(h, key.as_ptr(), val.as_ptr()) };
+    let r = unsafe { nvs_set_str(h, ckey.as_ptr(), cval.as_ptr()) };
     let r = if r == ESP_OK {
         unsafe { nvs_commit(h) }
     } else {
@@ -111,7 +126,7 @@ fn rr3_hist_set(json: &str) -> Result<(), i32> {
     };
     unsafe { nvs_close(h) };
     (r == ESP_OK).then_some(()).ok_or_else(|| {
-        eprintln!("[periph] NVS 写 {RR3_CRED_KEY_HIST} 失败 err={r:#x}");
+        eprintln!("[periph] NVS 写 {key} 失败 err={r:#x}");
         r
     })
 }
