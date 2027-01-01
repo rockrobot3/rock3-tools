@@ -53,23 +53,23 @@ fn rr3_host_tables(text: &str) -> Vec<Vec<(String, String)>> {
             cur.push(row);
         }
     }
-    if !cur.is_empty() {
-        tables.push(cur);
-    }
+    tables.push(cur);
     tables.retain(|t| !t.is_empty());
     tables
+}
+
+fn rr3_phase<'a>(rows: &'a [(String, String)], name: &str) -> &'a str {
+    rows.iter()
+        .find(|(x, _)| x == name)
+        .map_or("缺席", |(_, p)| p.as_str())
 }
 
 fn rr3_bad_mods(rows: &[(String, String)]) -> String {
     let bad: Vec<String> = RR3_HOST_NAMES
         .iter()
         .filter_map(|n| {
-            let phase = rows.iter().find(|(x, _)| x == n).map(|(_, p)| p.as_str());
-            match phase {
-                Some("running") => None,
-                Some(p) => Some(format!("{n}={p}")),
-                None => Some(format!("{n}=缺席")),
-            }
+            let ph = rr3_phase(rows, n);
+            (ph != "running").then(|| format!("{n}={ph}"))
         })
         .collect();
     if bad.is_empty() {
@@ -94,9 +94,14 @@ fn rr3_table_errs(tables: &[Vec<(String, String)>]) -> Vec<String> {
 /// 健康门判据（纯函数）：面板健康应答 + 稳定窗标记 + 双表六模块 + 聚合零降级。
 pub(super) fn rr3_host_check(text: &str, errs: &mut Vec<String>) {
     let tables = rr3_host_tables(text);
-    let panel_ok = text.contains("\"module\":\"rr3-interact\"") && text.contains("\"ok\":true");
-    let stable_ok = text.contains("RR3_HEALTH stable=5");
-    let agg_ok = text.contains("restart_exhausted=0") && text.contains("watchdog_overruns=0");
+    let has = |pat: &str| text.contains(pat);
+    let panel_ok = ["\"module\":\"rr3-interact\"", "\"ok\":true"]
+        .iter()
+        .all(|p| has(p));
+    let stable_ok = has("RR3_HEALTH stable=5");
+    let agg_ok = ["restart_exhausted=0", "watchdog_overruns=0"]
+        .iter()
+        .all(|p| has(p));
     let checks = [
         (
             !panel_ok,
@@ -108,10 +113,10 @@ pub(super) fn rr3_host_check(text: &str, errs: &mut Vec<String>) {
             "ctl.health 聚合异常（restart_exhausted/watchdog_overruns 非 0）",
         ),
     ];
-    for (bad, msg) in checks {
-        if bad {
-            errs.push(msg.to_string());
-        }
-    }
+    let issues: Vec<String> = checks
+        .into_iter()
+        .filter_map(|(bad, msg)| bad.then_some(msg.to_string()))
+        .collect();
+    errs.extend(issues);
     errs.extend(rr3_table_errs(&tables));
 }
