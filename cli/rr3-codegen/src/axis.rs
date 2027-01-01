@@ -39,11 +39,7 @@ const MACHINES: [(&str, &str); 2] = [
 /// 读行程档案（批N3 件五门 g）：共享目录 `rock3-hardware/machines/axis/` 中以
 /// `<MACHINE>-` 前缀命名的 `.toml` 是板侧行程常量表的真值点（同目录还可能有
 /// 别机档案，本生成器只吃本机前缀——按机型隔离）。
-fn axis_travel_rows(
-    root: &Path,
-    machine: &str,
-    errs: &mut Vec<String>,
-) -> Vec<AxisRow> {
+fn axis_travel_rows(root: &Path, machine: &str, errs: &mut Vec<String>) -> Vec<AxisRow> {
     let dir = root.join("rock3-hardware/machines/axis");
     let prefix = format!("{machine}-");
     let Some(entries) = axis_entries(&dir, &prefix, errs) else {
@@ -109,7 +105,7 @@ fn axis_entries(dir: &Path, prefix: &str, errs: &mut Vec<String>) -> Option<Vec<
 
 /// 单档案 → 一行 (stem, lo, hi, center, ui_at_rlo, ui_at_rhi)；不合规处逐条折
 /// Err（可多条：各键各自独立校验，坏几个报几个），由调用方统一入 errs。
-fn axis_row_of(path: &Path, machine: &str) -> Result<(String, u32, u32, u32, i32, i32), Vec<String>> {
+fn axis_row_of(path: &Path, machine: &str) -> Result<AxisRow, Vec<String>> {
     let (stem, center, lo, hi) = axis_core(path, machine)?;
     axis_window_ok(path, center, lo, hi)?;
     let (ui_rlo, ui_rhi) = axis_ui_pair(path)?;
@@ -311,6 +307,7 @@ fn render_axes(sets: &[AxisSet]) -> String {
                  pub(crate) const RR3_AXIS_{0}: (u32, u32, u32) = ({1}, {2}, {3});\n\
                  /// 轴 {name} 规范角映射（ui_at_rlo, ui_at_rhi, ui_center）——{machine} 档案\n\
                  /// 的规范角投影（raw 两端对应逻辑角 + 中位换算）。\n\
+                 #[allow(dead_code)]\n\
                  #[{cfg}]\n\
                  pub(crate) const RR3_AXIS_UI_{0}: (i32, i32, i32) = ({4}, {5}, {6});\n",
                 name.to_uppercase(),
@@ -353,6 +350,7 @@ fn render_axes(sets: &[AxisSet]) -> String {
          \x20   }}\n\
          }}\n\
          /// 按轴名查本机规范角映射（ui_at_rlo, ui_at_rhi, ui_center；查无回 None）。\n\
+         #[allow(dead_code)]\n\
          pub(crate) fn rr3_axis_ui(name: &str) -> Option<(i32, i32, i32)> {{\n\
          \x20   match name {{\n{}\
          \x20   }}\n\
