@@ -97,7 +97,7 @@ fn read_rows(cell: &Value, allowed: &[String], errs: &mut Vec<String>, tag: &str
 fn buf_bad(item: &Value, name: &str, gate: &str, allowed: &[String], dup: bool) -> bool {
     let kind = text(item, "kind");
     !name_ok(name)
-        || (kind != "audio" && kind != "net")
+        || !matches!(kind.as_str(), "audio" | "net")
         || to_usize(item.get("bytes")).unwrap_or(0) == 0
         || !gate_ok(gate, allowed)
         || dup
@@ -132,12 +132,11 @@ fn res_nums(cell: &Value, tag: &str, errs: &mut Vec<String>) -> Option<[usize; 4
     let mut out = [0usize; 4];
     let mut ok = true;
     for (i, key) in NUM_KEYS.iter().enumerate() {
-        match to_usize(cell.get(*key)) {
-            Some(v) => out[i] = v,
-            None => {
-                errs.push(format!("{tag} 缺/非法资源预算字段 {key}（非负整数）"));
-                ok = false;
-            }
+        if let Some(v) = to_usize(cell.get(*key)) {
+            out[i] = v;
+        } else {
+            errs.push(format!("{tag} 缺/非法资源预算字段 {key}（非负整数）"));
+            ok = false;
         }
     }
     ok.then_some(out)
@@ -187,12 +186,22 @@ fn cap_errs(c: &Cell, errs: &mut Vec<String>) {
 }
 
 fn host_errs(c: &Cell, errs: &mut Vec<String>) {
-    let zero = c.max_threads == 0 && c.stack_cap == 0 && c.audio_cap == 0 && c.net_cap == 0;
-    if !zero || !c.rows.is_empty() || !c.bufs.is_empty() {
-        errs.push(format!(
-            "{} 为 host 格，资源预算须为零值且无线程/缓冲分项",
-            c.target
-        ));
+    let caps = [
+        ("max_threads", c.max_threads),
+        ("stack_budget_bytes", c.stack_cap),
+        ("audio_buffer_bytes", c.audio_cap),
+        ("net_buffer_bytes", c.net_cap),
+    ];
+    for (key, val) in caps {
+        if val != 0 {
+            errs.push(format!(
+                "{} 为 host 格，{key} 须为 0（实际 {val}）",
+                c.target
+            ));
+        }
+    }
+    if !c.rows.is_empty() || !c.bufs.is_empty() {
+        errs.push(format!("{} 为 host 格，threads/buffers 须为空表", c.target));
     }
 }
 
@@ -241,36 +250,37 @@ fn read_cell(cell: &Value, errs: &mut Vec<String>) -> Option<Cell> {
 }
 
 fn chip_feat(target: &str) -> Option<&'static str> {
-    match target {
-        "esp32-classic" => Some("esp32"),
-        "esp32-s3" => Some("esp32s3"),
-        _ => None,
+    if target == "esp32-classic" {
+        return Some("esp32");
     }
+    if target == "esp32-s3" {
+        return Some("esp32s3");
+    }
+    None
 }
 
 fn gate_cond(gate: &str) -> Option<String> {
-    match gate {
-        "always" => None,
-        "http" => Some("cfg!(not(feature = \"no-http\"))".to_string()),
-        f => Some(format!("cfg!(feature = \"{f}\")")),
+    if gate == "always" {
+        return None;
     }
+    if gate == "http" {
+        return Some("cfg!(not(feature = \"no-http\"))".to_string());
+    }
+    Some(format!("cfg!(feature = \"{gate}\")"))
 }
 
 fn emit_stmt(gate: &str, lines: &[String], out: &mut String) {
-    match gate_cond(gate) {
-        None => {
-            for line in lines {
-                out.push_str(&format!("    {line}\n"));
-            }
+    let Some(cond) = gate_cond(gate) else {
+        for line in lines {
+            out.push_str(&format!("    {line}\n"));
         }
-        Some(cond) => {
-            out.push_str(&format!("    if {cond} {{\n"));
-            for line in lines {
-                out.push_str(&format!("        {line}\n"));
-            }
-            out.push_str("    }\n");
-        }
+        return;
+    };
+    out.push_str(&format!("    if {cond} {{\n"));
+    for line in lines {
+        out.push_str(&format!("        {line}\n"));
     }
+    out.push_str("    }\n");
 }
 
 fn emit_check(c: &Cell, feat: &str, out: &mut String) {
@@ -336,9 +346,7 @@ fn res_text(cells: &[Cell]) -> String {
             emit_cell(c, feat, &mut out);
         }
     }
-    while out.ends_with('\n') {
-        out.pop();
-    }
+    out.truncate(out.trim_end().len());
     out.push('\n');
     out
 }
