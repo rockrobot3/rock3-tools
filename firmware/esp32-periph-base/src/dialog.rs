@@ -23,6 +23,7 @@ use rr_intent_mech::wake::Rr3WakeCfg;
 #[cfg(feature = "cloud")]
 use crate::board::MIC_SR_HZ;
 use crate::state::{rr3_expr_set, Bus};
+#[cfg(feature = "cloud")]
 use rr_dialog_mech::Rr3ErrorCode;
 
 /// 唤醒配置：与 classic `rock3-modules/rr3-brain/config.toml` 的 `[rr3-brain.wake]`
@@ -75,6 +76,7 @@ pub(super) fn rr3_face_temp(bus: &Arc<Mutex<Bus>>, expr: &str, hold_ms: u64) {
 }
 
 /// 错误码 → 表情（驱动/链路类 sad，解析/语音类 confused，配置/配额类 dizzy）。
+#[cfg(feature = "cloud")]
 pub(super) fn rr3_fail_face(code: Rr3ErrorCode) -> &'static str {
     match code {
         Rr3ErrorCode::ParseError

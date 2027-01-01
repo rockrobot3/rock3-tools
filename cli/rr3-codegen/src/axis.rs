@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-//! 轴行程常量表生成：真值点 `rock3-hardware/machines/axis/esp32-mini-*.toml`，生成物
-//! `rock3-tools/firmware/esp32-periph-base/src/axis_gen.rs`。
+//! 轴行程常量表生成：真值点 `rock3-hardware/machines/axis/{esp32-mini,esp32s3-mini}-*.toml`，
+//! 生成物 `rock3-tools/firmware/esp32-periph-base/src/axis_gen.rs`（按 `esp32s3` feature
+//! cfg 分支各自取本机档案；两机型独立单源，互不借值）。
 //!
 //! 生成器独立工程不依赖 rrd 装载器，只做**最小校验面**（fail-closed，坏档宁可红
 //! 不生成带病副本）：平表解析＋`schema = 1`＋`pin` 文本＋`center/lo/hi` 非负整数＋
@@ -17,36 +18,56 @@ pub(crate) const OUT: &str = "rock3-tools/firmware/esp32-periph-base/src/axis_ge
 
 /// 行程档案 → axis_gen.rs 文本（坏档折进 errs，不生成带病副本）。
 pub(crate) fn rr3_axis_gen(root: &Path, errs: &mut Vec<String>) -> String {
-    render_axes(&axis_travel_rows(root, errs))
+    let sets: Vec<(&str, &str, Vec<(String, u32, u32, u32)>)> = MACHINES
+        .iter()
+        .map(|(machine, cfg)| (*machine, *cfg, axis_travel_rows(root, machine, errs)))
+        .collect();
+    render_axes(&sets)
 }
 
-/// 本生成器对应的机型（板侧工程与机型一一对应；换板侧工程时此处同批改）。
-const MACHINE: &str = "esp32-mini";
+/// 板侧两机型的行程档案前缀与 cfg（classic 为 `not(feature = "esp32s3")`）。
+const MACHINES: [(&str, &str); 2] = [
+    ("esp32-mini", "cfg(not(feature = \"esp32s3\"))"),
+    ("esp32s3-mini", "cfg(feature = \"esp32s3\")"),
+];
 
 /// 读行程档案（批N3 件五门 g）：共享目录 `rock3-hardware/machines/axis/` 中以
 /// `<MACHINE>-` 前缀命名的 `.toml` 是板侧行程常量表的真值点（同目录还可能有
 /// 别机档案，本生成器只吃本机前缀——按机型隔离）。
-fn axis_travel_rows(root: &Path, errs: &mut Vec<String>) -> Vec<(String, u32, u32, u32)> {
+fn axis_travel_rows(
+    root: &Path,
+    machine: &str,
+    errs: &mut Vec<String>,
+) -> Vec<(String, u32, u32, u32)> {
     let dir = root.join("rock3-hardware/machines/axis");
-    let prefix = format!("{MACHINE}-");
+    let prefix = format!("{machine}-");
     let Some(entries) = axis_entries(&dir, &prefix, errs) else {
         return Vec::new();
     };
-    rr3_axis_rows(entries, errs)
+    rr3_axis_rows(entries, machine, errs)
 }
 
 /// 逐档案取行（坏档折进 errs，不短路）。
-fn rr3_axis_rows(entries: Vec<PathBuf>, errs: &mut Vec<String>) -> Vec<(String, u32, u32, u32)> {
+fn rr3_axis_rows(
+    entries: Vec<PathBuf>,
+    machine: &str,
+    errs: &mut Vec<String>,
+) -> Vec<(String, u32, u32, u32)> {
     let mut rows: Vec<(String, u32, u32, u32)> = Vec::new();
     for path in entries {
-        rr3_axis_row_into(&path, errs, &mut rows);
+        rr3_axis_row_into(&path, machine, errs, &mut rows);
     }
     rows
 }
 
 /// 单档案落一行；坏档的逐条拒因折进 errs（不短路后续档案）。
-fn rr3_axis_row_into(path: &Path, errs: &mut Vec<String>, rows: &mut Vec<(String, u32, u32, u32)>) {
-    match axis_row_of(path) {
+fn rr3_axis_row_into(
+    path: &Path,
+    machine: &str,
+    errs: &mut Vec<String>,
+    rows: &mut Vec<(String, u32, u32, u32)>,
+) {
+    match axis_row_of(path, machine) {
         Ok(row) => rows.push(row),
         Err(es) => errs.extend(es),
     }
@@ -92,8 +113,8 @@ fn axis_entries(dir: &Path, prefix: &str, errs: &mut Vec<String>) -> Option<Vec<
 
 /// 单档案 → 一行 (stem, lo, hi, center)；不合规处逐条折 Err（可多条：三键各自
 /// 独立校验，坏几个报几个），由调用方统一入 errs——判断面与收集面分离。
-fn axis_row_of(path: &Path) -> Result<(String, u32, u32, u32), Vec<String>> {
-    let (stem, center, lo, hi) = axis_core(path)?;
+fn axis_row_of(path: &Path, machine: &str) -> Result<(String, u32, u32, u32), Vec<String>> {
+    let (stem, center, lo, hi) = axis_core(path, machine)?;
     axis_window_ok(path, center, lo, hi)?;
     Ok((stem, lo, hi, center))
 }
@@ -110,9 +131,9 @@ fn axis_window_ok(path: &Path, center: u32, lo: u32, hi: u32) -> Result<(), Vec<
 }
 
 /// 身份、三键取数：`(stem, center, lo, hi)`；坏几个报几个。
-fn axis_core(path: &Path) -> Result<(String, u32, u32, u32), Vec<String>> {
+fn axis_core(path: &Path, machine: &str) -> Result<(String, u32, u32, u32), Vec<String>> {
     let v = axis_doc_of(path).map_err(|e| vec![e])?;
-    let stem = axis_ident(path, &v).map_err(|e| vec![e])?;
+    let stem = axis_ident(path, &v, machine).map_err(|e| vec![e])?;
     let (center, lo, hi) = axis_triple(&v, path)?;
     Ok((stem, center, lo, hi))
 }
@@ -165,10 +186,10 @@ fn rr3_axis_schema(v: Value, path: &Path) -> Result<Value, String> {
 
 /// 档案身份面：`pin` 非空且其末段必须等于文件名去掉 `<MACHINE>-` 前缀后的
 /// instance——instance 是档案的消歧锚，两者不一致说明档案被改名却没改 pin。
-fn axis_ident(path: &Path, v: &Value) -> Result<String, String> {
+fn axis_ident(path: &Path, v: &Value, machine: &str) -> Result<String, String> {
     let stem = rr3_file_stem(path)?;
     let instance = stem
-        .strip_prefix(&format!("{MACHINE}-"))
+        .strip_prefix(&format!("{machine}-"))
         .unwrap_or(&stem)
         .to_string();
     let pin = rr3_pin_of(path, v)?;
@@ -228,47 +249,43 @@ fn axis_u32(v: &Value, key: &str, path: &Path) -> Result<u32, String> {
     Err(format!("{} {key} = {n:?} 非非负整数", path.display()))
 }
 
-/// 生成 axis_gen.rs 文本（板侧行程常量表，批N3 件五门 g：`RR3_AXIS_<INSTANCE>`
-/// 三元组（lo, hi, center）＋按名查表函数。板侧 board.rs 撤手写行程字面量改读
-/// 本表——查无此轴回 None 由调用方 fail-closed，生成器这边保证表内行程窗口
-/// 自洽（axis_travel_rows 已校验）。头注规则与 board::render 同）。
-fn render_axes(axes: &[(String, u32, u32, u32)]) -> String {
-    let consts: Vec<String> = axes
-        .iter()
-        .map(|(name, lo, hi, center)| {
-            format!(
-                "/// 轴 {name} 行程真值三元组（lo, hi, center）——档案\n\
-                 /// rock3-hardware/machines/axis/esp32-mini-{name}.toml 的三键投影。\n\
+/// 生成 axis_gen.rs 文本（批N3 件五门 g：`RR3_AXIS_<INSTANCE>` 三元组
+/// （lo, hi, center）＋按名查表函数；两机型各一组常量/臂，以 `esp32s3` feature
+/// cfg 互斥选择，保证每目标只读本机档案且缺档/错档即生成失败）。
+fn render_axes(sets: &[(&str, &str, Vec<(String, u32, u32, u32)>)]) -> String {
+    let mut consts: Vec<String> = Vec::new();
+    let mut arms: Vec<String> = Vec::new();
+    for (machine, cfg, axes) in sets {
+        for (name, lo, hi, center) in axes {
+            consts.push(format!(
+                "/// 轴 {name} 行程真值三元组（lo, hi, center）——{machine} 档案\n\
+                 /// rock3-hardware/machines/axis/{machine}-{name}.toml 的三键投影。\n\
+                 #[{cfg}]\n\
                  pub(crate) const RR3_AXIS_{0}: (u32, u32, u32) = ({1}, {2}, {3});\n",
                 name.to_uppercase(),
                 lo,
                 hi,
                 center
-            )
-        })
-        .collect();
-    let mut arms: Vec<String> = axes
-        .iter()
-        .map(|(name, _, _, _)| {
-            format!(
-                "        \"{name}\" => Some(RR3_AXIS_{}),\n",
+            ));
+            arms.push(format!(
+                "        #[{cfg}]\n\
+                 \x20       \"{name}\" => Some(RR3_AXIS_{}),\n",
                 name.to_uppercase()
-            )
-        })
-        .collect();
-    // 兜底臂并入同一拼接（模板行首空白被 `\` 续行吃掉，8 空格缩进在生成侧给出）
+            ));
+        }
+    }
     arms.push("        _ => None,\n".to_string());
     format!(
         "// SPDX-License-Identifier: Apache-2.0\n\
          // @generated by rock3-tools/cli/rr3-codegen —— DO NOT EDIT（手改必被门 f 拟 ⑨-d 重跑 diff 抓红）。\n\
-         // 真值点：rock3-hardware/machines/axis/esp32-mini-*.toml（行程档案的 center/lo/hi 三键；文件名\n\
-         // instance 与 pin 末段对账、行程窗口 lo<center<hi 由生成器 fail-closed 校验）。\n\
-         // 批N3 件五门 g 收敛：行程唯一真值点在档案——板侧 board.rs 撤手写\n\
-         // 行程字面量改读本表；改行程只改档案并重跑本生成器（rrd 装配注入\n\
-         // 与板侧本表同源同值）。\n\
-         //（include! 进 board.rs 条目流，头注用普通注释——inner doc 在 item 后不合法。）\n\n\
+         // 真值点：rock3-hardware/machines/axis/esp32-mini-*.toml（classic）与\n\
+         // esp32s3-mini-*.toml（S3）；按 `esp32s3` feature cfg 互斥取本机档案\n\
+         // （center/lo/hi 三键；instance 与 pin 末段对账、lo<center<hi fail-closed）。\n\
+         // 批N3 件五门 g 收敛：行程唯一真值点在档案——板侧读本表，改行程只改档案\n\
+         // 并重跑生成器（rrd 装配注入与板侧本表同源同值）。\n\
+         //（include! 进 servo 机制件条目流，头注用普通注释——inner doc 在 item 后不合法。）\n\n\
          {}\n\
-         /// 按轴名查行程（板侧 fail-closed：查无此轴回 None，调用方显式红，\n\
+         /// 按轴名查本机行程（板侧 fail-closed：查无此轴回 None，调用方显式红，\n\
          /// 不猜缺省——行程缺真相就拒，不静默收窄或放行）。\n\
          pub(crate) fn rr3_axis_travel(name: &str) -> Option<(u32, u32, u32)> {{\n\
          \x20   match name {{\n{}\
@@ -280,74 +297,5 @@ fn render_axes(axes: &[(String, u32, u32, u32)]) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{axis_entries, axis_ident, axis_name_ok, render_axes};
-    use std::path::Path;
-    use toml::Value;
-
-    /// 目录读面 fail-closed：缺目录/空表各记拒因；只收本机前缀档案。
-    #[test]
-    fn axis_entries_fail_closed() {
-        let dir = std::env::temp_dir().join(format!("rr3-cg-axis-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let mut errs = Vec::new();
-        assert!(axis_entries(&dir, "esp32-mini-", &mut errs).is_none());
-        assert!(errs[0].contains("缺席或不可读"), "{}", errs[0]);
-        std::fs::create_dir_all(&dir).unwrap();
-        errs.clear();
-        assert!(axis_entries(&dir, "esp32-mini-", &mut errs).is_none());
-        assert!(errs[0].contains("无 esp32-mini-"), "{}", errs[0]);
-        std::fs::write(dir.join("esp32-mini-pan.toml"), "").unwrap();
-        std::fs::write(dir.join("esp32-mini-tilt.toml"), "").unwrap();
-        std::fs::write(dir.join("other.toml"), "").unwrap();
-        errs.clear();
-        let got = axis_entries(&dir, "esp32-mini-", &mut errs).unwrap();
-        assert_eq!(got.len(), 2);
-        assert!(errs.is_empty());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// instance 必须是合法 Rust 标识符片段；带连字符的档案须在生成前红。
-    #[test]
-    fn axis_name_ident_gate() {
-        assert!(axis_name_ok("pan"));
-        assert!(axis_name_ok("pan_1"));
-        assert!(!axis_name_ok(""));
-        assert!(!axis_name_ok("pan-x"));
-        assert!(!axis_name_ok("Pan"));
-        let v: Value = toml::from_str("pin = \"servo.pan-x\"").unwrap();
-        let e = axis_ident(Path::new("/x/esp32-mini-pan-x.toml"), &v).unwrap_err();
-        assert!(e.contains("[a-z0-9_]+"), "{e}");
-        let v: Value = toml::from_str("pin = \"servo.pan\"").unwrap();
-        assert_eq!(
-            axis_ident(Path::new("/x/esp32-mini-pan.toml"), &v).unwrap(),
-            "pan"
-        );
-    }
-
-    /// 行程常量表形状回归（批N3 件五）：常量名 = RR3_AXIS_<大写 instance>、
-    /// 三元组 (lo, hi, center) 序、match 臂逐轴点名、查无回 None、头注在位。
-    #[test]
-    fn render_axes_pinned() {
-        let out = render_axes(&[("pan".into(), 60, 120, 90), ("tilt".into(), 80, 100, 90)]);
-        assert!(
-            out.contains("pub(crate) const RR3_AXIS_PAN: (u32, u32, u32) = (60, 120, 90);"),
-            "{out}"
-        );
-        assert!(
-            out.contains("pub(crate) const RR3_AXIS_TILT: (u32, u32, u32) = (80, 100, 90);"),
-            "{out}"
-        );
-        assert!(out.contains("\"pan\" => Some(RR3_AXIS_PAN),"), "{out}");
-        assert!(out.contains("\"tilt\" => Some(RR3_AXIS_TILT),"), "{out}");
-        assert!(out.contains("_ => None,"), "{out}");
-        assert!(
-            out.contains("pub(crate) fn rr3_axis_travel(name: &str) -> Option<(u32, u32, u32)>"),
-            "{out}"
-        );
-        assert!(!out.contains(",,"), "不得出现双逗号");
-        assert!(out.starts_with(
-            "// SPDX-License-Identifier: Apache-2.0\n// @generated by rock3-tools/cli/rr3-codegen"
-        ));
-    }
-}
+#[path = "axis/tests.rs"]
+mod tests;
