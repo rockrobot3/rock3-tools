@@ -87,15 +87,27 @@ impl Rr3DcBlocker {
 /// → 增益钳位 → s16le 双通道交错。零 I2S/零时钟/零锁（返回值即产物；b64+JSON 组帧
 /// 面在 mic.rs）。空分片与残半帧（奇数采样）回空——组帧面 frames==0 拒收同口径。
 pub(crate) fn chunk_to_pcm(chunk: &[i32], gain: i64, dc: &mut Rr3DcBlocker) -> Vec<u8> {
+    let mut pcm = Vec::new();
+    chunk_to_pcm_into(chunk, gain, dc, &mut pcm);
+    pcm
+}
+
+/// 复用调用方缓冲的分片变换：容量足够时不分配（采集线程热路径零动态分配）。
+pub(crate) fn chunk_to_pcm_into(
+    chunk: &[i32],
+    gain: i64,
+    dc: &mut Rr3DcBlocker,
+    pcm: &mut Vec<u8>,
+) {
     let frames = chunk.len() / 2;
-    let mut pcm = Vec::with_capacity(frames * 4);
+    pcm.clear();
+    pcm.reserve(frames * 4);
     for f in 0..frames {
         let l = gain_i16((dc.step(0, chunk[f * 2] as f32) as i64) >> 8, gain);
         let r = gain_i16((dc.step(1, chunk[f * 2 + 1] as f32) as i64) >> 8, gain);
         pcm.extend_from_slice(&l.to_le_bytes());
         pcm.extend_from_slice(&r.to_le_bytes());
     }
-    pcm
 }
 
 /// 有界队列背压入队（**满丢最旧**）：队列深度达 cap 即弹出最旧腾位；返回
@@ -131,6 +143,19 @@ mod tests {
         let (l, r) = frame32_to_pair(&[0x00, 0x12, 0x34, 0x56, 0xFF, 0xED, 0xCB, 0xA9]);
         assert_eq!(l, 4660);
         assert_eq!(r, -4661);
+    }
+
+    #[test]
+    fn chunk_pcm_into_reuses() {
+        let chunk = [1_000_000i32; 8];
+        let mut dc = Rr3DcBlocker::new();
+        let mut out = Vec::with_capacity(16);
+        chunk_to_pcm_into(&chunk, 1, &mut dc, &mut out);
+        assert_eq!(out, vec![0u8; 16]);
+        let cap = out.capacity();
+        chunk_to_pcm_into(&chunk, 1, &mut dc, &mut out);
+        assert_eq!(out.len(), 16);
+        assert_eq!(out.capacity(), cap, "复用缓冲不得扩容");
     }
 
     #[test]

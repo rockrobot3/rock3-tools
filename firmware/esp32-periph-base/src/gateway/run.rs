@@ -5,7 +5,7 @@
 //! 隔离纪律：会话内任何 I/O/协议错误都只结束本条会话（清 Ready、清上行队列、
 //! 中止回传流），由外层按退避重连；不 panic、不在半坏连接上继续收发。
 
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -28,8 +28,16 @@ const RR3_GW_SILENCE_MS: u64 = 15_000;
 const RR3_GW_BACKOFF_MIN: u64 = 1_000;
 const RR3_GW_BACKOFF_MAX: u64 = 10_000;
 
+/// 网关线程只起一次；配置写入后由 HTTP 写口触发启动。
+static GW_STARTED: AtomicBool = AtomicBool::new(false);
+
 /// 起网关常驻线程（失败点名不 panic；栈预算取矩阵投影常量）。
+/// 仅在配置已指向网关时落栈：未配置的 classic 不在启动期白占 16 KB 栈预算。
 pub(crate) fn rr3_gw_start(bus: &Arc<Mutex<Bus>>) {
+    let cfg = rr3_gw_cfg_get();
+    if rr3_gw_act(&cfg).is_some() || GW_STARTED.swap(true, Ordering::AcqRel) {
+        return;
+    }
     let need = crate::res_gen::RR3_ST_GATEWAY + 4_096;
     let largest = crate::mem::rr3_heap_wait(need, 1_500);
     if largest < need {
@@ -41,6 +49,7 @@ pub(crate) fn rr3_gw_start(bus: &Arc<Mutex<Bus>>) {
         .stack_size(crate::res_gen::RR3_ST_GATEWAY)
         .spawn(move || rr3_gw_loop(bus));
     if let Err(e) = sp {
+        GW_STARTED.store(false, Ordering::Release);
         crate::degrade::rr3_mark("gateway", format!("起网关线程失败: {e:?}"));
     }
 }

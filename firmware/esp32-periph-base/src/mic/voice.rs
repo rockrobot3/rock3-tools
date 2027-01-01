@@ -22,7 +22,7 @@ use rr_audio_mech::{
 };
 
 use crate::board::MIC_SR_HZ;
-use crate::capture::{chunk_to_pcm, frame32_to_pair, Rr3DcBlocker};
+use crate::capture::{chunk_to_pcm_into, frame32_to_pair, Rr3DcBlocker};
 use crate::state::Bus;
 
 mod mode;
@@ -113,6 +113,8 @@ pub(crate) struct VoiceRun {
     dc: Rr3DcBlocker,
     /// 本 read 的 24bit 原始帧（交错 L,R；复用容量）。
     raw: Vec<i32>,
+    /// 分片 PCM 输出复用缓冲（热路径零分配）。
+    pcm: Vec<u8>,
     /// 未满 20 ms 的 s16 立体声样本（交错）。
     pending: Vec<i16>,
     /// 滚动预滚窗（立体声交错）。
@@ -185,6 +187,11 @@ impl VoiceRun {
     fn rr3_new_cfg(mode: Rr3VoiceMode) -> Self {
         let pre_blocks = rr3_pre_blocks(mode);
         let (raw, pending, pre, utter) = rr3_bufs(mode, pre_blocks);
+        let pcm = if mode == Rr3VoiceMode::Off {
+            Vec::new()
+        } else {
+            Vec::with_capacity(2048)
+        };
         crate::mem::rr3_heap_mark("mic-voice", rr3_mode_tag(mode));
         Self {
             vad: Rr3VadState::rr3_vad_new(VAD_BASE, FRAME_MS),
@@ -200,6 +207,7 @@ impl VoiceRun {
             last_steer_ms: 0,
             dc: Rr3DcBlocker::new(),
             raw,
+            pcm,
             pending,
             pre,
             utter,
@@ -238,9 +246,15 @@ impl VoiceRun {
             self.raw.push(l);
             self.raw.push(r);
         }
-        let pcm = chunk_to_pcm(&self.raw, crate::board::MIC_GAIN, &mut self.dc);
+        chunk_to_pcm_into(
+            &self.raw,
+            crate::board::MIC_GAIN,
+            &mut self.dc,
+            &mut self.pcm,
+        );
         self.pending.extend(
-            pcm.chunks_exact(2)
+            self.pcm
+                .chunks_exact(2)
                 .map(|c| i16::from_le_bytes([c[0], c[1]])),
         );
         while self.pending.len() >= BLOCK_SAMPLES {

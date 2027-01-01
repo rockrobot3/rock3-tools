@@ -35,21 +35,21 @@ pub(super) fn rr3_bufs(
     match mode {
         #[cfg(feature = "cloud")]
         Rr3VoiceMode::Mem => (
-            crate::psram::rr3_psram_vec(2048),
-            crate::psram::rr3_psram_vec(BLOCK_SAMPLES * 2),
+            crate::psram::rr3_psram_vec(1024),
+            crate::psram::rr3_psram_vec(BLOCK_SAMPLES * 3),
             crate::psram::rr3_psram_vec(pre_blocks * BLOCK_SAMPLES + BLOCK_SAMPLES),
             crate::psram::rr3_psram_vec(MAX_UTTER_SAMPLES + BLOCK_SAMPLES),
         ),
         #[cfg(feature = "cloud")]
         Rr3VoiceMode::Flash => (
-            crate::psram::rr3_psram_vec(2048),
-            crate::psram::rr3_psram_vec(BLOCK_SAMPLES * 2),
+            crate::psram::rr3_psram_vec(1024),
+            crate::psram::rr3_psram_vec(BLOCK_SAMPLES * 3),
             crate::psram::rr3_psram_vec(pre_blocks * BLOCK_SAMPLES + BLOCK_SAMPLES),
             Vec::new(),
         ),
         Rr3VoiceMode::Local => (
-            Vec::with_capacity(2048),
-            Vec::with_capacity(BLOCK_SAMPLES * 2),
+            Vec::with_capacity(1024),
+            Vec::with_capacity(BLOCK_SAMPLES * 3),
             Vec::with_capacity(pre_blocks * BLOCK_SAMPLES + BLOCK_SAMPLES),
             Vec::new(),
         ),
