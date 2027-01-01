@@ -271,6 +271,7 @@ bash rock3-tools/deploy/boot-verify.sh --port /dev/ttyACM0 --chip esp32s3
 ```
 
 判据：boot 横幅（`surface=esp-rs-std`）＋ 芯片点名与 `--chip` 一致 ＋
+最终就绪行（`[periph] boot stage=ready`，全装配完成且此前无 halt）＋
 控制面 READY（`READY periph-base`）＋ 失败面零命中（无 `启动失败`/`显式停机` 行）。**READY 按拓扑裁定**：
 surface 行 `cmd=uart2@…` = 命令面独占 UART2，console（UART0）抓取拓扑够
 不到——记 SKIP 并点名复核路径（不计判分；裸核心板实测形态），`cmd=uart0`

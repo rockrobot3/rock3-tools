@@ -50,7 +50,7 @@ use crate::runtime::runtime_loop;
 use crate::speaker;
 use crate::state::{lock_bus, push_job, Bus, Job, PeriphState};
 
-use markers_gen::{RR3_BOOT_FAIL, RR3_BOOT_HALT};
+use markers_gen::{RR3_BOOT_FAIL, RR3_BOOT_HALT, RR3_BOOT_READY};
 use oled::open_oled;
 use report::{boot_banner, ram_point};
 
@@ -309,16 +309,18 @@ fn rr3_boot_try() -> Result<(), String> {
     spawn_planes(ctl, rt, bus.clone())?;
     println!("[periph] boot stage=audio begin");
     spawn_audio(audio, &bus)?;
-    println!("[periph] boot stage=ready");
+    // R3-b：确认门在装配完成后起线程，健康门（periph/services/audio/config/dialog
+    // idle 稳定 10s）通过才确认；超时 30s 不确认交引导器回滚。
+    #[cfg(feature = "cloud")]
+    crate::ota_gate::rr3_ota_gate_start();
     println!(
         "[periph] boot degraded={} count={}",
         crate::degrade::rr3_names(),
         crate::degrade::rr3_count()
     );
-    // R3-b：确认门在装配完成后起线程，健康门（periph/services/audio/config/dialog
-    // idle 稳定 10s）通过才确认；超时 30s 不确认交引导器回滚。
-    #[cfg(feature = "cloud")]
-    crate::ota_gate::rr3_ota_gate_start();
+    // 最终就绪行必须是启动期最后一条：verify-boot 以「横幅+芯片+本行」三项齐备
+    // 判定成功，此前任何 halt（失败面）都不会被误判成已启动。
+    println!("{RR3_BOOT_READY}");
     status_loop()
 }
 

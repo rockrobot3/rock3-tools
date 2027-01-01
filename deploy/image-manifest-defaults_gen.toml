@@ -6,11 +6,11 @@ schema_version = 1
 schema = "image-manifest-defaults"
 
 [target."esp32-classic"]
-boot_markers = ["[periph] surface=esp-rs-std", "[periph] chip=esp32 "]
+boot_markers = ["[periph] surface=esp-rs-std", "[periph] chip=esp32 ", "[periph] boot stage=ready"]
 negative_markers = ["启动失败", "显式停机"]
 
 [target."esp32-s3"]
-boot_markers = ["[periph] surface=esp-rs-std", "[periph] chip=esp32s3 "]
+boot_markers = ["[periph] surface=esp-rs-std", "[periph] chip=esp32s3 ", "[periph] boot stage=ready"]
 negative_markers = ["启动失败", "显式停机"]
 
 [target."rk3566"]

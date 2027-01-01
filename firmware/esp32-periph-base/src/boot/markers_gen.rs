@@ -7,5 +7,6 @@ pub(crate) const RR3_BOOT_SURFACE: &str = "[periph] surface=esp-rs-std";
 pub(crate) const RR3_BOOT_CHIP_CLASSIC: &str = "[periph] chip=esp32 ";
 #[cfg(feature = "esp32s3")]
 pub(crate) const RR3_BOOT_CHIP_S3: &str = "[periph] chip=esp32s3 ";
+pub(crate) const RR3_BOOT_READY: &str = "[periph] boot stage=ready";
 pub(crate) const RR3_BOOT_FAIL: &str = "启动失败";
 pub(crate) const RR3_BOOT_HALT: &str = "显式停机";

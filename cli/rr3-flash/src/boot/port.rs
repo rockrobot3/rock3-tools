@@ -237,3 +237,48 @@ pub(super) fn rr3_read_port(
     let text = String::from_utf8_lossy(&buf.lock().unwrap_or_else(|e| e.into_inner())).into_owned();
     rr3_port_result(port, timeout_s, baud, text, timed_out, pos, neg)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::rr3_boot_stop;
+
+    fn marks() -> (Vec<String>, Vec<String>) {
+        (
+            vec![
+                "[periph] surface=esp-rs-std".into(),
+                "[periph] chip=esp32 ".into(),
+                "[periph] boot stage=ready".into(),
+            ],
+            vec!["启动失败".into(), "显式停机".into()],
+        )
+    }
+
+    #[test]
+    fn rt_wait_ready() {
+        let (pos, neg) = marks();
+        let mut text = String::new();
+        for chunk in [
+            "[periph] surface=esp-rs-std crate=esp32-periph-base\n",
+            "[periph] chip=esp32 pins=classic\n",
+            "[periph] capabilities features=esp32,voice-local degraded=none\n",
+        ] {
+            text.push_str(chunk);
+            assert!(!rr3_boot_stop(&text, &pos, &neg), "就绪前不得早停: {text}");
+        }
+        text.push_str("[periph] boot stage=ready\n");
+        assert!(rr3_boot_stop(&text, &pos, &neg), "最终就绪齐备须收尾");
+    }
+
+    #[test]
+    fn rt_halt_stops() {
+        let (pos, neg) = marks();
+        let text = "[periph] surface=esp-rs-std x\n[periph] chip=esp32 pins=classic\n\
+                    [periph] 启动失败：stage=hw code=i2c0 free=1B detail=x\n";
+        assert!(rr3_boot_stop(text, &pos, &neg), "中途 halt 须立即判负收尾");
+        assert!(!rr3_boot_stop(
+            "[periph] surface=esp-rs-std x\n",
+            &pos,
+            &neg
+        ));
+    }
+}
