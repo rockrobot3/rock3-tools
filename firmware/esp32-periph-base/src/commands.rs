@@ -20,7 +20,7 @@ use crate::state::{drain_audio, drain_outbox, lock_bus, now_ms, push_job, Bus, C
 mod info;
 mod motion;
 
-use info::cmd_info;
+use info::{cmd_info, cmd_log};
 use motion::*;
 
 // ---------------------------------------------------------------------------
@@ -252,11 +252,12 @@ fn rr3_cmd_face(
 
 type Rr3UiFn = fn(&Arc<Mutex<Bus>>) -> Result<String, String>;
 
-const RR3_UI_CMDS: [(&str, Rr3UiFn); 4] = [
+const RR3_UI_CMDS: [(&str, Rr3UiFn); 5] = [
     ("HELP", cmd_help),
     ("RAIL", cmd_rail),
     ("INFO", cmd_info),
     ("FONT", cmd_font),
+    ("LOG", cmd_log),
 ];
 
 fn rr3_ui_bus(head: &str, bus: &Arc<Mutex<Bus>>) -> Option<Result<String, String>> {
@@ -302,7 +303,7 @@ fn cmd_help(_bus: &Arc<Mutex<Bus>>) -> Result<String, String> {
     let tc_ui = crate::board::ui_center(crate::servo::Axis::Tilt);
     let (p0, p1, pc) = crate::servo::RR3_AXIS_PAN;
     let (t0, t1, tc) = crate::servo::RR3_AXIS_TILT;
-    let mut help = format!("CMDS: OLED <text>（全屏 4 行中英文，≤64 字） | FACE <idle|blink|talk|think|happy|listen|turn|sleepy|surprised|angry|sad|confused|focus|love|dizzy|scared> | PAN <deg> | TILT <deg> | SERVO <pan> <tilt> | SCAN | WANDER [STOP] | RAIL | AUDIO ON|OFF | INFO | HELP  (面板/命令逻辑角：pan {pl}~{ph} 中位 {pc_ui}；tilt {tl}~{th}，中位 {tc_ui}=屏幕垂直、负值抬头、正值低头；物理 raw 档 pan [{p0},{p1}]/{pc}、tilt [{t0},{t1}]/{tc}；SERVO/SCAN 串行先左右后俯仰；RAIL 采一次 5V 轨压；");
+    let mut help = format!("CMDS: OLED <text>（全屏 4 行中英文，≤64 字） | FACE <idle|blink|talk|think|happy|listen|turn|sleepy|surprised|angry|sad|confused|focus|love|dizzy|scared> | PAN <deg> | TILT <deg> | SERVO <pan> <tilt> | SCAN | WANDER [STOP] | RAIL | AUDIO ON|OFF | INFO | LOG | HELP  (面板/命令逻辑角：pan {pl}~{ph} 中位 {pc_ui}；tilt {tl}~{th}，中位 {tc_ui}=屏幕垂直、负值抬头、正值低头；物理 raw 档 pan [{p0},{p1}]/{pc}、tilt [{t0},{t1}]/{tc}；SERVO/SCAN 串行先左右后俯仰；RAIL 采一次 5V 轨压；");
     help.push_str(&format!("AUDIO ON 起双麦 16k 双声道分片上行@{UART2_BAUD_HZ}，宿主 rr3-audio-rec 收流落 wav；开机默认表情 idle + 姿态 P090 T000)"));
     #[cfg(feature = "cloud")]
     let help = format!("{help} | OTA BEGIN <len> <crc32> | OTA DATA <seq> <hex> | OTA END | OTA ABORT | OTA STATUS | OTA REBOOT（S3 full 经 UART2 桥推送升级，宿主 rr3-flash ota-push）");

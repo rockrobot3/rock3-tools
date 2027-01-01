@@ -67,6 +67,15 @@ fn rail_fields(valid: bool, mv: u16, raw: u16, tier: RailTier) -> (String, &'sta
     }
 }
 
+/// `LOG` 运维面：读取持久日志环快照（旧 → 新，最多 16 行），逐行应答。
+pub(super) fn cmd_log(_bus: &Arc<Mutex<Bus>>) -> Result<String, String> {
+    let lines = crate::log_ring::rr3_ring_lines();
+    if lines.is_empty() {
+        return Ok("OK log empty".into());
+    }
+    Ok(format!("OK log n={}\n{}", lines.len(), lines.join("\n")))
+}
+
 /// `INFO` 观测面：一拍取齐状态快照后拼行。
 pub(super) fn cmd_info(bus: &Arc<Mutex<Bus>>) -> Result<String, String> {
     let InfoSnap {

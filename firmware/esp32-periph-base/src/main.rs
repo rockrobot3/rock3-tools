@@ -35,6 +35,7 @@ mod frame;
 mod httpd;
 mod link;
 mod log;
+mod log_ring;
 // 堆账阶段采样（W7 内存门观测面）：只读 IDF 堆账，不参与分配。
 mod mem;
 mod mic;

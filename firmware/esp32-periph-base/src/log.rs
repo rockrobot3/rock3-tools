@@ -33,6 +33,7 @@ pub(crate) fn rr3_log(level: &str, component: &str, msg: &str) {
         return;
     }
     let line = rr_periph_proto::rr3_log_line(&now_label(), level, component, boot_id(), msg);
+    crate::log_ring::rr3_log_ring_add(&line);
     println!("{line}");
 }
 
