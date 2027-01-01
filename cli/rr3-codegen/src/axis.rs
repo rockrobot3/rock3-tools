@@ -18,12 +18,17 @@ pub(crate) const OUT: &str = "rock3-tools/firmware/esp32-periph-base/src/axis_ge
 
 /// 行程档案 → axis_gen.rs 文本（坏档折进 errs，不生成带病副本）。
 pub(crate) fn rr3_axis_gen(root: &Path, errs: &mut Vec<String>) -> String {
-    let sets: Vec<(&str, &str, Vec<(String, u32, u32, u32)>)> = MACHINES
+    let sets: Vec<AxisSet> = MACHINES
         .iter()
         .map(|(machine, cfg)| (*machine, *cfg, axis_travel_rows(root, machine, errs)))
         .collect();
     render_axes(&sets)
 }
+
+/// 轴档单行（档案 stem 与 lo/hi/center）。
+type AxisRow = (String, u32, u32, u32);
+/// 单机型生成集（机型名、cfg 门、轴行表）。
+type AxisSet<'a> = (&'a str, &'a str, Vec<AxisRow>);
 
 /// 板侧两机型的行程档案前缀与 cfg（classic 为 `not(feature = "esp32s3")`）。
 const MACHINES: [(&str, &str); 2] = [
@@ -252,7 +257,7 @@ fn axis_u32(v: &Value, key: &str, path: &Path) -> Result<u32, String> {
 /// 生成 axis_gen.rs 文本（批N3 件五门 g：`RR3_AXIS_<INSTANCE>` 三元组
 /// （lo, hi, center）＋按名查表函数；两机型各一组常量/臂，以 `esp32s3` feature
 /// cfg 互斥选择，保证每目标只读本机档案且缺档/错档即生成失败）。
-fn render_axes(sets: &[(&str, &str, Vec<(String, u32, u32, u32)>)]) -> String {
+fn render_axes(sets: &[AxisSet]) -> String {
     let mut consts: Vec<String> = Vec::new();
     let mut arms: Vec<String> = Vec::new();
     for (machine, cfg, axes) in sets {
