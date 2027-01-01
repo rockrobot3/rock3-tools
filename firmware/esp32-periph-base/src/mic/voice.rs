@@ -85,13 +85,12 @@ const MAX_UTTER_MS: usize = 6_000;
 pub(super) const MAX_UTTER_SAMPLES: usize = (MIC_SR_HZ as usize / 1000) * MAX_UTTER_MS * 2;
 /// spool 路径上限是单声道样本数（6 s × 16 kHz = 96 k 样本）。
 const MAX_SEG_MONO: usize = MAX_UTTER_SAMPLES / 2;
-/// DoA 落 pan：按物理轴档 [84,144]、中位 114 收进 94/114/134。**2026-12-31 真板
-/// 实锤**：旧值 70/90/110 是逻辑角口径，传入 raw 运行时后左档 70 越出 [84,144]
-/// 被拒（[mic] 判向反复 Move 失败）；留 20° 机械余量，中档回正 114（实际物理
-/// 正前方），三档全部落在 raw 行程内。
-const PAN_LEFT_DEG: u32 = 94;
-const PAN_CENTER_DEG: u32 = 114;
-const PAN_RIGHT_DEG: u32 = 134;
+/// DoA 落 pan：板内运行态用 raw 行程，三档由 axis_gen 生成的档案中位 raw 值
+/// 加减 20° 机械余量派生（左/中/右；不再手写 94/114/134——改档案只重跑生成器）。
+const DOA_PAN_MARGIN_DEG: u32 = 20;
+const PAN_CENTER_DEG: u32 = crate::servo::RR3_AXIS_PAN.2;
+const PAN_LEFT_DEG: u32 = PAN_CENTER_DEG - DOA_PAN_MARGIN_DEG;
+const PAN_RIGHT_DEG: u32 = PAN_CENTER_DEG + DOA_PAN_MARGIN_DEG;
 
 /// 语音分段运行态（单线程：mic 采集线程独占）。
 pub(crate) struct VoiceRun {
