@@ -779,6 +779,7 @@ dependencies = [
  "rr-hal-api",
  "rr-ipc",
  "rr-ota",
+ "rr-periph-proto",
  "rr-registry",
  "serde_json",
  "toml",

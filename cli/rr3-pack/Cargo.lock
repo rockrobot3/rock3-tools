@@ -253,6 +253,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rr-periph-proto"
+version = "0.0.8"
+dependencies = [
+ "rr-ipc",
+ "serde_json",
+]
+
+[[package]]
 name = "rr-registry"
 version = "0.0.8"
 dependencies = [
@@ -277,6 +285,7 @@ dependencies = [
  "rr-hal-api",
  "rr-ipc",
  "rr-ota",
+ "rr-periph-proto",
  "rr-registry",
  "serde_json",
  "toml",
