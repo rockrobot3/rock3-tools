@@ -232,13 +232,13 @@ fn rr3_frame_head(stream: &mut TcpStream) -> Result<Option<[u8; 2]>, String> {
     Ok(Some(h))
 }
 
-fn rr3_head_parse(
-    stream: &mut TcpStream,
-    h: [u8; 2],
-) -> Result<(u8, bool, usize), String> {
+fn rr3_head_parse(stream: &mut TcpStream, h: [u8; 2]) -> Result<(u8, bool, usize), String> {
     let op = h[0] & 0x0F;
     if h[0] & 0x70 != 0 {
-        return Err(format!("Ws帧 RSV 位非零（首字节 0x{:02x}，未协商扩展）", h[0]));
+        return Err(format!(
+            "Ws帧 RSV 位非零（首字节 0x{:02x}，未协商扩展）",
+            h[0]
+        ));
     }
     if h[1] & 0x80 == 0 {
         return Err("Ws客户端帧未加掩码".to_string());

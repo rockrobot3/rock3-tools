@@ -268,7 +268,10 @@ fn hello_token_reject_and_accept() {
     handle.join().unwrap();
 }
 
-fn rr3_reject_server() -> (SocketAddr, std::sync::mpsc::Receiver<Result<String, String>>) {
+fn rr3_reject_server() -> (
+    SocketAddr,
+    std::sync::mpsc::Receiver<Result<String, String>>,
+) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
     let (tx, rx) = std::sync::mpsc::channel();
