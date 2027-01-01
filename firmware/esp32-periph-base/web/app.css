@@ -104,6 +104,7 @@ section.on { display:block; }
 .axis-card .card-head { margin-bottom:6px; }
 .axis-card .field { margin-bottom:4px; }
 .axis-card .seg { margin-top:6px; }
+.axis-card .input-row input[type="number"] { flex:0 0 86px; }
 .card-head { display:flex; align-items:center; gap:10px; margin-bottom:12px; min-height:24px; flex-wrap:wrap; }
 .card-head h2 { margin:0; font-size:15px; color:var(--fg); font-weight:650; }
 .card-head .hint, .card-head .pill, .card-head .btn, .card-head .current, .card-head .badge { margin-left:auto; }

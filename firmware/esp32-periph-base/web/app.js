@@ -233,6 +233,7 @@ let boardFails = 0;
 let debugUnlocked = false;
 let boardState = null;
 let servoDirty = false;
+let servoDirtyAxes = { pan: false, tilt: false };
 let boardServoBounds = null;
 let boardTheme = "light";
 let boardMode = "user";
@@ -461,14 +462,15 @@ function boardRenderState(v) {
       b.setAttribute("data-val", String(val));
       b.textContent = label;
     });
-    for (const [id, lo, hi] of [["pan-slider", pmin, pmax], ["tilt-slider", tmin, tmax]]) {
-      const el = $(id);
-      if (!el) continue;
-      el.min = lo; el.max = hi;
-    }
     if (!servoDirty) {
-      $("pan-slider").value = v.pan_deg;
-      $("tilt-slider").value = v.tilt_deg;
+      for (const [sid, nid, lo, hi, cur] of [
+        ["pan-slider", "pan-num", pmin, pmax, v.pan_deg],
+        ["tilt-slider", "tilt-num", tmin, tmax, v.tilt_deg],
+      ]) {
+        const se = $(sid), ne = $(nid);
+        if (se) { se.min = lo; se.max = hi; se.value = cur; }
+        if (ne) { ne.min = lo; ne.max = hi; ne.value = cur; }
+      }
     }
   }
   $("oled-cur").textContent = "当前模式：" + mode;
@@ -644,13 +646,19 @@ function boardClamp(v, lo, hi) {
 function boardTiltName(deg) {
   return deg < 0 ? "抬头" + Math.abs(deg) + "°" : deg > 0 ? "低头" + deg + "°" : "垂直";
 }
-function boardServoSet(pan, tilt) {
+function boardServoSet(pan, tilt, axis) {
   const ps = $("pan-slider"), ts = $("tilt-slider");
+  const pn = $("pan-num"), tn = $("tilt-num");
   if (!boardServoBounds || !ps || !ts) return;
   const p = boardClamp(pan, boardServoBounds.pmin, boardServoBounds.pmax);
   const t = boardClamp(tilt, boardServoBounds.tmin, boardServoBounds.tmax);
   ps.value = p; ts.value = t;
+  if (pn) pn.value = p;
+  if (tn) tn.value = t;
   servoDirty = true;
+  if (axis === "pan") servoDirtyAxes.pan = true;
+  else if (axis === "tilt") servoDirtyAxes.tilt = true;
+  else { servoDirtyAxes.pan = true; servoDirtyAxes.tilt = true; }
 }
 async function boardServoApply() {
   if (!boardServoBounds) {
@@ -662,9 +670,14 @@ async function boardServoApply() {
     setMsg("servo-msg", "水平/俯仰角度须为整数", false);
     return;
   }
-  const v = await boardExec("/api/board/servo", { pan: p, tilt: t },
-    "已受理目标角度：水平 " + p + "° / 俯仰 " + t + "°", "servo-msg", { delayMs: 700 });
-  if (v) servoDirty = false;
+  const both = !servoDirtyAxes.pan && !servoDirtyAxes.tilt;
+  const body = {}, parts = [];
+  if (servoDirtyAxes.pan || both) { body.pan = p; parts.push("水平 " + p + "°"); }
+  if (servoDirtyAxes.tilt || both) { body.tilt = t; parts.push("俯仰 " + t + "°"); }
+  await boardExec("/api/board/servo", body,
+    "已受理目标角度：" + parts.join(" / "), "servo-msg", { delayMs: 700 });
+  servoDirty = false;
+  servoDirtyAxes = { pan: false, tilt: false };
 }
 function boardRenderOledExamples() {
   const box = $("oled-examples");
@@ -847,16 +860,35 @@ function boardInit() {
   }));
   $("ov-stop").addEventListener("click", (ev) => withBusy(ev.target, () => boardAudioStop("ov-msg")));
   $("ov-status-screen").addEventListener("click", (ev) => withBusy(ev.target, () => boardOledStatus("ov-msg")));
-  $("pan-slider").addEventListener("input", () => boardServoSet($("pan-slider").value, $("tilt-slider").value));
-  $("tilt-slider").addEventListener("input", () => boardServoSet($("pan-slider").value, $("tilt-slider").value));
+  $("pan-slider").addEventListener("input", () => boardServoSet($("pan-slider").value, $("tilt-slider").value, "pan"));
+  $("tilt-slider").addEventListener("input", () => boardServoSet($("pan-slider").value, $("tilt-slider").value, "tilt"));
+  $("pan-num").addEventListener("change", () => {
+    const v = $("pan-num").value.trim();
+    if (v === "" || !Number.isFinite(Number(v))) {
+      setMsg("servo-msg", "水平角度须为整数", false);
+      if (boardServoBounds) $("pan-num").value = $("pan-slider").value;
+      return;
+    }
+    boardServoSet(v, $("tilt-slider").value, "pan");
+  });
+  $("tilt-num").addEventListener("change", () => {
+    const v = $("tilt-num").value.trim();
+    if (v === "" || !Number.isFinite(Number(v))) {
+      setMsg("servo-msg", "俯仰角度须为整数", false);
+      if (boardServoBounds) $("tilt-num").value = $("tilt-slider").value;
+      return;
+    }
+    boardServoSet($("pan-slider").value, v, "tilt");
+  });
   document.querySelectorAll("[data-axis]").forEach((b) => {
-    b.addEventListener("click", (ev) => withBusy(ev.target, async () => {
+    b.addEventListener("click", () => {
       const val = b.getAttribute("data-val");
       if (!val) return;
-      if (b.getAttribute("data-axis") === "pan") boardServoSet(val, $("tilt-slider").value);
-      else boardServoSet($("pan-slider").value, val);
-      await boardServoApply();
-    }));
+      const axis = b.getAttribute("data-axis");
+      if (axis === "pan") boardServoSet(val, $("tilt-slider").value, "pan");
+      else boardServoSet($("pan-slider").value, val, "tilt");
+      setMsg("servo-msg", "目标已调整：" + b.textContent + "，点「应用目标角度」下发", true);
+    });
   });
   $("servo-apply").addEventListener("click", (ev) => withBusy(ev.target, boardServoApply));
   $("servo-center").addEventListener("click", (ev) => withBusy(ev.target, async () => {

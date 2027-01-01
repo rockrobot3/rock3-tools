@@ -108,7 +108,10 @@
             <div class="card-head"><h2>水平 Pan</h2><span class="current" id="pan-now">—</span></div>
             <div class="field">
               <label for="pan-slider">范围 <span id="pan-min">—</span>°–<span id="pan-max">—</span>°（居中 <span id="pan-center">—</span>°）</label>
-              <input type="range" id="pan-slider" step="1">
+              <div class="input-row">
+                <input type="range" id="pan-slider" step="1">
+                <input type="number" id="pan-num" inputmode="numeric" step="1" placeholder="°" aria-label="水平角度">
+              </div>
             </div>
             <div class="seg">
               <button type="button" class="btn secondary" data-axis="pan" data-role="lo">左</button>
@@ -120,7 +123,10 @@
             <div class="card-head"><h2>俯仰 Tilt</h2><span class="current" id="tilt-now">—</span></div>
             <div class="field">
               <label for="tilt-slider">范围 <span id="tilt-min">—</span>° – <span id="tilt-max">—</span>°（负抬头 / 正低头）</label>
-              <input type="range" id="tilt-slider" step="1">
+              <div class="input-row">
+                <input type="range" id="tilt-slider" step="1">
+                <input type="number" id="tilt-num" inputmode="numeric" step="1" placeholder="°" aria-label="俯仰角度">
+              </div>
             </div>
             <div class="seg">
               <button type="button" class="btn secondary" data-axis="tilt" data-role="lo">抬头</button>
