@@ -76,8 +76,8 @@
           <div id="ov-msg" class="msg"></div>
         </div>
         <div class="kpi-grid">
-          <div class="kpi"><span class="k-label">水平 Pan</span><b id="ov-pan">—</b><small>居中 90°</small></div>
-          <div class="kpi"><span class="k-label">俯仰 Tilt</span><b id="ov-tilt">—</b><small>抬头25°~低头25°</small></div>
+          <div class="kpi"><span class="k-label">水平 Pan</span><b id="ov-pan">—</b><small id="ov-pan-sub">居中 —</small></div>
+          <div class="kpi"><span class="k-label">俯仰 Tilt</span><b id="ov-tilt">—</b><small id="ov-tilt-sub">行程 —</small></div>
           <div class="kpi"><span class="k-label">屏幕模式</span><b id="ov-mode" class="sm">—</b><small>文字/表情/状态</small></div>
           <div class="kpi"><span class="k-label">表情</span><b id="ov-expr" class="sm">—</b><small>16 种状态</small></div>
           <div class="kpi" data-density="dev"><span class="k-label">5V 轨压</span><b id="ov-rail" class="sm">—</b><small>供电</small></div>
@@ -107,8 +107,8 @@
           <div class="card axis-card">
             <div class="card-head"><h2>水平 Pan</h2><span class="current" id="pan-now">—</span></div>
             <div class="field">
-              <label for="pan-slider">范围 <span id="pan-min">60</span>°–<span id="pan-max">120</span>°（居中 90°）</label>
-              <input type="range" id="pan-slider" min="60" max="120" step="1" value="90">
+              <label for="pan-slider">范围 <span id="pan-min">—</span>°–<span id="pan-max">—</span>°（居中 <span id="pan-center">—</span>°）</label>
+              <input type="range" id="pan-slider" step="1">
             </div>
             <div class="seg">
               <button type="button" class="btn secondary" data-axis="pan" data-role="lo">左</button>
@@ -119,13 +119,13 @@
           <div class="card axis-card">
             <div class="card-head"><h2>俯仰 Tilt</h2><span class="current" id="tilt-now">—</span></div>
             <div class="field">
-              <label for="tilt-slider">范围 <span id="tilt-min">-25</span>° 抬头 – <span id="tilt-max">25</span>° 低头</label>
-              <input type="range" id="tilt-slider" min="-25" max="25" step="1" value="0">
+              <label for="tilt-slider">范围 <span id="tilt-min">—</span>° – <span id="tilt-max">—</span>°（负抬头 / 正低头）</label>
+              <input type="range" id="tilt-slider" step="1">
             </div>
             <div class="seg">
-              <button type="button" class="btn secondary" data-axis="tilt" data-role="lo">抬头 25°</button>
+              <button type="button" class="btn secondary" data-axis="tilt" data-role="lo">抬头</button>
               <button type="button" class="btn secondary" data-axis="tilt" data-role="center">垂直</button>
-              <button type="button" class="btn secondary" data-axis="tilt" data-role="hi">低头 25°</button>
+              <button type="button" class="btn secondary" data-axis="tilt" data-role="hi">低头</button>
             </div>
           </div>
         </div>

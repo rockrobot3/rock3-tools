@@ -99,7 +99,13 @@ fn cmd_servo(
 fn parse_pair(parts: &mut std::str::SplitWhitespace<'_>) -> Result<(i32, i32), String> {
     match (parse_deg(parts.next()), parse_deg(parts.next())) {
         (Ok(p), Ok(t)) => Ok((p, t)),
-        _ => Err("SERVO 需两个角度参数（pan 60-120，tilt -25~25）".into()),
+        _ => {
+            let (pl, ph) = crate::board::ui_range(Axis::Pan);
+            let (tl, th) = crate::board::ui_range(Axis::Tilt);
+            Err(format!(
+                "SERVO 需两个角度参数（pan {pl}~{ph}，tilt {tl}~{th}）"
+            ))
+        }
     }
 }
 

@@ -233,7 +233,7 @@ let boardFails = 0;
 let debugUnlocked = false;
 let boardState = null;
 let servoDirty = false;
-let boardServoBounds = { pmin: 60, pmax: 120, pcenter: 90, tmin: -25, tmax: 25, tcenter: 0 };
+let boardServoBounds = null;
 let boardTheme = "light";
 let boardMode = "user";
 const BOARD_THEME_MODES = ["light", "dark", "auto"];
@@ -300,7 +300,7 @@ function boardSetMode(mode) {
   $("mode-dev").classList.toggle("on", boardMode === "dev");
 }
 function boardServoCenterTargets() {
-  return [boardServoBounds.pcenter, boardServoBounds.tcenter];
+  return boardServoBounds ? [boardServoBounds.pcenter, boardServoBounds.tcenter] : [null, null];
 }
 function boardBackoffNext(fails) {
   const n = Math.max(0, fails - 1);
@@ -433,38 +433,43 @@ function boardRenderState(v) {
   const ppwm = v.pan_pwm_us !== undefined ? v.pan_pwm_us : 0;
   const tpwm = v.tilt_pwm_us !== undefined ? v.tilt_pwm_us : 0;
   $("servo-cur").textContent = "当前：水平 " + v.pan_deg + "° / 俯仰 " + v.tilt_deg + "° · PWM " + ppwm + "/" + tpwm + "µs";
-  const pmin = Number(v.pan_min !== undefined ? v.pan_min : 60);
-  const pmax = Number(v.pan_max !== undefined ? v.pan_max : 120);
-  const tmin = Number(v.tilt_min !== undefined ? v.tilt_min : -25);
-  const tmax = Number(v.tilt_max !== undefined ? v.tilt_max : 25);
-  const pcenter = Number(v.pan_center !== undefined ? v.pan_center : 90);
-  const tcenter = Number(v.tilt_center !== undefined ? v.tilt_center : 0);
-  boardServoBounds = { pmin, pmax, pcenter, tmin, tmax, tcenter };
-  $("pan-min").textContent = pmin; $("pan-max").textContent = pmax;
-  $("tilt-min").textContent = tmin; $("tilt-max").textContent = tmax;
-  $("servo-center").textContent = "回中位 " + pcenter + "° / " + tcenter + "°";
-  document.querySelectorAll("[data-axis]").forEach((b) => {
-    const axis = b.getAttribute("data-axis"), role = b.getAttribute("data-role");
-    let val;
-    let label;
-    if (axis === "pan") {
-      val = role === "lo" ? pmin : role === "hi" ? pmax : pcenter;
-      label = (role === "lo" ? "左 " : role === "hi" ? "右 " : "居中 ") + val + "°";
-    } else {
-      val = role === "lo" ? tmin : role === "hi" ? tmax : tcenter;
-      label = val < 0 ? "抬头 " + Math.abs(val) + "°" : val > 0 ? "低头 " + val + "°" : "垂直";
+  const bkeys = ["pan_min", "pan_max", "pan_center", "tilt_min", "tilt_max", "tilt_center"];
+  const hasBounds = bkeys.every((k) => typeof v[k] === "number");
+  const panShow = hasBounds ? v.pan_min : "—", panShowHi = hasBounds ? v.pan_max : "—";
+  const tiltShow = hasBounds ? v.tilt_min : "—", tiltShowHi = hasBounds ? v.tilt_max : "—";
+  if (hasBounds) {
+    const pmin = v.pan_min, pmax = v.pan_max, pcenter = v.pan_center;
+    const tmin = v.tilt_min, tmax = v.tilt_max, tcenter = v.tilt_center;
+    boardServoBounds = { pmin, pmax, pcenter, tmin, tmax, tcenter };
+    $("pan-min").textContent = pmin; $("pan-max").textContent = pmax;
+    $("pan-center").textContent = pcenter;
+    $("tilt-min").textContent = tmin; $("tilt-max").textContent = tmax;
+    $("ov-pan-sub").textContent = "居中 " + pcenter + "°";
+    $("ov-tilt-sub").textContent = boardTiltName(tmin) + "~" + boardTiltName(tmax);
+    $("servo-center").textContent = "回中位 " + pcenter + "° / " + tcenter + "°";
+    document.querySelectorAll("[data-axis]").forEach((b) => {
+      const axis = b.getAttribute("data-axis"), role = b.getAttribute("data-role");
+      let val;
+      let label;
+      if (axis === "pan") {
+        val = role === "lo" ? pmin : role === "hi" ? pmax : pcenter;
+        label = (role === "lo" ? "左 " : role === "hi" ? "右 " : "居中 ") + val + "°";
+      } else {
+        val = role === "lo" ? tmin : role === "hi" ? tmax : tcenter;
+        label = boardTiltName(val);
+      }
+      b.setAttribute("data-val", String(val));
+      b.textContent = label;
+    });
+    for (const [id, lo, hi] of [["pan-slider", pmin, pmax], ["tilt-slider", tmin, tmax]]) {
+      const el = $(id);
+      if (!el) continue;
+      el.min = lo; el.max = hi;
     }
-    b.setAttribute("data-val", String(val));
-    b.textContent = label;
-  });
-  for (const [id, lo, hi] of [["pan-slider", pmin, pmax], ["tilt-slider", tmin, tmax]]) {
-    const el = $(id);
-    if (!el) continue;
-    el.min = lo; el.max = hi;
-  }
-  if (!servoDirty) {
-    $("pan-slider").value = v.pan_deg;
-    $("tilt-slider").value = v.tilt_deg;
+    if (!servoDirty) {
+      $("pan-slider").value = v.pan_deg;
+      $("tilt-slider").value = v.tilt_deg;
+    }
   }
   $("oled-cur").textContent = "当前模式：" + mode;
   $("face-cur").textContent = "当前：" + boardFaceName(v.expression);
@@ -481,8 +486,8 @@ function boardRenderState(v) {
     ["队列帧", "已发 " + v.audio_sent + " / 丢弃 " + v.audio_dropped],
   ]);
   rr3TableSet($("state-rows"), [
-    ["水平角", v.pan_deg + "°（行程 " + pmin + "–" + pmax + "）"],
-    ["俯仰角", v.tilt_deg + "°（行程 " + tmin + "–" + tmax + "）"],
+    ["水平角", v.pan_deg + "°（行程 " + panShow + "–" + panShowHi + "）"],
+    ["俯仰角", v.tilt_deg + "°（行程 " + tiltShow + "–" + tiltShowHi + "）"],
     ["PWM 回读", "水平 " + ppwm + "µs / 俯仰 " + tpwm + "µs"],
     ["屏幕模式", mode],
     ["当前表情", boardFaceName(v.expression) + "（" + v.expression + "）"],
@@ -636,14 +641,22 @@ function boardClamp(v, lo, hi) {
   if (!Number.isFinite(n)) return lo;
   return Math.max(lo, Math.min(hi, n));
 }
+function boardTiltName(deg) {
+  return deg < 0 ? "抬头" + Math.abs(deg) + "°" : deg > 0 ? "低头" + deg + "°" : "垂直";
+}
 function boardServoSet(pan, tilt) {
   const ps = $("pan-slider"), ts = $("tilt-slider");
-  const p = boardClamp(pan, Number(ps.min), Number(ps.max));
-  const t = boardClamp(tilt, Number(ts.min), Number(ts.max));
+  if (!boardServoBounds || !ps || !ts) return;
+  const p = boardClamp(pan, boardServoBounds.pmin, boardServoBounds.pmax);
+  const t = boardClamp(tilt, boardServoBounds.tmin, boardServoBounds.tmax);
   ps.value = p; ts.value = t;
   servoDirty = true;
 }
 async function boardServoApply() {
+  if (!boardServoBounds) {
+    setMsg("servo-msg", "状态未就绪：等待板侧回传行程范围", false);
+    return;
+  }
   const p = Number($("pan-slider").value), t = Number($("tilt-slider").value);
   if (!Number.isInteger(p) || !Number.isInteger(t)) {
     setMsg("servo-msg", "水平/俯仰角度须为整数", false);
