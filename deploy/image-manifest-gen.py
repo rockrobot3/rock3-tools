@@ -322,11 +322,8 @@ def self_test():
             sku="selftest", key_file=str(kf), out=str(out1),
             partition_table=str(out1 / "partitions.csv"),
             artifact=["app:flash-bin:app.bin:0"], feature=["dialog"],
-            boot_marker=[
-                "[periph] surface=esp-rs-std",
-                "[periph] chip=esp32s3 ",
-                "[periph] boot stage=ready",
-            ],
+            boot_marker=["[periph] surface=esp-rs-std", "[periph] chip=esp32s3 ",
+                         "[periph] boot stage=ready"],
             negative_marker=["启动失败", "显式停机"], flasher="esptool", flasher_version="4.8.1",
             verify_bin=None,
         )
