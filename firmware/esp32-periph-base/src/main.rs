@@ -76,8 +76,8 @@ mod spool;
 // I2S TX 功放/扬声器上板验收（W4-1）：仅 --features spk-tone 编译，默认固件零行为变化。
 #[cfg(feature = "spk-tone")]
 mod speaker;
-// 自治形态网络时间（W3-2a）：仅 --features autonomy 编译。
-#[cfg(feature = "autonomy")]
+// 自治形态网络时间（W3-2a）：仅云档需要墙钟校验证书；无云 classic 不编译不占栈。
+#[cfg(all(feature = "autonomy", feature = "cloud"))]
 mod sntp;
 // servo 原子件机制核（批N23 件一收编：atoms/servo/mech.rs，文件级机制/策略
 // 分离——机制纯函数与行程生成物在件内，策略量留 board.rs；接线照 modules

@@ -136,7 +136,8 @@ pub(crate) fn rr3_beat_rt() {
     rr3_beat(Rr3Task::Ui);
 }
 
-/// SNTP 线程回写状态（供 `/health` 读）。
+/// SNTP 线程回写状态（供 `/health` 读）；仅云档有对时线程。
+#[cfg(feature = "cloud")]
 pub(crate) fn rr3_sntp_set(state: i8) {
     SNTP_STATE.store(state, Ordering::Relaxed);
 }
