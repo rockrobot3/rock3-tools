@@ -74,6 +74,15 @@ pub(crate) fn rr3_count() -> usize {
     ITEMS.lock().unwrap_or_else(|e| e.into_inner()).len()
 }
 
+/// 关键能力缺失（OTA 确认门不得放行）：cloud/playout/httpd/autonomy 任一降级。
+#[allow(dead_code)]
+pub(crate) fn rr3_critical() -> bool {
+    let items = ITEMS.lock().unwrap_or_else(|e| e.into_inner());
+    items
+        .iter()
+        .any(|d| matches!(d.feature, "cloud" | "playout" | "httpd" | "autonomy"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -91,5 +100,8 @@ mod tests {
         assert!(j.contains(r#""reason":"a\"b""#), "{j}");
         assert_eq!(rr3_names(), "t_sntp,t_cloud,t_esc");
         assert_eq!(rr3_count(), 3);
+        assert!(!rr3_critical(), "非关键特征降级不拦 OTA 确认门");
+        rr3_mark("httpd", "起栈失败".to_string());
+        assert!(rr3_critical(), "关键能力降级须拦 OTA 确认门");
     }
 }

@@ -130,7 +130,8 @@ fn rr3_ota_probe() -> Rr3OtaProbe {
 fn rr3_ota_health(p: &Rr3OtaProbe) -> Rr3OtaHealth {
     Rr3OtaHealth {
         periph_ready: OTA_PERIPH.load(Ordering::Acquire),
-        services_ready: crate::autonomy::rr3_health_ready().is_ok(),
+        services_ready: crate::autonomy::rr3_health_ready().is_ok()
+            && !crate::degrade::rr3_critical(),
         audio_ready: crate::autonomy::rr3_audio_ready().is_ok(),
         config_ok: crate::cloud::rr3_dialog_cfg().is_ok(),
         dialog_idle: crate::cloud::rr3_cloud_idle(),
@@ -244,6 +245,6 @@ pub(crate) fn rr3_ota_gate_start() {
         .stack_size(OTA_GATE_STACK)
         .spawn(rr3_ota_gate_loop);
     if let Err(e) = spawned {
-        println!("[ota] 起确认门线程失败: {e:?}");
+        crate::degrade::rr3_mark("ota_gate", format!("起确认门线程失败: {e:?}"));
     }
 }
