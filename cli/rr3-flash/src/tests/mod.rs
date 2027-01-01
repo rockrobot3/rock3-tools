@@ -15,6 +15,7 @@ use crate::targets::{rr3_contract_doc, rr3_targets};
 mod block;
 mod manifest;
 mod ota;
+mod tmp;
 mod verify;
 
 fn rr3_run(args: &[&str]) -> Result<String, Rr3Err> {
@@ -23,11 +24,8 @@ fn rr3_run(args: &[&str]) -> Result<String, Rr3Err> {
     rr3_dispatch(&a)
 }
 
-pub(crate) fn rr3_tmp(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("rr3-flash-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).unwrap();
-    d
+pub(crate) fn rr3_tmp(tag: &str) -> tmp::Rr3Tmp {
+    tmp::Rr3Tmp::rr3_new(tag)
 }
 
 pub(crate) fn rr3_fixture(dir: &Path, target: &str, tamper: bool) -> (PathBuf, String) {

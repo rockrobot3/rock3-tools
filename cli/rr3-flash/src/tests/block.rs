@@ -4,13 +4,6 @@
 
 use super::*;
 
-fn rr3_btmp(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("rr3-block-{tag}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).unwrap();
-    d
-}
-
 fn rr3_fake(root: &Path, name: &str, sectors: u64, removable: bool) -> (PathBuf, PathBuf, PathBuf) {
     let dev = root.join(name);
     let sys = root.join("sys").join(name);
@@ -74,7 +67,7 @@ fn block_names() {
 
 #[test]
 fn block_write() {
-    let root = rr3_btmp("write");
+    let root = rr3_tmp("write");
     let (dev, sys, mounts) = rr3_fake(&root, "sdz1", 8, true);
     let info = rr3_block_probe(&dev, &rr3_view(&sys, &mounts)).unwrap();
     assert_eq!(info.size, 4096);
@@ -105,7 +98,7 @@ fn block_write() {
 #[cfg(unix)]
 #[test]
 fn block_dev_root_resolves_system() {
-    let root = rr3_btmp("devroot");
+    let root = rr3_tmp("devroot");
     let (dev, sys, mounts) = rr3_fake(&root, "mmcblk0p2", 8, true);
     std::fs::write(&mounts, "/dev/root / ext4 rw 0 0\n").unwrap();
     let mi = root.join("mountinfo");
@@ -123,7 +116,7 @@ fn block_dev_root_resolves_system() {
 
 #[test]
 fn block_refuse_sys() {
-    let root = rr3_btmp("system");
+    let root = rr3_tmp("system");
     let (dev, sys, mounts) = rr3_fake(&root, "mmcblk0p2", 8, true);
     let info = rr3_block_probe(&dev, &rr3_view(&sys, &mounts)).unwrap();
     assert!(info.system);
@@ -137,7 +130,7 @@ fn block_refuse_sys() {
 
 #[test]
 fn block_refuse_fixed() {
-    let root = rr3_btmp("fixed");
+    let root = rr3_tmp("fixed");
     let (dev, sys, mounts) = rr3_fake(&root, "sdz1", 8, false);
     let info = rr3_block_probe(&dev, &rr3_view(&sys, &mounts)).unwrap();
     assert!(!info.removable);
@@ -154,7 +147,7 @@ fn block_refuse_fixed() {
 
 #[test]
 fn block_offset() {
-    let root = rr3_btmp("offset");
+    let root = rr3_tmp("offset");
     let (dev, sys, mounts) = rr3_fake(&root, "sdz1", 8, true);
     let info = rr3_block_probe(&dev, &rr3_view(&sys, &mounts)).unwrap();
     let img = root.join("app.bin");
@@ -169,7 +162,7 @@ fn block_offset() {
 #[cfg(unix)]
 #[test]
 fn block_probe_by_id_symlink() {
-    let root = rr3_btmp("bylink");
+    let root = rr3_tmp("bylink");
     let (dev, sys, mounts) = rr3_fake(&root, "sdz1", 8, true);
     let link = root.join("usb-by-id-link");
     std::os::unix::fs::symlink(&dev, &link).unwrap();
@@ -184,7 +177,7 @@ fn block_probe_by_id_symlink() {
 #[cfg(unix)]
 #[test]
 fn block_symlink_img_rejected() {
-    let root = rr3_btmp("imglink");
+    let root = rr3_tmp("imglink");
     let (dev, sys, mounts) = rr3_fake(&root, "sdz1", 8, true);
     let info = rr3_block_probe(&dev, &rr3_view(&sys, &mounts)).unwrap();
     let victim = root.join("victim.bin");
@@ -208,7 +201,7 @@ fn default_mounts_regular() {
 /// 须同一 inode，不能在 gate 后按路径重开被换掉的设备。
 #[test]
 fn block_dev_swap_rejected() {
-    let root = rr3_btmp("swap");
+    let root = rr3_tmp("swap");
     let (dev, sys, mounts) = rr3_fake(&root, "sdz1", 8, true);
     let info = rr3_block_probe(&dev, &rr3_view(&sys, &mounts)).unwrap();
     let img = root.join("app.bin");
