@@ -69,7 +69,7 @@ fn rr3_ota_last_set(v: &str) {
     let mut h: nvs_handle_t = 0;
     // SAFETY：h 为本地零初始化句柄槽；CString 活到调用结束。
     if unsafe { nvs_open(ns.as_ptr(), nvs_open_mode_t_NVS_READWRITE, &mut h) } != ESP_OK {
-        println!("[ota] 确认结果写 NVS 失败（nvs_open）");
+        crate::log::rr3_warn("ota", "确认结果写 NVS 失败（nvs_open）");
         return;
     }
     // SAFETY：h 有效；键值 CString 活到调用结束。
@@ -78,7 +78,7 @@ fn rr3_ota_last_set(v: &str) {
     let c = unsafe { nvs_commit(h) };
     unsafe { nvs_close(h) };
     if r != ESP_OK || c != ESP_OK {
-        println!("[ota] 确认结果写 NVS 失败 set={r} commit={c}");
+        crate::log::rr3_warn("ota", &format!("确认结果写 NVS 失败 set={r} commit={c}"));
     }
 }
 
@@ -110,7 +110,7 @@ fn rr3_ota_probe() -> Rr3OtaProbe {
         let mut state: esp_ota_img_states_t = 0;
         let err = esp_ota_get_state_partition(part, &mut state);
         if err != ESP_OK {
-            println!("[ota] 运行分区 {label} 状态不可读 err={err}");
+            crate::log::rr3_warn("ota", &format!("运行分区 {label} 状态不可读 err={err}"));
             return Rr3OtaProbe {
                 label,
                 factory: false,
@@ -145,21 +145,24 @@ fn rr3_ota_mark() -> i32 {
 
 fn rr3_ota_gate_boot(p: &Rr3OtaProbe) -> bool {
     if let Some(last) = rr3_ota_last_get() {
-        println!("[ota] 上次 ota_confirm 结果={last}");
+        crate::log::rr3_info("ota", &format!("上次 ota_confirm 结果={last}"));
     }
     if p.factory {
         rr3_ota_word_set("出厂槽(不确认)");
         rr3_ota_last_set("factory");
-        println!("[ota] confirm=FactoryReport slot=factory（只报告不确认）");
+        crate::log::rr3_info("ota", "confirm=FactoryReport slot=factory（只报告不确认）");
         return false;
     }
     if !p.pending {
         let rolled = rr3_ota_last_get().is_some_and(|s| s.starts_with("timeout"));
         rr3_ota_word_set(if rolled { "已回滚" } else { "已确认" });
-        println!(
-            "[ota] confirm={} slot={} state=非PENDING_VERIFY",
-            if rolled { "RolledBack" } else { "AlreadyValid" },
-            p.label
+        crate::log::rr3_info(
+            "ota",
+            &format!(
+                "confirm={} slot={} state=非PENDING_VERIFY",
+                if rolled { "RolledBack" } else { "AlreadyValid" },
+                p.label
+            ),
         );
         return false;
     }
@@ -172,16 +175,19 @@ fn rr3_ota_gate_confirm(p: &Rr3OtaProbe) {
     if e == ESP_OK {
         rr3_ota_word_set("已确认");
         rr3_ota_last_set("confirmed");
-        println!(
-            "[ota] confirm=PASS slot={}（健康门稳定通过，取消回滚）",
-            p.label
+        crate::log::rr3_info(
+            "ota",
+            &format!("confirm=PASS slot={}（健康门稳定通过，取消回滚）", p.label),
         );
     } else {
         rr3_ota_word_set("未确认(待回滚)");
         rr3_ota_last_set("timeout:mark-fail");
-        println!(
-            "[ota] confirm=FAIL slot={} mark err={e}（下次复位将回滚）",
-            p.label
+        crate::log::rr3_warn(
+            "ota",
+            &format!(
+                "confirm=FAIL slot={} mark err={e}（下次复位将回滚）",
+                p.label
+            ),
         );
     }
 }
@@ -189,9 +195,12 @@ fn rr3_ota_gate_confirm(p: &Rr3OtaProbe) {
 fn rr3_ota_gate_timeout(p: &Rr3OtaProbe, r: &'static str) {
     rr3_ota_word_set("未确认(待回滚)");
     rr3_ota_last_set(&format!("timeout:{r}"));
-    println!(
-        "[ota] confirm=TIMEOUT slot={} reason={r}（超时未确认，复位后由引导器回滚）",
-        p.label
+    crate::log::rr3_warn(
+        "ota",
+        &format!(
+            "confirm=TIMEOUT slot={} reason={r}（超时未确认，复位后由引导器回滚）",
+            p.label
+        ),
     );
 }
 

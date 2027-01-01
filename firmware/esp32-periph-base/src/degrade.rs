@@ -35,9 +35,12 @@ pub(crate) fn rr3_mark(feature: &'static str, reason: String) {
         }),
     }
     drop(items);
-    println!(
-        "[degrade] RR3_BOOT_DEGRADED feature={feature} reason={}",
-        rr3_esc(&reason)
+    crate::log::rr3_warn(
+        "degrade",
+        &format!(
+            "RR3_BOOT_DEGRADED feature={feature} reason={}",
+            rr3_esc(&reason)
+        ),
     );
 }
 

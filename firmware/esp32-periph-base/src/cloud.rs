@@ -68,7 +68,10 @@ pub(crate) type Rr3SpoolFn = fn(&Arc<Mutex<Bus>>, rr_audio_mech::Rr3SegInfo);
 pub(crate) fn spawn_tts(bus: Arc<Mutex<Bus>>, turn: Rr3TurnFn, spool: Rr3SpoolFn) {
     let (tx, rx) = sync_channel(TTS_Q_CAP);
     let _ = TTS_TX.lock().map(|mut slot| *slot = Some(tx));
-    println!("[cloud] 云端 worker 起（TTS 流式 + 对话整轮 + spool 段；单条 TLS 栈）");
+    crate::log::rr3_info(
+        "cloud",
+        "云端 worker 起（TTS 流式 + 对话整轮 + spool 段；单条 TLS 栈）",
+    );
     let spawned = thread::Builder::new()
         .name("cloud-dialog".into())
         .stack_size(TTS_STACK)
@@ -203,7 +206,7 @@ fn cloud_run(rx: Receiver<Rr3CloudJob>, bus: Arc<Mutex<Bus>>, turn: Rr3TurnFn, s
                 crate::autonomy::rr3_beat(rr_autonomy::Rr3Task::Dialog);
             }
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                println!("[cloud] 作业队列断开，worker 退出");
+                crate::log::rr3_info("cloud", "作业队列断开，worker 退出");
                 return;
             }
         }
@@ -213,7 +216,7 @@ fn cloud_run(rx: Receiver<Rr3CloudJob>, bus: Arc<Mutex<Bus>>, turn: Rr3TurnFn, s
 /// 整段喂播放环（HTTP 回调不阻塞；失败点名不弃线程）。
 fn rr3_play(pcm: &[u8]) {
     if let Err(e) = crate::playout::rr3_play_stream(pcm) {
-        println!("[cloud] 播放失败: {e}");
+        crate::log::rr3_warn("cloud", &format!("播放失败: {e}"));
     }
 }
 
@@ -221,14 +224,15 @@ fn rr3_play(pcm: &[u8]) {
 fn tts_say(text: &str, bus: &Arc<Mutex<Bus>>) {
     let before_played = lock_bus(bus).st.stats.tts_played;
     if !crate::autonomy::rr3_sntp_synced() {
-        println!("[cloud] TTS 拒绝：SNTP 未同步（TLS 证书校验依赖墙钟）");
+        crate::log::rr3_warn("cloud", "TTS 拒绝：SNTP 未同步（TLS 证书校验依赖墙钟）");
     } else {
         let chars = text.chars().count();
         match rr3_tts_stream(text, None) {
-            Ok((pcm, want_ms)) => {
-                println!("[cloud] TTS流 ok chars={chars} pcm={pcm}B 应播={want_ms}ms（16KB 环）")
-            }
-            Err(e) => println!("[cloud] TTS 失败 chars={chars}: {e}"),
+            Ok((pcm, want_ms)) => crate::log::rr3_info(
+                "cloud",
+                &format!("TTS流 ok chars={chars} pcm={pcm}B 应播={want_ms}ms（16KB 环）"),
+            ),
+            Err(e) => crate::log::rr3_warn("cloud", &format!("TTS 失败 chars={chars}: {e}")),
         }
         let _ = crate::playout::rr3_play_wait_idle();
     }

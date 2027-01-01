@@ -151,7 +151,10 @@ fn status_loop() -> ! {
         // SAFETY：两个堆查询都是无参只读的 IDF 系统调用，不触碰 Rust 内存状态。
         let (free, min_free) =
             unsafe { (esp_get_free_heap_size(), esp_get_minimum_free_heap_size()) };
-        println!("[periph] status free={free}B min_free={min_free}B");
+        crate::log::rr3_info(
+            "periph",
+            &format!("status free={free}B min_free={min_free}B"),
+        );
     }
 }
 
@@ -303,20 +306,23 @@ fn rr3_boot_try() -> Result<(), String> {
         crate::spool::rr3_start_spool(crate::cloud::rr3_turn_spool);
     }
     crate::boot::caps::rr3_caps_log();
-    println!("[periph] boot stage=services begin");
+    crate::log::rr3_info("periph", "boot stage=services begin");
     start_services(&bus);
-    println!("[periph] boot stage=planes begin");
+    crate::log::rr3_info("periph", "boot stage=planes begin");
     spawn_planes(ctl, rt, bus.clone())?;
-    println!("[periph] boot stage=audio begin");
+    crate::log::rr3_info("periph", "boot stage=audio begin");
     spawn_audio(audio, &bus)?;
     // R3-b：确认门在装配完成后起线程，健康门（periph/services/audio/config/dialog
     // idle 稳定 10s）通过才确认；超时 30s 不确认交引导器回滚。
     #[cfg(feature = "cloud")]
     crate::ota_gate::rr3_ota_gate_start();
-    println!(
-        "[periph] boot degraded={} count={}",
-        crate::degrade::rr3_names(),
-        crate::degrade::rr3_count()
+    crate::log::rr3_info(
+        "periph",
+        &format!(
+            "boot degraded={} count={}",
+            crate::degrade::rr3_names(),
+            crate::degrade::rr3_count()
+        ),
     );
     // 最终就绪行必须是启动期最后一条：verify-boot 以「横幅+芯片+本行」三项齐备
     // 判定成功，此前任何 halt（失败面）都不会被误判成已启动。

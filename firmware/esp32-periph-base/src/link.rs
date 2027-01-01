@@ -31,7 +31,7 @@ pub(crate) fn reply(uart: &mut UartDriver, line: &str) -> bool {
             }
             Ok(n) => done += n,
             Err(e) => {
-                eprintln!("[periph] 应答写失败: {e:?}");
+                crate::log::rr3_warn("periph", &format!("应答写失败: {e:?}"));
                 break;
             }
         }
@@ -40,7 +40,10 @@ pub(crate) fn reply(uart: &mut UartDriver, line: &str) -> bool {
     // 用固有 wait_tx_done(portMAX_DELAY) 等移位完成——语义即"应答发完再返回"。
     let _ = uart.wait_tx_done(u32::MAX);
     if done < bytes.len() {
-        eprintln!("[periph] 应答丢字节 {done}/{}: {line}", bytes.len());
+        crate::log::rr3_warn(
+            "periph",
+            &format!("应答丢字节 {done}/{}: {line}", bytes.len()),
+        );
         return false;
     }
     true
@@ -107,7 +110,10 @@ fn rr3_line_finish(buf: &mut Vec<u8>) -> String {
 /// 超长行：先吞净本行余下字节再点名，返回错误文案。
 fn rr3_line_overflow(uart: &mut UartDriver, buf: &[u8]) -> &'static str {
     drain_line_tail(uart);
-    eprintln!("[periph] line too long: 前8字节 {:02x?}", &buf[..8]);
+    crate::log::rr3_warn(
+        "periph",
+        &format!("line too long: 前8字节 {:02x?}", &buf[..8]),
+    );
     "line too long"
 }
 
@@ -199,7 +205,7 @@ impl Rr3ByteStream for UartIo<'_> {
                 Ok(0) => break, // 无进展（WriteZero 形状）
                 Ok(n) => done += n,
                 Err(e) => {
-                    eprintln!("[periph] UART 写失败: {e:?}");
+                    crate::log::rr3_warn("periph", &format!("UART 写失败: {e:?}"));
                     break;
                 }
             }
@@ -218,13 +224,16 @@ fn rr3_uart_read(uart: &mut UartDriver, buf: &mut [u8]) -> usize {
             Ok(0) => {
                 idle += 1;
                 if idle >= LINE_GAP_BUDGET {
-                    eprintln!("[periph] 帧内读超时（{LINE_GAP_BUDGET} 拍无进展，判半帧断线）");
+                    crate::log::rr3_warn(
+                        "periph",
+                        &format!("帧内读超时（{LINE_GAP_BUDGET} 拍无进展，判半帧断线）"),
+                    );
                     return 0;
                 }
             }
             Ok(n) => return n,
             Err(e) => {
-                eprintln!("[periph] UART 读失败: {e:?}");
+                crate::log::rr3_warn("periph", &format!("UART 读失败: {e:?}"));
                 return 0;
             }
         }
