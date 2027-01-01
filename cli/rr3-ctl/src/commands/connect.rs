@@ -67,8 +67,12 @@ fn rr3_conn_parse(text: &str) -> Result<(String, String), String> {
         .iter()
         .any(|v| (v.starts_with('-')) | v.chars().any(char::is_control));
     let unknown = pairs.iter().any(|(k, _)| (*k != "ssid") & (*k != "pass"));
-    if (!ok_len) | dirty | unknown {
-        return Err("配网热点凭据形制非法（SSID 1..=32B，口令 8..=63 位或 64 位 hex，且不含控制字符或 '-' 前缀）".to_string());
+    let dup = pairs
+        .iter()
+        .enumerate()
+        .any(|(i, (k, _))| pairs[..i].iter().any(|(k2, _)| k2 == k));
+    if (!ok_len) | dirty | unknown | dup {
+        return Err("配网热点凭据形制非法（SSID 1..=32B，口令 8..=63 位或 64 位 hex，无重复键/控制字符/'-' 前缀）".to_string());
     }
     Ok((ssid, pass))
 }
@@ -162,6 +166,8 @@ mod tests {
         assert!(out.contains("RR3-ABCD") && out.contains("password8"));
         assert!(out.contains("WIFI:T:WPA;S:RR3-ABCD;P:password8;;"));
         std::fs::write(&p, "ssid=RR3-ABCD\npass=short\n").unwrap();
+        assert!(run().unwrap_err().contains("形制非法"));
+        std::fs::write(&p, "ssid=RR3-ABCD\nssid=RR3-EFGH\npass=password8\n").unwrap();
         assert!(run().unwrap_err().contains("形制非法"));
         std::fs::write(&p, "ssid=RR3-ABCD\nbadline\n").unwrap();
         assert!(run().unwrap_err().contains("格式非法"));
