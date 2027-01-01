@@ -25,3 +25,12 @@ fn pure_axis_center_inside_travel() {
         );
     }
 }
+
+/// U21 规范角映射：生成表投影与档案一致（IB 面 raw 三键 + UI 三键同源）。
+#[test]
+fn pure_axis_ui_map_matches_profile() {
+    let pan = servo::Axis::Pan.ui_map();
+    assert_eq!(pan, (60, 120, 90), "pan 规范角 60..120 中位 90");
+    let tilt = servo::Axis::Tilt.ui_map();
+    assert_eq!(tilt, (-25, 25, 0), "tilt 规范角 -25..25 中位 0");
+}

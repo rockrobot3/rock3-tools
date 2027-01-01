@@ -307,7 +307,6 @@ fn render_axes(sets: &[AxisSet]) -> String {
                  pub(crate) const RR3_AXIS_{0}: (u32, u32, u32) = ({1}, {2}, {3});\n\
                  /// 轴 {name} 规范角映射（ui_at_rlo, ui_at_rhi, ui_center）——{machine} 档案\n\
                  /// 的规范角投影（raw 两端对应逻辑角 + 中位换算）。\n\
-                 #[allow(dead_code)]\n\
                  #[{cfg}]\n\
                  pub(crate) const RR3_AXIS_UI_{0}: (i32, i32, i32) = ({4}, {5}, {6});\n",
                 name.to_uppercase(),
@@ -350,7 +349,6 @@ fn render_axes(sets: &[AxisSet]) -> String {
          \x20   }}\n\
          }}\n\
          /// 按轴名查本机规范角映射（ui_at_rlo, ui_at_rhi, ui_center；查无回 None）。\n\
-         #[allow(dead_code)]\n\
          pub(crate) fn rr3_axis_ui(name: &str) -> Option<(i32, i32, i32)> {{\n\
          \x20   match name {{\n{}\
          \x20   }}\n\

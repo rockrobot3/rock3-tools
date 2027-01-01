@@ -14,7 +14,6 @@
 pub(crate) const RR3_AXIS_PAN: (u32, u32, u32) = (84, 144, 114);
 /// 轴 pan 规范角映射（ui_at_rlo, ui_at_rhi, ui_center）——esp32-mini 档案
 /// 的规范角投影（raw 两端对应逻辑角 + 中位换算）。
-#[allow(dead_code)]
 #[cfg(not(feature = "esp32s3"))]
 pub(crate) const RR3_AXIS_UI_PAN: (i32, i32, i32) = (60, 120, 90);
 /// 轴 tilt 行程真值三元组（lo, hi, center）——esp32-mini 档案
@@ -23,7 +22,6 @@ pub(crate) const RR3_AXIS_UI_PAN: (i32, i32, i32) = (60, 120, 90);
 pub(crate) const RR3_AXIS_TILT: (u32, u32, u32) = (90, 140, 115);
 /// 轴 tilt 规范角映射（ui_at_rlo, ui_at_rhi, ui_center）——esp32-mini 档案
 /// 的规范角投影（raw 两端对应逻辑角 + 中位换算）。
-#[allow(dead_code)]
 #[cfg(not(feature = "esp32s3"))]
 pub(crate) const RR3_AXIS_UI_TILT: (i32, i32, i32) = (-25, 25, 0);
 /// 轴 pan 行程真值三元组（lo, hi, center）——esp32s3-mini 档案
@@ -32,7 +30,6 @@ pub(crate) const RR3_AXIS_UI_TILT: (i32, i32, i32) = (-25, 25, 0);
 pub(crate) const RR3_AXIS_PAN: (u32, u32, u32) = (84, 144, 114);
 /// 轴 pan 规范角映射（ui_at_rlo, ui_at_rhi, ui_center）——esp32s3-mini 档案
 /// 的规范角投影（raw 两端对应逻辑角 + 中位换算）。
-#[allow(dead_code)]
 #[cfg(feature = "esp32s3")]
 pub(crate) const RR3_AXIS_UI_PAN: (i32, i32, i32) = (60, 120, 90);
 /// 轴 tilt 行程真值三元组（lo, hi, center）——esp32s3-mini 档案
@@ -41,7 +38,6 @@ pub(crate) const RR3_AXIS_UI_PAN: (i32, i32, i32) = (60, 120, 90);
 pub(crate) const RR3_AXIS_TILT: (u32, u32, u32) = (90, 140, 115);
 /// 轴 tilt 规范角映射（ui_at_rlo, ui_at_rhi, ui_center）——esp32s3-mini 档案
 /// 的规范角投影（raw 两端对应逻辑角 + 中位换算）。
-#[allow(dead_code)]
 #[cfg(feature = "esp32s3")]
 pub(crate) const RR3_AXIS_UI_TILT: (i32, i32, i32) = (-25, 25, 0);
 
@@ -61,7 +57,6 @@ pub(crate) fn rr3_axis_travel(name: &str) -> Option<(u32, u32, u32)> {
     }
 }
 /// 按轴名查本机规范角映射（ui_at_rlo, ui_at_rhi, ui_center；查无回 None）。
-#[allow(dead_code)]
 pub(crate) fn rr3_axis_ui(name: &str) -> Option<(i32, i32, i32)> {
     match name {
         #[cfg(not(feature = "esp32s3"))]

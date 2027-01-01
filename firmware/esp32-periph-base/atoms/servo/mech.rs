@@ -66,7 +66,6 @@ impl Axis {
 
     /// 本轴规范角映射 `(ui_at_rlo, ui_at_rhi, ui_center)`——生成表查得，同上
     /// fail-closed（机制零策略字面量，端点随档案改动只重跑生成器）。
-    #[allow(dead_code)]
     pub(crate) fn ui_map(self) -> (i32, i32, i32) {
         match rr3_axis_ui(self.name()) {
             Some(map) => map,
