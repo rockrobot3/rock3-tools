@@ -12,7 +12,7 @@
 //! 随后 → 采集中段 → 播放面最后。改序须带真板证据，不靠推断。
 
 pub(crate) mod caps;
-mod diag;
+pub(crate) mod diag;
 mod hw;
 mod markers_gen;
 mod oled;
@@ -175,7 +175,7 @@ struct AudioFace {
 
 /// 音频面起序（硬件契约末段）：先采集，后提示音/常驻播放；I2S1 两档互斥。
 /// 元组序 = (bclk, din/dout, ws)，与各 spawn 签名同序。
-fn spawn_audio(face: AudioFace, bus: &Arc<Mutex<Bus>>) {
+fn spawn_audio(face: AudioFace, bus: &Arc<Mutex<Bus>>) -> Result<(), String> {
     let AudioFace {
         i2s0,
         mic,
@@ -183,7 +183,7 @@ fn spawn_audio(face: AudioFace, bus: &Arc<Mutex<Bus>>) {
         spk,
     } = face;
     // 采集冒烟：接法与 BCLK 迁移史见 mic.rs 头注（2026-10-20 迁 GPIO4）。
-    mic::spawn_mic_smoke(bus.clone(), i2s0, mic.0, mic.1, mic.2);
+    mic::spawn_mic_smoke(bus.clone(), i2s0, mic.0, mic.1, mic.2)?;
     ram_point("3-mic-smoke");
     // W4-1 提示音验收档（spk-tone）。
     #[cfg(feature = "spk-tone")]
@@ -199,6 +199,7 @@ fn spawn_audio(face: AudioFace, bus: &Arc<Mutex<Bus>>) {
     }
     #[cfg(not(any(feature = "spk-tone", feature = "playout")))]
     let _ = (i2s1, spk); // 默认固件不占 I2S1：外部件就地释放
+    Ok(())
 }
 
 /// 5V 轨测点开箱（S07-A）：按标定表注入分压比，无表回落策略缺省；`rail_open`
@@ -291,9 +292,7 @@ fn rr3_boot_try() -> Result<(), String> {
     boot_banner();
     // esp-idf-hal 的 take 返回 Result<Peripherals, Peripherals>（Err 是已取走的单例）：
     // 只取"是否拿到"，不读 Err 内容。
-    let p = Peripherals::take().map_err(|_| {
-        "Peripherals::take 失败：外设已被取走（启动期不应发生，查是否有二次取）".to_string()
-    })?;
+    let p = Peripherals::take().map_err(|_| diag::parts_fail())?;
     let (_timer, ctl, rt, audio) = open_parts(p)?;
     let bus = bus_seed();
     ram_point("2-periph-ready");
@@ -304,9 +303,13 @@ fn rr3_boot_try() -> Result<(), String> {
         crate::spool::rr3_start_spool(crate::cloud::rr3_turn_spool);
     }
     crate::boot::caps::rr3_caps_log();
+    println!("[periph] boot stage=services begin");
     start_services(&bus);
+    println!("[periph] boot stage=planes begin");
     spawn_planes(ctl, rt, bus.clone())?;
-    spawn_audio(audio, &bus);
+    println!("[periph] boot stage=audio begin");
+    spawn_audio(audio, &bus)?;
+    println!("[periph] boot stage=ready");
     println!(
         "[periph] boot degraded={} count={}",
         crate::degrade::rr3_names(),

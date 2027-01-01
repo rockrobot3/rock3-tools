@@ -137,16 +137,14 @@ pub fn spawn_mic_smoke(
     bclk: impl Peripheral<P = impl InputPin + OutputPin> + Send + 'static,
     din: impl Peripheral<P = impl InputPin> + Send + 'static,
     ws: impl Peripheral<P = impl InputPin + OutputPin> + Send + 'static,
-) {
+) -> Result<(), String> {
     let cfg = StdConfig::philips(MIC_SR_HZ, DataBitWidth::Bits32);
-    if let Err(e) = thread::Builder::new()
+    thread::Builder::new()
         .name("mic-smoke".into())
         .stack_size(MIC_THREAD_STACK)
         .spawn(move || mic_run(bus, cfg, i2s0, bclk, din, ws))
-    {
-        eprintln!("[mic] 起冒烟线程失败（stack={MIC_THREAD_STACK}）: {e:?}");
-        std::process::abort();
-    }
+        .map(|_| ())
+        .map_err(crate::boot::diag::mic_thread_fail)
 }
 
 /// I2S0 驱动装配 + 显式 `rx_enable`；任一步失败点名后回 `None`（线程退出，不 panic）。
