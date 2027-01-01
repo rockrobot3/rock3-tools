@@ -75,7 +75,7 @@ pub(crate) fn rr3_count() -> usize {
 }
 
 /// 关键能力缺失（OTA 确认门不得放行）：cloud/playout/httpd/autonomy 任一降级。
-#[allow(dead_code)]
+#[cfg(any(feature = "cloud", test))]
 pub(crate) fn rr3_critical() -> bool {
     let items = ITEMS.lock().unwrap_or_else(|e| e.into_inner());
     items

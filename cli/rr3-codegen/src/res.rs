@@ -201,13 +201,12 @@ fn res_ok(c: &Cell, role: &str, errs: &mut Vec<String>) {
         host_errs(c, errs);
         return;
     }
-    let empty = c.rows.is_empty()
-        || c.bufs.is_empty()
-        || c.stack_cap == 0
-        || c.audio_cap == 0
-        || c.net_cap == 0
-        || c.max_threads == 0;
-    if empty {
+    let floor = c
+        .stack_cap
+        .min(c.audio_cap)
+        .min(c.net_cap)
+        .min(c.max_threads);
+    if floor == 0 || c.rows.is_empty() || c.bufs.is_empty() {
         errs.push(format!(
             "{} 固件资源分项为空/零值（threads/buffers/预算均须非空）",
             c.target
