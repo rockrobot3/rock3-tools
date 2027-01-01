@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 //! 云配置与凭据（NVS）：TTS/ASR 与 LLM 独立 base/key/model 读写与形制门；
-//! key 只存 NVS 零回显；本件不碰 HTTP/线程。
+//! key 只存 NVS 零回显；写读共用一把锁串行化，本件不碰 HTTP/线程。
+
+use std::sync::Mutex;
 
 use serde_json::Value;
 
+mod fields;
 mod store;
-use store::{llm_base_of, llm_key_of, nvs_get, nvs_set, tts_base, tts_key};
+use fields::{rr3_cloud_body, rr3_cloud_check, Rr3CloudWrite, Rr3LlmMode};
+use store::{
+    llm_base_of, llm_key_of, nvs_get, rr3_store_apply, rr3_store_plan, tts_base, tts_key, Rr3NvsKv,
+};
 
 /// 归一化 API 根：补 https、去尾 `/`、剥离端点后缀、缺版本段补 `/v1`。
 pub(crate) fn rr3_api_root(raw: &str) -> String {
@@ -54,6 +60,16 @@ const MAX_MODEL: usize = 64;
 const MAX_VOICE: usize = 64;
 const MAX_TEXT: usize = 512;
 
+/// 云配置读写串行锁：写事务与读回不得互见半配置。
+static RR3_CLOUD_LOCK: Mutex<()> = Mutex::new(());
+
+fn rr3_cloud_locked<T>(f: impl FnOnce() -> T) -> T {
+    let _guard = RR3_CLOUD_LOCK
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
+    f()
+}
+
 /// 云 TTS 配置（key 零回显，不派生 Debug）。
 pub(crate) struct Rr3CloudCfg {
     pub(crate) base: String,
@@ -66,17 +82,6 @@ impl Rr3CloudCfg {
         format!("{}/audio/speech", rr3_api_root(&self.base))
     }
 }
-/// 写口 body：TTS 段与 LLM 段可独立提交，缺席保留旧值。
-struct Rr3CloudWrite {
-    base: Option<String>,
-    model: Option<String>,
-    voice: Option<String>,
-    key: Option<String>,
-    asr_model: Option<String>,
-    llm_model: Option<String>,
-    llm_base: Option<String>,
-    llm_key: Option<String>,
-}
 /// 对话链配置（ASR 用 TTS/ASR 凭据；LLM 独立 base/key；不派生 Debug）。
 pub(crate) struct Rr3DialogCfg {
     pub(crate) base: String,
@@ -86,267 +91,165 @@ pub(crate) struct Rr3DialogCfg {
     pub(crate) asr_model: String,
     pub(crate) llm_model: String,
 }
-// NVS 读写（与 WiFi 凭据同库；键名级点名，永不出值）。
 
 pub(crate) fn rr3_cloud_cfg() -> Result<Rr3CloudCfg, &'static str> {
-    let Some(base) = tts_base() else {
-        return Err("缺 tts.base");
-    };
-    let Some(model) = nvs_get(K_MODEL, MAX_MODEL) else {
-        return Err("缺 tts.model");
-    };
-    let Some(voice) = nvs_get(K_VOICE, MAX_VOICE) else {
-        return Err("缺 tts.voice");
-    };
-    let ok = base.starts_with("https://") && !model.is_empty() && !voice.is_empty();
-    let true = ok else {
-        return Err("云配置不完整或 base 非 https");
-    };
-    Ok(Rr3CloudCfg {
-        base,
-        key: tts_key(),
-        model,
-        voice,
-    })
-}
-
-/// 对话链配置（ASR 用 TTS/ASR 凭据，LLM 用独立 base/key）。
-pub(crate) fn rr3_dialog_cfg() -> Result<Rr3DialogCfg, &'static str> {
-    let Some(base) = tts_base() else {
-        return Err("缺 tts.base");
-    };
-    let Some(asr_model) = nvs_get(K_ASR_MODEL, MAX_MODEL) else {
-        return Err("缺 asr.model");
-    };
-    let Some(llm_model) = nvs_get(K_LLM_MODEL, MAX_MODEL) else {
-        return Err("缺 llm.model");
-    };
-    let llm_base = llm_base_of(&base);
-    let key = tts_key();
-    let llm_key = llm_key_of(&key);
-    let ok = base.starts_with("https://")
-        && llm_base.starts_with("https://")
-        && !asr_model.is_empty()
-        && !llm_model.is_empty();
-    let true = ok else {
-        return Err("对话配置不完整或 base 非 https");
-    };
-    Ok(Rr3DialogCfg {
-        base,
-        llm_base,
-        key,
-        llm_key,
-        asr_model,
-        llm_model,
-    })
-}
-
-// 写口：body 解析 / 形制 / 落 NVS。
-
-/// JSON 取串字段（缺失/非串统一错误）。
-fn rr3_field<'a>(v: &'a Value, k: &str) -> Result<&'a str, &'static str> {
-    v.get(k).and_then(Value::as_str).ok_or("字段缺席或非串")
-}
-
-/// JSON 可选串字段：缺席＝None，非串＝Err。
-fn rr3_opt_field<'a>(v: &'a Value, k: &str) -> Result<Option<&'a str>, &'static str> {
-    match v.get(k) {
-        None => Ok(None),
-        Some(Value::String(s)) => Ok(Some(s)),
-        Some(_) => Err("字段非串"),
-    }
-}
-
-/// 写口 body 解析：字节面 JSON 门（纯函数，单测钉域）。
-fn rr3_cloud_body(body: &[u8]) -> Result<Rr3CloudWrite, &'static str> {
-    let v: Value = serde_json::from_slice(body).map_err(|_| "body 非 JSON")?;
-    rr3_cloud_fields(&v)
-}
-
-/// 写口字段面：TTS 段与 LLM 段可独立提交，至少提交一段。
-fn rr3_cloud_opts(v: &Value) -> Result<[Option<String>; 8], &'static str> {
-    let mut out: [Option<String>; 8] = Default::default();
-    for (i, k) in [
-        "base",
-        "model",
-        "voice",
-        "key",
-        "asr_model",
-        "llm_model",
-        "llm_base",
-        "llm_key",
-    ]
-    .iter()
-    .enumerate()
-    {
-        out[i] = rr3_opt_field(v, k)?.map(str::to_string);
-    }
-    Ok(out)
-}
-
-fn rr3_cloud_fields(v: &Value) -> Result<Rr3CloudWrite, &'static str> {
-    let [base, model, voice, key, asr_model, llm_model, llm_base, llm_key] = rr3_cloud_opts(v)?;
-    let tts_any = [
-        base.is_some(),
-        model.is_some(),
-        voice.is_some(),
-        key.is_some(),
-        asr_model.is_some(),
-    ]
-    .iter()
-    .any(|x| *x);
-    let llm_any = [llm_model.is_some(), llm_base.is_some(), llm_key.is_some()]
-        .iter()
-        .any(|x| *x);
-    let tts_missing = [base.is_none(), model.is_none(), voice.is_none()]
-        .iter()
-        .any(|x| *x);
-    let tts_need = [tts_any, tts_missing].iter().all(|x| *x);
-    let llm_bad = [llm_any, llm_model.as_deref().is_none_or(str::is_empty)]
-        .iter()
-        .all(|x| *x);
-    let any = [tts_any, llm_any].iter().any(|x| *x);
-    if !any {
-        return Err("缺少云配置字段（base/llm_model）");
-    }
-    if tts_need {
-        return Err("TTS 配置须含 base/model/voice");
-    }
-    if llm_bad {
-        return Err("LLM 配置须含 llm_model");
-    }
-    Ok(Rr3CloudWrite {
-        base,
-        model,
-        voice,
-        key,
-        asr_model,
-        llm_model,
-        llm_base,
-        llm_key,
-    })
-}
-
-/// 形制门（清单式：https 前缀、非空、长度上限；key 可缺省）。
-fn rr3_cloud_check(c: &Rr3CloudWrite) -> Result<(), &'static str> {
-    let url_ok = |b: &Option<String>| {
-        b.as_ref().is_none_or(|s| {
-            [s.starts_with("https://"), s.len() <= MAX_BASE]
-                .iter()
-                .all(|x| *x)
+    rr3_cloud_locked(|| {
+        let Some(base) = tts_base() else {
+            return Err("缺 tts.base");
+        };
+        let Some(model) = nvs_get(K_MODEL, MAX_MODEL) else {
+            return Err("缺 tts.model");
+        };
+        let Some(voice) = nvs_get(K_VOICE, MAX_VOICE) else {
+            return Err("缺 tts.voice");
+        };
+        let ok = base.starts_with("https://") && !model.is_empty() && !voice.is_empty();
+        let true = ok else {
+            return Err("云配置不完整或 base 非 https");
+        };
+        Ok(Rr3CloudCfg {
+            base,
+            key: tts_key(),
+            model,
+            voice,
         })
-    };
-    let str_ok = |s: &Option<String>, max: usize| {
-        s.as_ref()
-            .is_none_or(|v| [!v.is_empty(), v.len() <= max].iter().all(|x| *x))
-    };
-    let key_ok = |k: &Option<String>| k.as_ref().is_none_or(|v| v.len() <= MAX_KEY);
-    let checks = [
-        url_ok(&c.base),
-        str_ok(&c.model, MAX_MODEL),
-        str_ok(&c.voice, MAX_VOICE),
-        [key_ok(&c.key), key_ok(&c.llm_key)].iter().all(|x| *x),
-        rr3_opt_len_ok(&c.asr_model),
-        rr3_opt_len_ok(&c.llm_model),
-        url_ok(&c.llm_base),
-    ];
-    if !checks.iter().all(|b| *b) {
-        return Err("云配置形制不合（https/长度门）");
-    }
-    Ok(())
+    })
 }
 
-/// 可选模型行形制：缺席合法；在场须非空且 ≤ [`MAX_MODEL`]。
-fn rr3_opt_len_ok(v: &Option<String>) -> bool {
-    v.as_ref()
-        .is_none_or(|s| !s.is_empty() && s.len() <= MAX_MODEL)
+/// 对话链配置（ASR 用 TTS/ASR 凭据，LLM 用独立 base/key；inherit 时跟随 TTS 根）。
+pub(crate) fn rr3_dialog_cfg() -> Result<Rr3DialogCfg, &'static str> {
+    rr3_cloud_locked(|| {
+        let Some(base) = tts_base() else {
+            return Err("缺 tts.base");
+        };
+        let Some(asr_model) = nvs_get(K_ASR_MODEL, MAX_MODEL) else {
+            return Err("缺 asr.model");
+        };
+        let Some(llm_model) = nvs_get(K_LLM_MODEL, MAX_MODEL) else {
+            return Err("缺 llm.model");
+        };
+        let llm_base = llm_base_of(&base);
+        let key = tts_key();
+        let llm_key = llm_key_of(&key);
+        let ok = base.starts_with("https://")
+            && llm_base.starts_with("https://")
+            && !asr_model.is_empty()
+            && !llm_model.is_empty();
+        let true = ok else {
+            return Err("对话配置不完整或 base 非 https");
+        };
+        Ok(Rr3DialogCfg {
+            base,
+            llm_base,
+            key,
+            llm_key,
+            asr_model,
+            llm_model,
+        })
+    })
 }
 
-/// 落 NVS：TTS 独立键并同步旧 cloud.base/key；LLM 独立键；缺席保留旧值。
-fn rr3_cloud_store(c: &Rr3CloudWrite) -> Result<(), i32> {
-    let tts_pairs = [
-        (K_TTS_BASE, c.base.as_deref()),
-        (K_BASE, c.base.as_deref()),
-        (K_MODEL, c.model.as_deref()),
-        (K_VOICE, c.voice.as_deref()),
-        (K_TTS_KEY, c.key.as_deref()),
-        (K_KEY, c.key.as_deref()),
-        (K_ASR_MODEL, c.asr_model.as_deref()),
-    ];
-    let llm_pairs = [
-        (K_LLM_MODEL, c.llm_model.as_deref()),
-        (K_LLM_BASE, c.llm_base.as_deref()),
-        (K_LLM_KEY, c.llm_key.as_deref()),
-    ];
-    for (key, val) in tts_pairs.into_iter().chain(llm_pairs) {
-        if let Some(val) = val {
-            let Ok(()) = nvs_set(key, val) else {
-                return Err(-2);
-            };
-        }
-    }
-    Ok(())
-}
+// 写口：body 解析 / 归一化 / 形制 / 事务落 NVS。
 
-/// 写口总入口（handler 只做 token/应答）：解析 → 归一化 → 形制 → NVS。
-pub(crate) fn rr3_cloud_write(body: &[u8]) -> Result<(), &'static str> {
-    let mut req = rr3_cloud_body(body)?;
+/// 写口 body 归一化：base 补默认协议与版本段；llm_base 同门。
+fn rr3_cloud_norm(mut req: Rr3CloudWrite) -> Rr3CloudWrite {
     req.base = req.base.as_deref().map(rr3_api_root);
     req.llm_base = req
         .llm_base
         .as_deref()
         .map(rr3_api_root)
         .filter(|b| !b.is_empty());
-    rr3_cloud_check(&req)?;
-    let Ok(()) = rr3_cloud_store(&req) else {
-        return Err("NVS 写入失败（串口有 err 码）");
+    req
+}
+
+/// 写口日志/点名（只报动作，值永不出日志）。
+fn rr3_cloud_log(c: &Rr3CloudWrite) {
+    let mode = match c.llm_mode {
+        Some(Rr3LlmMode::Inherit) => "inherit",
+        Some(Rr3LlmMode::Override) => "override",
+        None => "保留",
     };
     println!(
         "[cloud] 配置已写入 NVS（tts_base={}，tts_key={}，llm_model={}，llm_base={}，llm_key={}）",
-        req.base.as_ref().map_or("保留", |_| "更新"),
-        req.key.as_ref().map_or("保留", |_| "更新"),
-        req.llm_model.as_ref().map_or("保留", |_| "更新"),
-        req.llm_base.as_ref().map_or("缺省/保留", |_| "更新"),
-        req.llm_key.as_ref().map_or("保留", |_| "更新")
+        c.base.as_ref().map_or("保留", |_| "更新"),
+        if c.clear_tts_key {
+            "清除"
+        } else {
+            c.key.as_ref().map_or("保留", |_| "更新")
+        },
+        c.llm_model.as_ref().map_or("保留", |_| "更新"),
+        mode,
+        if c.clear_llm_key {
+            "清除"
+        } else {
+            c.llm_key.as_ref().map_or("保留", |_| "更新")
+        }
     );
-    Ok(())
 }
 
-/// 云配置读回（面板预填用）：只暴露非密钥字段与 key_set 布尔，key 零回显。
-pub(crate) fn rr3_cloud_json() -> String {
-    let base = tts_base().unwrap_or_default();
-    let model = nvs_get(K_MODEL, MAX_MODEL).unwrap_or_default();
-    let voice = nvs_get(K_VOICE, MAX_VOICE).unwrap_or_default();
-    let asr_model = nvs_get(K_ASR_MODEL, MAX_MODEL).unwrap_or_default();
-    let llm_model = nvs_get(K_LLM_MODEL, MAX_MODEL).unwrap_or_default();
-    let llm_base = if base.is_empty() && nvs_get(K_LLM_BASE, MAX_BASE).is_none() {
-        String::new()
-    } else if base.is_empty() {
-        nvs_get(K_LLM_BASE, MAX_BASE).unwrap_or_default()
-    } else {
-        llm_base_of(&base)
-    };
-    let key = tts_key();
-    let key_set = !key.is_empty();
-    let llm_key_set = !llm_key_of(&key).is_empty();
-    serde_json::json!({
-        "ok": true,
-        "base": base,
-        "model": model,
-        "voice": voice,
-        "asr_model": asr_model,
-        "llm_model": llm_model,
-        "llm_base": llm_base,
-        "key_set": key_set,
-        "llm_key_set": llm_key_set,
+/// 写口总入口（handler 只做 token/应答）：解析 → 归一化 → 形制 → 事务落盘。
+pub(crate) fn rr3_cloud_write(body: &[u8]) -> Result<(), &'static str> {
+    rr3_cloud_locked(|| {
+        let req = rr3_cloud_norm(rr3_cloud_body(body)?);
+        rr3_cloud_check(&req)?;
+        let ops = rr3_store_plan(&req);
+        let Ok(()) = rr3_store_apply(&mut Rr3NvsKv, &ops) else {
+            return Err("NVS 写入失败（串口有 err 码）");
+        };
+        rr3_cloud_log(&req);
+        Ok(())
     })
-    .to_string()
+}
+
+/// LLM base 生效视图：自有覆盖优先，否则跟随 TTS 根（inherit 缺省回退）。
+fn rr3_llm_view(base: &str, own: &str) -> (String, &'static str) {
+    if !own.is_empty() {
+        return (own.to_string(), "override");
+    }
+    if base.is_empty() {
+        return (String::new(), "inherit");
+    }
+    (rr3_api_root(base), "inherit")
+}
+
+/// 云配置读回（面板预填用）：原始值 + 生效值 + 来源；key 只给布尔零回显。
+pub(crate) fn rr3_cloud_json() -> String {
+    rr3_cloud_locked(|| {
+        let base = tts_base().unwrap_or_default();
+        let model = nvs_get(K_MODEL, MAX_MODEL).unwrap_or_default();
+        let voice = nvs_get(K_VOICE, MAX_VOICE).unwrap_or_default();
+        let asr_model = nvs_get(K_ASR_MODEL, MAX_MODEL).unwrap_or_default();
+        let llm_model = nvs_get(K_LLM_MODEL, MAX_MODEL).unwrap_or_default();
+        let llm_own = nvs_get(K_LLM_BASE, MAX_BASE).unwrap_or_default();
+        let (llm_eff, llm_src) = rr3_llm_view(&base, &llm_own);
+        let key = tts_key();
+        let key_set = !key.is_empty();
+        let llm_key_own = nvs_get(K_LLM_KEY, MAX_KEY).is_some_and(|v| !v.is_empty());
+        let llm_key_eff = !llm_key_of(&key).is_empty();
+        serde_json::json!({
+            "ok": true,
+            "base": base,
+            "model": model,
+            "voice": voice,
+            "asr_model": asr_model,
+            "llm_model": llm_model,
+            "llm_base": llm_own,
+            "llm_base_effective": llm_eff,
+            "llm_base_source": llm_src,
+            "key_set": key_set,
+            "tts_key_set": key_set,
+            "llm_key_own": llm_key_own,
+            "llm_key_effective": llm_key_eff,
+            "llm_key_set": llm_key_eff,
+        })
+        .to_string()
+    })
 }
 
 /// `/api/board/say` 的 body 解析（text 非空且 ≤512 B）。
 pub(crate) fn rr3_say_body(body: &[u8]) -> Result<String, &'static str> {
     let v: Value = serde_json::from_slice(body).map_err(|_| "body 非 JSON")?;
-    let text = rr3_field(&v, "text")?;
+    let text = v.get("text").and_then(Value::as_str).ok_or("字段缺席或非串")?;
     let ok = !text.is_empty() && text.len() <= MAX_TEXT;
     let true = ok else {
         return Err("text 空或超 512B");

@@ -50,12 +50,13 @@ async function withBusy(btn, fn) {
   busyCount += 1;
   busyPaint();
   const old = btn ? btn.textContent : "";
+  const oldOff = btn ? btn.disabled : false;
   if (btn) { btn.disabled = true; btn.textContent = "处理中…"; }
   try { return await fn(); }
   finally {
     busyCount = Math.max(0, busyCount - 1);
     busyPaint();
-    if (btn) { btn.disabled = false; btn.textContent = old; }
+    if (btn) { btn.disabled = oldOff; btn.textContent = old; }
   }
 }
 function apiErrText(status, v) {
@@ -222,10 +223,10 @@ function rr3Badge(text, ok) {
 }
 
 // SPDX-License-Identifier: Apache-2.0
-// board 载体核心：令牌登录换 HttpOnly 会话（CSRF 仅存内存）、状态单请求退避、
-// 分页切换、状态渲染（概览/舵机回显/屏幕与表情回显/诊断表）。
+// board 载体核心：登录会话、状态轮询退避与状态渲染。
 let boardCsrf = "";
 let boardCloud = false;
+let boardCloudView = null;
 let boardAuthed = false;
 let boardPoll = null;
 let boardInFlight = false;
@@ -240,7 +241,6 @@ let boardMode = "user";
 const BOARD_THEME_MODES = ["light", "dark", "auto"];
 const BOARD_POLL_MS = 2000;
 const BOARD_POLL_MAX_MS = 30000;
-// 移动端锁定：禁双指缩放/双击缩放，页面按设备宽度固定渲染（移动端即移动端）。
 document.addEventListener("gesturestart", (e) => e.preventDefault());
 document.addEventListener("touchmove", (e) => {
   if (e.touches && e.touches.length > 1) e.preventDefault();
@@ -561,8 +561,7 @@ async function boardCheckAuth() {
 }
 
 // SPDX-License-Identifier: Apache-2.0
-// board 载体动作面：舵机滑块/预设、OLED 全屏文字与状态屏、16 表情网格、云配置
-// 简化表单、语音/播放/对话、诊断读取、开发者操作与分页初始化。
+// board 载体动作面：控件事件绑定与操作初始化。
 function confirm(text, opts) {
   return askConfirm(text, opts);
 }
@@ -907,6 +906,9 @@ function boardInit() {
   $("cloud-tts-save").addEventListener("click", (ev) => withBusy(ev.target, boardCloudSaveTts));
   $("cloud-llm-save").addEventListener("click", (ev) => withBusy(ev.target, boardCloudSaveLlm));
   $("cloud-reload").addEventListener("click", (ev) => withBusy(ev.target, boardCloudLoad));
+  $("cloud-key-clear").addEventListener("click", (ev) => withBusy(ev.target, () => boardCloudClearKey("tts")).then(boardCloudKeysSync));
+  $("cloud-llm-key-clear").addEventListener("click", (ev) => withBusy(ev.target, () => boardCloudClearKey("llm")).then(boardCloudKeysSync));
+  document.querySelectorAll('input[name="cloud-llm-mode"]').forEach((r) => r.addEventListener("change", boardCloudMode));
   $("wifi-refresh").addEventListener("click", (ev) => withBusy(ev.target, boardWifiLoad));
   $("wifi-pass-toggle").addEventListener("click", boardWifiPassToggle);
   document.querySelectorAll("[data-cloud-preset]").forEach((b) => {
@@ -943,6 +945,7 @@ function boardInit() {
 }
 boardInit();
 
+// SPDX-License-Identifier: Apache-2.0
 // 配网记录与云端模型配置动作。
 async function boardWifiLoad() {
   try {
@@ -1047,9 +1050,20 @@ function boardCloudUnsupported() {
   $("cloud-unsupported").hidden = false;
   $("cloud-state").textContent = "未启用";
   if ($("chip-cloud")) $("chip-cloud").textContent = "云端：未启用";
-  $("cloud-tts-save").disabled = true;
-  $("cloud-llm-save").disabled = true;
-  $("cloud-reload").disabled = true;
+  ["cloud-tts-save", "cloud-llm-save", "cloud-reload", "cloud-key-clear", "cloud-llm-key-clear"].forEach((id) => {
+    $(id).disabled = true;
+  });
+}
+function boardCloudKeysSync() {
+  const v = boardCloudView || {};
+  $("cloud-key-clear").disabled = !v.tts_key_set;
+  $("cloud-llm-key-clear").disabled = !v.llm_key_own;
+}
+function boardCloudMode() {
+  const v = boardCloudView || {};
+  const own = !!$("cloud-llm-override").checked;
+  $("cloud-llm-base").disabled = !own;
+  $("cloud-llm-source").textContent = "来源：" + (own ? "自定义" : "继承（" + (v.llm_base_effective || "未配置") + "）");
 }
 async function boardCloudLoad() {
   if (!boardCloud) { boardCloudUnsupported(); return; }
@@ -1067,10 +1081,15 @@ async function boardCloudLoad() {
     $("cloud-llm-base").value = v.llm_base || "";
     $("cloud-key").value = "";
     $("cloud-llm-key").value = "";
-    $("cloud-key-state").textContent = v.key_set ? "已配置（留空保留）" : "未配置";
-    $("cloud-llm-key-state").textContent = v.llm_key_set ? "已配置（留空保留）" : "未配置";
-    $("cloud-key").placeholder = v.key_set ? "已配置，留空保留" : "填写音频服务 Key";
-    $("cloud-llm-key").placeholder = v.llm_key_set ? "已配置，留空保留" : "留空回退音频 Key";
+    boardCloudView = v;
+    $("cloud-llm-override").checked = v.llm_base_source === "override";
+    $("cloud-llm-inherit").checked = v.llm_base_source !== "override";
+    boardCloudMode();
+    $("cloud-key-state").textContent = v.tts_key_set ? "已配置（留空保留）" : "未配置";
+    $("cloud-llm-key-state").textContent = v.llm_key_own
+      ? "已设专属（留空保留）"
+      : (v.llm_key_effective ? "回退音频 Key" : "未配置");
+    boardCloudKeysSync();
     const any = !!(v.base || v.llm_model);
     $("cloud-state").textContent = any ? "已配置 · 本地持久化" : "未配置";
     if ($("chip-cloud")) $("chip-cloud").textContent = any ? "云端：已配置" : "云端：未配置";
@@ -1078,10 +1097,11 @@ async function boardCloudLoad() {
       $("cloud-summary").textContent = any
         ? "TTS " + (v.base || "-") + " / " + (v.model || "-") + " / " + (v.voice || "-")
           + (v.asr_model ? " / ASR " + v.asr_model : "")
-          + (v.key_set ? " · Key已设" : " · Key未设")
-          + "；LLM " + (v.llm_base || "同音频") + " / " + (v.llm_model || "-")
-          + (v.llm_key_set ? " · Key已设" : " · Key未设")
-        : "未配置云模型；TTS/ASR 与 LLM 可独立配置。";
+          + (v.tts_key_set ? " · Key已设" : " · Key未设")
+          + "；LLM " + (v.llm_base_effective || "未配置") + "（" + (v.llm_base_source === "override" ? "自定义" : "继承") + "）"
+          + " / " + (v.llm_model || "-")
+          + (v.llm_key_effective ? " · Key生效" : " · Key未设")
+        : "未配置云模型；TTS/ASR 与 LLM 独立配置。";
     }
     setMsg("cloud-msg", any ? "已读取本地保存的云配置" : "尚未保存云配置", any);
   } catch (e) {
@@ -1117,19 +1137,35 @@ async function boardCloudSaveLlm() {
   if (!boardCloud) { setMsg("cloud-llm-msg", "当前固件未启用云能力", false); return; }
   const llm = $("cloud-llm").value.trim();
   if (!llm) { setMsg("cloud-llm-msg", "请填写 LLM 模型", false); return; }
-  const body = { llm_model: llm };
-  const llmRaw = $("cloud-llm-base").value.trim();
-  if (llmRaw) body.llm_base = boardNormUrl(llmRaw);
+  const own = !!$("cloud-llm-override").checked;
+  const body = { llm_model: llm, llm_base_mode: own ? "override" : "inherit" };
+  if (own) {
+    const llmRaw = $("cloud-llm-base").value.trim();
+    if (!llmRaw) { setMsg("cloud-llm-msg", "自定义须填写 LLM Base", false); return; }
+    body.llm_base = boardNormUrl(llmRaw);
+  }
   const llmKey = $("cloud-llm-key").value.trim();
   if (llmKey) body.llm_key = llmKey;
-  const ok = await confirm("确认保存 LLM 配置到板侧 NVS？", { word: dangerWord("medium") });
+  const ok = await confirm("保存 LLM（" + (own ? "自定义" : "继承音频 Base") + "）？", { word: dangerWord("medium") });
   if (!ok) return;
   try {
     await boardWrite("/api/board/cloud", body);
     await boardCloudLoad();
-    setMsg("cloud-llm-msg", "已保存 LLM 独立配置。", true);
+    setMsg("cloud-llm-msg", own ? "已保存 LLM 配置" : "已保存（继承）", true);
     boardAuditLoad().catch(() => {});
   } catch (e) {
     setMsg("cloud-llm-msg", "保存失败：" + e.message, false);
   }
+}
+async function boardCloudClearKey(kind) {
+  if (!boardCloud) return;
+  const llm = kind === "llm", msg = llm ? "cloud-llm-msg" : "cloud-tts-msg";
+  const ok = await confirm(llm ? "清除 LLM 专属 Key？将回退音频 Key。" : "清除音频 Key？朗读与对话将失效。", { word: dangerWord("medium") });
+  if (!ok) return;
+  try {
+    await boardWrite("/api/board/cloud", llm ? { clear_llm_key: true } : { clear_tts_key: true });
+    await boardCloudLoad();
+    setMsg(msg, llm ? "已清除 LLM Key" : "已清除音频 Key", true);
+    boardAuditLoad().catch(() => {});
+  } catch (e) { setMsg(msg, "清除失败：" + e.message, false); }
 }

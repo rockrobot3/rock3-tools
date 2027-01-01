@@ -154,7 +154,7 @@ button { font-family:inherit; }
 input:focus, select:focus, textarea:focus { outline:none; border-color:var(--acc); box-shadow:0 0 0 3px var(--acc-soft); }
 textarea { resize:vertical; min-height:86px; }
 input[type="range"] { padding:0; border:none; background:transparent; height:30px; accent-color:var(--acc); }
-input[type="checkbox"] { width:auto; accent-color:var(--acc); }
+input[type="checkbox"], input[type="radio"] { width:auto; accent-color:var(--acc); }
 input[type="file"] { padding:7px; border-style:dashed; }
 .input-row { display:flex; gap:8px; align-items:center; }
 .input-row input { flex:1 1 auto; min-width:0; }

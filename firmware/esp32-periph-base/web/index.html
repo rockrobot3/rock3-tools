@@ -223,14 +223,17 @@
         </div>
         <div class="split-2">
           <div class="card form-card">
-            <div class="card-head"><h2>语音 TTS / ASR</h2></div>
+            <div class="card-head"><h2>语音 TTS / ASR</h2><span class="hint">来源：NVS</span></div>
             <div class="field">
               <label for="cloud-base">音频 Base URL</label>
               <input id="cloud-base" placeholder="api.openai.com/v1">
             </div>
             <div class="field">
               <label for="cloud-key">音频 Key <span id="cloud-key-state" class="hint"></span></label>
-              <input id="cloud-key" type="password" placeholder="留空保留" autocomplete="off">
+              <div class="input-row">
+                <input id="cloud-key" type="password" placeholder="留空保留" autocomplete="off">
+                <button type="button" class="btn secondary sm" id="cloud-key-clear" disabled>清除</button>
+              </div>
             </div>
             <div class="field-grid">
               <div class="field"><label for="cloud-model">TTS 模型</label><input id="cloud-model" placeholder="tts-1"></div>
@@ -241,14 +244,24 @@
             <div id="cloud-tts-msg" class="msg"></div>
           </div>
           <div class="card form-card">
-            <div class="card-head"><h2>对话 LLM</h2></div>
+            <div class="card-head"><h2>对话 LLM</h2><span class="hint" id="cloud-llm-source">—</span></div>
             <div class="field">
-              <label for="cloud-llm-base">LLM Base URL</label>
-              <input id="cloud-llm-base" placeholder="留空同音频 Base">
+              <label>Base 模式</label>
+              <div class="row-actions">
+                <label class="check"><input type="radio" name="cloud-llm-mode" value="inherit" id="cloud-llm-inherit"> 继承音频 Base</label>
+                <label class="check"><input type="radio" name="cloud-llm-mode" value="override" id="cloud-llm-override"> 自定义</label>
+              </div>
+            </div>
+            <div class="field">
+              <label for="cloud-llm-base">LLM Base</label>
+              <input id="cloud-llm-base" placeholder="api.example.com/v1">
             </div>
             <div class="field">
               <label for="cloud-llm-key">LLM Key <span id="cloud-llm-key-state" class="hint"></span></label>
-              <input id="cloud-llm-key" type="password" placeholder="留空回退音频 Key" autocomplete="off">
+              <div class="input-row">
+                <input id="cloud-llm-key" type="password" placeholder="留空保留" autocomplete="off">
+                <button type="button" class="btn secondary sm" id="cloud-llm-key-clear" disabled>清除</button>
+              </div>
             </div>
             <div class="field">
               <label for="cloud-llm">LLM 模型</label>
