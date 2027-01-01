@@ -83,7 +83,7 @@ st_neg() { # <临时根>：固件目录缺位归因 + --verify 失败归因（�
 self_test() {
   local t last rc out
   t="$(mktemp -d "${TMPDIR:-/tmp}/rr3-flash-st.XXXXXX")"
-  trap '[ -n "${t:-}" ] && rm -rf "$t"' EXIT
+  trap "rm -rf '$t'" EXIT
   st_shim "$t"
   printf '\177ELF\002\001\001\000' >"$t/elf.bin"
   printf '\351\000\000\000' >"$t/boot.bin"
