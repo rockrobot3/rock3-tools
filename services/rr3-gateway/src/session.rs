@@ -68,10 +68,35 @@ fn rr3_cut(s: &str, max: usize) -> &str {
 
 fn rr3_hello_dev(v: &Value) -> Option<&str> {
     let dev = v.get("dev").and_then(Value::as_str).unwrap_or("").trim();
-    if dev.is_empty() || dev.len() > 64 {
+    if dev.is_empty() | (dev.len() > 64) {
         return None;
     }
     Some(dev)
+}
+
+fn rr3_ready_json(id: u64) -> Value {
+    json!({"session": format!("c{id}"), "pcm": "s16le/16000/mono",
+        "chunk": RR3_GW_PCM_CHUNK, "wake": true})
+}
+
+fn rr3_err_json(code: &str, msg: &str) -> Value {
+    json!({"code": code, "msg": rr3_cut(msg, RR3_TURN_TEXT_MAX)})
+}
+
+fn rr3_turn_map(seq: u16, status: &str, extra: Value) -> Value {
+    let mut map = serde_json::Map::new();
+    map.insert("utter".into(), json!(seq));
+    map.insert("status".into(), json!(status));
+    if let Some(obj) = extra.as_object() {
+        for (k, v) in obj {
+            map.insert(k.clone(), v.clone());
+        }
+    }
+    Value::Object(map)
+}
+
+fn rr3_too_long(cur: usize, add: usize) -> bool {
+    cur + add > RR3_UTTER_MAX_PCM
 }
 
 impl Rr3Session {
@@ -111,8 +136,7 @@ impl Rr3Session {
 
     fn rr3_err_frame(&self, conn: &mut Rr3WsConn, code: &str, msg: &str) -> Result<(), String> {
         self.rr3_log(&format!("协议错误 code={code} msg={msg}"));
-        let v = json!({"code": code, "msg": rr3_cut(msg, RR3_TURN_TEXT_MAX)});
-        self.rr3_send(conn, Rr3GwType::Error, 0, &v)
+        self.rr3_send(conn, Rr3GwType::Error, 0, &rr3_err_json(code, msg))
     }
 
     fn rr3_turn_end(
@@ -122,15 +146,8 @@ impl Rr3Session {
         status: &str,
         extra: Value,
     ) -> Result<(), String> {
-        let mut map = serde_json::Map::new();
-        map.insert("utter".into(), json!(seq));
-        map.insert("status".into(), json!(status));
-        if let Some(obj) = extra.as_object() {
-            for (k, v) in obj {
-                map.insert(k.clone(), v.clone());
-            }
-        }
-        self.rr3_send(conn, Rr3GwType::TurnEnd, seq, &Value::Object(map))
+        let v = rr3_turn_map(seq, status, extra);
+        self.rr3_send(conn, Rr3GwType::TurnEnd, seq, &v)
     }
 
     fn rr3_hello_tok(&self, conn: &mut Rr3WsConn, dev: &str, v: &Value) -> Result<bool, String> {
@@ -161,8 +178,7 @@ impl Rr3Session {
         if !self.rr3_hello_tok(conn, dev, &v)? {
             return Ok(false);
         }
-        let ready = json!({"session": format!("c{}", self.conn_id), "pcm": "s16le/16000/mono",
-            "chunk": RR3_GW_PCM_CHUNK, "wake": true});
+        let ready = rr3_ready_json(self.conn_id);
         self.rr3_send(conn, Rr3GwType::Ready, 0, &ready)?;
         self.rr3_log(&format!(
             "握手成功 dev={dev} remote_session=c{} wake=你好洛克",
@@ -178,7 +194,7 @@ impl Rr3Session {
 
     fn rr3_audio(&mut self, conn: &mut Rr3WsConn, frame: Rr3GwFrame<'_>) -> Result<(), String> {
         let (doa, pcm) = rr3_gw_audio_split(&frame).map_err(|e| e.rr3_as_str())?;
-        if self.utter.pcm.len() + pcm.len() > RR3_UTTER_MAX_PCM {
+        if rr3_too_long(self.utter.pcm.len(), pcm.len()) {
             self.rr3_log("上行音频超 30s 上限，丢弃当前句");
             self.utter = Rr3Utter::rr3_new();
             return self.rr3_turn_end(

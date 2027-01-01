@@ -33,22 +33,21 @@ fn rr3_cli() -> Result<Option<String>, String> {
     let mut listen = String::new();
     let mut i = 0;
     while i < args.len() {
-        match args[i].as_str() {
-            "--help" | "-h" => {
-                rr3_usage();
-                return Ok(None);
+        let arg = args[i].as_str();
+        if (arg == "--help") | (arg == "-h") {
+            rr3_usage();
+            return Ok(None);
+        } else if arg == "--listen" {
+            let Some(v) = args.get(i + 1) else {
+                return Err("--listen 缺少地址参数".to_string());
+            };
+            if v.trim().is_empty() {
+                return Err("--listen 地址为空".to_string());
             }
-            "--listen" => {
-                let Some(v) = args.get(i + 1) else {
-                    return Err("--listen 缺少地址参数".to_string());
-                };
-                if v.trim().is_empty() {
-                    return Err("--listen 地址为空".to_string());
-                }
-                listen = v.trim().to_string();
-                i += 2;
-            }
-            other => return Err(format!("未知参数 {other}（用 --help 查看用法）")),
+            listen = v.trim().to_string();
+            i += 2;
+        } else {
+            return Err(format!("未知参数 {arg}（用 --help 查看用法）"));
         }
     }
     Ok(Some(listen))
@@ -119,7 +118,7 @@ fn rr3_serve(cfg: Arc<Rr3GwCfg>) -> Result<(), String> {
     eprintln!(
         "[gw] 启动 listen={} token={} wake={:?} asr={} llm={} tts={}",
         cfg.listen,
-        if cfg.token.is_some() { "on" } else { "off" },
+        ["off", "on"][usize::from(cfg.token.is_some())],
         cfg.wake.phrases,
         cfg.asr.base,
         cfg.llm.base,

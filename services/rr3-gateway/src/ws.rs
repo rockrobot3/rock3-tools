@@ -21,21 +21,28 @@ pub struct Rr3WsConn {
     stream: TcpStream,
 }
 
+fn rr3_io_cfg(stream: &TcpStream, read_s: u64) {
+    let _ = stream.set_nodelay(true);
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(read_s)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
+}
+
+fn rr3_accept_resp(key: &str) -> String {
+    format!(
+        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n",
+        rr3_ws_accept(key)
+    )
+}
+
 impl Rr3WsConn {
     pub fn rr3_accept(mut stream: TcpStream) -> Result<Self, String> {
-        let _ = stream.set_nodelay(true);
-        let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
-        let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
+        rr3_io_cfg(&stream, 10);
         let req = rr3_read_head(&mut stream)?;
         let key = rr3_ws_check(&req)?;
-        let resp = format!(
-            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n",
-            rr3_ws_accept(&key)
-        );
         stream
-            .write_all(resp.as_bytes())
+            .write_all(rr3_accept_resp(&key).as_bytes())
             .map_err(|e| format!("Ws握手应答写失败: {e}"))?;
-        let _ = stream.set_read_timeout(Some(Duration::from_secs(120)));
+        rr3_io_cfg(&stream, 120);
         Ok(Self { stream })
     }
 
@@ -44,7 +51,7 @@ impl Rr3WsConn {
             let Some((op, fin, data)) = rr3_frame_read(&mut self.stream)? else {
                 return Ok(Rr3WsMsg::Close);
             };
-            if !fin || op == 0 {
+            if !fin | (op == 0) {
                 return Err("不支持 WebSocket 分片帧".to_string());
             }
             if let Some(msg) = self.rr3_ctrl(op, data)? {
@@ -115,7 +122,7 @@ fn rr3_hdr_val(head: &str, name: &str) -> Option<String> {
 
 fn rr3_ws_line(head: &str) -> Result<(), String> {
     let first = head.split("\r\n").next().unwrap_or("");
-    if !first.starts_with("GET ") || !first.contains("HTTP/1.1") {
+    if !first.starts_with("GET ") | !first.contains("HTTP/1.1") {
         return Err("Ws握手须为 GET HTTP/1.1".to_string());
     }
     Ok(())
@@ -131,7 +138,7 @@ fn rr3_ws_ver(head: &str) -> Result<(), String> {
 
 fn rr3_ws_key(head: &str) -> Result<String, String> {
     let key = rr3_hdr_val(head, "sec-websocket-key").unwrap_or_default();
-    if key.is_empty() || key.len() > 128 || !key.is_ascii() {
+    if key.is_empty() | (key.len() > 128) | !key.is_ascii() {
         return Err("Ws握手缺合法 Sec-WebSocket-Key".to_string());
     }
     Ok(key)
@@ -147,24 +154,22 @@ fn rr3_ws_check(head: &str) -> Result<String, String> {
     rr3_ws_key(head)
 }
 
+fn rr3_len_read(stream: &mut TcpStream, n: usize) -> Result<usize, String> {
+    let mut b = [0u8; 8];
+    stream
+        .read_exact(&mut b[..n])
+        .map_err(|e| format!("Ws帧长度读取失败: {e}"))?;
+    Ok(b[..n]
+        .iter()
+        .fold(0usize, |a, &x| (a << 8) | usize::from(x)))
+}
+
 fn rr3_len_of(stream: &mut TcpStream, len7: u8) -> Result<usize, String> {
-    let len = match len7 {
-        0..=125 => len7 as usize,
-        126 => {
-            let mut b = [0u8; 2];
-            stream
-                .read_exact(&mut b)
-                .map_err(|e| format!("Ws帧长度读取失败: {e}"))?;
-            u16::from_be_bytes(b) as usize
-        }
-        _ => {
-            let mut b = [0u8; 8];
-            stream
-                .read_exact(&mut b)
-                .map_err(|e| format!("Ws帧长度读取失败: {e}"))?;
-            u64::from_be_bytes(b) as usize
-        }
-    };
+    if len7 <= 125 {
+        return Ok(len7 as usize);
+    }
+    let n = if len7 == 126 { 2 } else { 8 };
+    let len = rr3_len_read(stream, n)?;
     if len > RR3_WS_MAX_PAYLOAD {
         return Err(format!("Ws帧负载超上限（{len} > {RR3_WS_MAX_PAYLOAD}）"));
     }
@@ -202,13 +207,17 @@ fn rr3_frame_read(stream: &mut TcpStream) -> Result<Option<(u8, bool, Vec<u8>)>,
     stream
         .read_exact(&mut data)
         .map_err(|e| format!("Ws帧负载读取失败: {e}"))?;
-    for (i, b) in data.iter_mut().enumerate() {
-        *b ^= mask[i % 4];
-    }
+    rr3_apply_mask(&mut data, mask);
     Ok(Some((op, fin, data)))
 }
 
-fn rr3_write_frame(stream: &mut TcpStream, op: u8, payload: &[u8]) -> std::io::Result<()> {
+fn rr3_apply_mask(data: &mut [u8], mask: [u8; 4]) {
+    for (i, b) in data.iter_mut().enumerate() {
+        *b ^= mask[i % 4];
+    }
+}
+
+fn rr3_frame_wire(op: u8, payload: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(4 + payload.len());
     out.push(0x80 | (op & 0x0F));
     if payload.len() < 126 {
@@ -218,6 +227,10 @@ fn rr3_write_frame(stream: &mut TcpStream, op: u8, payload: &[u8]) -> std::io::R
         out.extend_from_slice(&(payload.len() as u16).to_be_bytes());
     }
     out.extend_from_slice(payload);
-    stream.write_all(&out)?;
+    out
+}
+
+fn rr3_write_frame(stream: &mut TcpStream, op: u8, payload: &[u8]) -> std::io::Result<()> {
+    stream.write_all(&rr3_frame_wire(op, payload))?;
     stream.flush()
 }

@@ -57,16 +57,17 @@ fn rr3_sha1_block(h: &mut [u32; 5], block: &[u8]) {
     h[4] = h[4].wrapping_add(e);
 }
 
+const RR3_SHA_F: [fn(u32, u32, u32) -> u32; 4] = [
+    |b, c, d| (b & c) | ((!b) & d),
+    |b, c, d| b ^ c ^ d,
+    |b, c, d| (b & c) | (b & d) | (c & d),
+    |b, c, d| b ^ c ^ d,
+];
+const RR3_SHA_K: [u32; 4] = [0x5A827999, 0x6ED9EBA1, 0x8F1BBCDC, 0xCA62C1D6];
+
 fn rr3_sha1_f(i: usize, b: u32, c: u32, d: u32) -> (u32, u32) {
-    if i < 20 {
-        ((b & c) | ((!b) & d), 0x5A827999)
-    } else if i < 40 {
-        (b ^ c ^ d, 0x6ED9EBA1)
-    } else if i < 60 {
-        ((b & c) | (b & d) | (c & d), 0x8F1BBCDC)
-    } else {
-        (b ^ c ^ d, 0xCA62C1D6)
-    }
+    let q = (i / 20).min(3);
+    (RR3_SHA_F[q](b, c, d), RR3_SHA_K[q])
 }
 
 pub fn rr3_b64(data: &[u8]) -> String {

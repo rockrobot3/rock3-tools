@@ -10,14 +10,29 @@ use super::{rr3_cut, Rr3Session, RR3_FRAME_BUF, RR3_TURN_TEXT_MAX};
 use crate::cloud::Rr3Voice;
 use crate::ws::Rr3WsConn;
 
+fn rr3_action_json(a: &Rr3IntentAction) -> serde_json::Value {
+    match a {
+        Rr3IntentAction::Relay { on } => json!({"kind": "relay", "on": on}),
+        Rr3IntentAction::Servo { angle_deg } => {
+            json!({"kind": "servo", "angle_deg": angle_deg})
+        }
+    }
+}
+
+fn rr3_seq_inc(v: &mut u16) -> u16 {
+    let seq = *v;
+    *v = v.wrapping_add(1);
+    seq
+}
+
 impl Rr3Session {
     pub(super) fn rr3_send_pcm(&mut self, conn: &mut Rr3WsConn, pcm: &[u8]) -> Result<u64, String> {
         let mut buf = [0u8; RR3_FRAME_BUF];
         for chunk in pcm.chunks(RR3_GW_PCM_CHUNK) {
-            let n = rr3_gw_audio_down(self.down_seq, chunk, &mut buf)
+            let seq = rr3_seq_inc(&mut self.down_seq);
+            let n = rr3_gw_audio_down(seq, chunk, &mut buf)
                 .map_err(|e| format!("下行音频编码失败: {}", e.rr3_as_str()))?;
             conn.rr3_bin(&buf[..n])?;
-            self.down_seq = self.down_seq.wrapping_add(1);
         }
         Ok((pcm.len() / 32) as u64)
     }
@@ -29,14 +44,9 @@ impl Rr3Session {
         actions: &[Rr3IntentAction],
     ) -> Result<(), String> {
         for a in actions {
-            let v = match a {
-                Rr3IntentAction::Relay { on } => json!({"kind": "relay", "on": on}),
-                Rr3IntentAction::Servo { angle_deg } => {
-                    json!({"kind": "servo", "angle_deg": angle_deg})
-                }
-            };
-            self.rr3_send(conn, Rr3GwType::Action, self.act_seq, &v)?;
-            self.act_seq = self.act_seq.wrapping_add(1);
+            let v = rr3_action_json(a);
+            let act_seq = rr3_seq_inc(&mut self.act_seq);
+            self.rr3_send(conn, Rr3GwType::Action, act_seq, &v)?;
             self.rr3_log(&format!("动作下发 seq={seq} {v}"));
         }
         Ok(())

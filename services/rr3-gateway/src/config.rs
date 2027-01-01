@@ -45,7 +45,7 @@ fn rr3_base(
     def: &str,
 ) -> Result<String, String> {
     let base = rr3_env_or(get, name, def).trim_end_matches('/').to_string();
-    if !base.starts_with("https://") && !base.starts_with("http://") {
+    if !base.starts_with("https://") & !base.starts_with("http://") {
         return Err(format!("{name} 须为 http(s):// 开头（实际 {base:?}）"));
     }
     Ok(base)
@@ -73,11 +73,15 @@ fn rr3_need_key(
     })
 }
 
+fn rr3_tok_bad(tok: &str) -> bool {
+    (tok.len() > 128) | !tok.is_ascii() | tok.chars().any(char::is_control)
+}
+
 fn rr3_token(get: &impl Fn(&str) -> Option<String>) -> Result<Option<String>, String> {
     let Some(tok) = rr3_val(get, "RR3_GATEWAY_TOKEN") else {
         return Ok(None);
     };
-    if tok.len() > 128 || !tok.is_ascii() || tok.chars().any(char::is_control) {
+    if rr3_tok_bad(&tok) {
         return Err("RR3_GATEWAY_TOKEN 须 ≤128 字节可打印 ASCII".to_string());
     }
     Ok(Some(tok))

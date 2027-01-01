@@ -57,23 +57,39 @@ fn rr3_agent(timeout_ms: u32) -> ureq::Agent {
         .build()
 }
 
+fn rr3_cap_ok(buf: &[u8], cap: usize) -> Result<(), Rr3TransportErr> {
+    if buf.len() > cap {
+        return Err(Rr3TransportErr::Fatal(format!("云端应答超上限（>{cap}B）")));
+    }
+    Ok(())
+}
+
 fn rr3_read_cap(resp: ureq::Response, cap: usize) -> Result<Vec<u8>, Rr3TransportErr> {
     let mut buf = Vec::new();
     resp.into_reader()
         .take(cap as u64 + 1)
         .read_to_end(&mut buf)
         .map_err(|e| Rr3TransportErr::Network(format!("云端应答读取失败: {e}")))?;
-    if buf.len() > cap {
-        return Err(Rr3TransportErr::Fatal(format!("云端应答超上限（>{cap}B）")));
-    }
+    rr3_cap_ok(&buf, cap)?;
     Ok(buf)
 }
 
 fn rr3_send_err(url: &str, t: ureq::Transport) -> Rr3TransportErr {
-    match t.kind() {
-        ureq::ErrorKind::Io => Rr3TransportErr::Timeout,
-        _ => Rr3TransportErr::Network(format!("云端不可达 {url}: {t}")),
+    if t.kind() == ureq::ErrorKind::Io {
+        return Rr3TransportErr::Timeout;
     }
+    Rr3TransportErr::Network(format!("云端不可达 {url}: {t}"))
+}
+
+fn rr3_status_resp(
+    code: u16,
+    resp: ureq::Response,
+    cap: usize,
+) -> Result<Rr3CloudResp, Rr3TransportErr> {
+    Ok(Rr3CloudResp {
+        status: i32::from(code),
+        body: rr3_read_cap(resp, cap)?,
+    })
 }
 
 impl Rr3Transport for Rr3Ureq {
@@ -81,15 +97,12 @@ impl Rr3Transport for Rr3Ureq {
         let agent = rr3_agent(req.timeout_ms);
         let call = agent
             .post(&self.url)
-            .set("Authorization", &format!("Bearer {}", self.key_clean()))
+            .set("Authorization", &rr3_auth(&self.key))
             .set("Content-Type", &self.ctype);
         let resp = match call.send_bytes(&req.body) {
             Ok(r) => r,
             Err(ureq::Error::Status(code, r)) => {
-                return Ok(Rr3CloudResp {
-                    status: i32::from(code),
-                    body: rr3_read_cap(r, self.cap)?,
-                });
+                return rr3_status_resp(code, r, self.cap);
             }
             Err(ureq::Error::Transport(t)) => return Err(rr3_send_err(&self.url, t)),
         };
@@ -100,16 +113,55 @@ impl Rr3Transport for Rr3Ureq {
     }
 }
 
-impl Rr3Ureq {
-    fn key_clean(&self) -> &str {
-        self.key.trim()
-    }
+fn rr3_auth(key: &str) -> String {
+    format!("Bearer {}", key.trim())
 }
 
 struct Rr3Wire {
     url: String,
     ctype: String,
     cap: usize,
+}
+
+fn rr3_trans(ep: &Rr3Ep, wire: Rr3Wire) -> Rr3Ureq {
+    Rr3Ureq {
+        url: wire.url,
+        ctype: wire.ctype,
+        key: ep.key.clone(),
+        cap: wire.cap,
+    }
+}
+
+fn rr3_wire_asr(ep: &Rr3Ep, boundary: &str) -> Rr3Wire {
+    Rr3Wire {
+        url: format!("{}/v1/audio/transcriptions", ep.base),
+        ctype: format!("multipart/form-data; boundary={boundary}"),
+        cap: RR3_ASR_CAP,
+    }
+}
+
+fn rr3_wire_chat(ep: &Rr3Ep) -> Rr3Wire {
+    Rr3Wire {
+        url: format!("{}/chat/completions", ep.base),
+        ctype: "application/json".to_string(),
+        cap: RR3_LLM_CAP,
+    }
+}
+
+fn rr3_wire_tts(ep: &Rr3Ep) -> Rr3Wire {
+    Rr3Wire {
+        url: format!("{}/v1/audio/speech", ep.base),
+        ctype: "application/json".to_string(),
+        cap: RR3_TTS_CAP,
+    }
+}
+
+fn rr3_msgs(history: &[(String, String)], text: &str) -> Vec<(String, String)> {
+    let mut msgs = Vec::with_capacity(history.len() + 2);
+    msgs.push(("system".to_string(), RR3_SYSTEM_PROMPT.to_string()));
+    msgs.extend(history.iter().cloned());
+    msgs.push(("user".to_string(), text.to_string()));
+    msgs
 }
 
 pub struct Rr3Cloud {
@@ -133,12 +185,7 @@ impl Rr3Cloud {
         body: &[u8],
         policy: Rr3CloudPolicy,
     ) -> Result<Rr3CloudResp, String> {
-        let mut trans = Rr3Ureq {
-            url: wire.url,
-            ctype: wire.ctype,
-            key: ep.key.clone(),
-            cap: wire.cap,
-        };
+        let mut trans = rr3_trans(ep, wire);
         let mut sleeper = Rr3Sleep;
         rr3_cloud_call(
             &mut trans,
@@ -151,47 +198,28 @@ impl Rr3Cloud {
         .map_err(|e| rr3_cloud_fail(label, "网关", &e, policy.max_attempts))
         .map_err(|e: Rr3TransportError| e.raw)
     }
-
-    fn rr3_ep(&self, name: &str) -> &Rr3Ep {
-        match name {
-            "asr" => &self.cfg.asr,
-            "tts" => &self.cfg.tts,
-            _ => &self.cfg.llm,
-        }
-    }
 }
 
 impl Rr3Voice for Rr3Cloud {
     fn rr3_asr(&mut self, pcm: &[u8]) -> Result<String, String> {
-        let ep = self.rr3_ep("asr");
+        let ep = &self.cfg.asr;
         let boundary = rr3_boundary();
         let boosted = rr3_boost_pcm(pcm);
         let body = rr3_multipart_body(&ep.model, &boosted, 16000, &boundary, Some(RR3_ASR_LANG));
-        let wire = Rr3Wire {
-            url: format!("{}/v1/audio/transcriptions", ep.base),
-            ctype: format!("multipart/form-data; boundary={boundary}"),
-            cap: RR3_ASR_CAP,
-        };
+        let wire = rr3_wire_asr(ep, &boundary);
         let resp = self.rr3_call(ep, "识别接口", wire, &body, rr3_policy_asr())?;
         rr3_asr_text(&resp.body).map_err(|m| format!("ASR 应答解析失败: {m}"))
     }
 
     fn rr3_chat(&mut self, text: &str) -> Result<String, String> {
-        let ep = self.rr3_ep("llm");
+        let ep = &self.cfg.llm;
         let text = text.trim();
         if text.is_empty() {
             return Err("对话文本为空".to_string());
         }
-        let mut msgs = Vec::with_capacity(self.history.len() + 2);
-        msgs.push(("system".to_string(), RR3_SYSTEM_PROMPT.to_string()));
-        msgs.extend(self.history.iter().cloned());
-        msgs.push(("user".to_string(), text.to_string()));
+        let msgs = rr3_msgs(&self.history, text);
         let body = rr3_chat_body(&ep.model, &msgs, RR3_CONTRACT_LLM_MAX_TOKENS);
-        let wire = Rr3Wire {
-            url: format!("{}/chat/completions", ep.base),
-            ctype: "application/json".to_string(),
-            cap: RR3_LLM_CAP,
-        };
+        let wire = rr3_wire_chat(ep);
         let resp = self.rr3_call(ep, "对话接口", wire, &body, rr3_policy_host())?;
         let reply = rr3_reply_text(&resp.body)
             .ok_or_else(|| "LLM 应答缺 choices[0].message.content".to_string())?;
@@ -203,14 +231,10 @@ impl Rr3Voice for Rr3Cloud {
     }
 
     fn rr3_tts(&mut self, text: &str) -> Result<Vec<u8>, String> {
-        let ep = self.rr3_ep("tts");
+        let ep = &self.cfg.tts;
         let voice = format!("{}{RR3_TTS_VOICE_SUFFIX}", ep.model);
         let body = rr3_tts_body(&ep.model, text, &voice, 16000);
-        let wire = Rr3Wire {
-            url: format!("{}/v1/audio/speech", ep.base),
-            ctype: "application/json".to_string(),
-            cap: RR3_TTS_CAP,
-        };
+        let wire = rr3_wire_tts(ep);
         let resp = self.rr3_call(ep, "合成接口", wire, &body, rr3_policy_host())?;
         rr3_pcm_of(&resp.body)
     }
@@ -221,9 +245,8 @@ impl Rr3Cloud {
         self.history.push(("user".to_string(), user.to_string()));
         self.history
             .push(("assistant".to_string(), reply.to_string()));
-        while self.history.len() > RR3_HISTORY_MAX {
-            self.history.remove(0);
-        }
+        let cut = self.history.len().saturating_sub(RR3_HISTORY_MAX);
+        self.history.drain(..cut);
     }
 }
 
@@ -247,22 +270,22 @@ fn rr3_pcm_of(body: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 fn rr3_pcm_ok(pcm: Vec<u8>) -> Result<Vec<u8>, String> {
-    if pcm.is_empty() || pcm.len() % 2 != 0 {
+    if pcm.is_empty() | (pcm.len() % 2 != 0) {
         return Err(format!("TTS PCM 须非空偶数长度（实际 {}B）", pcm.len()));
     }
     Ok(pcm)
 }
 
 fn rr3_boost_pcm(pcm: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(pcm.len());
-    for c in pcm.chunks_exact(2) {
-        let s = i16::from_le_bytes([c[0], c[1]]) as i32;
-        let g = s
-            .saturating_mul(RR3_ASR_GAIN)
-            .clamp(i16::MIN as i32, i16::MAX as i32);
-        out.extend_from_slice(&(g as i16).to_le_bytes());
-    }
-    out
+    pcm.chunks_exact(2)
+        .flat_map(|c| {
+            let s = i16::from_le_bytes([c[0], c[1]]) as i32;
+            let g = s
+                .saturating_mul(RR3_ASR_GAIN)
+                .clamp(i16::MIN as i32, i16::MAX as i32);
+            (g as i16).to_le_bytes()
+        })
+        .collect()
 }
 
 fn rr3_boundary() -> String {
