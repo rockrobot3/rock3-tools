@@ -177,12 +177,13 @@ const RR3_WIRE_HEAD: [&str; 9] = [
     "RATED_A",
     "GND",
 ];
-const RR3_AXIS_HEAD: [&str; 13] = [
+const RR3_AXIS_HEAD: [&str; 14] = [
     "PIN",
     "CENTER",
     "LO",
     "HI",
-    "DIR",
+    "UI_LO",
+    "UI_HI",
     "SLEW",
     "SETTLE_MS",
     "HOLD",
@@ -266,7 +267,8 @@ fn rr3_axis_rows(result: &Value) -> Result<Vec<Vec<String>>, String> {
                 cell(a, "center_deg"),
                 cell(a, "lo_deg"),
                 cell(a, "hi_deg"),
-                cell(a, "dir_sign"),
+                cell(a, "ui_at_rlo"),
+                cell(a, "ui_at_rhi"),
                 cell(a, "slew_deg_s"),
                 cell(a, "settle_ms"),
                 cell(a, "hold"),

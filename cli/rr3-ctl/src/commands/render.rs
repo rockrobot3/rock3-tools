@@ -53,7 +53,7 @@ pub(super) fn cell(v: &Value, key: &str) -> String {
     v.as_str().map_or_else(|| rr3_cell_num(v), str::to_string)
 }
 
-/// 数字原样（无符号优先，其次有符号负值——`dir_sign` 等 ±1 列是 i64）、缺字段显式 `?`。
+/// 数字原样（无符号优先，其次有符号负值——`ui_at_rlo` 等有符号列是 i64）、缺字段显式 `?`。
 pub(super) fn rr3_cell_num(v: &Value) -> String {
     v.as_u64()
         .map(|n| n.to_string())

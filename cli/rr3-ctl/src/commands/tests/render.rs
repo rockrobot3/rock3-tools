@@ -273,7 +273,7 @@ fn wiring_fail_checks() {
                    "net": "V5", "feeds": [], "mate": "none", "keyed": true,
                    "rated_a": 2.5, "gnd_common": "none"}],
         "axis": [{"pin": "servo.pwm", "center_deg": 90, "lo_deg": 0, "hi_deg": 180,
-                  "dir_sign": 1, "slew_deg_s": 120, "settle_ms": 300, "hold": "brake",
+                  "ui_at_rlo": -25, "ui_at_rhi": 25, "slew_deg_s": 120, "settle_ms": 300, "hold": "brake",
                   "current_ceil_ma": 900, "warmup_ms": 0, "hard_stop": "clamp",
                   "calibrated": false, "source": "assumption"}],
         "roles": [{"name": "servo", "slot": "act.servo", "direction": "out",
@@ -381,7 +381,7 @@ fn cfg_requires_drift() {
     assert!(format_cfg(&wrong).unwrap_err().contains("result.drift"));
 }
 
-/// 单元格数字口径：无符号与负值都原样（`dir_sign = -1` 不得渲染成 `?`），
+/// 单元格数字口径：无符号与负值都原样（`ui_at_rlo = -25` 不得渲染成 `?`），
 /// 缺字段/浮点/字符串仍显式 `?`。
 #[test]
 fn cell_signed_numbers() {
