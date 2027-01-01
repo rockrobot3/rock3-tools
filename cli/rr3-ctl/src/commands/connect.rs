@@ -95,10 +95,10 @@ fn rr3_conn_card(ssid: &str, pass: &str, addr: &str, token: &Result<String, Stri
          热点 SSID: {ssid}\n\
          热点口令: {pass}\n\
          AP 网关: {addr}\n\
-         面板地址: http://{addr}/\n\
+         面板地址: http://{addr}/（默认仅回环监听，AP 访问须按提示启用）\n\
          面板令牌: {tok}\n\
          WiFi 二维码载荷: {qr}\n\
-         提示: 经 AP 访问面板须 [rr3-interact.panel] allow_non_loopback=true 且令牌在位（默认仅本机回环）"
+         提示: 经 AP 访问面板须 RR3_PANEL_ADDR=0.0.0.0:8080、[rr3-interact.panel] allow_non_loopback=true、令牌在位；require_tls=true 时须直连 HTTPS 或显式 allow_plaintext_lan=true（仅可信 AP 调试）或反代终止 RR3_PANEL_TLS_TERMINATED=1"
     )
 }
 
@@ -134,6 +134,8 @@ mod tests {
         assert!(card.contains("WIFI:T:WPA;S:RR3-1234;P:pass\\;word\\:8;;"));
         assert!(card.contains("面板令牌: tok"));
         assert!(card.contains("10.42.0.1:8080"));
+        assert!(card.contains("RR3_PANEL_ADDR=0.0.0.0:8080"));
+        assert!(card.contains("allow_non_loopback=true"));
         let bad = rr3_conn_card(
             "RR3-1234",
             "password",
