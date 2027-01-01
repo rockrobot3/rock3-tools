@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! 单连接会话：Hello 握手 → 音频上行累积 → 断句后 ASR/唤醒/动作/LLM/TTS 编排 → 流式 PCM 回传。
 
+mod beat;
 mod turn;
 
 use std::sync::Arc;
@@ -15,6 +16,8 @@ use serde_json::{json, Value};
 use crate::cloud::Rr3Voice;
 use crate::config::Rr3GwCfg;
 use crate::ws::{Rr3WsConn, Rr3WsMsg};
+
+use beat::Rr3Beat;
 
 const RR3_UTTER_MAX_PCM: usize = 16000 * 2 * 30;
 const RR3_TURN_TEXT_MAX: usize = 180;
@@ -44,6 +47,7 @@ pub struct Rr3Session {
     down_seq: u16,
     act_seq: u16,
     utter: Rr3Utter,
+    beat: Option<Rr3Beat>,
 }
 
 fn rr3_eq_ct(a: &str, b: &str) -> bool {
@@ -109,6 +113,7 @@ impl Rr3Session {
             down_seq: 0,
             act_seq: 0,
             utter: Rr3Utter::rr3_new(),
+            beat: None,
         }
     }
 
@@ -251,6 +256,9 @@ impl Rr3Session {
         if frame.kind == Rr3GwType::Ping {
             return self.rr3_pong(conn, frame);
         }
+        if frame.kind == Rr3GwType::Pong {
+            return Ok(true);
+        }
         let m = format!("客户端不得发送类型 {:?}", frame.kind);
         self.rr3_err_frame(conn, "bad_type", &m)?;
         Ok(false)
@@ -314,6 +322,9 @@ impl Rr3Session {
             };
             if !self.rr3_step(conn, voice, &buf, &mut hello)? {
                 return Ok(());
+            }
+            if hello & self.beat.is_none() {
+                self.beat = Some(Rr3Beat::rr3_start(conn.rr3_tx(), self.conn_id));
             }
         }
     }

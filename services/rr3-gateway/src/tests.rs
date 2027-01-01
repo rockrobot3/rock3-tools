@@ -80,8 +80,8 @@ fn rr3_client(addr: SocketAddr) -> TcpStream {
     s
 }
 
-fn rr3_send(s: &mut TcpStream, op: u8, p: &[u8]) {
-    let mut f = vec![0x80 | op];
+fn rr3_send_hdr(s: &mut TcpStream, b0: u8, p: &[u8]) {
+    let mut f = vec![b0];
     if p.len() < 126 {
         f.push(0x80 | p.len() as u8);
     } else {
@@ -95,6 +95,10 @@ fn rr3_send(s: &mut TcpStream, op: u8, p: &[u8]) {
     }
     s.write_all(&f).unwrap();
     s.flush().unwrap();
+}
+
+fn rr3_send(s: &mut TcpStream, op: u8, p: &[u8]) {
+    rr3_send_hdr(s, 0x80 | op, p);
 }
 
 fn rr3_recv(s: &mut TcpStream) -> (u8, Vec<u8>) {
@@ -260,6 +264,67 @@ fn hello_token_reject_and_accept() {
     let mut s = rr3_client(addr);
     let ready = rr3_hello(&mut s, br#"{"dev":"c1","proto":1,"token":"tok-1"}"#);
     assert_eq!(ready["session"], "c1");
+    drop(s);
+    handle.join().unwrap();
+}
+
+fn rr3_reject_server() -> (SocketAddr, std::sync::mpsc::Receiver<Result<String, String>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let r = match Rr3WsConn::rr3_accept(stream) {
+            Ok(mut c) => c.rr3_read().map(|_| "ok".to_string()),
+            Err(e) => Err(e),
+        };
+        let _ = tx.send(r);
+    });
+    (addr, rx)
+}
+
+#[test]
+fn ws_handshake_and_frame_strict() {
+    let (addr, rx) = rr3_reject_server();
+    let mut s = TcpStream::connect(addr).unwrap();
+    s.write_all(
+        b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\n\
+          Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n",
+    )
+    .unwrap();
+    let mut b = [0u8; 16];
+    let _ = s.read(&mut b);
+    assert!(rx.recv().unwrap().unwrap_err().contains("Connection"));
+
+    let (addr, rx) = rr3_reject_server();
+    let mut s = rr3_client(addr);
+    rr3_send_hdr(&mut s, 0xC2, &[1, 2]);
+    assert!(rx.recv().unwrap().unwrap_err().contains("RSV"));
+
+    let (addr, rx) = rr3_reject_server();
+    let mut s = rr3_client(addr);
+    rr3_send_hdr(&mut s, 0x89, &[0u8; 200]);
+    assert!(rx.recv().unwrap().unwrap_err().contains("控制帧"));
+
+    let (addr, rx) = rr3_reject_server();
+    let mut s = rr3_client(addr);
+    rr3_send_hdr(&mut s, 0x88, &[0x03]);
+    assert!(rx.recv().unwrap().unwrap_err().contains("Close"));
+}
+
+#[test]
+fn client_pong_keeps_session_alive() {
+    let voice = Rr3FakeVoice {
+        asr: VecDeque::from(["你好洛克".to_string()]),
+        chat: "好的".to_string(),
+        tts: vec![3u8; 640],
+    };
+    let (addr, handle) = rr3_serve_one(rr3_cfg(None), voice);
+    let mut s = rr3_client(addr);
+    let _ = rr3_hello(&mut s, br#"{"dev":"c1","proto":1}"#);
+    rr3_send_gw(&mut s, Rr3GwType::Pong, 1, b"hb");
+    let frames = rr3_turn(&mut s, 9);
+    assert_eq!(frames.last().unwrap().1["status"], "ok");
     drop(s);
     handle.join().unwrap();
 }

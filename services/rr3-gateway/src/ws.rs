@@ -3,6 +3,7 @@
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rr_gateway_proto::{rr3_ws_accept, RR3_WS_ACCEPT_LEN};
@@ -18,7 +19,25 @@ pub enum Rr3WsMsg {
 }
 
 pub struct Rr3WsConn {
-    stream: TcpStream,
+    rd: TcpStream,
+    tx: Rr3WsTx,
+}
+
+/// 连接发送端句柄（可跨线程持有）：所有下行帧经同一写锁串行化，杜绝帧交错。
+#[derive(Clone)]
+pub struct Rr3WsTx {
+    wr: Arc<Mutex<TcpStream>>,
+}
+
+impl Rr3WsTx {
+    fn rr3_frame(&self, op: u8, payload: &[u8], what: &str) -> Result<(), String> {
+        let mut wr = self.wr.lock().map_err(|_| "Ws写锁中毒".to_string())?;
+        rr3_write_frame(&mut wr, op, payload).map_err(|e| format!("WebSocket {what}写失败: {e}"))
+    }
+
+    pub fn rr3_bin(&self, b: &[u8]) -> Result<(), String> {
+        self.rr3_frame(0x2, b, "二进制帧")
+    }
 }
 
 fn rr3_io_cfg(stream: &TcpStream, read_s: u64) {
@@ -41,16 +60,21 @@ impl Rr3WsConn {
         rr3_io_cfg(&stream, 10);
         let req = rr3_read_head(&mut stream)?;
         let key = rr3_ws_check(&req)?;
-        stream
-            .write_all(rr3_accept_resp(&key).as_bytes())
+        let mut wr = stream
+            .try_clone()
+            .map_err(|e| format!("Ws连接克隆失败: {e}"))?;
+        wr.write_all(rr3_accept_resp(&key).as_bytes())
             .map_err(|e| format!("Ws握手应答写失败: {e}"))?;
         rr3_io_cfg(&stream, 120);
-        Ok(Self { stream })
+        let tx = Rr3WsTx {
+            wr: Arc::new(Mutex::new(wr)),
+        };
+        Ok(Self { rd: stream, tx })
     }
 
     pub fn rr3_read(&mut self) -> Result<Rr3WsMsg, String> {
         loop {
-            let Some((op, fin, data)) = rr3_frame_read(&mut self.stream)? else {
+            let Some((op, fin, data)) = rr3_frame_read(&mut self.rd)? else {
                 return Ok(Rr3WsMsg::Close);
             };
             if !fin | (op == 0) {
@@ -75,12 +99,14 @@ impl Rr3WsConn {
 
     fn rr3_ctrl2(&mut self, op: u8, data: Vec<u8>) -> Result<Option<Rr3WsMsg>, String> {
         if op == 0x8 {
-            let _ = rr3_write_frame(&mut self.stream, 0x8, &[]);
+            if data.len() == 1 {
+                return Err("Ws Close 帧负载长度不得为 1".to_string());
+            }
+            let _ = self.tx.rr3_frame(0x8, &[], "close");
             return Ok(Some(Rr3WsMsg::Close));
         }
         if op == 0x9 {
-            rr3_write_frame(&mut self.stream, 0xA, &data)
-                .map_err(|e| format!("WebSocket pong 写失败: {e}"))?;
+            self.tx.rr3_frame(0xA, &data, "pong")?;
             return Ok(None);
         }
         if op == 0xA {
@@ -90,8 +116,11 @@ impl Rr3WsConn {
     }
 
     pub fn rr3_bin(&mut self, b: &[u8]) -> Result<(), String> {
-        rr3_write_frame(&mut self.stream, 0x2, b)
-            .map_err(|e| format!("WebSocket 二进制帧写失败: {e}"))
+        self.tx.rr3_bin(b)
+    }
+
+    pub fn rr3_tx(&self) -> Rr3WsTx {
+        self.tx.clone()
     }
 }
 
@@ -146,12 +175,24 @@ fn rr3_ws_key(head: &str) -> Result<String, String> {
     Ok(key)
 }
 
+fn rr3_ws_conn(head: &str) -> Result<(), String> {
+    let conn = rr3_hdr_val(head, "connection").unwrap_or_default();
+    if conn
+        .split(',')
+        .any(|t| t.trim().eq_ignore_ascii_case("upgrade"))
+    {
+        return Ok(());
+    }
+    Err("Ws握手缺 Connection: Upgrade".to_string())
+}
+
 fn rr3_ws_check(head: &str) -> Result<String, String> {
     rr3_ws_line(head)?;
     let up = rr3_hdr_val(head, "upgrade").unwrap_or_default();
     if !up.eq_ignore_ascii_case("websocket") {
         return Err("Ws握手缺 Upgrade: websocket".to_string());
     }
+    rr3_ws_conn(head)?;
     rr3_ws_ver(head)?;
     rr3_ws_key(head)
 }
@@ -191,16 +232,29 @@ fn rr3_frame_head(stream: &mut TcpStream) -> Result<Option<[u8; 2]>, String> {
     Ok(Some(h))
 }
 
-fn rr3_frame_read(stream: &mut TcpStream) -> Result<Option<(u8, bool, Vec<u8>)>, String> {
-    let Some(h) = rr3_frame_head(stream)? else {
-        return Ok(None);
-    };
-    let fin = h[0] & 0x80 != 0;
+fn rr3_head_parse(
+    stream: &mut TcpStream,
+    h: [u8; 2],
+) -> Result<(u8, bool, usize), String> {
     let op = h[0] & 0x0F;
+    if h[0] & 0x70 != 0 {
+        return Err(format!("Ws帧 RSV 位非零（首字节 0x{:02x}，未协商扩展）", h[0]));
+    }
     if h[1] & 0x80 == 0 {
         return Err("Ws客户端帧未加掩码".to_string());
     }
     let len = rr3_len_of(stream, h[1] & 0x7F)?;
+    if (op & 0x08 != 0) & (len > 125) {
+        return Err(format!("Ws 控制帧负载超 125B（op=0x{op:x} len={len}）"));
+    }
+    Ok((op, h[0] & 0x80 != 0, len))
+}
+
+fn rr3_frame_read(stream: &mut TcpStream) -> Result<Option<(u8, bool, Vec<u8>)>, String> {
+    let Some(h) = rr3_frame_head(stream)? else {
+        return Ok(None);
+    };
+    let (op, fin, len) = rr3_head_parse(stream, h)?;
     let mut mask = [0u8; 4];
     stream
         .read_exact(&mut mask)
