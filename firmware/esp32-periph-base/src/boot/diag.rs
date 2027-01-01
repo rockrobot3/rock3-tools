@@ -18,10 +18,7 @@ fn free_heap() -> u32 {
 
 /// 结构化失败串统一形制：`stage=<启动阶段> code=<失败码> free=<剩余堆>B detail=<人读原因>`。
 pub(super) fn fail(stage: &str, code: &str, detail: String) -> String {
-    format!(
-        "stage={stage} code={code} free={}B detail={detail}",
-        free_heap()
-    )
+    rr_periph_proto::rr3_fail_line(stage, code, free_heap(), &detail)
 }
 
 pub(super) fn parts_fail() -> String {
