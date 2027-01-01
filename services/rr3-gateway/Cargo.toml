@@ -1,0 +1,25 @@
+[package]
+name = "rr3-gateway"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.82"
+license = "Apache-2.0"
+publish = false
+description = "classic 端侧终端的局域网 WebSocket 本地语音网关：ASR/唤醒/LLM/TTS 编排与流式 PCM 回传"
+
+[workspace]
+
+[dependencies]
+rr-gateway-proto = { path = "../../../rock3-base/runtime/protocols/rr-gateway-proto" }
+rr-cloud-proto = { path = "../../../rock3-base/runtime/mechanisms/rr-cloud-proto" }
+rr-audio-mech = { path = "../../../rock3-base/runtime/mechanisms/rr-audio-mech" }
+rr-intent-mech = { path = "../../../rock3-base/runtime/mechanisms/rr-intent-mech" }
+serde_json = "1"
+ureq = { version = "2", default-features = false, features = ["tls"] }
+
+[[bin]]
+name = "rr3-gateway"
+path = "src/main.rs"
+
+[profile.release]
+overflow-checks = true

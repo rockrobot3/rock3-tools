@@ -28,6 +28,7 @@
 | `firmware/pi-periph-base/` | `pi-periph-base` | 树莓派 4B 板侧五端口后端：UART / I2C / PWM / ADS1115 |
 | `libs/periph-mech/` | — | 外设机制核库（lib `periph_mech`，无 bin）：帧收发 / OLED 编码 / 舵机 / 轨压判定，板侧工程共享 |
 | `services/rr3-bridge/` | `rr3-bridge` | UART ↔ UDS 字节中继桥：零策略零解析 |
+| `services/rr3-gateway/` | `rr3-gateway` | classic 局域网 WebSocket 本地语音网关：ASR/唤醒/LLM/TTS 编排与流式 PCM/动作回传 |
 | `harness/rr3-sentinel-harness/` | `rr3-sentinel-harness` | 哨兵宿主对手件：扮总线侧收注册/心跳 |
 
 `rr3-mkmod` 是**独立工程**（`rock3-tools/cli/rr3-mkmod/Cargo.toml` 自带空 `[workspace]`），不在 `rock3-base/runtime` 的 workspace 内：它以路径依赖消费 `rr-registry`，把自己挂进 workspace 会让"生成器"变成"运行时的一部分"。测试用 `cargo test --manifest-path rock3-tools/cli/rr3-mkmod/Cargo.toml` 单独跑，CI 里单列为 ②b。
