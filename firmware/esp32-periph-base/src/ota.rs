@@ -186,7 +186,12 @@ fn rr3_ota_reboot(ctl: &mut CtlState) -> Result<String, String> {
             // SAFETY：IDF 官方复位入口，调用后不返回。
             unsafe { esp_idf_sys::esp_restart() }
         })
-        .map_err(|e| format!("起复位线程失败（stack={}）: {e:?}", crate::res_gen::RR3_ST_OTA_REBOOT))?;
+        .map_err(|e| {
+            format!(
+                "起复位线程失败（stack={}）: {e:?}",
+                crate::res_gen::RR3_ST_OTA_REBOOT
+            )
+        })?;
     Ok("OK ota reboot".to_string())
 }
 

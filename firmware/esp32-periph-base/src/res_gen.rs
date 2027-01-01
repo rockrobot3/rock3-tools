@@ -39,21 +39,44 @@ pub(crate) const RR3_BUF_WIFI_BODY: usize = 512;
 const _: () = {
     let mut n = 0usize;
     let mut st = 0usize;
-    n += 1; st += RR3_ST_RUNTIME;
-    n += 1; st += RR3_ST_CTL;
-    n += 1; st += RR3_ST_MIC;
-    if cfg!(feature = "autonomy") { n += 1; st += RR3_ST_AUTONOMY; }
-    if cfg!(feature = "autonomy") { n += 1; st += RR3_ST_SNTP; }
-    if cfg!(feature = "spk-tone") { n += 1; st += RR3_ST_SPEAKER; }
-    if cfg!(not(feature = "no-http")) { n += 1; st += RR3_ST_HTTPD; }
-    if cfg!(not(feature = "no-http")) { n += 1; st += RR3_ST_NET_WATCH; }
-    if cfg!(not(feature = "no-http")) { n += 1; st += RR3_ST_WIFI_MAP; }
+    n += 1;
+    st += RR3_ST_RUNTIME;
+    n += 1;
+    st += RR3_ST_CTL;
+    n += 1;
+    st += RR3_ST_MIC;
+    if cfg!(feature = "autonomy") {
+        n += 1;
+        st += RR3_ST_AUTONOMY;
+    }
+    if cfg!(feature = "autonomy") {
+        n += 1;
+        st += RR3_ST_SNTP;
+    }
+    if cfg!(feature = "spk-tone") {
+        n += 1;
+        st += RR3_ST_SPEAKER;
+    }
+    if cfg!(not(feature = "no-http")) {
+        n += 1;
+        st += RR3_ST_HTTPD;
+    }
+    if cfg!(not(feature = "no-http")) {
+        n += 1;
+        st += RR3_ST_NET_WATCH;
+    }
+    if cfg!(not(feature = "no-http")) {
+        n += 1;
+        st += RR3_ST_WIFI_MAP;
+    }
     assert!(n <= RR3_RES_MAX_THREADS, "活动线程数超矩阵预算");
     assert!(st <= RR3_RES_STACK_BUDGET, "活动线程栈超矩阵预算");
     let mut ab = 0usize;
     let mut nb = 0usize;
     ab += RR3_BUF_MIC_BUF;
-    if cfg!(not(feature = "no-http")) { nb += RR3_BUF_WIFI_BODY; }
+    if cfg!(not(feature = "no-http")) {
+        nb += RR3_BUF_WIFI_BODY;
+    }
     assert!(ab <= RR3_RES_AUDIO_BUDGET, "活动音频缓冲超矩阵预算");
     assert!(nb <= RR3_RES_NET_BUDGET, "活动网络缓冲超矩阵预算");
 };
@@ -109,29 +132,70 @@ pub(crate) const RR3_BUF_WIFI_BODY: usize = 512;
 const _: () = {
     let mut n = 0usize;
     let mut st = 0usize;
-    n += 1; st += RR3_ST_RUNTIME;
-    n += 1; st += RR3_ST_CTL;
-    n += 1; st += RR3_ST_MIC;
-    if cfg!(feature = "autonomy") { n += 1; st += RR3_ST_AUTONOMY; }
-    if cfg!(feature = "autonomy") { n += 1; st += RR3_ST_SNTP; }
-    if cfg!(feature = "playout") { n += 1; st += RR3_ST_PLAYOUT; }
-    if cfg!(feature = "spk-tone") { n += 1; st += RR3_ST_SPEAKER; }
-    if cfg!(feature = "cloud") { n += 1; st += RR3_ST_CLOUD_TTS; }
-    if cfg!(feature = "cloud") { n += 1; st += RR3_ST_SPOOL; }
-    if cfg!(feature = "cloud") { n += 1; st += RR3_ST_OTA_GATE; }
-    if cfg!(feature = "cloud") { n += 1; st += RR3_ST_OTA_REBOOT; }
-    if cfg!(not(feature = "no-http")) { n += 1; st += RR3_ST_HTTPD; }
-    if cfg!(not(feature = "no-http")) { n += 1; st += RR3_ST_NET_WATCH; }
-    if cfg!(not(feature = "no-http")) { n += 1; st += RR3_ST_WIFI_MAP; }
+    n += 1;
+    st += RR3_ST_RUNTIME;
+    n += 1;
+    st += RR3_ST_CTL;
+    n += 1;
+    st += RR3_ST_MIC;
+    if cfg!(feature = "autonomy") {
+        n += 1;
+        st += RR3_ST_AUTONOMY;
+    }
+    if cfg!(feature = "autonomy") {
+        n += 1;
+        st += RR3_ST_SNTP;
+    }
+    if cfg!(feature = "playout") {
+        n += 1;
+        st += RR3_ST_PLAYOUT;
+    }
+    if cfg!(feature = "spk-tone") {
+        n += 1;
+        st += RR3_ST_SPEAKER;
+    }
+    if cfg!(feature = "cloud") {
+        n += 1;
+        st += RR3_ST_CLOUD_TTS;
+    }
+    if cfg!(feature = "cloud") {
+        n += 1;
+        st += RR3_ST_SPOOL;
+    }
+    if cfg!(feature = "cloud") {
+        n += 1;
+        st += RR3_ST_OTA_GATE;
+    }
+    if cfg!(feature = "cloud") {
+        n += 1;
+        st += RR3_ST_OTA_REBOOT;
+    }
+    if cfg!(not(feature = "no-http")) {
+        n += 1;
+        st += RR3_ST_HTTPD;
+    }
+    if cfg!(not(feature = "no-http")) {
+        n += 1;
+        st += RR3_ST_NET_WATCH;
+    }
+    if cfg!(not(feature = "no-http")) {
+        n += 1;
+        st += RR3_ST_WIFI_MAP;
+    }
     assert!(n <= RR3_RES_MAX_THREADS, "活动线程数超矩阵预算");
     assert!(st <= RR3_RES_STACK_BUDGET, "活动线程栈超矩阵预算");
     let mut ab = 0usize;
     let mut nb = 0usize;
     ab += RR3_BUF_MIC_BUF;
-    if cfg!(feature = "playout") { ab += RR3_BUF_PLAY_RING; }
-    if cfg!(feature = "cloud") { nb += RR3_BUF_STREAM_BUF; }
-    if cfg!(not(feature = "no-http")) { nb += RR3_BUF_WIFI_BODY; }
+    if cfg!(feature = "playout") {
+        ab += RR3_BUF_PLAY_RING;
+    }
+    if cfg!(feature = "cloud") {
+        nb += RR3_BUF_STREAM_BUF;
+    }
+    if cfg!(not(feature = "no-http")) {
+        nb += RR3_BUF_WIFI_BODY;
+    }
     assert!(ab <= RR3_RES_AUDIO_BUDGET, "活动音频缓冲超矩阵预算");
     assert!(nb <= RR3_RES_NET_BUDGET, "活动网络缓冲超矩阵预算");
 };
-

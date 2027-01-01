@@ -249,11 +249,28 @@ fn chip_feat(target: &str) -> Option<&'static str> {
     }
 }
 
-fn gate_stmt(gate: &str, stmt: &str) -> String {
+fn gate_cond(gate: &str) -> Option<String> {
     match gate {
-        "always" => format!("    {stmt}\n"),
-        "http" => format!("    if cfg!(not(feature = \"no-http\")) {{ {stmt} }}\n"),
-        f => format!("    if cfg!(feature = \"{f}\") {{ {stmt} }}\n"),
+        "always" => None,
+        "http" => Some("cfg!(not(feature = \"no-http\"))".to_string()),
+        f => Some(format!("cfg!(feature = \"{f}\")")),
+    }
+}
+
+fn emit_stmt(gate: &str, lines: &[String], out: &mut String) {
+    match gate_cond(gate) {
+        None => {
+            for line in lines {
+                out.push_str(&format!("    {line}\n"));
+            }
+        }
+        Some(cond) => {
+            out.push_str(&format!("    if {cond} {{\n"));
+            for line in lines {
+                out.push_str(&format!("        {line}\n"));
+            }
+            out.push_str("    }\n");
+        }
     }
 }
 
@@ -261,16 +278,19 @@ fn emit_check(c: &Cell, feat: &str, out: &mut String) {
     out.push_str(&format!("#[cfg(feature = \"{feat}\")]\nconst _: () = {{\n"));
     out.push_str("    let mut n = 0usize;\n    let mut st = 0usize;\n");
     for r in &c.rows {
-        let add = format!("n += 1; st += RR3_ST_{};", r.name.to_uppercase());
-        out.push_str(&gate_stmt(&r.gate, &add));
+        let lines = [
+            "n += 1;".to_string(),
+            format!("st += RR3_ST_{};", r.name.to_uppercase()),
+        ];
+        emit_stmt(&r.gate, &lines, out);
     }
     out.push_str("    assert!(n <= RR3_RES_MAX_THREADS, \"活动线程数超矩阵预算\");\n");
     out.push_str("    assert!(st <= RR3_RES_STACK_BUDGET, \"活动线程栈超矩阵预算\");\n");
     out.push_str("    let mut ab = 0usize;\n    let mut nb = 0usize;\n");
     for b in &c.bufs {
         let var = if b.audio { "ab" } else { "nb" };
-        let add = format!("{var} += RR3_BUF_{};", b.name.to_uppercase());
-        out.push_str(&gate_stmt(&b.gate, &add));
+        let lines = [format!("{var} += RR3_BUF_{};", b.name.to_uppercase())];
+        emit_stmt(&b.gate, &lines, out);
     }
     out.push_str("    assert!(ab <= RR3_RES_AUDIO_BUDGET, \"活动音频缓冲超矩阵预算\");\n");
     out.push_str("    assert!(nb <= RR3_RES_NET_BUDGET, \"活动网络缓冲超矩阵预算\");\n};\n\n");
@@ -317,6 +337,10 @@ fn res_text(cells: &[Cell]) -> String {
             emit_cell(c, feat, &mut out);
         }
     }
+    while out.ends_with('\n') {
+        out.pop();
+    }
+    out.push('\n');
     out
 }
 

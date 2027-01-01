@@ -37,7 +37,6 @@ use crate::board::{
     ADC_RAIL_DIVIDER_DEN, ADC_RAIL_DIVIDER_NUM, BOOT_PAN_DEG, BOOT_TILT_DEG, RR3_BIND_LEDC_PAN,
     RR3_BIND_LEDC_TILT,
 };
-use crate::res_gen::{RR3_ST_CTL, RR3_ST_RUNTIME};
 use crate::commands::cmd_loop;
 use crate::face::expr_eye_base;
 use crate::mic;
@@ -45,6 +44,7 @@ use crate::periph::{CtlUart, RtPeriph};
 #[cfg(feature = "playout")]
 use crate::playout;
 use crate::power::RailMonitor;
+use crate::res_gen::{RR3_ST_CTL, RR3_ST_RUNTIME};
 use crate::runtime::runtime_loop;
 #[cfg(feature = "spk-tone")]
 use crate::speaker;
