@@ -5,7 +5,7 @@ use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::time::Duration;
 
-use crate::crypto::rr3_ws_accept;
+use rr_gateway_proto::{rr3_ws_accept, RR3_WS_ACCEPT_LEN};
 
 const RR3_WS_MAX_PAYLOAD: usize = 2048;
 const RR3_WS_HEAD_MAX: usize = 4096;
@@ -28,9 +28,11 @@ fn rr3_io_cfg(stream: &TcpStream, read_s: u64) {
 }
 
 fn rr3_accept_resp(key: &str) -> String {
+    let mut acc = [0u8; RR3_WS_ACCEPT_LEN];
+    let n = rr3_ws_accept(key, &mut acc).unwrap_or(0);
+    let got = String::from_utf8_lossy(&acc[..n]);
     format!(
-        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n",
-        rr3_ws_accept(key)
+        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {got}\r\n\r\n"
     )
 }
 

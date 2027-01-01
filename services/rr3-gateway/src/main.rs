@@ -5,7 +5,6 @@
 
 mod cloud;
 mod config;
-mod crypto;
 mod session;
 mod ws;
 
