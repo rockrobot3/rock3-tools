@@ -106,6 +106,7 @@ fn audit_ring_order_and_cap() {
     assert_eq!(v["items"].as_array().unwrap().len(), RR3_AUDIT_MAX);
     assert_eq!(rr3_route_event("/api/board/auth/login"), "board.auth.login");
     assert_eq!(rr3_route_event("/api/board/reboot"), "board.reboot");
+    assert_eq!(rr3_route_event("/api/board/gateway"), "board.gateway");
     assert_eq!(rr3_route_event("/api/board/unknown"), "board.post");
 }
 

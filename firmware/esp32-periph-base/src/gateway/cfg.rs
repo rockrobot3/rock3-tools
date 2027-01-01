@@ -266,7 +266,10 @@ mod tests {
     #[test]
     fn patch_validate_and_apply() {
         let cfg = Rr3GwCfg::default();
-        assert_eq!(rr3_gw_patch_apply(cfg.clone(), &Rr3GwPatch::default()), Ok(cfg.clone()));
+        assert_eq!(
+            rr3_gw_patch_apply(cfg.clone(), &Rr3GwPatch::default()),
+            Ok(cfg.clone())
+        );
         let p = Rr3GwPatch {
             host: Some("192.168.1.9".into()),
             port: Some(8765),

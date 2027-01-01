@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 use rr_gateway_proto::{rr3_gw_audio_up, rr3_gw_utter_end, Rr3GwDoa, RR3_GW_PCM_CHUNK};
 
 use super::{rr3_gw_live, rr3_gw_up_push, GW_SEQ_END, GW_SEQ_UP};
-use std::sync::atomic::Ordering;
 use crate::state::{rr3_expr_set, Bus};
+use std::sync::atomic::Ordering;
 
 /// 语音起音：网关就绪则进入网关上送（返回 true），否则本地闭环兜底（false）。
 pub(crate) fn rr3_gw_begin(bus: &Arc<Mutex<Bus>>) -> bool {

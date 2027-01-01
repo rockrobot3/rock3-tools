@@ -82,7 +82,7 @@ static RR3_AUDIT: Mutex<Rr3AuditRing> = Mutex::new(Rr3AuditRing::new());
 
 /// 路由 → 审计事件名（与 catalog audit 字段逐字一致；扁平对表，避免长 match）。
 pub(crate) fn rr3_route_event(path: &str) -> &'static str {
-    const PAIRS: [&str; 20] = [
+    const PAIRS: [&str; 22] = [
         "/api/board/wifi",
         "board.wifi",
         "/api/board/reboot",
@@ -103,6 +103,8 @@ pub(crate) fn rr3_route_event(path: &str) -> &'static str {
         "board.auth.login",
         "/api/board/auth/logout",
         "board.auth.logout",
+        "/api/board/gateway",
+        "board.gateway",
     ];
     for kv in PAIRS.chunks_exact(2) {
         if kv[0] == path {

@@ -88,7 +88,11 @@ pub(super) unsafe fn rr3_body_or_400(
         Ok(b) => Ok(b),
         Err(BodyErr::Bounds) => {
             println!("[periph] 写口 {tag} 拒收：body 空或超 {RR3_WIFI_BODY_MAX}B");
-            Err(resp_err(req, httpd_err_code_t_HTTPD_400_BAD_REQUEST, bounds))
+            Err(resp_err(
+                req,
+                httpd_err_code_t_HTTPD_400_BAD_REQUEST,
+                bounds,
+            ))
         }
         Err(BodyErr::Recv) => {
             println!("[periph] 写口 {tag} 拒收：body 收包不完整");

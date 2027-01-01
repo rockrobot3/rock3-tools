@@ -106,7 +106,12 @@ fn rr3_gw_read_head(rd: &mut BufReader<TcpStream>) -> Result<Vec<u8>, String> {
 
 fn rr3_gw_mask() -> [u8; 4] {
     let r = crate::state::esp_random_u32();
-    [(r as u8) | 1, (r >> 8) as u8, (r >> 16) as u8, (r >> 24) as u8]
+    [
+        (r as u8) | 1,
+        (r >> 8) as u8,
+        (r >> 16) as u8,
+        (r >> 24) as u8,
+    ]
 }
 
 impl Rr3WsCli {
@@ -147,8 +152,10 @@ impl Rr3WsCli {
             Ok(0) => Err("网关关闭连接".into()),
             Ok(_) => Ok(Some(b[0])),
             Err(e) => {
-                let soft =
-                    matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted);
+                let soft = matches!(
+                    e.kind(),
+                    ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted
+                );
                 if soft {
                     Ok(None)
                 } else {
@@ -171,8 +178,8 @@ impl Rr3WsCli {
         let mut raw = vec![0u8; 2];
         raw[0] = b0;
         self.rr3_read_exact(&mut raw[1..], "帧头")?;
-        let head = rr3_ws_h2(raw[0], raw[1])
-            .map_err(|e| format!("WS 帧头非法: {}", e.rr3_as_str()))?;
+        let head =
+            rr3_ws_h2(raw[0], raw[1]).map_err(|e| format!("WS 帧头非法: {}", e.rr3_as_str()))?;
         let ext_n = rr3_ws_ext_n(head.len7);
         let head_n = 2 + ext_n;
         raw.resize(head_n, 0);

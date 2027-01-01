@@ -168,7 +168,10 @@ impl VoiceRun {
         }
         let blocks = pre.len() / BLOCK_SAMPLES;
         self.pre = pre;
-        println!("[mic] 网关上行预滚 {blocks} 块 doa={doa:?} sel={}", self.sel);
+        println!(
+            "[mic] 网关上行预滚 {blocks} 块 doa={doa:?} sel={}",
+            self.sel
+        );
     }
 
     #[cfg(feature = "voice-local")]

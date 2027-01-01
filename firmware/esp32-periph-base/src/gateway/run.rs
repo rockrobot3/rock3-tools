@@ -10,9 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use rr_gateway_proto::{
-    rr3_gw_audio_pcm, rr3_gw_decode, rr3_gw_encode, rr3_gw_text, Rr3GwType,
-};
+use rr_gateway_proto::{rr3_gw_audio_pcm, rr3_gw_decode, rr3_gw_encode, rr3_gw_text, Rr3GwType};
 
 use super::cfg::{rr3_gw_cfg_get, Rr3GwCfg, Rr3GwMode};
 use super::link::{rr3_gw_connect, Rr3WsCli, Rr3WsPoll};
@@ -20,8 +18,8 @@ use super::say::Rr3GwSay;
 use super::{
     rr3_gw_state, rr3_gw_up_clear, rr3_gw_up_pop, GW_EPOCH, GW_LIVE, GW_RX, GW_TURNS, GW_TX,
 };
-use crate::state::{lock_bus, now_ms, push_job, rr3_expr_set, rr3_expr_temp, Bus, Job};
 use crate::servo::Axis;
+use crate::state::{lock_bus, now_ms, push_job, rr3_expr_set, rr3_expr_temp, Bus, Job};
 
 /// 应用层心跳间隔与静默判死窗（3 个心跳周期无任何响应即断线重连）。
 const RR3_GW_PING_MS: u64 = 5_000;
@@ -193,10 +191,7 @@ impl Rr3GwSess {
         }
     }
 
-    fn rr3_frame_kind(
-        &mut self,
-        frame: rr_gateway_proto::Rr3GwFrame<'_>,
-    ) -> Result<(), String> {
+    fn rr3_frame_kind(&mut self, frame: rr_gateway_proto::Rr3GwFrame<'_>) -> Result<(), String> {
         if frame.kind == Rr3GwType::Ready {
             GW_LIVE.store(true, Ordering::Release);
             rr3_gw_state("ready", "");
@@ -230,12 +225,7 @@ impl Rr3GwSess {
         self.rr3_ctrl(frame.seq, frame.kind, frame.payload)
     }
 
-    fn rr3_ctrl(
-        &mut self,
-        seq: u16,
-        kind: Rr3GwType,
-        payload: &[u8],
-    ) -> Result<(), String> {
+    fn rr3_ctrl(&mut self, seq: u16, kind: Rr3GwType, payload: &[u8]) -> Result<(), String> {
         if kind == Rr3GwType::Error {
             println!("[gw] 网关 Error: {}", rr3_gw_text(payload).unwrap_or("?"));
             self.say.rr3_abort();

@@ -20,9 +20,7 @@ mod run;
 mod say;
 mod voice;
 
-pub(crate) use cfg::{
-    rr3_gw_cfg_get, rr3_gw_cfg_set, rr3_gw_get_json, rr3_gw_parse_body,
-};
+pub(crate) use cfg::{rr3_gw_cfg_get, rr3_gw_cfg_set, rr3_gw_get_json, rr3_gw_parse_body};
 pub(crate) use run::rr3_gw_start;
 pub(crate) use voice::{rr3_gw_begin, rr3_gw_block, rr3_gw_end};
 
@@ -81,10 +79,7 @@ pub(crate) fn rr3_gw_up_push(frame: Vec<u8>) {
 }
 
 pub(crate) fn rr3_gw_up_pop() -> Option<Vec<u8>> {
-    GW_UP
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .pop_front()
+    GW_UP.lock().unwrap_or_else(|p| p.into_inner()).pop_front()
 }
 
 /// 清空上行队列（断线/重连时丢弃陈旧帧并计入丢弃计数）。

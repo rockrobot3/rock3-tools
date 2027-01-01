@@ -82,8 +82,7 @@ pub(crate) fn rr3_nvs_str_get(ns: &str, key: &str, max: usize) -> Option<String>
     let ckey = CString::new(key).unwrap_or_default();
     let mut h: nvs_handle_t = 0;
     // SAFETY: 句柄本地零初始化，C 串活到调用结束；open 成功才读。
-    let opened =
-        unsafe { nvs_open(cns.as_ptr(), nvs_open_mode_t_NVS_READONLY, &mut h) } == ESP_OK;
+    let opened = unsafe { nvs_open(cns.as_ptr(), nvs_open_mode_t_NVS_READONLY, &mut h) } == ESP_OK;
     let true = opened else {
         return None;
     };
@@ -112,8 +111,7 @@ pub(crate) fn rr3_nvs_str_set(ns: &str, key: &str, val: &str) -> Result<(), i32>
     };
     let mut h: nvs_handle_t = 0;
     // SAFETY: 句柄本地零初始化，C 串活到调用结束；open 成功才写。
-    let opened =
-        unsafe { nvs_open(cns.as_ptr(), nvs_open_mode_t_NVS_READWRITE, &mut h) } == ESP_OK;
+    let opened = unsafe { nvs_open(cns.as_ptr(), nvs_open_mode_t_NVS_READWRITE, &mut h) } == ESP_OK;
     let true = opened else {
         return Err(-3);
     };
