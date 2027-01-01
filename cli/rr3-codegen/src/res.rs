@@ -40,10 +40,7 @@ struct Cell {
 }
 
 fn text(v: &Value, key: &str) -> String {
-    v.get(key)
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string()
+    v.get(key).and_then(Value::as_str).unwrap_or("").to_string()
 }
 
 fn to_usize(v: Option<&Value>) -> Option<usize> {
@@ -190,12 +187,12 @@ fn cap_errs(c: &Cell, errs: &mut Vec<String>) {
 }
 
 fn host_errs(c: &Cell, errs: &mut Vec<String>) {
-    let zero = c.max_threads == 0
-        && c.stack_cap == 0
-        && c.audio_cap == 0
-        && c.net_cap == 0;
+    let zero = c.max_threads == 0 && c.stack_cap == 0 && c.audio_cap == 0 && c.net_cap == 0;
     if !zero || !c.rows.is_empty() || !c.bufs.is_empty() {
-        errs.push(format!("{} 为 host 格，资源预算须为零值且无线程/缓冲分项", c.target));
+        errs.push(format!(
+            "{} 为 host 格，资源预算须为零值且无线程/缓冲分项",
+            c.target
+        ));
     }
 }
 
@@ -353,55 +350,4 @@ pub(crate) fn rr3_res_gen(root: &Path, errs: &mut Vec<String>) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn real_matrix() -> String {
-        let real = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../../rock3-contracts/deploy/firmware-matrix.toml"
-        );
-        std::fs::read_to_string(real).expect("读真矩阵")
-    }
-
-    fn gen_with(text: &str) -> (String, Vec<String>) {
-        let dir = std::env::temp_dir().join(format!(
-            "rr3-cg-res-{}-{}",
-            std::process::id(),
-            text.len()
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        let rel = dir.join("rock3-contracts/deploy");
-        std::fs::create_dir_all(&rel).unwrap();
-        std::fs::write(rel.join("firmware-matrix.toml"), text).unwrap();
-        let mut errs = Vec::new();
-        let out = rr3_res_gen(&dir, &mut errs);
-        let _ = std::fs::remove_dir_all(&dir);
-        (out, errs)
-    }
-
-    #[test]
-    fn real_matrix_ok() {
-        let (out, errs) = gen_with(&real_matrix());
-        assert!(errs.is_empty(), "{errs:?}");
-        assert!(out.contains("RR3_ST_CLOUD_TTS: usize = 24576"));
-        assert!(out.contains("RR3_BUF_PLAY_RING: usize = 16384"));
-        assert!(out.contains("活动线程栈超矩阵预算"));
-    }
-
-    #[test]
-    fn over_budget_fails() {
-        let base = real_matrix();
-        let cases = [
-            ("stack_budget_bytes = 190464", "stack_budget_bytes = 100000", "stack_budget_bytes"),
-            ("max_threads = 14", "max_threads = 3", "max_threads"),
-            ("audio_buffer_bytes = 20480", "audio_buffer_bytes = 1024", "audio_buffer_bytes"),
-            ("gate = \"playout\"", "gate = \"ghost\"", "门越界"),
-        ];
-        for (from, to, want) in cases {
-            assert!(base.contains(from), "真矩阵缺锚点: {from}");
-            let (_out, errs) = gen_with(&base.replace(from, to));
-            assert!(errs.iter().any(|e| e.contains(want)), "{want}: {errs:?}");
-        }
-    }
-}
+mod tests;
