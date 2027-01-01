@@ -49,11 +49,11 @@ fn axis_name_ident_gate() {
 fn render_axes_pinned() {
     let classic = vec![
         ("pan".into(), 60, 120, 90, 60, 120),
-        ("tilt".into(), 80, 100, 90, -10, 10),
+        ("tilt".into(), 70, 110, 90, -25, 25),
     ];
     let s3 = vec![
         ("pan".into(), 61, 121, 91, 61, 121),
-        ("tilt".into(), 81, 101, 91, -11, 11),
+        ("tilt".into(), 71, 111, 91, -26, 26),
     ];
     let out = render_axes(&[
         ("esp32-mini", "cfg(not(feature = \"esp32s3\"))", classic),

@@ -231,11 +231,11 @@ mod tests {
             "pan 轴超出行程 [60, 120]（中位 90°）: 59"
         );
         assert_eq!(
-            rr3_axis_check("tilt", 80, 100, 90, 101).unwrap_err(),
-            "tilt 轴超出行程 [80, 100]（中位 90°）: 101"
+            rr3_axis_check("aux", 20, 40, 30, 41).unwrap_err(),
+            "aux 轴超出行程 [20, 40]（中位 30°）: 41"
         );
         assert_eq!(rr3_axis_check("pan", 60, 120, 90, 60), Ok(60));
-        assert_eq!(rr3_axis_check("tilt", 80, 100, 90, 90), Ok(90));
+        assert_eq!(rr3_axis_check("aux", 20, 40, 30, 40), Ok(40));
     }
 
     #[test]
