@@ -32,7 +32,7 @@ fn rr3_ble_pin_shape(pin: &str) -> Result<(), String> {
 }
 
 fn rr3_ble_read(path: &Path) -> Result<String, String> {
-    let mut f = super::rr3_open_regular(path)?;
+    let mut f = super::rr3_open_secret(path)?;
     let mut buf = Vec::new();
     f.by_ref()
         .take(17)
@@ -155,10 +155,16 @@ mod tests {
         );
     }
 
+    fn write_secret(p: &std::path::Path, s: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::write(p, s).unwrap();
+        std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+
     #[test]
     fn ble_pin_bad_content_rejected() {
         let p = tmp("bad");
-        std::fs::write(&p, "12ab\n").unwrap();
+        write_secret(&p, "12ab\n");
         let args = vec![
             "pin".to_string(),
             "--show".to_string(),
@@ -166,8 +172,19 @@ mod tests {
             p.display().to_string(),
         ];
         assert!(rr3_ble_run(&args).unwrap_err().contains("形制非法"));
-        std::fs::write(&p, "123456789\n").unwrap();
+        write_secret(&p, "123456789\n");
         assert!(rr3_ble_run(&args).unwrap_err().contains("形制非法"));
+        let q = tmp("loose");
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::write(&q, "123456\n").unwrap();
+        std::fs::set_permissions(&q, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let loose = vec![
+            "pin".to_string(),
+            "--show".to_string(),
+            "--file".to_string(),
+            q.display().to_string(),
+        ];
+        assert!(rr3_ble_run(&loose).unwrap_err().contains("权限过宽"));
     }
 
     #[test]

@@ -110,6 +110,24 @@ pub(super) fn rr3_open_regular(path: &std::path::Path) -> Result<std::fs::File, 
     })
 }
 
+/// 凭据文件受控读取：普通文件/拒符号链接门之上再验权限须 0600（组/其他
+/// 权限位任一置位即拒），AP 凭据、BLE 配对码、面板令牌共用。
+pub(super) fn rr3_open_secret(path: &std::path::Path) -> Result<std::fs::File, String> {
+    use std::os::unix::fs::PermissionsExt;
+    let f = rr3_open_regular(path)?;
+    let meta = f
+        .metadata()
+        .map_err(|e| format!("读 {} 元数据失败: {e}", path.display()))?;
+    let mode = meta.permissions().mode() & 0o777;
+    if mode & 0o077 != 0 {
+        return Err(format!(
+            "{} 权限过宽（{mode:o}，须 0600），拒读",
+            path.display()
+        ));
+    }
+    Ok(f)
+}
+
 /// 文件运维面 `--file <path>` 余参解析（面板令牌/BLE 配对码共用）：只认唯一
 /// `--file`，缺值/空值/以 '-' 开头/重复/未知参数均点名拒，不静默落缺省文件。
 pub(super) fn rr3_file_flag(rest: &[String], hint: &str) -> Result<Option<String>, String> {

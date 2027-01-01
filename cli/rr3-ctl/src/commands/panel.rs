@@ -26,7 +26,7 @@ fn rr3_panel_env(raw: Option<std::ffi::OsString>) -> Result<PathBuf, String> {
 }
 
 fn rr3_panel_read(path: &Path) -> Result<String, String> {
-    let mut f = super::rr3_open_regular(path)?;
+    let mut f = super::rr3_open_secret(path)?;
     let mut buf = Vec::new();
     f.by_ref()
         .take(129)

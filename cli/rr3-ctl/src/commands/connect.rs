@@ -28,7 +28,7 @@ fn rr3_conn_args(rest: &[String]) -> Result<(PathBuf, String), String> {
 }
 
 fn rr3_conn_read(path: &Path) -> Result<String, String> {
-    let mut f = super::rr3_open_regular(path)?;
+    let mut f = super::rr3_open_secret(path)?;
     let mut buf = Vec::new();
     f.by_ref()
         .take(513)
@@ -159,9 +159,11 @@ mod tests {
 
     #[test]
     fn show_reads_cred_and_rejects_bad() {
+        use std::os::unix::fs::PermissionsExt;
         let p = tmp("show");
         let run = || rr3_conn_run(&args(&["--show", "--file", &p.display().to_string()]));
         std::fs::write(&p, "ssid=RR3-ABCD\npass=password8\n").unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600)).unwrap();
         let out = run().unwrap();
         assert!(out.contains("RR3-ABCD") && out.contains("password8"));
         assert!(out.contains("WIFI:T:WPA;S:RR3-ABCD;P:password8;;"));
@@ -171,6 +173,9 @@ mod tests {
         assert!(run().unwrap_err().contains("形制非法"));
         std::fs::write(&p, "ssid=RR3-ABCD\nbadline\n").unwrap();
         assert!(run().unwrap_err().contains("格式非法"));
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(run().unwrap_err().contains("权限过宽"));
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600)).unwrap();
         let absent = tmp("absent").display().to_string();
         assert!(rr3_conn_run(&args(&["--show", "--file", &absent])).is_err());
     }
