@@ -141,7 +141,7 @@ pub(super) fn rr3_file_flag(rest: &[String], hint: &str) -> Result<Option<String
         let Some(v) = rest.get(i + 1) else {
             return Err("--file 缺路径".to_string());
         };
-        if v.trim().is_empty() || v.starts_with('-') {
+        if v.trim().is_empty() | v.starts_with('-') {
             return Err(format!("--file 缺路径（收到疑似开关或空值 {v:?}）"));
         }
         if file.is_some() {

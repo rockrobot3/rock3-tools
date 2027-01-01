@@ -153,7 +153,7 @@ pub(crate) fn rr3_block_gate(info: &Rr3BlockInfo, allow_fixed: bool) -> Result<(
             "系统盘保护不可绕过；请选择可移动目标设备",
         ));
     }
-    if !info.removable && !allow_fixed {
+    if !info.removable & !allow_fixed {
         return Err(rr3_err(
             RR3_PERMISSION,
             format!(

@@ -167,7 +167,7 @@ impl Seek for Rr3Slice {
             SeekFrom::Current(o) => self.pos as i128 + o as i128,
             SeekFrom::End(o) => self.len as i128 + o as i128,
         };
-        if next < 0 || next > self.len as i128 {
+        if (next < 0) | (next > self.len as i128) {
             return Err(std::io::ErrorKind::InvalidInput.into());
         }
         self.pos = next as u64;

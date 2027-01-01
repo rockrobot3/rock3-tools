@@ -104,7 +104,7 @@ fn rr3_check_stage(
     if attempts == 0 {
         errs.push(format!("stage {name} max_attempts 必须 >=1"));
     }
-    if retry && attempts < 2 {
+    if retry & (attempts < 2) {
         errs.push(format!("stage {name} retryable 需 max_attempts>=2"));
     }
     Ok((name, timeout, attempts, retry, idx))
@@ -150,7 +150,7 @@ fn rr3_check_trans(
     if lists.terminal.contains(&from) {
         errs.push(format!("终态 {from} 不得有出边"));
     }
-    if !lists.events.contains(&ev) || ev == "cancel" {
+    if !lists.events.contains(&ev) | (ev == "cancel") {
         errs.push(format!("迁移事件非法: {ev}"));
     }
     if !stages.contains(&stage) {

@@ -90,7 +90,7 @@ fn rr3_esp_check(tag: &str, t: &Rr3TargetMarkers, errs: &mut Vec<String>) -> boo
         ));
         ok = false;
     }
-    if !t.boot[1].starts_with("[periph] chip=") || !t.boot[1].ends_with(' ') {
+    if !t.boot[1].starts_with("[periph] chip=") | !t.boot[1].ends_with(' ') {
         errs.push(format!(
             "target {tag} 的 boot_markers[1] 须为 [periph] chip=... 且以空格结尾（供固件拼 pins= 后缀）"
         ));
@@ -129,7 +129,7 @@ fn rr3_esp_markers(list: &[Rr3TargetMarkers], errs: &mut Vec<String>) -> Rr3EspM
     };
     let ok = rr3_esp_check("esp32-classic", classic, errs) & rr3_esp_check("esp32-s3", s3, errs);
     rr3_esp_same(classic, s3, errs);
-    if !ok || !errs.is_empty() {
+    if !ok | !errs.is_empty() {
         return Rr3EspMarks::default();
     }
     Rr3EspMarks {
@@ -200,7 +200,7 @@ pub(crate) fn rr3_boot_gen(root: &Path, errs: &mut Vec<String>) -> (String, Stri
         }
     };
     let schema = doc.get("schema_version").and_then(Value::as_integer);
-    if schema != Some(1) || rr3_str(&doc, "schema").as_deref() != Some("image-manifest") {
+    if (schema != Some(1)) | (rr3_str(&doc, "schema").as_deref() != Some("image-manifest")) {
         errs.push("image-manifest.toml schema_version/schema 不符".into());
     }
     let list = rr3_markers(&doc, errs);

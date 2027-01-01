@@ -52,8 +52,8 @@ fn rr3_axis_pin(doc: &Value, inst: &str, tag: &str, errs: &mut Vec<String>) -> O
         return None;
     };
     let hit = arr.iter().find(|p| {
-        p.get("role").and_then(Value::as_str) == Some("act.axis.pwm")
-            && p.get("instance").and_then(Value::as_str) == Some(inst)
+        (p.get("role").and_then(Value::as_str) == Some("act.axis.pwm"))
+            & (p.get("instance").and_then(Value::as_str) == Some(inst))
     });
     let Some(p) = hit else {
         errs.push(format!("{tag} 装配单缺 act.axis.pwm/{inst} 的 [[pin]]"));
@@ -138,7 +138,7 @@ fn rr3_pins_one(
         }
     }
     rr3_axis_same(&doc, &by_key, tag, errs);
-    if errs.len() == before && vals.len() == PINS.len() {
+    if (errs.len() == before) & (vals.len() == PINS.len()) {
         rr3_pins_text(profile, title, &vals)
     } else {
         String::new()

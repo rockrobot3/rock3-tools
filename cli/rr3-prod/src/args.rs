@@ -145,7 +145,7 @@ fn rr3_flag_step(argv: &[String], i: usize) -> Result<usize, Rr3Err> {
     let Some(v) = argv.get(i + 1) else {
         return Err(rr3_err("usage", format!("缺少 {a} 取值")));
     };
-    if v.is_empty() || v.starts_with("--") {
+    if v.is_empty() | v.starts_with("--") {
         return Err(rr3_err("usage", format!("缺少 {a} 取值")));
     }
     Ok(2)

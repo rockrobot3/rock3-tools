@@ -200,7 +200,7 @@ fn rr3_app_ok(p: &Rr3Part) -> bool {
 fn rr3_geom_errs(chip: &str, parts: &[Rr3Part], flash: u64, errs: &mut Vec<String>) {
     let mut prev_end = 0u64;
     for (i, p) in parts.iter().enumerate() {
-        if i > 0 && p.off < prev_end {
+        if (i > 0) & (p.off < prev_end) {
             errs.push(format!(
                 "{chip} 分区 {} 与前一槽重叠（off={:#x}）",
                 p.name, p.off
@@ -245,7 +245,7 @@ fn rr3_label_errs(chip: &str, cloud: bool, parts: &[Rr3Part], errs: &mut Vec<Str
     }
     if chip == "esp32s3" {
         rr3_s3_errs(parts, errs);
-    } else if !cloud && has("spool") {
+    } else if !cloud & has("spool") {
         errs.push("classic safe 分区表含 spool（无云承载，应释放该区）".into());
     }
 }

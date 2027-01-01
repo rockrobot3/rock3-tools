@@ -210,7 +210,7 @@ mod imp {
             if rr3_tail_drain(client, opts, left.min(RR3_TAIL_SLICE), &mut seen)? {
                 return Ok(());
             }
-            if seen < opts.count && !client.rr3_connected() {
+            if (seen < opts.count) & !client.rr3_connected() {
                 return Err(format!("总线已断开（已收 {seen}/{} 条）", opts.count));
             }
         }

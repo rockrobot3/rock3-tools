@@ -50,7 +50,7 @@ fn rr3_boot_doc(raw: &str) -> Result<(Vec<String>, Vec<String>), Rr3Err> {
     let v = doc.get("verify").and_then(|x| x.as_table());
     let pos = rr3_boot_list(v, "boot_markers").map_err(rr3_boot_bad)?;
     let neg = rr3_boot_list(v, "negative_markers").map_err(rr3_boot_bad)?;
-    if pos.is_empty() || pos.iter().chain(neg.iter()).any(|m| m.is_empty()) {
+    if pos.is_empty() | pos.iter().chain(neg.iter()).any(|m| m.is_empty()) {
         return Err(rr3_err(
             RR3_MANIFEST,
             "清单 [verify].boot_markers 缺失/为空或含空串（缺正标记即 fail-closed）",

@@ -132,7 +132,7 @@ impl Rr3TargetAdapter for Rr3Adapter {
             ));
         };
         let declared = self.rr3_supported().contains(&cmd);
-        if cell.status == "supported" && declared {
+        if (cell.status == "supported") & declared {
             return Ok(());
         }
         let why = if cell.status == "na" {

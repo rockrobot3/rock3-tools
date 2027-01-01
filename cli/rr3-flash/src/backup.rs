@@ -331,7 +331,7 @@ fn rr3_blk_bk_size(a: &Rr3Args, info: &Rr3BlockInfo) -> Result<u64, Rr3Err> {
         Ok(s) => rr3_bk_size(s)?,
         Err(_) => info.size,
     };
-    if size == 0 || size > info.size {
+    if (size == 0) | (size > info.size) {
         return Err(rr3_err(
             RR3_TARGET,
             format!("备份长度 {size}B 超出设备容量 {}B", info.size),

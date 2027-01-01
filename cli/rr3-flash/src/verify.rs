@@ -47,7 +47,7 @@ fn rr3_pubkey_load(arg: Option<&str>) -> Result<Option<String>, Rr3Err> {
     let Some(s) = raw.as_deref() else {
         return Ok(None);
     };
-    if s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()) {
+    if (s.len() == 64) & s.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Ok(Some(s.to_string()));
     }
     let p = Path::new(s);
