@@ -36,8 +36,8 @@ pub(crate) use tts::{rr3_tts_stream, rr3_tts_stream_kind, Rr3TtsErr};
 const MAX_PCM: usize = 524_288;
 /// 作业队列容量（条；满即拒，不阻塞 HTTP 任务）。
 const TTS_Q_CAP: usize = 2;
-/// worker 栈：mbedTLS 握手 + esp_http_client 缓冲。
-const TTS_STACK: usize = 24_576;
+/// worker 栈：mbedTLS 握手 + esp_http_client 缓冲（矩阵分项投影）。
+const TTS_STACK: usize = crate::res_gen::RR3_ST_CLOUD_TTS;
 /// worker 空转周期（只为及时退出，不承担心跳——dialog 归 W6）。
 const IDLE_MS: u64 = 2_000;
 

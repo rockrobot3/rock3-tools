@@ -38,12 +38,12 @@ mod voice;
 mod chunk;
 use chunk::{chunk_flush, dump_watch, host_watchdog};
 
-/// 采集线程栈（8KB→16KB 运行下限钉死的教训在案，勿再调低；buf 4KB 在栈上）。
-const MIC_THREAD_STACK: usize = 16384;
+/// 采集线程栈（矩阵分项投影，见 `res_gen.rs`）。
+const MIC_THREAD_STACK: usize = crate::res_gen::RR3_ST_MIC;
 /// I2S 事务阻塞读超时（u32::MAX = portMAX_DELAY 同义，批B I2C_TIMEOUT 同款）。
 const MIC_I2C_TIMEOUT: TickType_t = u32::MAX;
-/// 单次 read 缓冲：4096B = 512 帧 × 2ch × 4B（≈32ms @16kHz；栈上安全）。
-const MIC_BUF: usize = 4096;
+/// 单次 read 缓冲（矩阵分项投影；4096B = 512 帧 × 2ch × 4B ≈ 32ms @16kHz）。
+const MIC_BUF: usize = crate::res_gen::RR3_BUF_MIC_BUF;
 /// 统计打印窗：320 次 read ≈ 10s 一行（W7 收口：原 64 次≈2s 一行，实测 12s 抓取
 /// 光 `[mic]` 就 15 行、淹没启动/联网关键行；10s 一行仍够判"有没有数据/速率对不对"，
 /// 且显著减少 UART 阻塞写对采集节拍的扰动）。

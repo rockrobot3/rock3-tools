@@ -15,8 +15,8 @@ use super::{
     rr3_write,
 };
 
-/// 流式读块（TTS 4 KB 搬运窗；栈上）。
-const STREAM_BUF: usize = 4_096;
+/// 流式读块（矩阵分项投影；TTS 4 KB 搬运窗，栈上）。
+const STREAM_BUF: usize = crate::res_gen::RR3_BUF_STREAM_BUF;
 
 /// 流式应答接收端（TTS 边收边播的机制缝）：尝试前 `reset`，头到齐 `begin`，
 /// 每块 `chunk`；一旦 `started`（已有播放副作用），上层不得重试。

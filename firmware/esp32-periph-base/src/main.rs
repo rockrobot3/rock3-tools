@@ -61,6 +61,7 @@ mod ports_impl;
 mod power;
 // 5V 轨标定表（S07-A，数据驱动接闸开关；与 pi 档同件复用）。
 mod rail_cal;
+mod res_gen;
 mod runtime;
 #[cfg(feature = "cloud")]
 mod spool;

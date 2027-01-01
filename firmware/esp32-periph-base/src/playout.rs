@@ -43,16 +43,16 @@ use thread::play_run;
 const PLAY_RATE_HZ: u32 = 16_000;
 /// 首尾淡化帧数（10 ms @16k，消功放上/下电爆音）。
 pub(crate) const PLAY_FADE_FRAMES: usize = 160;
-/// 环容量（立体声 s16le 字节；16 KB = 128 ms @16k 双声道——ADR-0031 的 8–16 KB 档）。
-const PLAY_RING_BYTES: usize = 16_384;
+/// 环容量（矩阵分项投影；立体声 s16le 字节，16 KB = 128 ms @16k 双声道）。
+const PLAY_RING_BYTES: usize = crate::res_gen::RR3_BUF_PLAY_RING;
 /// 播放线程单次 I2S 写块（4 KB = 64 ms @16k 双声道；栈上）。
 const PLAY_CHUNK: usize = 4_096;
 /// 生产者源分块（喂 `Rr3PcmStream` 的粒度；4 KB 栈上）。
 const PLAY_SRC_CHUNK: usize = 4_096;
 /// 等待上一条流播完的上限（`/say` 连发时串行化，不丢也不叠播）。
 const PLAY_BUSY_MS: u64 = 30_000;
-/// 播放线程栈（与 mic/控制面同口径的 16KB 运行下限）。
-const PLAY_STACK: usize = 16_384;
+/// 播放线程栈（矩阵分项投影）。
+const PLAY_STACK: usize = crate::res_gen::RR3_ST_PLAYOUT;
 /// I2S 写阻塞上限（portMAX_DELAY 同义）。
 const PLAY_TIMEOUT: TickType_t = u32::MAX;
 /// 空闲喂养源：全零帧 = 物理静音（PCM 中点）。W7 现场根修：流结束后 TX

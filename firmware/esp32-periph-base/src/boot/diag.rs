@@ -4,8 +4,9 @@
 
 use crate::board::{
     I2C_BAUD_HZ, LEDC_FREQ_HZ, LEDC_RES_BITS, RR3_BIND_LEDC_PAN, RR3_BIND_LEDC_TILT,
-    RR3_BIND_UART2_RX, RR3_BIND_UART2_TX, THREAD_STACK, UART2_BAUD_HZ,
+    RR3_BIND_UART2_RX, RR3_BIND_UART2_TX, UART2_BAUD_HZ,
 };
+use crate::res_gen::{RR3_ST_CTL, RR3_ST_RUNTIME};
 
 pub(super) fn uart2_fail<E: std::fmt::Debug>(e: E) -> String {
     format!(
@@ -30,9 +31,9 @@ pub(super) fn ledc_tilt_fail<E: std::fmt::Debug>(e: E) -> String {
 }
 
 pub(super) fn rt_thread_fail<E: std::fmt::Debug>(e: E) -> String {
-    format!("起运行面线程失败（stack={THREAD_STACK}）: {e:?}")
+    format!("起运行面线程失败（stack={RR3_ST_RUNTIME}）: {e:?}")
 }
 
 pub(super) fn ctl_thread_fail<E: std::fmt::Debug>(e: E) -> String {
-    format!("起控制面线程失败（stack={THREAD_STACK}）: {e:?}")
+    format!("起控制面线程失败（stack={RR3_ST_CTL}）: {e:?}")
 }

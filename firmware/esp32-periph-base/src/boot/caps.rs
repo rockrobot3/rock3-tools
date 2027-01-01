@@ -5,8 +5,8 @@
 use esp_idf_sys::esp_get_free_heap_size;
 use serde_json::{json, Value};
 
-/// 本地语音最小空闲堆预算（字节；与 firmware-matrix classic 格一致）。
-pub(crate) const RR3_VOICE_LOCAL_MIN_HEAP: usize = 24576;
+/// 本地语音最小空闲堆预算（矩阵分项投影，见 `res_gen.rs`）。
+pub(crate) const RR3_VOICE_LOCAL_MIN_HEAP: usize = crate::res_gen::RR3_RES_MIN_FREE_HEAP;
 
 /// 本地语音闭环是否满足堆门（classic 无 PSRAM 路径；不足即显式降级）。
 pub(crate) fn rr3_voice_local_ok() -> bool {

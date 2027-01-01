@@ -34,7 +34,7 @@ const SNTP_SYNCED: i32 = 1;
 pub(crate) fn spawn_sntp() {
     let spawned = thread::Builder::new()
         .name("sntp".into())
-        .stack_size(16 * 1024)
+        .stack_size(crate::res_gen::RR3_ST_SNTP)
         .spawn(sntp_run);
     if let Err(e) = spawned {
         crate::degrade::rr3_mark("sntp", format!("起对时线程失败: {e:?}"));

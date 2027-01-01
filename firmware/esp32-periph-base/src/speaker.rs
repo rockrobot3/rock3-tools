@@ -27,8 +27,8 @@ const SPK_TONE_HZ: u32 = 440;
 const SPK_TONE_MS: u32 = 200;
 /// 幅度（满幅 1/4，避免功放削顶与上电爆音）。
 const SPK_AMP_Q15: i32 = 8_192;
-/// 线程栈（与 mic/控制面同口径的 16KB 运行下限）。
-const SPK_STACK: usize = 16_384;
+/// 线程栈（矩阵分项投影）。
+const SPK_STACK: usize = crate::res_gen::RR3_ST_SPEAKER;
 /// I2S 写阻塞上限（portMAX_DELAY 同义）。
 const SPK_TIMEOUT: TickType_t = u32::MAX;
 

@@ -347,7 +347,7 @@ pub(super) unsafe fn wifi_sta_supervise(configured: bool) {
     }
     let spawned = thread::Builder::new()
         .name("wifi-sup".into())
-        .stack_size(6_144)
+        .stack_size(crate::res_gen::RR3_ST_WIFI_MAP)
         .spawn(move || unsafe {
             let mut st = Rr3WifiSup::rr3_new();
             loop {

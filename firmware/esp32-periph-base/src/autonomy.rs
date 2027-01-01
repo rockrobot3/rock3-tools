@@ -116,7 +116,7 @@ pub(crate) fn rr3_start() {
     );
     let spawned = thread::Builder::new()
         .name("autonomy".into())
-        .stack_size(crate::board::THREAD_STACK)
+        .stack_size(crate::res_gen::RR3_ST_AUTONOMY)
         .spawn(move || rr3_tick_loop(sup));
     if let Err(e) = spawned {
         crate::degrade::rr3_mark("autonomy", format!("起监督壳线程失败: {e:?}"));

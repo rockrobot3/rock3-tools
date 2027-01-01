@@ -82,8 +82,6 @@ pub(crate) const FRAME_DRAIN_MAX: usize = 4096;
 /// （同轴集合）就地改写目标角，`RedrawOled` 幂等折叠；仍满则丢最旧 Move（新的
 /// 目标优先，陈旧目标不再执行）并计 `job_dropped`（`INFO` 观测面）。
 pub(crate) const JOB_CAP: usize = 8;
-/// 指令/心跳类线程的栈面（板上实测实锤 16KB 运行下限，哨兵同款，勿再调低）。
-pub(crate) const THREAD_STACK: usize = 16384;
 /// 轴间整定（**串行降级**：先 pan 到位 → 等这么久 → 再 tilt）。SG90 空载约
 /// 0.1s/60°，本轴最大行程 40° 约 67ms，200ms 留裕量（含负载迟滞与死区）。
 pub(crate) const AXIS_SETTLE_MS: u64 = 200;

@@ -31,9 +31,9 @@ use req::{req_body_read, req_method, req_uri, resp_err, resp_json, BodyErr};
 // HTTP 原语与 endpoint 处理臂；配置腿起栈面在 `start.rs`
 // ---------------------------------------------------------------------------
 
-/// httpd 任务栈（账面见模块文档；同 THREAD_STACK 口径）。
+/// httpd 任务栈（矩阵分项投影，见 `res_gen.rs`）。
 #[cfg(not(feature = "no-http"))]
-pub(super) const HTTPD_STACK_SIZE: usize = 16384;
+pub(super) const HTTPD_STACK_SIZE: usize = crate::res_gen::RR3_ST_HTTPD;
 /// HTTP 监听口（板侧只读面，80 与 host 面板同档；端口号住常量＝资源参数
 /// 同型病例的既有口径，本件不定新配置键）。
 #[cfg(not(feature = "no-http"))]

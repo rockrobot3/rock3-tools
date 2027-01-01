@@ -177,12 +177,16 @@ fn rr3_ota_reboot(ctl: &mut CtlState) -> Result<String, String> {
     if ctl.ota.is_some() {
         return Err("ota 会话未收尾（先 OTA END 或 OTA ABORT）".into());
     }
-    thread::spawn(|| {
-        thread::sleep(Duration::from_millis(250));
-        println!("[ota] REBOOT → esp_restart");
-        // SAFETY：IDF 官方复位入口，调用后不返回。
-        unsafe { esp_idf_sys::esp_restart() }
-    });
+    thread::Builder::new()
+        .name("ota-reboot".into())
+        .stack_size(crate::res_gen::RR3_ST_OTA_REBOOT)
+        .spawn(|| {
+            thread::sleep(Duration::from_millis(250));
+            println!("[ota] REBOOT → esp_restart");
+            // SAFETY：IDF 官方复位入口，调用后不返回。
+            unsafe { esp_idf_sys::esp_restart() }
+        })
+        .map_err(|e| format!("起复位线程失败（stack={}）: {e:?}", crate::res_gen::RR3_ST_OTA_REBOOT))?;
     Ok("OK ota reboot".to_string())
 }
 

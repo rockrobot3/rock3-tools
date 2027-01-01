@@ -22,10 +22,8 @@ static OTA_PERIPH: AtomicBool = AtomicBool::new(false);
 
 const RR3_OTA_LAST_KEY: &str = "ota.last";
 const RR3_OTA_LAST_MAX: usize = 64;
-/// 确认门线程栈：本线程在 Wi-Fi 初始化后起，内部 RAM 最大连续块仅约 8KB，
-/// 用 THREAD_STACK=16KB 会 ENOMEM（2026-12-29 真板实录）；与 `net-watch` 同
-/// 口径 6KB（只做 NVS 读写/健康轮询/println）。
-const OTA_GATE_STACK: usize = 6_144;
+/// 确认门线程栈（矩阵分项投影；Wi-Fi 后碎片堆最大连续块约 8KB，取 6KB）。
+const OTA_GATE_STACK: usize = crate::res_gen::RR3_ST_OTA_GATE;
 
 /// 状态面/面板展示的确认门词（待确认/已确认/已回滚）。
 pub(crate) fn rr3_ota_word() -> &'static str {

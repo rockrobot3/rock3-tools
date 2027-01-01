@@ -24,6 +24,7 @@ mod emit;
 mod fw;
 mod pins;
 mod probe;
+mod res;
 
 use std::ffi::OsStr;
 use std::fs;
@@ -83,6 +84,7 @@ fn main() {
     let (boot_fw, boot_defs) = boot::rr3_boot_gen(&root, &mut errs);
     let (pins_classic, pins_s3) = pins::rr3_pins_gen(&root, &mut errs);
     let (fw_env, fw_classic, fw_s3) = fw::rr3_fw_gen(&root, &mut errs);
+    let res = res::rr3_res_gen(&root, &mut errs);
     if !errs.is_empty() {
         die(&errs);
     }
@@ -105,6 +107,7 @@ fn main() {
     emit::rr3_emit(&root, &root.join(fw::ENV_OUT), fw_env, check_only);
     emit::rr3_emit(&root, &root.join(fw::CLASSIC_OUT), fw_classic, check_only);
     emit::rr3_emit(&root, &root.join(fw::S3_OUT), fw_s3, check_only);
+    emit::rr3_emit(&root, &root.join(res::OUT), res, check_only);
 }
 
 #[cfg(test)]

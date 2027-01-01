@@ -305,9 +305,8 @@ pub(crate) fn rr3_bindings_json(b: Option<&Rr3BoardBindings>) -> String {
     serde_json::Value::Object(obj).to_string()
 }
 
-/// 写口 body 上界（fail-closed：形制上限 32+64B 的 JSON 富余 8 倍——超长 body
-/// 一律不读全，400 拒收）。
-const RR3_WIFI_BODY_MAX: usize = 512;
+/// 写口 body 上界（矩阵分项投影；超长 body 一律不读全，400 拒收）。
+const RR3_WIFI_BODY_MAX: usize = crate::res_gen::RR3_BUF_WIFI_BODY;
 
 /// 等连有界窗（事务与回退共用；步进 [`WIFI_POLL_MS`]——15s 上限，超窗＝未连
 /// 如实应答，不猜不造）。

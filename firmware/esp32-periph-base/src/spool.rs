@@ -39,10 +39,8 @@ pub(crate) const RR3_SPOOL_BLK: usize = 320;
 /// 命令队列容量（块；8 × 20 ms = 160 ms 缓冲）。写线程擦除占空比约 40%，
 /// 160 ms 已能吸收单次扇区擦除；再大只是白占内部堆。
 const SPOOL_Q_CAP: usize = 8;
-/// 写线程栈：真板实测线程启动 → `recv_timeout` 调用链约 7.2 KB（6 KB 栈在第
-/// 一次 recv 即溢出为 IllegalInstruction 复位环），12 KB 留出 Flash 调用与
-/// 格式化点名余量。
-const SPOOL_STACK: usize = 12_288;
+/// 写线程栈（矩阵分项投影；真板实测启动→recv 链约 7.2KB，12KB 留 Flash 调用余量）。
+const SPOOL_STACK: usize = crate::res_gen::RR3_ST_SPOOL;
 /// 非语音启动面预留（WiFi 初始化 + 播放面 + TLS 峰值）。2026-11-21 classic
 /// 真板实测：`2-periph-ready` 244.5 KB，扣除本预留后只剩约 34 KB；语音常驻
 /// 路径（写线程栈+队列+预滚/原始帧缓冲）需约 48 KB，二者不可同时成立。
@@ -212,6 +210,7 @@ fn rr3_spawn_writer(sp: Rr3Spool<Rr3FlashSpool>, on_seg: Rr3SegFn) {
         .stack_size(SPOOL_STACK)
         .spawn(move || rr3_spool_run(rx, sp, on_seg));
     if let Err(e) = spawned {
+        crate::degrade::rr3_mark("spool", format!("写线程起不来: {e:?}"));
         println!("[spool] ✗ 写线程起不来: {e:?}——语音段停用");
         return;
     }

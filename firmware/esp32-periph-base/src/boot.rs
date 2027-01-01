@@ -35,8 +35,9 @@ use esp_idf_sys::{esp_get_free_heap_size, esp_get_minimum_free_heap_size};
 
 use crate::board::{
     ADC_RAIL_DIVIDER_DEN, ADC_RAIL_DIVIDER_NUM, BOOT_PAN_DEG, BOOT_TILT_DEG, RR3_BIND_LEDC_PAN,
-    RR3_BIND_LEDC_TILT, THREAD_STACK,
+    RR3_BIND_LEDC_TILT,
 };
+use crate::res_gen::{RR3_ST_CTL, RR3_ST_RUNTIME};
 use crate::commands::cmd_loop;
 use crate::face::expr_eye_base;
 use crate::mic;
@@ -113,13 +114,13 @@ fn spawn_planes(ctl: CtlUart, rt: RtPeriph, bus: Arc<Mutex<Bus>>) -> Result<(), 
         let bus = bus.clone();
         thread::Builder::new()
             .name("periph-runtime".into())
-            .stack_size(THREAD_STACK)
+            .stack_size(RR3_ST_RUNTIME)
             .spawn(move || runtime_loop(rt, bus))
             .map_err(diag::rt_thread_fail)?;
     }
     thread::Builder::new()
         .name("periph-ctl".into())
-        .stack_size(THREAD_STACK)
+        .stack_size(RR3_ST_CTL)
         .spawn(move || cmd_loop(ctl, bus))
         .map_err(diag::ctl_thread_fail)?;
     Ok(())

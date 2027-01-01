@@ -110,7 +110,7 @@ fn cred_read() -> Result<(&'static str, Vec<u8>, Vec<u8>), String> {
 fn net_watch_spawn() {
     let spawned = std::thread::Builder::new()
         .name("net-watch".into())
-        .stack_size(6_144)
+        .stack_size(crate::res_gen::RR3_ST_NET_WATCH)
         .spawn(|| loop {
             std::thread::sleep(Duration::from_secs(1));
             // SAFETY：rr3_net_up 只读启动期写一次的 netif 单例（见 wifi 模块）。
@@ -128,7 +128,7 @@ fn net_watch_spawn() {
 fn thread_spawn(bus: Arc<Mutex<Bus>>, cred_source: &'static str, ssid: Vec<u8>, pass: Vec<u8>) {
     let spawned = std::thread::Builder::new()
         .name("periph-httpd".into())
-        .stack_size(crate::board::THREAD_STACK)
+        .stack_size(crate::res_gen::RR3_ST_HTTPD)
         // SAFETY：闭包体整段是 unsafe 壳层调用（start_httpd），线程独占起栈链；
         // 捕获的 Arc/Vec 均 Send，无裸指针跨线程传递。
         .spawn(move || unsafe {
