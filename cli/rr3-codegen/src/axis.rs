@@ -240,9 +240,9 @@ fn axis_ident(path: &Path, v: &Value, machine: &str) -> Result<String, String> {
 /// 带 `-`/非 ASCII 会产出不可编译的 Rust。
 fn axis_name_ok(instance: &str) -> bool {
     !instance.is_empty()
-        && instance
+        & instance
             .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+            .all(|b| b.is_ascii_lowercase() | b.is_ascii_digit() | (b == b'_'))
 }
 
 /// 档案文件名 stem（不可读即点名）。

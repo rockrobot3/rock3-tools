@@ -22,19 +22,18 @@ pub(crate) fn rr3_api_root(raw: &str) -> String {
     if !s.contains("://") {
         s = format!("https://{s}");
     }
-    for tail in [
+    let tails = [
         "/audio/speech",
         "/audio/transcriptions",
         "/chat/completions",
-    ] {
-        if let Some(head) = s.strip_suffix(tail) {
-            s = head.trim_end_matches('/').to_string();
-        }
-    }
+    ];
+    let cut = tails.iter().find_map(|t| s.strip_suffix(t)).unwrap_or(&s);
+    s = cut.trim_end_matches('/').to_string();
     let last = s.rsplit('/').next().unwrap_or("");
-    let mut chars = last.chars();
-    let has_ver =
-        matches!(chars.next(), Some('v')) && chars.next().is_some_and(|c| c.is_ascii_digit());
+    let has_ver = last
+        .strip_prefix('v')
+        .and_then(|t| t.as_bytes().first())
+        .is_some_and(|b| b.is_ascii_digit());
     if !has_ver {
         s.push_str("/v1");
     }
