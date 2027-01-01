@@ -10,8 +10,10 @@ use serde_json::{json, Map, Value};
 use super::run_with_params;
 
 /// 需带值的参数（flag 去掉 `--` 并把 `-` 换 `_` 即 params 键名）。
-const RR3_OTA_VALUE_FLAGS: [&str; 15] = [
+const RR3_OTA_VALUE_FLAGS: [&str; 17] = [
     "--url",
+    "--index-url",
+    "--channel",
     "--platform",
     "--board",
     "--version",
@@ -32,9 +34,9 @@ const RR3_OTA_VALUE_FLAGS: [&str; 15] = [
 const RR3_OTA_BOOL_FLAGS: [&str; 2] = ["--allow-downgrade", "--confirm"];
 
 /// 空参拒因（列出可用参数面与确认门）。
-const RR3_OTA_USAGE: &str =
-    "ota 需要在线升级参数（--url/--platform/--board/--version/--pub|--pub-dir/\
---slot/--slot-dev|--dev-dir/--bootconf/--env/--cmdline/--altcmd/--limit 且 --confirm）";
+const RR3_OTA_USAGE: &str = "ota 需要在线升级参数（--url/--platform/--board/--version 或索引模式\
+--index-url/--channel/--current-version，外加 --pub|--pub-dir/--slot/\
+--slot-dev|--dev-dir/--bootconf/--env/--cmdline/--altcmd/--limit 且 --confirm）";
 
 /// flag → params 键名（`--slot-dev` → `slot_dev`）。
 fn rr3_ota_key(flag: &str) -> String {
@@ -48,7 +50,7 @@ fn rr3_ota_val(flag: &str, raw: &str) -> Result<Value, String> {
     }
     raw.parse::<u32>()
         .map(|n| json!(n))
-        .map_err(|_| format!("ota 参数 --limit 只收无符号整数（收到 {raw:?}）"))
+        .map_err(|_| format!("ota 参数 --limit 只收无符号整数（收到 {raw}）"))
 }
 
 /// 写 params 键：重复参数当场拒。
@@ -113,6 +115,87 @@ pub(crate) fn rr3_ota_params(args: &[String]) -> Result<Value, String> {
 pub fn rr3_ota_run(bus: &str, args: &[String]) -> Result<String, String> {
     let params = rr3_ota_params(args)?;
     run_with_params("ota", bus, params)
+}
+
+/// `ota-check` 可用值参数（`--mode` 本地校验后不送 rrd，rrd 白名单只收 channel/index_url）。
+const RR3_CHECK_FLAGS: [&str; 3] = ["--index-url", "--channel", "--mode"];
+
+/// 单个 `--flag` 取值：缺值/重复/非在册即拒。
+fn rr3_check_val(
+    obj: &mut Map<String, Value>,
+    flag: &str,
+    raw: Option<&String>,
+) -> Result<(), String> {
+    let Some(v) = raw
+        .filter(|s| !s.is_empty())
+        .filter(|s| !s.starts_with("--"))
+    else {
+        return Err(format!("ota-check 参数 {flag} 缺参数值"));
+    };
+    if flag == "--mode" {
+        return (v == "check")
+            .then_some(())
+            .ok_or_else(|| format!("ota-check 仅支持 --mode check（收到 {v}）"));
+    }
+    let key = flag.trim_start_matches("--").replace('-', "_");
+    if obj.insert(key, json!(v)).is_some() {
+        return Err(format!("ota-check 重复参数 {flag}"));
+    }
+    Ok(())
+}
+
+/// 解析 `ota-check` 余参（可空）：只收 `--index-url/--channel/--mode check`。
+pub(crate) fn rr3_ota_check_params(args: &[String]) -> Result<Value, String> {
+    let bad = args
+        .iter()
+        .step_by(2)
+        .find(|f| !RR3_CHECK_FLAGS.contains(&f.as_str()));
+    if let Some(flag) = bad {
+        return Err(format!(
+            "ota-check 未知参数 {flag}（可用：{}）",
+            RR3_CHECK_FLAGS.join(" ")
+        ));
+    }
+    let mut obj = Map::new();
+    args.chunks(2)
+        .try_for_each(|pair| rr3_check_val(&mut obj, pair[0].as_str(), pair.get(1)))?;
+    Ok(Value::Object(obj))
+}
+
+/// `ota-check` 子命令：解析参数 → 发 `rr3.ctl.ota_check` → 渲染 action/current/latest/reason。
+pub fn rr3_ota_check_run(bus: &str, args: &[String]) -> Result<String, String> {
+    let params = rr3_ota_check_params(args)?;
+    run_with_params("ota-check", bus, params)
+}
+
+/// `ctl.ota_check` 成功回执：四字段一行 + 失败详情（action=error 时带 message）。
+pub(crate) fn format_ota_check(envelope: &Value) -> Result<String, String> {
+    let Some(result) = envelope.get("result") else {
+        return Err("ota-check: 应答缺 result".to_string());
+    };
+    let need = ["action", "current", "latest", "reason"];
+    let miss = need.iter().find(|k| {
+        result
+            .get(**k)
+            .and_then(Value::as_str)
+            .is_none_or(|s| s.is_empty())
+    });
+    if let Some(k) = miss {
+        return Err(format!("ota-check: 应答缺 {k}"));
+    }
+    let extra = result
+        .get("message")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(|m| format!(" message={m}"))
+        .unwrap_or_default();
+    Ok(format!(
+        "action={} current={} latest={} reason={}{extra}",
+        result["action"].as_str().unwrap_or_default(),
+        result["current"].as_str().unwrap_or_default(),
+        result["latest"].as_str().unwrap_or_default(),
+        result["reason"].as_str().unwrap_or_default()
+    ))
 }
 
 #[cfg(test)]
@@ -181,6 +264,93 @@ mod tests {
         assert!(e.contains("无符号整数"), "{e}");
         let e = rr3_ota_params(&v(&["--slot", "rr_a", "--slot", "rr_b"])).unwrap_err();
         assert!(e.contains("重复参数"), "{e}");
+    }
+
+    #[test]
+    fn ota_index_flags_accepted() {
+        let p = rr3_ota_params(&v(&[
+            "--index-url",
+            "https://example.test/i.txt",
+            "--channel",
+            "stable",
+            "--platform",
+            "rk3566",
+            "--board",
+            "radxa-zero3",
+            "--current-version",
+            "0.0.8",
+            "--pub-dir",
+            "/keys",
+            "--slot",
+            "rr_b",
+            "--dev-dir",
+            "/dev/disk/by-label",
+            "--bootconf",
+            "/boot/extlinux.conf",
+            "--env",
+            "/etc/fw_env.config",
+            "--cmdline",
+            "/proc/cmdline",
+            "--altcmd",
+            "run altbootcmd",
+            "--limit",
+            "3",
+            "--confirm",
+        ]))
+        .unwrap();
+        assert_eq!(p["index_url"], "https://example.test/i.txt");
+        assert_eq!(p["channel"], "stable");
+        assert!(p.get("url").is_none());
+    }
+
+    #[test]
+    fn ota_check_params_gate() {
+        assert_eq!(rr3_ota_check_params(&[]).unwrap(), json!({}));
+        let p = rr3_ota_check_params(&v(&[
+            "--mode",
+            "check",
+            "--channel",
+            "stable",
+            "--index-url",
+            "https://example.test/i.txt",
+        ]))
+        .unwrap();
+        assert_eq!(p["channel"], "stable");
+        assert_eq!(p["index_url"], "https://example.test/i.txt");
+        assert!(
+            p.get("mode").is_none(),
+            "mode 本地校验，不送 rrd 白名单之外"
+        );
+        for (args, needle) in [
+            (v(&["--mode", "apply"]), "--mode check"),
+            (v(&["--bogus"]), "未知参数"),
+            (v(&["--channel"]), "缺参数值"),
+            (v(&["--channel", "--mode"]), "缺参数值"),
+            (v(&["--channel", "a", "--channel", "b"]), "重复参数"),
+        ] {
+            let e = rr3_ota_check_params(&args).unwrap_err();
+            assert!(
+                e.contains(needle),
+                "args={} 缺 {needle}: {e}",
+                args.join(" ")
+            );
+        }
+    }
+
+    #[test]
+    fn ota_check_render_shape() {
+        let ok = json!({"result": {"action": "update-available", "current": "0.0.8",
+            "latest": "0.0.9", "reason": "ok"}});
+        let out = format_ota_check(&ok).unwrap();
+        assert_eq!(
+            out,
+            "action=update-available current=0.0.8 latest=0.0.9 reason=ok"
+        );
+        let err = json!({"result": {"action": "error", "current": "0.0.8",
+            "latest": "none", "reason": "check-failed", "message": "DNS 失败"}});
+        assert!(format_ota_check(&err).unwrap().contains("message=DNS 失败"));
+        assert!(format_ota_check(&json!({})).is_err());
+        assert!(format_ota_check(&json!({"result": {"action": "ok"}})).is_err());
     }
 
     #[test]

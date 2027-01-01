@@ -49,6 +49,7 @@ fn command_whitelist() {
             "health",
             "logs",
             "ota",
+            "ota-check",
             "counters",
             "reboot",
             "wiring",

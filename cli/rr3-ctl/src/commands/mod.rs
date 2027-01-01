@@ -26,11 +26,12 @@ use serde_json::{json, Value};
 
 /// 命令面与 rrd 的 ctl 白名单逐一同名对齐（`rr3.ctl.<cmd>`）；`domain.set` 是
 /// 写口，按安全链评审单列，不在本 CLI 面
-pub const COMMANDS: [&str; 9] = [
+pub const COMMANDS: [&str; 10] = [
     "status",
     "health",
     "logs",
     "ota",
+    "ota-check",
     "counters",
     "reboot",
     "wiring",
@@ -74,7 +75,8 @@ pub fn run(cmd: &str, bus: &str) -> Result<String, String> {
 /// 带 params 的一次 ctl 往返（`ota` 在线升级参数走此口；其余命令空对象）。
 pub fn run_with_params(cmd: &str, bus: &str, params: Value) -> Result<String, String> {
     rr3_cmd_known(cmd)?;
-    let envelope = rr3_ctl_query(bus, &format!("rr3.ctl.{cmd}"), &params)?;
+    let suffix = cmd.replace('-', "_");
+    let envelope = rr3_ctl_query(bus, &format!("rr3.ctl.{suffix}"), &params)?;
     rr3_ctl_answer(cmd, &envelope)
 }
 
@@ -122,11 +124,12 @@ fn rr3_ctl_ensure(cmd: &str, envelope: &Value) -> Result<(), String> {
 type Renderer = fn(&Value) -> Result<String, String>;
 
 /// 命令 → 渲染器（表驱动，与 COMMANDS 白名单同名）。
-const RENDERERS: [(&str, Renderer); 9] = [
+const RENDERERS: [(&str, Renderer); 10] = [
     ("status", format_status),
     ("health", format_health),
     ("logs", format_logs),
     ("ota", format_ota),
+    ("ota-check", ota::format_ota_check),
     ("counters", format_counters),
     ("reboot", format_reboot),
     ("wiring", format_wiring),
@@ -220,7 +223,7 @@ fn rr3_ctl_query(_bus: &str, _method: &str, _params: &Value) -> Result<Value, St
 }
 
 mod ota;
-pub use ota::rr3_ota_run;
+pub use ota::{rr3_ota_check_run, rr3_ota_run};
 
 mod render;
 use render::{

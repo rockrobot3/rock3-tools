@@ -27,6 +27,10 @@ fn usage() -> ! {
          [--current-version <v>] [--allow-downgrade]"
     );
     eprintln!(
+        "      ota-check [--index-url <url>] [--channel <通道>] [--mode check] \
+         （只读检查更新：返回 action/current/latest/reason）"
+    );
+    eprintln!(
         "      tail <topic> [--count N] [--secs S]（注册为观察者订阅事件，\
          N 条或超时退出；JSONL 走 stdout）"
     );
@@ -141,6 +145,9 @@ fn rr3_dispatch(cmd: &str, bus: &str, rest: &[String]) -> Result<String, String>
     }
     if cmd == "ota" {
         return commands::rr3_ota_run(bus, rest);
+    }
+    if cmd == "ota-check" {
+        return commands::rr3_ota_check_run(bus, rest);
     }
     if !rest.is_empty() {
         return Err(format!("{cmd} 不接受参数：{}", rest.join(" ")));
