@@ -36,7 +36,10 @@ struct MemKv {
 impl MemKv {
     fn new(pairs: &[(&str, &str)]) -> Self {
         Self {
-            map: pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            map: pairs
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
             fail_at: None,
             calls: 0,
         }
@@ -206,9 +209,15 @@ fn cloud_tx_plan_inherit_clear() {
         ("llm.key", "sk-llm"),
     ]);
     rr3_store_apply(&mut kv, &ops).unwrap();
-    assert_eq!(kv.map.get("tts.base").map(String::as_str), Some("https://new.example.com/v1"));
+    assert_eq!(
+        kv.map.get("tts.base").map(String::as_str),
+        Some("https://new.example.com/v1")
+    );
     assert_eq!(kv.map.get("llm.model").map(String::as_str), Some("chat-2"));
-    assert!(!kv.map.contains_key("llm.base"), "inherit 须清除自有 LLM base");
+    assert!(
+        !kv.map.contains_key("llm.base"),
+        "inherit 须清除自有 LLM base"
+    );
     assert!(!kv.map.contains_key("tts.key") && !kv.map.contains_key("cloud.key"));
     assert_eq!(kv.map.get("llm.key").map(String::as_str), Some("sk-llm"));
     let mut req2 = write_base();
@@ -218,7 +227,10 @@ fn cloud_tx_plan_inherit_clear() {
     req2.clear_llm_key = true;
     let ops2 = rr3_store_plan(&req2);
     rr3_store_apply(&mut kv, &ops2).unwrap();
-    assert_eq!(kv.map.get("llm.base").map(String::as_str), Some("https://llm2/v1"));
+    assert_eq!(
+        kv.map.get("llm.base").map(String::as_str),
+        Some("https://llm2/v1")
+    );
     assert!(!kv.map.contains_key("llm.key"));
 }
 
@@ -245,12 +257,19 @@ fn cloud_tx_rollback_mid_fail() {
     let e = rr3_store_apply(&mut kv, &ops).unwrap_err();
     assert_eq!(e, -2);
     for (k, v) in initial {
-        assert_eq!(kv.map.get(k).map(String::as_str), Some(v), "回滚后 {k} 须还原");
+        assert_eq!(
+            kv.map.get(k).map(String::as_str),
+            Some(v),
+            "回滚后 {k} 须还原"
+        );
     }
     assert!(!kv.map.contains_key("tts.key") || kv.map["tts.key"] == "old-key");
     let mut kv_ok = MemKv::new(&initial);
     rr3_store_apply(&mut kv_ok, &ops).unwrap();
-    assert_eq!(kv_ok.map.get("tts.base").map(String::as_str), Some("https://new/v1"));
+    assert_eq!(
+        kv_ok.map.get("tts.base").map(String::as_str),
+        Some("https://new/v1")
+    );
 }
 
 #[test]
@@ -277,12 +296,18 @@ fn cloud_partial_keeps_old() {
         ("llm.base", "https://llm/v1"),
     ]);
     rr3_store_apply(&mut kv, &ops).unwrap();
-    assert_eq!(kv.map.get("tts.base").map(String::as_str), Some("https://old/v1"));
+    assert_eq!(
+        kv.map.get("tts.base").map(String::as_str),
+        Some("https://old/v1")
+    );
     assert_eq!(kv.map.get("tts.model").map(String::as_str), Some("old-m"));
     assert_eq!(kv.map.get("tts.voice").map(String::as_str), Some("old-v"));
     assert_eq!(kv.map.get("tts.key").map(String::as_str), Some("sk-old"));
     assert_eq!(kv.map.get("llm.model").map(String::as_str), Some("chat-9"));
-    assert!(!kv.map.contains_key("llm.base"), "显式 inherit 清自有 LLM base");
+    assert!(
+        !kv.map.contains_key("llm.base"),
+        "显式 inherit 清自有 LLM base"
+    );
 }
 
 #[test]

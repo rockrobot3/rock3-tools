@@ -116,7 +116,11 @@ fn rr3_llm_mode(v: &Value) -> Result<Option<Rr3LlmMode>, &'static str> {
     if clash {
         return Err("clear_llm_base 与 llm_base_mode=override 互斥");
     }
-    Ok(if clear { Some(Rr3LlmMode::Inherit) } else { mode })
+    Ok(if clear {
+        Some(Rr3LlmMode::Inherit)
+    } else {
+        mode
+    })
 }
 
 /// 写口字段提取（顺序固定，缺失/空白 key 归一为保留）。
@@ -161,8 +165,14 @@ fn rr3_field_gaps(c: &Rr3CloudWrite) -> Result<(), &'static str> {
     let llm_model_bad = c.llm_model.as_deref().is_none_or(str::is_empty);
     let checks = [
         (!c.rr3_any(), "缺少云配置字段（base/llm_model）"),
-        (rr3_both(c.rr3_tts_payload(), base_missing), "TTS 配置须含 base/model/voice"),
-        (rr3_both(c.rr3_llm_payload(), llm_model_bad), "LLM 配置须含 llm_model"),
+        (
+            rr3_both(c.rr3_tts_payload(), base_missing),
+            "TTS 配置须含 base/model/voice",
+        ),
+        (
+            rr3_both(c.rr3_llm_payload(), llm_model_bad),
+            "LLM 配置须含 llm_model",
+        ),
     ];
     for (bad, msg) in checks {
         if bad {
@@ -175,13 +185,19 @@ fn rr3_field_gaps(c: &Rr3CloudWrite) -> Result<(), &'static str> {
 /// 互斥判据：清除与写入/模式与 base 冲突一律点名拒收。
 fn rr3_field_conflicts(c: &Rr3CloudWrite) -> Result<(), &'static str> {
     let checks = [
-        (rr3_both(c.clear_tts_key, c.key.is_some()), "key 与 clear_tts_key 互斥"),
+        (
+            rr3_both(c.clear_tts_key, c.key.is_some()),
+            "key 与 clear_tts_key 互斥",
+        ),
         (
             rr3_both(c.clear_llm_key, c.llm_key.is_some()),
             "llm_key 与 clear_llm_key 互斥",
         ),
         (
-            rr3_both(c.llm_mode == Some(Rr3LlmMode::Inherit), c.llm_base.is_some()),
+            rr3_both(
+                c.llm_mode == Some(Rr3LlmMode::Inherit),
+                c.llm_base.is_some(),
+            ),
             "inherit 与 llm_base 互斥",
         ),
         (
@@ -189,7 +205,10 @@ fn rr3_field_conflicts(c: &Rr3CloudWrite) -> Result<(), &'static str> {
             "llm_base 须配合 llm_base_mode=override",
         ),
         (
-            rr3_both(c.llm_mode == Some(Rr3LlmMode::Override), c.llm_base.is_none()),
+            rr3_both(
+                c.llm_mode == Some(Rr3LlmMode::Override),
+                c.llm_base.is_none(),
+            ),
             "llm_base_mode=override 须含 llm_base",
         ),
     ];

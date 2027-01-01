@@ -249,7 +249,10 @@ pub(crate) fn rr3_cloud_json() -> String {
 /// `/api/board/say` 的 body 解析（text 非空且 ≤512 B）。
 pub(crate) fn rr3_say_body(body: &[u8]) -> Result<String, &'static str> {
     let v: Value = serde_json::from_slice(body).map_err(|_| "body 非 JSON")?;
-    let text = v.get("text").and_then(Value::as_str).ok_or("字段缺席或非串")?;
+    let text = v
+        .get("text")
+        .and_then(Value::as_str)
+        .ok_or("字段缺席或非串")?;
     let ok = !text.is_empty() && text.len() <= MAX_TEXT;
     let true = ok else {
         return Err("text 空或超 512B");
