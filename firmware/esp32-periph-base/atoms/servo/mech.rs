@@ -63,6 +63,18 @@ impl Axis {
             ),
         }
     }
+
+    /// 本轴规范角映射 `(ui_at_rlo, ui_at_rhi, ui_center)`——生成表查得，同上
+    /// fail-closed（机制零策略字面量，端点随档案改动只重跑生成器）。
+    pub(crate) fn ui_map(self) -> (i32, i32, i32) {
+        match rr3_axis_ui(self.name()) {
+            Some(map) => map,
+            None => panic!(
+                "轴 {} 无规范角映射（axis_gen.rs 生成物与 Axis 枚举失配）",
+                self.name()
+            ),
+        }
+    }
 }
 
 /// 角度 → duty ticks（线性 0–180 ↦ duty_min–duty_max；入参已由调用方 clamp

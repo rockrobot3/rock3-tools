@@ -25,8 +25,8 @@ pub(crate) fn rr3_axis_gen(root: &Path, errs: &mut Vec<String>) -> String {
     render_axes(&sets)
 }
 
-/// 轴档单行（档案 stem 与 lo/hi/center）。
-type AxisRow = (String, u32, u32, u32);
+/// 轴档单行（档案 stem、raw lo/hi/center、规范角 raw 两端 ui_at_rlo/ui_at_rhi）。
+type AxisRow = (String, u32, u32, u32, i32, i32);
 /// 单机型生成集（机型名、cfg 门、轴行表）。
 type AxisSet<'a> = (&'a str, &'a str, Vec<AxisRow>);
 
@@ -43,7 +43,7 @@ fn axis_travel_rows(
     root: &Path,
     machine: &str,
     errs: &mut Vec<String>,
-) -> Vec<(String, u32, u32, u32)> {
+) -> Vec<AxisRow> {
     let dir = root.join("rock3-hardware/machines/axis");
     let prefix = format!("{machine}-");
     let Some(entries) = axis_entries(&dir, &prefix, errs) else {
@@ -53,12 +53,8 @@ fn axis_travel_rows(
 }
 
 /// 逐档案取行（坏档折进 errs，不短路）。
-fn rr3_axis_rows(
-    entries: Vec<PathBuf>,
-    machine: &str,
-    errs: &mut Vec<String>,
-) -> Vec<(String, u32, u32, u32)> {
-    let mut rows: Vec<(String, u32, u32, u32)> = Vec::new();
+fn rr3_axis_rows(entries: Vec<PathBuf>, machine: &str, errs: &mut Vec<String>) -> Vec<AxisRow> {
+    let mut rows: Vec<AxisRow> = Vec::new();
     for path in entries {
         rr3_axis_row_into(&path, machine, errs, &mut rows);
     }
@@ -66,12 +62,7 @@ fn rr3_axis_rows(
 }
 
 /// 单档案落一行；坏档的逐条拒因折进 errs（不短路后续档案）。
-fn rr3_axis_row_into(
-    path: &Path,
-    machine: &str,
-    errs: &mut Vec<String>,
-    rows: &mut Vec<(String, u32, u32, u32)>,
-) {
+fn rr3_axis_row_into(path: &Path, machine: &str, errs: &mut Vec<String>, rows: &mut Vec<AxisRow>) {
     match axis_row_of(path, machine) {
         Ok(row) => rows.push(row),
         Err(es) => errs.extend(es),
@@ -116,12 +107,44 @@ fn axis_entries(dir: &Path, prefix: &str, errs: &mut Vec<String>) -> Option<Vec<
     Some(es)
 }
 
-/// 单档案 → 一行 (stem, lo, hi, center)；不合规处逐条折 Err（可多条：三键各自
-/// 独立校验，坏几个报几个），由调用方统一入 errs——判断面与收集面分离。
-fn axis_row_of(path: &Path, machine: &str) -> Result<(String, u32, u32, u32), Vec<String>> {
+/// 单档案 → 一行 (stem, lo, hi, center, ui_at_rlo, ui_at_rhi)；不合规处逐条折
+/// Err（可多条：各键各自独立校验，坏几个报几个），由调用方统一入 errs。
+fn axis_row_of(path: &Path, machine: &str) -> Result<(String, u32, u32, u32, i32, i32), Vec<String>> {
     let (stem, center, lo, hi) = axis_core(path, machine)?;
     axis_window_ok(path, center, lo, hi)?;
-    Ok((stem, lo, hi, center))
+    let (ui_rlo, ui_rhi) = axis_ui_pair(path)?;
+    Ok((stem, lo, hi, center, ui_rlo, ui_rhi))
+}
+
+/// 规范角映射两键（`ui_at_rlo`/`ui_at_rhi`）：进 i16 域且两端不得相等。
+fn axis_ui_pair(path: &Path) -> Result<(i32, i32), Vec<String>> {
+    let v = axis_doc_of(path).map_err(|e| vec![e])?;
+    let mut errs = Vec::new();
+    let a = axis_ui_i32(&v, "ui_at_rlo", path, &mut errs);
+    let b = axis_ui_i32(&v, "ui_at_rhi", path, &mut errs);
+    if let (Some(x), Some(y)) = (a, b) {
+        if x == y {
+            errs.push(format!(
+                "{} ui_at_rlo = ui_at_rhi = {x}（退化规范角映射）",
+                path.display()
+            ));
+        }
+    }
+    if errs.is_empty() {
+        Ok((a.unwrap_or(0), b.unwrap_or(0)))
+    } else {
+        Err(errs)
+    }
+}
+
+/// 规范角端点取数：整数且在 i16 值域（越界/缺失点名）。
+fn axis_ui_i32(v: &Value, key: &str, path: &Path, errs: &mut Vec<String>) -> Option<i32> {
+    let n = v.get(key).and_then(Value::as_integer);
+    if let Some(n) = n.filter(|n| (i64::from(i16::MIN)..=i64::from(i16::MAX)).contains(n)) {
+        return Some(n as i32);
+    }
+    errs.push(format!("{} {key} = {n:?} 非 i16 整数", path.display()));
+    None
 }
 
 /// 行程窗口自洽门：须 `lo < center < hi`。
@@ -254,38 +277,71 @@ fn axis_u32(v: &Value, key: &str, path: &Path) -> Result<u32, String> {
     Err(format!("{} {key} = {n:?} 非非负整数", path.display()))
 }
 
-/// 生成 axis_gen.rs 文本（批N3 件五门 g：`RR3_AXIS_<INSTANCE>` 三元组
-/// （lo, hi, center）＋按名查表函数；两机型各一组常量/臂，以 `esp32s3` feature
-/// cfg 互斥选择，保证每目标只读本机档案且缺档/错档即生成失败）。
+/// 规范角中位：按与 `Rr3ActProfile::rr3_act_ui_of_raw` 相同的线性取整公式从
+/// 档案 raw 中位与规范角两端算出（单一公式，两处同值）。
+fn axis_ui_center(lo: u32, hi: u32, center: u32, ui_rlo: i32, ui_rhi: i32) -> i32 {
+    let den = i64::from(hi) - i64::from(lo);
+    if den == 0 {
+        return ui_rlo;
+    }
+    let num = (i64::from(center) - i64::from(lo)) * (i64::from(ui_rhi) - i64::from(ui_rlo));
+    let q = if num >= 0 {
+        (num + den / 2) / den
+    } else {
+        -((-num + den / 2) / den)
+    };
+    (i64::from(ui_rlo) + q) as i32
+}
+
+/// 生成 axis_gen.rs 文本（批N3 件五门 g：`RR3_AXIS_<INSTANCE>` raw 三元组
+/// （lo, hi, center）与 `RR3_AXIS_UI_<INSTANCE>` 规范角三元组
+/// （ui_at_rlo, ui_at_rhi, ui_center）＋按名查表函数；两机型各一组常量/臂，
+/// 以 `esp32s3` feature cfg 互斥选择）。
 fn render_axes(sets: &[AxisSet]) -> String {
     let mut consts: Vec<String> = Vec::new();
     let mut arms: Vec<String> = Vec::new();
+    let mut ui_arms: Vec<String> = Vec::new();
     for (machine, cfg, axes) in sets {
-        for (name, lo, hi, center) in axes {
+        for (name, lo, hi, center, ui_rlo, ui_rhi) in axes {
+            let ui_mid = axis_ui_center(*lo, *hi, *center, *ui_rlo, *ui_rhi);
             consts.push(format!(
                 "/// 轴 {name} 行程真值三元组（lo, hi, center）——{machine} 档案\n\
                  /// rock3-hardware/machines/axis/{machine}-{name}.toml 的三键投影。\n\
                  #[{cfg}]\n\
-                 pub(crate) const RR3_AXIS_{0}: (u32, u32, u32) = ({1}, {2}, {3});\n",
+                 pub(crate) const RR3_AXIS_{0}: (u32, u32, u32) = ({1}, {2}, {3});\n\
+                 /// 轴 {name} 规范角映射（ui_at_rlo, ui_at_rhi, ui_center）——{machine} 档案\n\
+                 /// 的规范角投影（raw 两端对应逻辑角 + 中位换算）。\n\
+                 #[{cfg}]\n\
+                 pub(crate) const RR3_AXIS_UI_{0}: (i32, i32, i32) = ({4}, {5}, {6});\n",
                 name.to_uppercase(),
                 lo,
                 hi,
-                center
+                center,
+                ui_rlo,
+                ui_rhi,
+                ui_mid
             ));
             arms.push(format!(
                 "        #[{cfg}]\n\
                  \x20       \"{name}\" => Some(RR3_AXIS_{}),\n",
                 name.to_uppercase()
             ));
+            ui_arms.push(format!(
+                "        #[{cfg}]\n\
+                 \x20       \"{name}\" => Some(RR3_AXIS_UI_{}),\n",
+                name.to_uppercase()
+            ));
         }
     }
     arms.push("        _ => None,\n".to_string());
+    ui_arms.push("        _ => None,\n".to_string());
     format!(
         "// SPDX-License-Identifier: Apache-2.0\n\
          // @generated by rock3-tools/cli/rr3-codegen —— DO NOT EDIT（手改必被门 f 拟 ⑨-d 重跑 diff 抓红）。\n\
          // 真值点：rock3-hardware/machines/axis/esp32-mini-*.toml（classic）与\n\
          // esp32s3-mini-*.toml（S3）；按 `esp32s3` feature cfg 互斥取本机档案\n\
-         // （center/lo/hi 三键；instance 与 pin 末段对账、lo<center<hi fail-closed）。\n\
+         // （raw 三键 center/lo/hi 与规范角映射 ui_at_rlo/ui_at_rhi；instance 与\n\
+         // pin 末段对账、lo<center<hi、规范角两端不相等 fail-closed）。\n\
          // 批N3 件五门 g 收敛：行程唯一真值点在档案——板侧读本表，改行程只改档案\n\
          // 并重跑生成器（rrd 装配注入与板侧本表同源同值）。\n\
          //（include! 进 servo 机制件条目流，头注用普通注释——inner doc 在 item 后不合法。）\n\n\
@@ -295,9 +351,15 @@ fn render_axes(sets: &[AxisSet]) -> String {
          pub(crate) fn rr3_axis_travel(name: &str) -> Option<(u32, u32, u32)> {{\n\
          \x20   match name {{\n{}\
          \x20   }}\n\
+         }}\n\
+         /// 按轴名查本机规范角映射（ui_at_rlo, ui_at_rhi, ui_center；查无回 None）。\n\
+         pub(crate) fn rr3_axis_ui(name: &str) -> Option<(i32, i32, i32)> {{\n\
+         \x20   match name {{\n{}\
+         \x20   }}\n\
          }}\n",
         consts.join(""),
-        arms.join("")
+        arms.join(""),
+        ui_arms.join("")
     )
 }
 

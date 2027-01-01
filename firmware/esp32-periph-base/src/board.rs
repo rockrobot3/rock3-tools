@@ -208,41 +208,30 @@ pub(crate) const DUTY_MIN: u32 = 410;
 /// 180° 对应 duty ticks（2.5ms = 2048）。
 pub(crate) const DUTY_MAX: u32 = 2048;
 
-// 分轴行程真值 = rock3-hardware 轴档 → axis_gen.rs；本文件只留逻辑角与 boot 策略。
-// 现场实测：俯仰重装后当前装盘垂直位落在 raw115（面板低头25即 raw115 实测垂直），
-// 故软件零点校准到 raw115；物理行程 raw [90,140]（raw90=抬头25，raw115=垂直，
-// raw140=低头25）；pan 60..120 中位 90°。越界点名拒收，SCAN/WANDER 收在 raw 内。
-
-/// 用户/面板逻辑行程：pan [60,120] 中位 90°；tilt [-25,+25]，0° 垂直。
-pub(crate) const PAN_UI_RANGE: (i32, i32) = (60, 120);
-pub(crate) const TILT_UI_RANGE: (i32, i32) = (-25, 25);
-pub(crate) const PAN_UI_CENTER: i32 = 90;
-pub(crate) const TILT_UI_CENTER: i32 = 0;
-/// raw 两端对应的逻辑角（tilt raw90→-25 抬头，raw140→+25 低头）。
-pub(crate) const PAN_UI_AT_RLO: i32 = 60;
-pub(crate) const PAN_UI_AT_RHI: i32 = 120;
-pub(crate) const TILT_UI_AT_RLO: i32 = -25;
-pub(crate) const TILT_UI_AT_RHI: i32 = 25;
+// 分轴行程与规范角映射真值 = rock3-hardware 轴档案 → axis_gen.rs；本文件只留
+// boot 策略。板侧控制面一律规范逻辑角（pan 60..120 中位 90；tilt -25..+25，
+// 负值抬头、0=垂直、正值低头）；raw 只在执行面由本层换算。
 
 /// 开机默认姿态：pan 物理中位 114°（逻辑 90° 正前方）、tilt 物理 raw115°
 /// （当前装盘实测垂直位，逻辑 0°）。
 pub(crate) const BOOT_PAN_DEG: u32 = RR3_AXIS_PAN.2;
 pub(crate) const BOOT_TILT_DEG: u32 = RR3_AXIS_TILT.2;
 
-/// 本轴用户逻辑行程（策略面唯一处；机制核按参接收）。
+/// 本轴规范逻辑行程 `(lo, hi)`（生成表两端折算，策略面唯一处；机制核按参接收）。
 pub(crate) fn ui_range(axis: crate::servo::Axis) -> (i32, i32) {
-    match axis {
-        crate::servo::Axis::Pan => PAN_UI_RANGE,
-        crate::servo::Axis::Tilt => TILT_UI_RANGE,
-    }
+    let (a, b, _) = axis.ui_map();
+    (a.min(b), a.max(b))
 }
 
-/// 本轴 raw 两端对应的逻辑角（tilt 反向：raw 增大 = 抬头）。
+/// 本轴规范角中位（生成表投影）。
+pub(crate) fn ui_center(axis: crate::servo::Axis) -> i32 {
+    axis.ui_map().2
+}
+
+/// 本轴 raw 两端对应的规范逻辑角（方向由档案两端顺序表达）。
 fn axis_ui_ends(axis: crate::servo::Axis) -> (i32, i32) {
-    match axis {
-        crate::servo::Axis::Pan => (PAN_UI_AT_RLO, PAN_UI_AT_RHI),
-        crate::servo::Axis::Tilt => (TILT_UI_AT_RLO, TILT_UI_AT_RHI),
-    }
+    let (a, b, _) = axis.ui_map();
+    (a, b)
 }
 
 /// 用户逻辑角 → 物理 raw 角（带逻辑行程点名拒收）。

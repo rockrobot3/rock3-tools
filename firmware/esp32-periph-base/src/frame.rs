@@ -6,7 +6,6 @@
 
 use std::sync::{Arc, Mutex};
 
-use periph_mech::periph_core::rr3_angle_from_u64;
 use rr_ipc::{rr3_board_bind_entry, Rr3BoardBindings, RR3_METHOD_SET_BINDINGS};
 use rr_periph_proto::ports::{Rr3ClockPort, Rr3UartPort};
 use serde_json::{json, Value};
@@ -106,14 +105,14 @@ fn frame_handle_servo(bus: &Arc<Mutex<Bus>>, args: &Value) -> Result<Value, Stri
     let axis = rr3_axis_arg(args)?;
     match args.get("angle_deg") {
         None | Some(Value::Null) => {
-            let deg = {
+            let raw = {
                 let b = lock_bus(bus);
                 match axis {
                     Axis::Pan => b.st.pan_deg,
                     Axis::Tilt => b.st.tilt_deg,
                 }
             };
-            Ok(json!({ "angle_deg": deg, "move_ms": 0 }))
+            Ok(json!({ "angle_deg": crate::board::raw_to_ui(axis, raw), "move_ms": 0 }))
         }
         Some(v) => rr3_servo_write(bus, axis, v),
     }
@@ -131,13 +130,15 @@ fn rr3_axis_arg(args: &Value) -> Result<Axis, String> {
     Ok([Axis::Pan, Axis::Tilt][idx])
 }
 
-/// 写路径：范围校验 → 让位自主扫摆 → 推 `Job::Move` + 重绘（角度只由运行面
-/// 在作业成功后镜像硬件真值，不写前记账）。
+/// 写路径：规范逻辑角 → 越界 fail-closed → 换算 raw 再过行程门 → 让位自主扫摆
+/// → 推 `Job::Move` + 重绘（角度只由运行面在作业成功后镜像硬件真值，不写前记账）。
 fn rr3_servo_write(bus: &Arc<Mutex<Bus>>, axis: Axis, v: &Value) -> Result<Value, String> {
-    let Some(raw) = v.as_u64() else {
+    let Some(raw) = v.as_i64() else {
         return Err(format!("angle_deg 非法: {v}"));
     };
-    let d = axis_check(axis, rr3_angle_from_u64(raw)?)?;
+    let ui = i32::try_from(raw).map_err(|_| format!("angle_deg 超 i32 范围: {raw}"))?;
+    let raw_deg = crate::board::ui_to_raw(axis, ui)?;
+    let d = axis_check(axis, raw_deg)?;
     {
         let mut b = lock_bus(bus);
         b.st.wander_on = false; // 外部点名优先，自主扫摆让位
@@ -156,7 +157,7 @@ fn rr3_servo_write(bus: &Arc<Mutex<Bus>>, axis: Axis, v: &Value) -> Result<Value
         },
     );
     push_job(bus, Job::RedrawOled);
-    Ok(json!({ "angle_deg": d, "move_ms": 0 }))
+    Ok(json!({ "angle_deg": ui, "move_ms": 0 }))
 }
 
 /// 表情执行（rr3-interact/face/expression，**控制面**）：expression 变体出胶囊眼

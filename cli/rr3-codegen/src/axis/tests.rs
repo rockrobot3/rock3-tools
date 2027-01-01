@@ -47,15 +47,29 @@ fn axis_name_ident_gate() {
 /// 三元组 (lo, hi, center) 序、match 臂逐轴点名、查无回 None、头注在位。
 #[test]
 fn render_axes_pinned() {
-    let classic = vec![("pan".into(), 60, 120, 90), ("tilt".into(), 80, 100, 90)];
-    let s3 = vec![("pan".into(), 61, 121, 91), ("tilt".into(), 81, 101, 91)];
+    let classic = vec![
+        ("pan".into(), 60, 120, 90, 60, 120),
+        ("tilt".into(), 80, 100, 90, -10, 10),
+    ];
+    let s3 = vec![
+        ("pan".into(), 61, 121, 91, 61, 121),
+        ("tilt".into(), 81, 101, 91, -11, 11),
+    ];
     let out = render_axes(&[
         ("esp32-mini", "cfg(not(feature = \"esp32s3\"))", classic),
         ("esp32s3-mini", "cfg(feature = \"esp32s3\")", s3),
     ]);
-    for (vals, cfg) in [
-        ("(60, 120, 90)", "cfg(not(feature = \"esp32s3\"))"),
-        ("(61, 121, 91)", "cfg(feature = \"esp32s3\")"),
+    for (vals, ui, cfg) in [
+        (
+            "(60, 120, 90)",
+            "(60, 120, 90)",
+            "cfg(not(feature = \"esp32s3\"))",
+        ),
+        (
+            "(61, 121, 91)",
+            "(61, 121, 91)",
+            "cfg(feature = \"esp32s3\")",
+        ),
     ] {
         assert!(
             out.contains(&format!(
@@ -65,14 +79,30 @@ fn render_axes_pinned() {
         );
         assert!(
             out.contains(&format!(
+                "#[{cfg}]\npub(crate) const RR3_AXIS_UI_PAN: (i32, i32, i32) = {ui};"
+            )),
+            "{out}"
+        );
+        assert!(
+            out.contains(&format!(
                 "#[{cfg}]\n\x20       \"tilt\" => Some(RR3_AXIS_TILT),"
             )),
             "{out}"
         );
+        assert!(
+            out.contains(&format!(
+                "#[{cfg}]\n\x20       \"tilt\" => Some(RR3_AXIS_UI_TILT),"
+            )),
+            "{out}"
+        );
     }
-    assert!(out.contains("_ => None,"), "{out}");
+    assert_eq!(out.matches("_ => None,").count(), 2, "{out}");
     assert!(
         out.contains("pub(crate) fn rr3_axis_travel(name: &str) -> Option<(u32, u32, u32)>"),
+        "{out}"
+    );
+    assert!(
+        out.contains("pub(crate) fn rr3_axis_ui(name: &str) -> Option<(i32, i32, i32)>"),
         "{out}"
     );
     assert!(!out.contains(",,"), "不得出现双逗号");
