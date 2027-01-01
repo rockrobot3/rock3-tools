@@ -521,6 +521,7 @@ dependencies = [
  "rr-cloud-proto",
  "rr-dialog-mech",
  "rr-dialog-runner",
+ "rr-gateway-proto",
  "rr-intent-mech",
  "rr-ipc",
  "rr-mech",
@@ -1027,6 +1028,10 @@ dependencies = [
  "rr-cloud-proto",
  "rr-dialog-mech",
 ]
+
+[[package]]
+name = "rr-gateway-proto"
+version = "0.0.8"
 
 [[package]]
 name = "rr-intent-mech"

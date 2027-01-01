@@ -5,11 +5,11 @@
 #[cfg(feature = "esp32")]
 pub(crate) const RR3_RES_MIN_FREE_HEAP: usize = 24576;
 #[cfg(feature = "esp32")]
-pub(crate) const RR3_RES_MAX_THREADS: usize = 9;
+pub(crate) const RR3_RES_MAX_THREADS: usize = 10;
 #[cfg(feature = "esp32")]
-pub(crate) const RR3_RES_STACK_BUDGET: usize = 126976;
+pub(crate) const RR3_RES_STACK_BUDGET: usize = 143360;
 #[cfg(feature = "esp32")]
-pub(crate) const RR3_RES_AUDIO_BUDGET: usize = 4096;
+pub(crate) const RR3_RES_AUDIO_BUDGET: usize = 20480;
 #[cfg(feature = "esp32")]
 pub(crate) const RR3_RES_NET_BUDGET: usize = 512;
 #[cfg(feature = "esp32")]
@@ -23,6 +23,8 @@ pub(crate) const RR3_ST_AUTONOMY: usize = 16384;
 #[cfg(feature = "esp32")]
 pub(crate) const RR3_ST_SNTP: usize = 16384;
 #[cfg(feature = "esp32")]
+pub(crate) const RR3_ST_PLAYOUT: usize = 16384;
+#[cfg(feature = "esp32")]
 pub(crate) const RR3_ST_SPEAKER: usize = 16384;
 #[cfg(feature = "esp32")]
 pub(crate) const RR3_ST_HTTPD: usize = 16384;
@@ -32,6 +34,8 @@ pub(crate) const RR3_ST_NET_WATCH: usize = 6144;
 pub(crate) const RR3_ST_WIFI_MAP: usize = 6144;
 #[cfg(feature = "esp32")]
 pub(crate) const RR3_BUF_MIC_BUF: usize = 4096;
+#[cfg(feature = "esp32")]
+pub(crate) const RR3_BUF_PLAY_RING: usize = 16384;
 #[cfg(feature = "esp32")]
 pub(crate) const RR3_BUF_WIFI_BODY: usize = 512;
 
@@ -52,6 +56,10 @@ const _: () = {
     if cfg!(feature = "autonomy") {
         n += 1;
         st += RR3_ST_SNTP;
+    }
+    if cfg!(feature = "playout") {
+        n += 1;
+        st += RR3_ST_PLAYOUT;
     }
     if cfg!(feature = "spk-tone") {
         n += 1;
@@ -74,6 +82,9 @@ const _: () = {
     let mut ab = 0usize;
     let mut nb = 0usize;
     ab += RR3_BUF_MIC_BUF;
+    if cfg!(feature = "playout") {
+        ab += RR3_BUF_PLAY_RING;
+    }
     if cfg!(not(feature = "no-http")) {
         nb += RR3_BUF_WIFI_BODY;
     }

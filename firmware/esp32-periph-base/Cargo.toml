@@ -25,7 +25,7 @@ description = "0.0.5 增补轮五 批B 外设底座档 + 批C 帧执行面 + 批
 #   voice-local = audio.capture/vad → 本地 VAD 分段与离线应答闭环；
 #   face = ui.face → 胶囊表情面；playout = audio.playback → I2S1 播放面；
 #   autonomy = net.wifi/cognition → SNTP/监督壳；cloud = cognition.* → 云认知全链。
-default = ["esp32", "voice-local", "face"]
+default = ["esp32", "voice-local", "face", "playout"]
 esp32 = []
 esp32s3 = []
 # W4-1 I2S TX 仪式档：仅用于功放/扬声器上板验收（编译期开，不影响默认固件）。
@@ -94,6 +94,9 @@ rr-periph-proto = { path = "../../../rock3-base/runtime/protocols/rr-periph-prot
 # 外设机制核（P0-A A3）：帧面收发/OLED 编码/舵机与降档核心/轨压判定的单点真值
 # （零 esp-idf，宿主与板档共用）；本档只剩驱动构造与端口实现。
 periph-mech = { path = "../../libs/periph-mech" }
+# 局域网语音网关协议共享层：应用层帧 + WebSocket 线协议（零依赖 no_std），
+# 与宿主 rr3-gateway 同源复用（握手摘要/掩码帧/负载形状单点真值）。
+rr-gateway-proto = { path = "../../../rock3-base/runtime/protocols/rr-gateway-proto" }
 # 判定核（方案A Q2）：欠压迟滞边沿 `Rr3LowEdge` 取用 rr-mech 安全核下沉件——板档
 # 直接消费判定核（安全核离线仍须成立），rr-mech 是零依赖 no_std 叶子（不牵总线栈，
 # 故不违反本 crate"不依赖 rr-core"的裁线）。
