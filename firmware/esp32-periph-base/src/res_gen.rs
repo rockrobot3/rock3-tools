@@ -5,9 +5,9 @@
 #[cfg(feature = "esp32")]
 pub(crate) const RR3_RES_MIN_FREE_HEAP: usize = 24576;
 #[cfg(feature = "esp32")]
-pub(crate) const RR3_RES_MAX_THREADS: usize = 10;
+pub(crate) const RR3_RES_MAX_THREADS: usize = 11;
 #[cfg(feature = "esp32")]
-pub(crate) const RR3_RES_STACK_BUDGET: usize = 143360;
+pub(crate) const RR3_RES_STACK_BUDGET: usize = 159744;
 #[cfg(feature = "esp32")]
 pub(crate) const RR3_RES_AUDIO_BUDGET: usize = 20480;
 #[cfg(feature = "esp32")]
@@ -24,6 +24,8 @@ pub(crate) const RR3_ST_AUTONOMY: usize = 16384;
 pub(crate) const RR3_ST_SNTP: usize = 16384;
 #[cfg(feature = "esp32")]
 pub(crate) const RR3_ST_PLAYOUT: usize = 16384;
+#[cfg(feature = "esp32")]
+pub(crate) const RR3_ST_GATEWAY: usize = 16384;
 #[cfg(feature = "esp32")]
 pub(crate) const RR3_ST_SPEAKER: usize = 16384;
 #[cfg(feature = "esp32")]
@@ -60,6 +62,10 @@ const _: () = {
     if cfg!(feature = "playout") {
         n += 1;
         st += RR3_ST_PLAYOUT;
+    }
+    if cfg!(feature = "esp32") {
+        n += 1;
+        st += RR3_ST_GATEWAY;
     }
     if cfg!(feature = "spk-tone") {
         n += 1;
