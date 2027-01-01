@@ -42,6 +42,9 @@ fn usage() -> ! {
     eprintln!("      diag --out <目录>（导出脱敏诊断包：状态/健康/计数/契约/装配/日志+单元日志+manifest）");
     eprintln!("      panel token --path|--show|--rotate [--file <path>]（面板令牌文件运维）");
     eprintln!("      ble pin --path|--show|--rotate [--file <path>]（BLE 配对码受控展示/轮换）");
+    eprintln!(
+        "      connect --show [--file <path>] [--addr <ip:port>]（配网热点接入卡片受控展示）"
+    );
     std::process::exit(2)
 }
 
@@ -161,6 +164,7 @@ fn rr3_cred_cmd(cmd: &str, rest: &[String]) -> Option<Result<String, String>> {
     match cmd {
         "panel" => Some(commands::rr3_panel_run(rest)),
         "ble" => Some(commands::rr3_ble_run(rest)),
+        "connect" => Some(commands::rr3_conn_run(rest)),
         _ => None,
     }
 }

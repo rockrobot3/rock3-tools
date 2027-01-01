@@ -16,11 +16,13 @@
 //! 故它走模块侧客户端（见 [`tail`]），与本文件的一次性查询分属两种连接语义。
 
 pub mod ble;
+pub mod connect;
 pub mod diag;
 pub mod panel;
 pub mod tail;
 mod unit_log;
 pub use ble::rr3_ble_run;
+pub use connect::rr3_conn_run;
 pub use panel::rr3_panel_run;
 pub use unit_log::rr3_unit_log_tail;
 

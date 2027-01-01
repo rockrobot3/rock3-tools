@@ -94,6 +94,12 @@ fn rr3_panel_tok_of(raw: Option<std::ffi::OsString>) -> Result<Option<String>, S
     }
 }
 
+/// 供连接卡片等受控展示面读取当前面板令牌（env 优先 → 缺省令牌文件）。
+pub(crate) fn rr3_panel_token_show() -> Result<String, String> {
+    let path = rr3_panel_path(&[])?;
+    rr3_panel_show(&path)
+}
+
 fn rr3_panel_show(path: &Path) -> Result<String, String> {
     if let Some(t) = rr3_panel_tok_of(std::env::var_os(RR3_PANEL_TOKEN_ENV))? {
         return Ok(format!("环境变量 {RR3_PANEL_TOKEN_ENV}（已配置）: {t}"));
