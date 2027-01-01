@@ -50,6 +50,7 @@ struct Rr3Ureq {
 fn rr3_agent(timeout_ms: u32) -> ureq::Agent {
     let dur = Duration::from_millis(u64::from(timeout_ms.max(50)));
     ureq::AgentBuilder::new()
+        .redirects(0)
         .timeout_connect(dur)
         .timeout_read(dur)
         .timeout_write(dur)
@@ -315,5 +316,38 @@ mod tests {
         let b1 = rr3_boundary();
         let b2 = rr3_boundary();
         assert!(b1.starts_with("----rr3gw") && b1 != b2);
+    }
+
+    #[test]
+    fn redirect_not_followed() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 512];
+            let _ = s.read(&mut buf);
+            let _ = s.write_all(
+                b"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:9/\r\n\
+                  Content-Length: 0\r\nConnection: close\r\n\r\n",
+            );
+        });
+        let mut tr = Rr3Ureq {
+            url: format!("http://{addr}/"),
+            ctype: "application/json".into(),
+            key: "sk-test".into(),
+            cap: 64,
+        };
+        let req = Rr3CloudReq {
+            interface: "测试".into(),
+            body: b"{}".to_vec(),
+            timeout_ms: 1_000,
+            attempt: 1,
+        };
+        let resp = tr.rr3_send(&req).unwrap();
+        assert_eq!(resp.status, 302);
+        handle.join().unwrap();
     }
 }

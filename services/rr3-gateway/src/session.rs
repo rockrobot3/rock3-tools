@@ -156,7 +156,7 @@ impl Rr3Session {
             if tok.is_some_and(|got| rr3_eq_ct(want, got)) {
                 return Ok(true);
             }
-            self.rr3_log(&format!("鉴权拒: dev={dev} token 缺失或不符"));
+            self.rr3_log(&format!("鉴权拒: dev={dev:?} token 缺失或不符"));
             let _ = self.rr3_err_frame(conn, "auth", "网关配对令牌缺失或不符");
             return Ok(false);
         }
@@ -181,7 +181,7 @@ impl Rr3Session {
         let ready = rr3_ready_json(self.conn_id);
         self.rr3_send(conn, Rr3GwType::Ready, 0, &ready)?;
         self.rr3_log(&format!(
-            "握手成功 dev={dev} remote_session=c{} wake=你好洛克",
+            "握手成功 dev={dev:?} remote_session=c{} wake=你好洛克",
             self.conn_id
         ));
         Ok(true)

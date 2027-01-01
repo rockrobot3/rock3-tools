@@ -139,7 +139,10 @@ impl Rr3Session {
                 self.last_wake_ms = Some(now);
                 self.rr3_dialog(conn, seq, voice, &cmd)
             }
-            Rr3WakeAction::FollowUp => self.rr3_dialog(conn, seq, voice, text),
+            Rr3WakeAction::FollowUp => {
+                self.last_wake_ms = Some(now);
+                self.rr3_dialog(conn, seq, voice, text)
+            }
         }
     }
 

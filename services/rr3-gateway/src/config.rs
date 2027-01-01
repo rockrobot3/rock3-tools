@@ -12,14 +12,14 @@ const RR3_ASR_MODEL_DEF: &str = "iic/SenseVoiceSmall";
 const RR3_LLM_MODEL_DEF: &str = "deepseek-chat";
 const RR3_TTS_MODEL_DEF: &str = "FunAudioLLM/CosyVoice2-0.5B";
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Rr3Ep {
     pub base: String,
     pub model: String,
     pub key: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Rr3GwCfg {
     pub listen: String,
     pub token: Option<String>,
@@ -27,6 +27,29 @@ pub struct Rr3GwCfg {
     pub llm: Rr3Ep,
     pub tts: Rr3Ep,
     pub wake: Rr3WakeCfg,
+}
+
+impl std::fmt::Debug for Rr3Ep {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Rr3Ep")
+            .field("base", &self.base)
+            .field("model", &self.model)
+            .field("key", &"<redacted>")
+            .finish()
+    }
+}
+
+impl std::fmt::Debug for Rr3GwCfg {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Rr3GwCfg")
+            .field("listen", &self.listen)
+            .field("token", &self.token.as_ref().map(|_| "<redacted>"))
+            .field("asr", &self.asr)
+            .field("llm", &self.llm)
+            .field("tts", &self.tts)
+            .field("wake", &self.wake)
+            .finish()
+    }
 }
 
 fn rr3_val(get: &impl Fn(&str) -> Option<String>, name: &str) -> Option<String> {
@@ -189,6 +212,14 @@ mod tests {
         assert_eq!(cfg.listen, "127.0.0.1:9000");
         assert_eq!(cfg.token.as_deref(), Some("tok-123"));
         assert_eq!(cfg.asr.base, "https://asr.example");
+        let dbg = format!("{cfg:?}");
+        assert!(
+            !dbg.contains("sk-a")
+                & !dbg.contains("sk-l")
+                & !dbg.contains("sk-t")
+                & !dbg.contains("tok-123"),
+            "{dbg}"
+        );
         let e = rr3_cfg_parse(env_of(&[])).unwrap_err();
         assert!(
             e.contains("RR3_GATEWAY_ASR_KEY") && e.contains("缺少"),

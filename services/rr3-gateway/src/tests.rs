@@ -203,6 +203,34 @@ fn e2e_wake_ack_and_action() {
 }
 
 #[test]
+fn followup_refreshes_wake_window() {
+    let mut cfg = (*rr3_cfg(None)).clone();
+    cfg.wake.followup_ms = 800;
+    let voice = Rr3FakeVoice {
+        asr: VecDeque::from([
+            "你好洛克".to_string(),
+            "今天天气怎么样".to_string(),
+            "明天呢".to_string(),
+        ]),
+        chat: "好的".to_string(),
+        tts: vec![3u8; 1280],
+    };
+    let (addr, handle) = rr3_serve_one(Arc::new(cfg), voice);
+    let mut s = rr3_client(addr);
+    let _ = rr3_hello(&mut s, br#"{"dev":"c1","proto":1}"#);
+    let f1 = rr3_turn(&mut s, 1);
+    assert_eq!(f1.last().unwrap().1["status"], "ok");
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let f2 = rr3_turn(&mut s, 2);
+    assert_eq!(f2.last().unwrap().1["status"], "ok");
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    let f3 = rr3_turn(&mut s, 3);
+    assert_eq!(f3.last().unwrap().1["status"], "ok");
+    drop(s);
+    handle.join().unwrap();
+}
+
+#[test]
 fn hello_token_reject_and_accept() {
     let cfg = rr3_cfg(Some("tok-1"));
     let voice = Rr3FakeVoice {
