@@ -26,10 +26,12 @@ pub(crate) fn rr3_log_lines(path: &Path) -> Result<Vec<String>, String> {
         .collect()
 }
 
-/// 结论：成功即收现场（失败保留供排障，错误信息点名 workdir 与现场日志）。
+/// 结论：成功即收现场（失败保留供排障，错误信息点名 workdir 与现场日志）；
+/// `--keep` 成功档同样保留现场（与 brain/chain/默认演练同口径）。
 pub(crate) fn rr3_drill_verdict(
     outcome: Result<(), String>,
     owned_dir: bool,
+    keep: bool,
     workdir: &Path,
     entries: &[Rr3AssembleEntry],
     profile_dst: &Path,
@@ -38,6 +40,7 @@ pub(crate) fn rr3_drill_verdict(
     match outcome {
         Ok(()) => Ok(rr3_drill_ok(
             owned_dir,
+            keep,
             workdir,
             entries,
             profile_dst,
@@ -47,15 +50,16 @@ pub(crate) fn rr3_drill_verdict(
     }
 }
 
-/// 成功结论：装配目录归本次演练所有才清场，再追加逐模块结论。
+/// 成功结论：装配目录归本次演练所有且未 `--keep` 才清场，再追加逐模块结论。
 fn rr3_drill_ok(
     owned_dir: bool,
+    keep: bool,
     workdir: &Path,
     entries: &[Rr3AssembleEntry],
     profile_dst: &Path,
     mut report: String,
 ) -> String {
-    if owned_dir {
+    if owned_dir && !keep {
         let _ = std::fs::remove_dir_all(workdir);
     }
     report.push_str(rr3_section("演练结论").as_str());

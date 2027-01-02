@@ -94,7 +94,15 @@ pub fn rr3_assemble_drill(a: &Rr3SimArgs) -> Result<String, String> {
     }
 
     rr3_drill_teardown(a.keep, &mut rrd_child, rrd_pid, &socket, &workdir);
-    rr3_drill_verdict(outcome, owned_dir, &workdir, &entries, &profile_dst, report)
+    rr3_drill_verdict(
+        outcome,
+        owned_dir,
+        a.keep,
+        &workdir,
+        &entries,
+        &profile_dst,
+        report,
+    )
 }
 
 /// 定位：仓根、rrd/rrctl 产物与装配单源路径（缺 --profile 即内部错）。

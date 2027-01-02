@@ -39,7 +39,7 @@ pub(crate) fn rr3_deadline_env(raw: Option<OsString>) -> Result<Duration, String
         .parse::<u64>()
         .ok()
         .filter(|ms| *ms >= 1000)
-        .map(|ms| Duration::from_secs(ms / 1000))
+        .map(Duration::from_millis)
         .ok_or_else(|| {
             format!(
                 "环境变量 RR3_BRAIN_READY_DEADLINE_MS 非法（收到 {s:?}，须为 ≥1000 的毫秒整数）"

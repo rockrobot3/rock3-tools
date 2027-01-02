@@ -107,6 +107,38 @@ fn ready_deadline_shared() {
     );
 }
 
+/// `--keep` 成功档须保留现场（与失败档同口径）；常规成功档才清自建目录。
+#[test]
+fn verdict_keep_preserves_dir() {
+    let dir = std::env::temp_dir().join(format!("rr3-verdict-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("rrd.log"), "x").unwrap();
+    let ok = rr3_drill_verdict(
+        Ok(()),
+        true,
+        true,
+        &dir,
+        &[],
+        Path::new("/p"),
+        String::new(),
+    )
+    .unwrap();
+    assert!(ok.contains("装配演练 OK"), "{ok}");
+    assert!(dir.join("rrd.log").is_file(), "--keep 成功档须保留现场");
+    rr3_drill_verdict(
+        Ok(()),
+        true,
+        false,
+        &dir,
+        &[],
+        Path::new("/p"),
+        String::new(),
+    )
+    .unwrap();
+    assert!(!dir.exists(), "常规成功档须清自建目录");
+}
+
 /// 夹具模块：rr3-pa（rust）manifest + config + atoms 申报面。
 fn stage_module(repo: &Path) {
     let (m, lang, entry) = ("rr3-pa", "rust", "rr3-pa");

@@ -153,6 +153,11 @@ fn brain_env_bad_named() {
         rr3_deadline_env(Some(OsString::from("15000"))).unwrap(),
         std::time::Duration::from_secs(15)
     );
+    assert_eq!(
+        rr3_deadline_env(Some(OsString::from("1500"))).unwrap(),
+        std::time::Duration::from_millis(1500),
+        "毫秒精度不得被截成秒"
+    );
     let e = rr3_deadline_env(Some(OsString::from("500"))).unwrap_err();
     assert!(e.contains("RR3_BRAIN_READY_DEADLINE_MS"), "{e}");
     assert_eq!(
