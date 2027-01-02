@@ -41,8 +41,8 @@ use chunk::{chunk_flush, dump_watch, host_watchdog};
 
 /// 采集线程栈（矩阵分项投影，见 `res_gen.rs`）。
 const MIC_THREAD_STACK: usize = crate::res_gen::RR3_ST_MIC;
-/// I2S 事务阻塞读超时（u32::MAX = portMAX_DELAY 同义，批B I2C_TIMEOUT 同款）。
-const MIC_I2C_TIMEOUT: TickType_t = u32::MAX;
+/// I2S 阻塞读超时（u32::MAX = portMAX_DELAY 同义）。
+const MIC_READ_TIMEOUT: TickType_t = u32::MAX;
 /// 单次 read 缓冲（矩阵分项投影；4096B = 512 帧 × 2ch × 4B ≈ 32ms @16kHz）。
 const MIC_BUF: usize = crate::res_gen::RR3_BUF_MIC_BUF;
 /// 统计打印窗：320 次 read ≈ 10s 一行（W7 收口：原 64 次≈2s 一行，实测 12s 抓取
@@ -190,7 +190,7 @@ fn mic_run(
     let mut buf = [0u8; MIC_BUF];
     let mut run = MicRun::new();
     loop {
-        match rx.read(&mut buf, MIC_I2C_TIMEOUT) {
+        match rx.read(&mut buf, MIC_READ_TIMEOUT) {
             Ok(n) if n >= 8 => {
                 run.batch(&buf, n, &bus);
                 // W3-3 audio-in 心跳：成功读批即续命；read 永久阻塞＝采集面
