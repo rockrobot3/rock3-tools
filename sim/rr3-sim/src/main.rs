@@ -33,6 +33,8 @@ mod devices;
 mod drill;
 
 #[cfg(unix)]
+mod proc_res;
+#[cfg(unix)]
 mod run;
 
 #[cfg(unix)]

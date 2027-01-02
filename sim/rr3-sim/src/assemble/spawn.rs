@@ -85,6 +85,13 @@ pub fn rr3_assemble_drill(a: &Rr3SimArgs) -> Result<String, String> {
     let mut report = String::new();
     let (mut rrd_child, rrd_pid) = rr3_asm_up_rrd(&ctx)?;
     let outcome = rr3_asm_wait(&ctx, &mut report);
+    if outcome.is_ok() {
+        let res = crate::proc_res::rr3_res_sample(&[rrd_pid]);
+        report.push_str(&format!(
+            "装配资源基线：rss_kb={} threads={} fds={}\n",
+            res.rss_kb, res.threads, res.fds
+        ));
+    }
 
     rr3_drill_teardown(a.keep, &mut rrd_child, rrd_pid, &socket, &workdir);
     rr3_drill_verdict(outcome, owned_dir, &workdir, &entries, &profile_dst, report)

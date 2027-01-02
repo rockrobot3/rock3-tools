@@ -55,21 +55,27 @@ fn rr3_chain_run(
     rr3_chain_evidence(ctx, &mut obs_link, report)?;
     // 取证后收掉收集端：读泵继续排空，观察者连接不会在 rrd 侧积压。
     rr3_obs_drain(obs_link);
-    rr3_chain_steady(ctx, report)?;
+    rr3_chain_steady(ctx, children, report)?;
     rr3_chain_status(ctx, report)
 }
 
-/// 稳态段（`--hold-ms`）：逐拍 health → 聚合 → 判据 → 报告。
-fn rr3_chain_steady(ctx: &Rr3ChainCtx, report: &mut String) -> Result<(), String> {
+/// 稳态段（`--hold-ms`）：逐拍 health + 进程树资源 → 聚合 → 判据 → 报告。
+fn rr3_chain_steady(
+    ctx: &Rr3ChainCtx,
+    children: &[(String, Child)],
+    report: &mut String,
+) -> Result<(), String> {
     let Some(hold_ms) = ctx.hold_ms else {
         return Ok(());
     };
+    let pids: Vec<u32> = children.iter().map(|(_, c)| c.id()).collect();
     let hold = Duration::from_millis(hold_ms);
     let start = Instant::now();
     let mut agg = Rr3SteadyAgg::default();
     while start.elapsed() < hold {
         let health = rr3_ctl_out(&ctx.bins.rrctl, &ctx.fix.socket, "health")?;
         agg.rr3_steady_feed(&health)?;
+        agg.rr3_steady_feed_res(crate::proc_res::rr3_res_sample(&pids));
         let left = hold.saturating_sub(start.elapsed());
         std::thread::sleep(RR3_STEADY_STEP.min(left));
     }
