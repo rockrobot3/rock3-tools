@@ -14,6 +14,7 @@
 //! esp-idf-hal 0.44.1 的 I2c/Ledc/Uart 驱动均已 `Send`；线程 16KB 是实测运行下限。
 
 // 自治壳（W3-2b）：健康快照与监督核接线；/api/board/health 常驻。
+mod audio_gen;
 mod autonomy;
 mod board;
 // 启动装配序（外设开箱/两平面/音频面/状态环）：硬件时序契约集中一处。

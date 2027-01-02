@@ -31,6 +31,3 @@ pub(crate) const RR3_FACE_EXPRS: [&str; 16] = [
     "dizzy",
     "scared",
 ];
-/// 音频 PCM 上行主题（在册 stream L1：rock3-contracts/messaging/topics.toml `rr3-sense/audio/pcm`；
-/// 载荷形状事实源 rock3-modules/rr3-sense composite::rr3_pcm_event_body）。
-pub(crate) const RR3_AUDIO_TOPIC: &str = "rr3-sense/audio/pcm";

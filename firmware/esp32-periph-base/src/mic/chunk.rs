@@ -12,9 +12,10 @@ use rr_ipc::{
 };
 use serde_json::json;
 
+use crate::audio_gen::RR3_AUDIO_TOPIC;
 use crate::board::{
-    AUDIO_CHUNK_FRAMES, AUDIO_HOST_TIMEOUT_MS, AUDIO_Q_CAP, MIC_GAIN, MIC_SR_HZ, RR3_AUDIO_TOPIC,
-    RR3_HOST_TASK, RR3_PERIPH_TASK,
+    AUDIO_CHUNK_FRAMES, AUDIO_HOST_TIMEOUT_MS, AUDIO_Q_CAP, MIC_GAIN, MIC_SR_HZ, RR3_HOST_TASK,
+    RR3_PERIPH_TASK,
 };
 use crate::capture::{chunk_to_pcm, push_bounded, Rr3DcBlocker};
 use crate::link::rr3_frame_now_ns;

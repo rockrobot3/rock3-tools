@@ -7,6 +7,7 @@
 //!
 //! 生成物三份（各域一格，互不串读写）：`rock3-tools/firmware/esp32-periph-base/src/topics_gen.rs`
 //! （主题串 + 表情白名单 ← rock3-contracts/messaging/topics.toml / face-expressions.toml）、
+//! `rock3-tools/firmware/esp32-periph-base/src/audio_gen.rs`（音频上行主题，仅 esp32 消费）、
 //! `rock3-tools/firmware/esp32-periph-base/src/axis_gen.rs`（轴行程常量表 ← rock3-hardware/machines/axis/
 //! esp32-mini-*.toml）、`rock3-tools/probes/pi-periph-probe/envelope_gen.py`（A-IPC 帧头 magic/偏移/宽度 ←
 //! rock3-contracts/wire/envelope.schema.json，探针零手抄）。
@@ -76,7 +77,7 @@ fn main() {
     let root = repo_root();
     let mut errs: Vec<String> = Vec::new();
 
-    let board = board::rr3_board_gen(&root, &mut errs);
+    let (board, audio_gen) = board::rr3_board_gen(&root, &mut errs);
     let axes = axis::rr3_axis_gen(&root, &mut errs);
     let probe = probe::rr3_probe_gen(&root, &mut errs);
     let chain = chain::rr3_chain_gen(&root, &mut errs);
@@ -89,8 +90,9 @@ fn main() {
         die(&errs);
     }
 
-    // 十三份生成物同批对账（N-33 加 fw_plan/双分区表）：任一份漂移都退出 1。
+    // 十四份生成物同批对账（N-33 加 fw_plan/双分区表；E3-2 拆 audio_gen）：任一份漂移都退出 1。
     emit::rr3_emit(&root, &root.join(board::OUT), board, check_only);
+    emit::rr3_emit(&root, &root.join(board::AUDIO_OUT), audio_gen, check_only);
     emit::rr3_emit(&root, &root.join(axis::OUT), axes, check_only);
     emit::rr3_emit(&root, &root.join(probe::OUT), probe, check_only);
     emit::rr3_emit(&root, &root.join(chain::OUT), chain, check_only);
