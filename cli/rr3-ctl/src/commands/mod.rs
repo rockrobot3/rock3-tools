@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! 子命令实现（F3 / ADR-0010；CLI 与 ctl 白名单对齐）：九个 `rr3.ctl.*` 查询经 UDS 送达
+//! 子命令实现（F3 / ADR-0010；CLI 与 ctl 白名单对齐）：十个 `rr3.ctl.*` 查询经 UDS 送达
 //! rrd 的事务面（含 `wiring` / `contracts` 两个只读面）。
 //!
 //! 每个子命令是一次一次性控制连接（ADR-0010 裁定 2）：连接 → 发一帧 `Request`（dst=rrd、
@@ -10,8 +10,9 @@
 //! 6）：`format_*` 系列把应答渲染成对齐的文本表，是人读的——渲染面在 `render.rs`，
 //! 装配/契约两个快照读面在 `surface.rs`。
 //!
-//! `reboot` 是八方法里唯一的写侧：CLI 不加本地门——rrd 执行面的双重门（cfg(linux) 且 env
-//! `RR3_REBOOT_OK=1`）是唯一真值点，CLI 加门即第二真值；被拒时回显 rrd 文案并以非 0 退出。
+//! `reboot`/`ota` 属写侧：CLI 不加本地门——rrd 执行面的门（reboot 的 cfg(linux) 且 env
+//! `RR3_REBOOT_OK=1` 双重门、ota 的显式参数与确认门）是唯一真值点，CLI 加门即第二真值；
+//! 被拒时回显 rrd 文案并以非 0 退出。
 //! `tail` 是唯一的注册型子命令：rrd 只向在册连接广播 Event，一次性控制连接收不到业务帧，
 //! 故它走模块侧客户端（见 [`tail`]），与本文件的一次性查询分属两种连接语义。
 
@@ -205,7 +206,7 @@ const RENDERERS: [(&str, Renderer); 10] = [
 /// 成功信封按命令分派到各自的渲染器。
 fn rr3_ctl_render(cmd: &str, envelope: &Value) -> Result<String, String> {
     RENDERERS.iter().find(|(name, _)| *name == cmd).map_or_else(
-        // COMMANDS 白名单已把 cmd 限定在九者之内；其余到这里必有 result（不会发生）
+        // COMMANDS 白名单已把 cmd 限定在十者之内；其余到这里必有 result（不会发生）
         || Err(format!("{cmd}: 应答形状意外（无 result 也无 error）")),
         |(_, render)| render(envelope),
     )
