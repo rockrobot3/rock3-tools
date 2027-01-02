@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 
 use rr_bus::RR3_TASK_RRD;
 use rr_ipc::{
-    opcode, rr3_body_encode, rr3_body_split, rr3_frame_read, rr3_frame_write, Rr3Frame,
-    Rr3FrameError, Rr3Header, Rr3PayloadType,
+    rr3_body_encode, rr3_body_split, rr3_frame_read, rr3_frame_write, Rr3Frame, Rr3FrameError,
+    Rr3Header, Rr3PayloadType,
 };
 use serde_json::{json, Value};
 
@@ -179,19 +179,8 @@ pub(crate) struct Rr3ObsLink {
 /// 观察者上行帧（src=0 注册前约定，dst=rrd；与 sim_peer 的本地 rr3_send 同形）
 fn rr3_obs_frame(ty: Rr3PayloadType, body: &Value) -> Rr3Frame {
     let payload = rr3_body_encode(ty, body.to_string().as_bytes());
-    Rr3Frame {
-        header: Rr3Header {
-            opcode: opcode::SEND,
-            flags: 0,
-            trace_id: 0,
-            timestamp_ns: 0,
-            src_task: 0,
-            dst_task: RR3_TASK_RRD,
-            payload_len: payload.len() as u32,
-            payload_crc32: rr_ipc::rr3_crc32(&payload),
-        },
-        payload,
-    }
+    let header = Rr3Header::rr3_hdr_send(0, 0, RR3_TASK_RRD, &payload);
+    Rr3Frame { header, payload }
 }
 
 /// 观察者连总线并注册（最小身份，专收两个取证主题）。

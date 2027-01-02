@@ -9,7 +9,7 @@ use crate::log::rr3_info;
 #[cfg(feature = "cloud")]
 #[cfg(test)]
 pub(super) use rr_cloud_proto::rr3_mech_code;
-use rr_dialog_mech::{Rr3CancelReason, Rr3ErrorCode, Rr3TurnRecord};
+use rr_dialog_mech::{Rr3CancelReason, Rr3ErrorCode, Rr3TurnRecord, Rr3TurnRecordFmt};
 #[cfg(test)]
 use rr_dialog_mech::{Rr3Turn, Rr3TurnEvent, Rr3TurnState};
 
@@ -117,15 +117,7 @@ pub(super) fn rr3_record_json(r: &Rr3TurnRecord) -> String {
 
 /// 机制记录 → 单行日志（卡住时定位 state/stage/attempts/error/cancel）。
 pub(super) fn rr3_record_line(r: &Rr3TurnRecord) -> String {
-    format!(
-        "机制: state={} stage={} attempts={} error={} cancel={} elapsed_ms={}",
-        r.state.name(),
-        r.stage.name(),
-        r.attempts,
-        r.error.map_or("-", Rr3ErrorCode::name),
-        r.cancel.map_or("-", Rr3CancelReason::name),
-        r.elapsed_ms
-    )
+    format!("机制: {}", Rr3TurnRecordFmt(r))
 }
 
 fn rr3_opt(v: Option<&'static str>) -> String {

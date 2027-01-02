@@ -244,30 +244,19 @@ fn rr3_ctl_connect(bus: &str) -> Result<std::os::unix::net::UnixStream, String> 
 /// 请求帧组包（dst=rrd、src_task=0、载荷 CRC 与体一致）。
 #[cfg(unix)]
 fn rr3_ctl_frame(method: &str, params: &Value) -> rr_ipc::Rr3Frame {
-    use rr_ipc::{opcode, rr3_body_encode, Rr3Frame, Rr3Header, Rr3PayloadType};
+    use rr_ipc::{rr3_body_encode, Rr3Frame, Rr3Header, Rr3PayloadType};
 
     let body = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
         .to_string()
         .into_bytes();
     let payload = rr3_body_encode(Rr3PayloadType::Request, &body);
-    Rr3Frame {
-        header: Rr3Header {
-            opcode: opcode::SEND,
-            flags: 0,
-            trace_id: 0,
-            // 契约规定 CLOCK_REALTIME 纳秒（envelope.schema.json offset 16）
-            timestamp_ns: std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos() as u64)
-                .unwrap_or(0),
-            src_task: RR3_CTL_SRC_TASK,
-            dst_task: rr_bus::RR3_TASK_RRD,
-            payload_len: payload.len() as u32,
-            // 载荷 CRC32 必须与体一致（线上完整性判据；发送路径另会复算，值同）
-            payload_crc32: rr_ipc::rr3_crc32(&payload),
-        },
-        payload,
-    }
+    // 契约规定 CLOCK_REALTIME 纳秒（envelope.schema.json offset 16）
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    let header = Rr3Header::rr3_hdr_send(ts, RR3_CTL_SRC_TASK, rr_bus::RR3_TASK_RRD, &payload);
+    Rr3Frame { header, payload }
 }
 
 /// 收一帧应答：前缀分流 + 必须 Response + 体解析成 JSON。
