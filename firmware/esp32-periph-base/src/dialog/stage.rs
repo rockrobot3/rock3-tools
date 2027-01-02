@@ -65,16 +65,16 @@ fn rr3_asr_upload(
         "{}/audio/transcriptions",
         crate::cloud::rr3_api_root(&cfg.base)
     );
-    let resp = crate::cloud::rr3_post_asr(
-        "识别接口",
-        &url,
-        &cfg.key,
-        &ctype,
-        &plan,
-        src,
-        crate::cloud::MAX_JSON,
+    let req = crate::cloud::Rr3AsrReq {
+        interface: "识别接口",
+        url: &url,
+        key: &cfg.key,
+        content_type: &ctype,
+        plan: &plan,
+        max_body: crate::cloud::MAX_JSON,
         budget_ms,
-    )?;
+    };
+    let resp = crate::cloud::rr3_post_asr(&req, src)?;
     rr_cloud_proto::rr3_asr_text(&resp)
         .map_err(|m| Rr3TransportError::rr3_new(Rr3ErrKind::BadJson, 0, m))
 }

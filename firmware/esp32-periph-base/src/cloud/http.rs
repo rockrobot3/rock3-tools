@@ -38,8 +38,8 @@ pub(super) fn rr3_status_err(interface: &str, status: i32) -> Rr3TransportError 
 mod asr;
 mod stream;
 
-pub(crate) use asr::{rr3_post_asr, Rr3PcmSrc, Rr3SliceSrc, Rr3SpoolSrc};
-pub(crate) use stream::{rr3_http_post_stream, Rr3StreamSink};
+pub(crate) use asr::{rr3_post_asr, Rr3AsrReq, Rr3PcmSrc, Rr3SliceSrc, Rr3SpoolSrc};
+pub(crate) use stream::{rr3_http_post_stream, Rr3StreamReq, Rr3StreamSink};
 
 /// ASR/LLM JSON 应答上限（64 KB；识别长文本与补全回复的合理上界）。
 pub(crate) const MAX_JSON: usize = 65_536;

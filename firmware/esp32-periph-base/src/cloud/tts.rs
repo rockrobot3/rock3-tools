@@ -13,7 +13,7 @@ use rr_audio_mech::{rr3_pcm_ms, rr3_wav_info, Rr3PcmStream, Rr3WavInfo};
 use rr_cloud_proto::Rr3ErrKind;
 
 use super::cfg::rr3_cloud_cfg;
-use super::http::{rr3_http_post_stream, Rr3StreamSink};
+use super::http::{rr3_http_post_stream, Rr3StreamReq, Rr3StreamSink};
 use super::MAX_PCM;
 use crate::playout::{
     rr3_play_abort, rr3_play_begin, rr3_play_end, rr3_play_feed, PLAY_FADE_FRAMES,
@@ -269,17 +269,18 @@ pub(crate) fn rr3_tts_stream_kind(
     let cfg = rr3_cloud_cfg().map_err(|e| Rr3TtsErr::Config(format!("云配置缺席: {e}")))?;
     let body = rr_cloud_proto::rr3_tts_body(&cfg.model, text, &cfg.voice, TTS_RATE);
     let mut sink = Rr3TtsSink::new(beat.unwrap_or(RR3_NO_BEAT));
-    let sent = rr3_http_post_stream(
-        "合成接口",
-        &cfg.url(),
-        &cfg.key,
-        &body,
-        "application/json",
-        &mut sink,
-        MAX_PCM,
+    let url = cfg.url();
+    let req = Rr3StreamReq {
+        interface: "合成接口",
+        url: &url,
+        key: &cfg.key,
+        body: &body,
+        content_type: "application/json",
+        max_body: MAX_PCM,
         budget_ms,
-    )
-    .map_err(|e| Rr3TtsErr::Cloud(e.kind, e.raw))?;
+    };
+    let sent =
+        rr3_http_post_stream(&req, &mut sink).map_err(|e| Rr3TtsErr::Cloud(e.kind, e.raw))?;
     match sink.finish() {
         Ok((src, want_ms)) if sent >= src => Ok((src, want_ms)),
         Ok((src, _)) => Err(Rr3TtsErr::Playback(format!(

@@ -3,7 +3,9 @@
 
 use std::path::Path;
 
-use crate::drill::{rr3_manifest_ext, RR3_SIM_MODULE_A, RR3_SIM_MODULE_B, RR3_SIM_MODULE_BRAIN};
+use crate::drill::{
+    rr3_manifest_ext, Rr3ManifestSpec, RR3_SIM_MODULE_A, RR3_SIM_MODULE_B, RR3_SIM_MODULE_BRAIN,
+};
 
 /// 模块健康参数：与两面演练同值（比生产紧、比测试宽）
 const RR3_BRAIN_HB_MS: u64 = 200;
@@ -28,50 +30,50 @@ pub fn rr3_brain_manifests(
     vec![
         (
             RR3_SIM_MODULE_A.to_string(),
-            rr3_manifest_ext(
-                RR3_SIM_MODULE_A,
-                sense_entry,
-                "module",
-                "rust",
-                RR3_BRAIN_HB_MS,
-                RR3_BRAIN_WD_MS,
-                "always",
-                &[RR3_SENSE_TOPIC_PCM, "rr3-sense/audio/vad_start"],
-                &["rr3-runtime/module/state"],
-                &[],
-            ),
+            rr3_manifest_ext(&Rr3ManifestSpec {
+                name: RR3_SIM_MODULE_A,
+                entry_abs: sense_entry,
+                module_type: "module",
+                lang: "rust",
+                hb_ms: RR3_BRAIN_HB_MS,
+                wd_ms: RR3_BRAIN_WD_MS,
+                policy: "always",
+                publishes: &[RR3_SENSE_TOPIC_PCM, "rr3-sense/audio/vad_start"],
+                subscribes: &["rr3-runtime/module/state"],
+                exposes: &[],
+            }),
         ),
         (
             RR3_SIM_MODULE_B.to_string(),
-            rr3_manifest_ext(
-                RR3_SIM_MODULE_B,
-                interact_entry,
-                "module",
-                "rust",
-                RR3_BRAIN_HB_MS,
-                RR3_BRAIN_WD_MS,
-                "never",
-                &[],
-                &["rr3-runtime/module/state", RR3_BRAIN_TOPIC_TTS_PCM],
-                &["rr3-interact/tts/text", "rr3-interact/face/expression"],
-            ),
+            rr3_manifest_ext(&Rr3ManifestSpec {
+                name: RR3_SIM_MODULE_B,
+                entry_abs: interact_entry,
+                module_type: "module",
+                lang: "rust",
+                hb_ms: RR3_BRAIN_HB_MS,
+                wd_ms: RR3_BRAIN_WD_MS,
+                policy: "never",
+                publishes: &[],
+                subscribes: &["rr3-runtime/module/state", RR3_BRAIN_TOPIC_TTS_PCM],
+                exposes: &["rr3-interact/tts/text", "rr3-interact/face/expression"],
+            }),
         ),
         (
             RR3_SIM_MODULE_BRAIN.to_string(),
-            rr3_manifest_ext(
-                RR3_SIM_MODULE_BRAIN,
-                brain_entry,
-                "brain",
-                "rust",
-                RR3_BRAIN_HB_MS,
-                RR3_BRAIN_WD_MS,
-                "never",
-                &[RR3_BRAIN_TOPIC_INTENT, RR3_BRAIN_TOPIC_TTS_PCM],
+            rr3_manifest_ext(&Rr3ManifestSpec {
+                name: RR3_SIM_MODULE_BRAIN,
+                entry_abs: brain_entry,
+                module_type: "brain",
+                lang: "rust",
+                hb_ms: RR3_BRAIN_HB_MS,
+                wd_ms: RR3_BRAIN_WD_MS,
+                policy: "never",
+                publishes: &[RR3_BRAIN_TOPIC_INTENT, RR3_BRAIN_TOPIC_TTS_PCM],
                 // C14（ADR-0019 修订 2 ②，2026-10-10 评审裁定）：asr/text retired 撤申报、
                 // net/link 撤申报（不补实现）；订阅面对齐实然面 = pcm + vad_start（B-1 补齐）
-                &[RR3_SENSE_TOPIC_PCM, "rr3-sense/audio/vad_start"],
-                &[RR3_BRAIN_TOPIC_COMPLETION],
-            ),
+                subscribes: &[RR3_SENSE_TOPIC_PCM, "rr3-sense/audio/vad_start"],
+                exposes: &[RR3_BRAIN_TOPIC_COMPLETION],
+            }),
         ),
     ]
 }

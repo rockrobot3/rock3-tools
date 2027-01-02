@@ -183,26 +183,24 @@ watchdog_timeout_ms = {wd_ms}
     )
 }
 
-/// 演练用 manifest 文本的全量形状（--brain 演练用）：publishes / subscribes /
-/// exposes 三面都可指定，`type` 可标 brain（rr3-brain 是 manifest.type=brain 的
-/// 唯一在册模块）。与 `rr3_manifest_text` 同形但三面显式——既有两面演练继续走
-/// 旧签名，新形状单独可测。
-// 参数逐一对应 manifest 契约字段（wire 形状生成器，不是内部 API）——显式豁免。
-// 批688 审计：8 个调用点均为"按契约字段直给"，收结构体只把位置参数换成字段名，
-// 无机制收益；保留豁免并在此登记裁定。
-#[allow(clippy::too_many_arguments)]
-pub fn rr3_manifest_ext(
-    name: &str,
-    entry_abs: &Path,
-    module_type: &str,
-    lang: &str,
-    hb_ms: u64,
-    wd_ms: u64,
-    policy: &str,
-    publishes: &[&str],
-    subscribes: &[&str],
-    exposes: &[&str],
-) -> String {
+/// 演练用 manifest 全量形状字段集（`--brain` 演练）：publishes/subscribes/
+/// exposes 三面显式，`module_type` 可标 brain（rr3-brain 是 manifest.type=brain
+/// 的唯一在册模块）。与 `rr3_manifest_text` 同形但三面显式。
+pub struct Rr3ManifestSpec<'a> {
+    pub name: &'a str,
+    pub entry_abs: &'a Path,
+    pub module_type: &'a str,
+    pub lang: &'a str,
+    pub hb_ms: u64,
+    pub wd_ms: u64,
+    pub policy: &'a str,
+    pub publishes: &'a [&'a str],
+    pub subscribes: &'a [&'a str],
+    pub exposes: &'a [&'a str],
+}
+
+/// 把字段集渲染成演练 manifest 文本（wire 形状生成器，契约字段显式对齐）。
+pub fn rr3_manifest_ext(m: &Rr3ManifestSpec<'_>) -> String {
     let list = |xs: &[&str]| {
         xs.iter()
             .map(|t| format!("\"{t}\""))
@@ -212,25 +210,29 @@ pub fn rr3_manifest_ext(
     let mut out = format!(
         r#"[manifest]
 schema_version = 1
-name = "{name}"
+name = "{}"
 version = "0.0.1"
-type = "{module_type}"
-lang = "{lang}"
+type = "{}"
+lang = "{}"
 entry = "{}"
 
 [events]
 publishes = [{}]
 subscribes = [{}]
 "#,
-        entry_abs.display(),
-        list(publishes),
-        list(subscribes),
+        m.name,
+        m.module_type,
+        m.lang,
+        m.entry_abs.display(),
+        list(m.publishes),
+        list(m.subscribes),
     );
-    if !exposes.is_empty() {
-        out.push_str(&format!("\n[rpc]\nexposes = [{}]\n", list(exposes)));
+    if !m.exposes.is_empty() {
+        out.push_str(&format!("\n[rpc]\nexposes = [{}]\n", list(m.exposes)));
     }
     out.push_str(&format!(
-        "\n[resources]\nrestart_policy = \"{policy}\"\n\n[health]\nheartbeat_ms = {hb_ms}\nwatchdog_timeout_ms = {wd_ms}\n"
+        "\n[resources]\nrestart_policy = \"{}\"\n\n[health]\nheartbeat_ms = {}\nwatchdog_timeout_ms = {}\n",
+        m.policy, m.hb_ms, m.wd_ms
     ));
     out
 }

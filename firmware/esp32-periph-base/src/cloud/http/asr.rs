@@ -87,58 +87,46 @@ impl Rr3PcmSrc for Rr3SpoolSrc {
     }
 }
 
+/// 流式 ASR 上行请求（源之外的全部输入；栈上小结构，板侧零堆）。
+pub(crate) struct Rr3AsrReq<'a> {
+    pub(crate) interface: &'a str,
+    pub(crate) url: &'a str,
+    pub(crate) key: &'a str,
+    pub(crate) content_type: &'a str,
+    pub(crate) plan: &'a rr_cloud_proto::Rr3AsrPlan,
+    pub(crate) max_body: usize,
+    pub(crate) budget_ms: u32,
+}
+
 /// 流式 ASR 上行（单次尝试）：multipart 头/WAV 头/尾 + PCM 4 KB 边取边写；
 /// 预算由运行器注入，非 2xx 按状态码归类，租约在途自动续心跳。
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn rr3_post_asr(
-    interface: &str,
-    url: &str,
-    key: &str,
-    content_type: &str,
-    plan: &rr_cloud_proto::Rr3AsrPlan,
+    req: &Rr3AsrReq<'_>,
     src: &mut dyn Rr3PcmSrc,
-    max_body: usize,
-    budget_ms: u32,
 ) -> Result<Vec<u8>, Rr3TransportError> {
     let _lease = crate::cloud::rr3_cloud_lease();
     crate::cloud::rr3_cloud_beat();
-    let rc = rr3_asr_once(
-        interface,
-        url,
-        key,
-        content_type,
-        plan,
-        src,
-        max_body,
-        budget_ms,
-    );
+    let rc = rr3_asr_once(req, src);
     crate::cloud::rr3_cloud_beat();
     let (status, body) = rc?;
     if (200..300).contains(&status) {
         Ok(body)
     } else {
-        Err(rr3_status_err(interface, status))
+        Err(rr3_status_err(req.interface, status))
     }
 }
 
 /// 单次 ASR 尝试：源复位 → init → 分段写 → 状态码/应答；cleanup 成对。
-#[allow(clippy::too_many_arguments)]
 fn rr3_asr_once(
-    interface: &str,
-    url: &str,
-    key: &str,
-    content_type: &str,
-    plan: &rr_cloud_proto::Rr3AsrPlan,
+    req: &Rr3AsrReq<'_>,
     src: &mut dyn Rr3PcmSrc,
-    max_body: usize,
-    timeout_ms: u32,
 ) -> Result<(i32, Vec<u8>), Rr3TransportError> {
     src.rr3_reset();
-    let (url_c, auth, ctype) = rr3_cstrs(url, key, content_type)?;
-    let client = rr3_client(&url_c, auth.as_deref(), &ctype, timeout_ms as i32)?;
-    crate::mem::rr3_heap_mark(interface, "http-open");
-    let rc = rr3_asr_do(client, plan, src, interface, max_body);
-    crate::mem::rr3_heap_mark(interface, "http-done");
+    let (url_c, auth, ctype) = rr3_cstrs(req.url, req.key, req.content_type)?;
+    let client = rr3_client(&url_c, auth.as_deref(), &ctype, req.budget_ms as i32)?;
+    crate::mem::rr3_heap_mark(req.interface, "http-open");
+    let rc = rr3_asr_do(client, req.plan, src, req.interface, req.max_body);
+    crate::mem::rr3_heap_mark(req.interface, "http-done");
     // SAFETY：client 由刚 init 且只在此处 cleanup。
     unsafe { esp_http_client_cleanup(client) };
     rc

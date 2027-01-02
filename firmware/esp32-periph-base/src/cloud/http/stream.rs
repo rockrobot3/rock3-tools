@@ -29,35 +29,30 @@ pub(crate) trait Rr3StreamSink {
     fn rr3_abort(&mut self) {}
 }
 
+/// 流式 POST 请求参数（sink 之外的全部输入；栈上小结构，板侧零堆）。
+pub(crate) struct Rr3StreamReq<'a> {
+    pub(crate) interface: &'a str,
+    pub(crate) url: &'a str,
+    pub(crate) key: &'a str,
+    pub(crate) body: &'a [u8],
+    pub(crate) content_type: &'a str,
+    pub(crate) max_body: usize,
+    pub(crate) budget_ms: u32,
+}
+
 /// 流式 POST（单次尝试）：响应体按 4 KB 读块交给 sink；返回总字节数。
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn rr3_http_post_stream(
-    interface: &str,
-    url: &str,
-    key: &str,
-    body: &[u8],
-    content_type: &str,
+    req: &Rr3StreamReq<'_>,
     sink: &mut dyn Rr3StreamSink,
-    max_body: usize,
-    budget_ms: u32,
 ) -> Result<usize, Rr3TransportError> {
     let _lease = crate::cloud::rr3_cloud_lease();
     crate::cloud::rr3_cloud_beat();
     sink.rr3_reset();
-    let rc = rr3_stream_once(
-        interface,
-        url,
-        key,
-        body,
-        content_type,
-        sink,
-        max_body,
-        budget_ms,
-    );
+    let rc = rr3_stream_once(req, sink);
     crate::cloud::rr3_cloud_beat();
     match rc {
         Ok((status, got)) if (200..300).contains(&status) => Ok(got),
-        Ok((status, _)) => Err(rr3_status_err(interface, status)),
+        Ok((status, _)) => Err(rr3_status_err(req.interface, status)),
         Err(e) => {
             if sink.rr3_started() {
                 sink.rr3_abort();
@@ -68,22 +63,15 @@ pub(crate) fn rr3_http_post_stream(
 }
 
 /// 单次流式尝试：init → send → 读块 → sink；cleanup 成对。
-#[allow(clippy::too_many_arguments)]
 fn rr3_stream_once(
-    interface: &str,
-    url: &str,
-    key: &str,
-    body: &[u8],
-    content_type: &str,
+    req: &Rr3StreamReq<'_>,
     sink: &mut dyn Rr3StreamSink,
-    max_body: usize,
-    timeout_ms: u32,
 ) -> Result<(i32, usize), Rr3TransportError> {
-    let (url_c, auth, ctype) = rr3_cstrs(url, key, content_type)?;
-    let client = rr3_client(&url_c, auth.as_deref(), &ctype, timeout_ms as i32)?;
-    crate::mem::rr3_heap_mark(interface, "http-open");
-    let rc = rr3_stream_read(client, body, interface, max_body, sink);
-    crate::mem::rr3_heap_mark(interface, "http-done");
+    let (url_c, auth, ctype) = rr3_cstrs(req.url, req.key, req.content_type)?;
+    let client = rr3_client(&url_c, auth.as_deref(), &ctype, req.budget_ms as i32)?;
+    crate::mem::rr3_heap_mark(req.interface, "http-open");
+    let rc = rr3_stream_read(client, req.body, req.interface, req.max_body, sink);
+    crate::mem::rr3_heap_mark(req.interface, "http-done");
     // SAFETY：client 由刚 init 且只在此处 cleanup。
     unsafe { esp_http_client_cleanup(client) };
     rc

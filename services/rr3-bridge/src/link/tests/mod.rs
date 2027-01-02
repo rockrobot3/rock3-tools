@@ -39,9 +39,7 @@ extern "C" {
 
 /// pty 对 + slave 设备路径（macOS /dev/ttysNNN）。master 返给测试做"对端写手"，
 /// slave 保活 fd 由测试持有（bridge 会按路径 open 它自己的两个句柄）。
-// c_char 平台差异：aarch64-linux 上是 u8（`c as u8` 冗余），x86_64-linux/macOS
-// 上是 i8（cast 必要）——不能裸删，target 无关写法只能保留 cast 抑制该 lint。
-#[allow(clippy::unnecessary_cast)]
+/// c_char 平台差异用 `to_ne_bytes` 取同比特字节，免 cast 跨目标一致。
 fn pty_with_path() -> (std::fs::File, std::fs::File, PathBuf) {
     let mut master = 0i32;
     let mut slave = 0i32;
@@ -58,7 +56,7 @@ fn pty_with_path() -> (std::fs::File, std::fs::File, PathBuf) {
     };
     assert_eq!(rc, 0, "openpty 失败: {}", std::io::Error::last_os_error());
     let len = name.iter().position(|&c| c == 0).expect("name 未 NUL 结尾");
-    let path: std::vec::Vec<u8> = name[..len].iter().map(|&c| c as u8).collect();
+    let path: std::vec::Vec<u8> = name[..len].iter().map(|&c| c.to_ne_bytes()[0]).collect();
     let path = String::from_utf8(path).expect("pty 路径非 UTF-8");
     // SAFETY：master/slave 都是 openpty 刚出的合法 fd，File 接管并负责 close。
     unsafe {

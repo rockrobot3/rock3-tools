@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use crate::brain::rr3_brain_cfg_text;
 use crate::drill::{
-    rr3_manifest_ext, rr3_require_bins, Rr3SimArgs, RR3_SIM_MODULE_A, RR3_SIM_MODULE_B,
-    RR3_SIM_MODULE_BRAIN,
+    rr3_manifest_ext, rr3_require_bins, Rr3ManifestSpec, Rr3SimArgs, RR3_SIM_MODULE_A,
+    RR3_SIM_MODULE_B, RR3_SIM_MODULE_BRAIN,
 };
 
 /// 全链第四个真模块：执行器（sim 舵机/继电器面）
@@ -69,92 +69,92 @@ pub fn rr3_chain_manifests(
 
 /// sense manifest（boot resident；订阅/发布面对齐 module.toml 契约面）。
 fn rr3_chain_sense(entry: &Path) -> String {
-    rr3_manifest_ext(
-        RR3_SIM_MODULE_A,
-        entry,
-        "module",
-        "rust",
-        RR3_CHAIN_HB_MS,
-        RR3_CHAIN_WD_MS,
-        "always",
-        &["rr3-sense/audio/pcm", RR3_SENSE_TOPIC_VAD],
-        &["rr3-runtime/module/state"],
-        &[],
-    )
+    rr3_manifest_ext(&Rr3ManifestSpec {
+        name: RR3_SIM_MODULE_A,
+        entry_abs: entry,
+        module_type: "module",
+        lang: "rust",
+        hb_ms: RR3_CHAIN_HB_MS,
+        wd_ms: RR3_CHAIN_WD_MS,
+        policy: "always",
+        publishes: &["rr3-sense/audio/pcm", RR3_SENSE_TOPIC_VAD],
+        subscribes: &["rr3-runtime/module/state"],
+        exposes: &[],
+    })
 }
 
 /// interact manifest（TTS PCM 订阅 + tts/face 点名面）。
 fn rr3_chain_interact(entry: &Path) -> String {
-    rr3_manifest_ext(
-        RR3_SIM_MODULE_B,
-        entry,
-        "module",
-        "rust",
-        RR3_CHAIN_HB_MS,
-        RR3_CHAIN_WD_MS,
-        "never",
-        &[],
-        &["rr3-runtime/module/state", RR3_BRAIN_TOPIC_TTS_PCM],
-        &["rr3-interact/tts/text", "rr3-interact/face/expression"],
-    )
+    rr3_manifest_ext(&Rr3ManifestSpec {
+        name: RR3_SIM_MODULE_B,
+        entry_abs: entry,
+        module_type: "module",
+        lang: "rust",
+        hb_ms: RR3_CHAIN_HB_MS,
+        wd_ms: RR3_CHAIN_WD_MS,
+        policy: "never",
+        publishes: &[],
+        subscribes: &["rr3-runtime/module/state", RR3_BRAIN_TOPIC_TTS_PCM],
+        exposes: &["rr3-interact/tts/text", "rr3-interact/face/expression"],
+    })
 }
 
 /// brain manifest：C14（ADR-0019 修订 2 ②）asr/text retired、net/link 撤申报
 ///（不补实现）；订阅面对齐实然面 = pcm + vad_start（B-1 补齐）。
 fn rr3_chain_brain(entry: &Path) -> String {
-    rr3_manifest_ext(
-        RR3_SIM_MODULE_BRAIN,
-        entry,
-        "brain",
-        "rust",
-        RR3_CHAIN_HB_MS,
-        RR3_CHAIN_WD_MS,
-        "never",
-        &["rr3-brain/intent/result", RR3_BRAIN_TOPIC_TTS_PCM],
-        &["rr3-sense/audio/pcm", RR3_SENSE_TOPIC_VAD],
-        &["rr3-brain/llm/completion"],
-    )
+    rr3_manifest_ext(&Rr3ManifestSpec {
+        name: RR3_SIM_MODULE_BRAIN,
+        entry_abs: entry,
+        module_type: "brain",
+        lang: "rust",
+        hb_ms: RR3_CHAIN_HB_MS,
+        wd_ms: RR3_CHAIN_WD_MS,
+        policy: "never",
+        publishes: &["rr3-brain/intent/result", RR3_BRAIN_TOPIC_TTS_PCM],
+        subscribes: &["rr3-sense/audio/pcm", RR3_SENSE_TOPIC_VAD],
+        exposes: &["rr3-brain/llm/completion"],
+    })
 }
 
 /// act manifest（转向/继电器/反射状态流 + 三条点名面）。
 fn rr3_chain_act(entry: &Path) -> String {
-    rr3_manifest_ext(
-        RR3_SIM_MODULE_ACT,
-        entry,
-        "module",
-        "rust",
-        RR3_CHAIN_HB_MS,
-        RR3_CHAIN_WD_MS,
-        "never",
-        &[
+    rr3_manifest_ext(&Rr3ManifestSpec {
+        name: RR3_SIM_MODULE_ACT,
+        entry_abs: entry,
+        module_type: "module",
+        lang: "rust",
+        hb_ms: RR3_CHAIN_HB_MS,
+        wd_ms: RR3_CHAIN_WD_MS,
+        policy: "never",
+        publishes: &[
             RR3_ACT_TOPIC_SERVO_STATE,
             "rr3-act/relay/state",
             "rr3-act/motor/reflex",
         ],
-        &["rr3-brain/intent/result", "rr3-runtime/module/state"],
-        &[
+        subscribes: &["rr3-brain/intent/result", "rr3-runtime/module/state"],
+        exposes: &[
             "rr3-act/servo/command",
             "rr3-act/led/effect",
             "rr3-act/relay/set",
         ],
-    )
+    })
 }
 
 /// 观察者 manifest：最小身份 + 两个取证主题订阅（不发布，无 exposes）。
 /// `entry` 注册门禁要求绝对路径——观察者不 exec，指向任一真二进制即可。
 pub fn rr3_chain_obs(entry_abs: &Path) -> String {
-    rr3_manifest_ext(
-        RR3_CHAIN_OBS,
+    rr3_manifest_ext(&Rr3ManifestSpec {
+        name: RR3_CHAIN_OBS,
         entry_abs,
-        "module",
-        "rust",
-        3_599_999,
-        3_600_000,
-        "never",
-        &[],
-        &[RR3_SENSE_TOPIC_VAD, RR3_ACT_TOPIC_SERVO_STATE],
-        &[],
-    )
+        module_type: "module",
+        lang: "rust",
+        hb_ms: 3_599_999,
+        wd_ms: 3_600_000,
+        policy: "never",
+        publishes: &[],
+        subscribes: &[RR3_SENSE_TOPIC_VAD, RR3_ACT_TOPIC_SERVO_STATE],
+        exposes: &[],
+    })
 }
 
 /// sense 双麦 config（与批F2 判向 e2e 的 DOA_CONFIG 同形状：channels=2，
