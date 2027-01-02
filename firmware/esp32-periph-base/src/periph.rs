@@ -48,6 +48,10 @@ pub(crate) struct RtPeriph {
     /// 两轴**记账角**（缓速步进的起点：只有本面驱动舵机，故本面记账即真值；duty=0
     /// 未激磁期以中位起算，避免首帧从 0° 起跳的假行程）——机制核 [`Rr3ServoCore`]。
     pub(crate) servo: Rr3ServoCore,
+    /// 停轴态（S40-1 release 语义）：true = 两轴 duty 已拉 0 松脱，独立供电的每拍
+    /// 保持输出须让位（否则 release 应答成功却立刻被 `servo_hold` 重新激磁，谎报
+    /// 停轴）；下一次 `servo_set` 成功即清位恢复常保持。
+    pub(crate) servo_released: bool,
     /// 当前 OLED 亮度档（整板电压降级用；见 [`OLED_CONTRAST_LEVELS`]）——机制核
     /// [`Rr3OledLadder`] 只管阶梯，档值真值仍在策略面。
     pub(crate) oled: Rr3OledLadder,
@@ -93,6 +97,7 @@ impl RtPeriph {
             pan,
             tilt,
             servo: Rr3ServoCore::new(Axis::Pan.center_deg(), Axis::Tilt.center_deg()),
+            servo_released: false,
             oled: Rr3OledLadder::new(),
             rail,
             next_rail_ms: 0,
@@ -174,6 +179,7 @@ impl RtPeriph {
             self.rr3_pwm_duty(ch, deg_to_duty(deg, DUTY_MIN, DUTY_MAX))?;
         }
         self.servo.commit(ch, deg);
+        self.servo_released = false;
         Ok(deg)
     }
 
@@ -263,6 +269,7 @@ impl RtPeriph {
     /// 未激磁与共轨旧方案回退时调用本函数把两轴 duty 拉 0。
     pub(crate) fn servo_release(&mut self) {
         rr3_servo_release(self);
+        self.servo_released = true;
     }
 
     /// 采样一次 5V 轨（**机制面**，方案A Q1）：返回 `(轨压 mV, 引脚 raw)`；未装配

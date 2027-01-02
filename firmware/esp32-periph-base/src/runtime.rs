@@ -60,8 +60,10 @@ pub(crate) fn runtime_loop(mut ph: RtPeriph, bus: Arc<Mutex<Bus>>) {
         // 供电形态分支：舵机独立供电时保持 50Hz PWM 输出（松脱 duty=0 会让舵机
         // 失脉冲不转/不回位，且非法持力矩）；仅旧共轨供电才在动作结束释放占空。
         if SERVO_INDEPENDENT_POWER {
-            if let Err(e) = ph.servo_hold() {
-                rr3_note(&mut ph.servo_log, "舵机保持输出失败", &e);
+            if !ph.servo_released {
+                if let Err(e) = ph.servo_hold() {
+                    rr3_note(&mut ph.servo_log, "舵机保持输出失败", &e);
+                }
             }
         } else {
             ph.servo_release();
@@ -125,6 +127,12 @@ fn rt_redraw_angle(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) {
 
 /// 舵机移动作业（`Move` 臂）：执行 + 提交硬件真值 + 成功/失败两半取证。
 fn job_move(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>, pan: Option<u32>, tilt: Option<u32>) {
+    if pan.is_none() && tilt.is_none() {
+        // 双轴皆空 = 停轴（S40-1 `release` 臂）：真撤脉冲并置停轴态，防保持环反手激磁。
+        ph.servo_release();
+        rr3_info("periph", "舵机释放（两轴 PWM 脉冲撤销，松脱不保持力矩）");
+        return;
+    }
     let ok = rt_move(ph, pan, tilt);
     // **提交硬件真值**（稳健性修复，与命令面"不写前记账"配对）：无论成功
     // 与否都把运行面 ledger（机制核记账角，只有 `servo_set` 成功才推进）
