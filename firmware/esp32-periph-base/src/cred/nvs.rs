@@ -8,6 +8,8 @@ use esp_idf_sys::{
     ESP_OK,
 };
 
+use crate::log::rr3_warn;
+
 /// NVS 多键事务写：同一句柄逐键 `set_str` 后一次 `commit`；任一失败用旧值
 /// 整组回滚并尽力提交（杜绝半套配置落盘）。返回 0 成功，否则为首个错误码。
 pub(crate) fn rr3_nvs_set_tx(ns: &str, items: &[(&str, &str, &str)]) -> i32 {
@@ -59,4 +61,3 @@ unsafe fn rr3_nvs_apply(
     }
     r
 }
-use crate::log::rr3_warn;
