@@ -91,20 +91,36 @@ fn rr3_names_read(dir: &Path) -> Result<Vec<String>, String> {
     rr3_names_of(entries, dir)
 }
 
-/// 遍历注入目录条目，取出子目录名（排序归调用方）。
+/// 遍历注入目录条目，取出子目录名（排序归调用方）；非目录条目点名拒收，
+/// 不静默丢（注入目录只允许 rr3-modules/<name>/ 目录）。
 fn rr3_names_of(entries: fs::ReadDir, dir: &Path) -> Result<Vec<String>, String> {
-    entries
-        .map(|e| e.map_err(|err| format!("读注入目录 {} 失败: {err}", dir.display())))
-        .map(|r| r.map(|e| rr3_dir_name(&e)))
-        .collect::<Result<Vec<_>, _>>()
-        .map(|v| v.into_iter().flatten().collect())
+    let mut names = Vec::new();
+    for e in entries {
+        let e = e.map_err(|err| format!("读注入目录 {} 失败: {err}", dir.display()))?;
+        names.push(rr3_dir_name(&e, dir)?);
+    }
+    Ok(names)
 }
 
-/// 单条目的目录名（非目录回 None；file_type 不跟随符号链接，链接不当作模块目录）。
-fn rr3_dir_name(e: &fs::DirEntry) -> Option<String> {
-    e.file_type()
-        .is_ok_and(|t| t.is_dir())
-        .then(|| e.file_name().to_string_lossy().into_owned())
+/// 单条目的目录名（非目录或非 UTF-8 名称点名拒；file_type 不跟随符号链接）。
+fn rr3_dir_name(e: &fs::DirEntry, dir: &Path) -> Result<String, String> {
+    let ft = e
+        .file_type()
+        .map_err(|err| format!("取 {} 类型失败: {err}", e.path().display()))?;
+    if !ft.is_dir() {
+        return Err(format!(
+            "注入目录 {} 含非目录条目 {}（约定只放 rr3-modules/<name>/ 目录）",
+            dir.display(),
+            e.path().display()
+        ));
+    }
+    e.file_name().to_str().map(str::to_string).ok_or_else(|| {
+        format!(
+            "注入目录 {} 含非 UTF-8 模块名: {}",
+            dir.display(),
+            e.path().display()
+        )
+    })
 }
 
 /// 打包源文件判据：普通文件且自身不是符号链接（`symlink_metadata` 不跟随——

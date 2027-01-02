@@ -74,7 +74,30 @@ fn rr3_mod_facts(
     let (text, facts) = rr3_facts_load(&manifest_src, name)?;
     rr3_name_agree(&facts, name)?;
     rr3_entry_ok(&facts.entry, name)?;
+    rr3_entry_free(&facts.entry, name)?;
     Ok((text, facts))
+}
+
+/// 随装保留名（打包器落位的 module.toml/config 档/原子树根）：entry 与之同名会在
+/// 落树时互相覆盖（manifest 被 bin 覆盖或 bin 被 config 覆盖），产出带病包。
+const RR3_RESERVED_ENTRY: [&str; 6] = [
+    "module.toml",
+    "config.toml",
+    "config-esp32.toml",
+    "config-pi4b.toml",
+    "composite.toml",
+    "atoms",
+];
+
+/// entry 首段不得占用随装保留名（点名称模块与 entry）。
+fn rr3_entry_free(entry: &str, name: &str) -> Result<(), String> {
+    let first = entry.split('/').next().unwrap_or(entry);
+    if RR3_RESERVED_ENTRY.contains(&first) {
+        return Err(format!(
+            "模块 {name} 的 entry {entry} 与随装保留件同名（{first} 由打包器落位，会互相覆盖，打包拒绝）"
+        ));
+    }
+    Ok(())
 }
 
 /// 注入产物 manifest 读入并解析（在场门与两条错误文案逐字保留）。
@@ -181,14 +204,13 @@ fn rr3_stage_opt_files(repo_mod: &Path, staged: &Path, name: &str) -> Result<(),
     })
 }
 
-/// 单件可选随装：来源在位即原样复制，缺席合法跳过。
+/// 单件可选随装：来源缺席合法跳过，在位走单 fd 复制原语（链接/特殊文件点名拒）。
 fn rr3_stage_opt_file(src: &Path, dst: &Path, ctx: &str) -> Result<(), String> {
-    if !rr3_plain_file(src) {
-        return Ok(());
+    match fs::symlink_metadata(src) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("{ctx}: {e}")),
+        Ok(_) => rr3_copy_file(src, dst, ctx),
     }
-    fs::copy(src, dst)
-        .map(|_| ())
-        .map_err(|e| format!("{ctx}: {e}"))
 }
 
 /// 单目录可选随装：来源在位即整树复制，缺席合法跳过。

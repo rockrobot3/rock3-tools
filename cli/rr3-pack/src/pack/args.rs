@@ -116,6 +116,12 @@ fn rr3_pack_required(cfg: &Rr3PackConfig) -> Result<(), String> {
         return Err(format!("--payload/--repo 必给\n{}", usage()));
     }
     let has_out = !cfg.out.as_os_str().is_empty();
+    if cfg.stage_only && cfg.install_root.is_some() {
+        return Err(format!(
+            "--stage-only 与 --install-root 互斥（目标根装配本就不出 deb，勿混给）\n{}",
+            usage()
+        ));
+    }
     match (has_out, cfg.install_root.is_some()) {
         (true, true) => Err(format!(
             "--out 与 --install-root 互斥（deb 与目标根装配二选一）\n{}",

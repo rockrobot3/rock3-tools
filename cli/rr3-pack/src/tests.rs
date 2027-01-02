@@ -4,6 +4,7 @@
 use super::*;
 
 mod fixture;
+mod gates;
 mod profile;
 
 use fixture::*;
