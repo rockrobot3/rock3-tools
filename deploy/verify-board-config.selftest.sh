@@ -117,8 +117,6 @@ st_cases_local() {
 	st_case 轴档漂移红 1
 	cp "$st_dir/repo/rock3-hardware/machines/axis/p-pan.toml" \
 		"$st_dir/inst/hardware/machines/axis/p-pan.toml"
-	printf '[Service]\nExecStartPre=-/usr/bin/amixer -c Device sset PCM 100%%\nExecStart=/usr/bin/rrd --profile /x\n' \
-		>"$UNIT_DIR/rrd.service"
 	printf '[Service]\nExecStartPre=-\nExecStart=/usr/bin/rrd --profile /y\n' >"$UNIT_DIR/rrd.service"
 	st_case unit非ExecStart行漂移红 1
 	rm "$UNIT_DIR/rrd.service"

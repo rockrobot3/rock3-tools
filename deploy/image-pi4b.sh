@@ -85,7 +85,7 @@ echo "PASS  基础镜像 digest 锁定: sha256:$got"
 # 先解开符号链接，堵「符号链接父目录绕过前缀门写进源码区」（S49-433）。
 out="$(python3 -c 'import os,sys;print(os.path.realpath(sys.argv[1]))' "$out")"
 case "$out" in
-"$root"/*) die "--out 不得写入 rock3 源码区: $out" 3 ;;
+"$root" | "$root"/*) die "--out 不得写入 rock3 源码区: $out" 3 ;;
 esac
 mkdir -p "$(dirname "$out")"
 key="$(python3 -c 'import os,sys;print(os.path.realpath(sys.argv[1]))' "$key")"
@@ -140,7 +140,8 @@ ptab_args=()
 (cd "$(dirname "$out")" && python3 "$root/rock3-tools/deploy/image-manifest-gen.py" \
   --target pi4b --version "$ver" --commit "$commit" --built-at "$built_at" \
   --key-file "$key" --out . \
-  --artifact "$(basename "$out"):merged:$(basename "$out")" "${ptab_args[@]}" \
+  --artifact "$(basename "$out"):merged:$(basename "$out")" \
+  ${ptab_args[@]+"${ptab_args[@]}"} \
   --boot-marker "Linux version" --negative-marker "Kernel panic" \
   --verify-bin "$flash" >/dev/null) || die "签名清单生成失败（rc=$?；见上）" 5
 mp="$(dirname "$out")/image-manifest-pi4b.toml"

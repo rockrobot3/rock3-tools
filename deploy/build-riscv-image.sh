@@ -22,6 +22,7 @@ trap 'echo "FAIL  build-riscv-image 第 ${LINENO} 行: ${BASH_COMMAND}" >&2' ERR
 # 非仓内 cwd（/tmp 绝对路径调用）直接报「不在 git 仓库内」；在 rock3-tools 等叶仓
 # 子目录里调则定位到叶仓根（git 取最近仓库），`ci/lib/release-tag.sh` 不在那里，
 # 只剩 ERR 噪声。脚本随伞仓走，仓根只可能是本文件上两级。
+self="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$root"
 
@@ -31,7 +32,7 @@ if [ "${1:-}" = "--self-test" ]; then
     exit 1
   }
   rc=0
-  out=$(bash "$0" --bogus 2>&1) || rc=$?
+  out=$(bash "$self" --bogus 2>&1) || rc=$?
   if [ "$rc" -ne 2 ] || ! grep -qF '未知参数: --bogus' <<<"$out"; then
     echo "FAIL  build-riscv-image self-test/手误选项未按用法错拒（rc=${rc}）" >&2
     exit 1

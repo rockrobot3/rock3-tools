@@ -56,12 +56,11 @@ rr3_drun() { # <cap 字节> <日志文件> <docker 参数…>
 	local cap="$1" log="$2" rc=0 t
 	shift 2
 	t="${RR3_SMOKE_TIMEOUT:-120}"
-	case "$t" in
-	'' | *[!0-9]*)
+	# 正整数门（含 0 拒）：GNU timeout 0 等于「不设超时」，挂死容器会拖死 CI。
+	if ! { case "$t" in '' | *[!0-9]*) false ;; *) [ "$t" -gt 0 ] ;; esac; }; then
 		echo "::error title=image-smoke::RR3_SMOKE_TIMEOUT 须为正整数（实得 '${t}'）"
 		exit 2
-		;;
-	esac
+	fi
 	if command -v timeout >/dev/null 2>&1; then
 		timeout "$t" docker run "$@" 2>&1 | head -c $((cap + 1)) >"$log" || rc=$?
 	else
@@ -175,6 +174,18 @@ rr3_smoke_run() {
 	echo "PASS  运行面：$img 六模块起齐且零拒绝"
 }
 
+# 自检子例：跑一次自身，核对期望退出码与点名关键词；envarg 空串=不注环境。
+rr3_st_case() { # <标签> <期望码> <关键词> <env 赋值> <参数…>
+	local label="$1" want="$2" needle="$3" envarg="$4" rc=0 out
+	shift 4
+	if out=$(env ${envarg:+"$envarg"} PATH="$shim:$PATH" bash "$self" "$@" 2>&1); then rc=0; else rc=$?; fi
+	if [ "$rc" -eq "$want" ] && grep -qF -- "$needle" <<<"$out"; then
+		return 0
+	fi
+	echo "FAIL  image-smoke self-test/${label}（rc=${rc} 期望 ${want}；输出=${out:0:200}）" >&2
+	return 1
+}
+
 # 自检（S49-483）：PATH 垫片 docker 注入两类失败——daemon 报错须带原因（不得误报
 # "装机树缺件"）、--help 洪泛超 256KiB 须拒（不整段缓冲）。无需真 docker/镜像。
 rr3_selftest() {
@@ -190,12 +201,8 @@ rr3_selftest() {
 echo "Error response from daemon: No such image: fake" >&2
 exit 125
 EOS
-	chmod +x "$shim/docker"; rc=0
-	out=$(PATH="$shim:$PATH" bash "$self" file fake 2>&1) || rc=$?
-	if [ "$rc" -eq 0 ] || ! grep -q 'No such image' <<<"$out"; then
-		echo "FAIL  image-smoke self-test/docker 失败未带原因（rc=${rc}；输出=${out}）" >&2
-		return 1
-	fi
+	chmod +x "$shim/docker"
+	rr3_st_case 'docker 失败未带原因' 1 'No such image' '' file fake || return 1
 	cat >"$shim/docker" <<'EOS'
 #!/bin/sh
 case "$*" in
@@ -204,28 +211,20 @@ case "$*" in
 esac
 EOS
 	chmod +x "$shim/docker"
-	rc=0
-	out=$(PATH="$shim:$PATH" bash "$self" file fake 2>&1) || rc=$?
-	if [ "$rc" -eq 0 ] || ! grep -q '超长' <<<"$out"; then
-		echo "FAIL  image-smoke self-test/--help 洪泛未拒（rc=${rc}；输出=${out:0:200}）" >&2
-		return 1
-	fi
+	rr3_st_case '--help 洪泛未拒' 1 '超长' '' file fake || return 1
 	cat >"$shim/docker" <<'EOS'
 #!/bin/sh
 exec sleep 5
 EOS
 	chmod +x "$shim/docker"
-	rc=0
-	out=$(RR3_SMOKE_TIMEOUT=1 PATH="$shim:$PATH" bash "$self" file fake 2>&1) || rc=$?
-	if [ "$rc" -eq 0 ] || ! grep -q 'docker 超时' <<<"$out"; then
-		echo "FAIL  image-smoke self-test/docker 超时未点名（rc=${rc}；输出=${out:0:200}）" >&2
-		return 1
-	fi
+	rr3_st_case 'docker 超时未点名' 1 'docker 超时' RR3_SMOKE_TIMEOUT=1 file fake || return 1
+	rr3_st_case 'TIMEOUT=0 未拒' 2 '须为正整数' RR3_SMOKE_TIMEOUT=0 file fake || return 1
+	rr3_st_case '--help 未 rc=0 打用法' 0 '用法:' '' --help || return 1
 	rc=0; out=$(bash "$self" --help 2>&1) || rc=$?
-	if [ "$rc" -ne 0 ] || ! grep -qF '用法:' <<<"$out" || grep -qF 'set -euo' <<<"$out"; then
-		echo "FAIL  image-smoke self-test/--help 未 rc=0 打用法或泄实现行（rc=${rc}）" >&2; return 1
+	if [ "$rc" -ne 0 ] || grep -qF 'set -euo' <<<"$out"; then
+		echo "FAIL  image-smoke self-test/--help 泄实现行（rc=${rc}）" >&2; return 1
 	fi
-	echo "PASS  image-smoke 自检 4/4（docker 失败带原因；--help 洪泛拒；超时点名；--help rc=0）"
+	echo "PASS  image-smoke 自检 5/5（docker 失败带原因；--help 洪泛拒；超时点名；TIMEOUT=0 拒；--help rc=0）"
 }
 
 if [ "${1:-}" = "--self-test" ]; then
