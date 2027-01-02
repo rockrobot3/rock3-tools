@@ -143,3 +143,11 @@ fn rr3_take_pos(i: usize, a: &str, out: &mut Rr3Args) -> Result<usize, Rr3Err> {
     }
     Ok(i + 1)
 }
+
+/// 危险写设备确认门：缺 `--yes` 一律 usage 拒（文案与提示由调用方给）。
+pub(crate) fn rr3_need_yes(a: &Rr3Args, what: &str, hint: &str) -> Result<(), Rr3Err> {
+    if a.has("--yes") {
+        return Ok(());
+    }
+    Err(rr3_err(RR3_USAGE, format!("{what}需显式 --yes 确认"), hint))
+}

@@ -8,12 +8,14 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
-use crate::args::Rr3Args;
+use crate::args::{rr3_need_yes, Rr3Args};
 use crate::block::{
     rr3_block_erase, rr3_block_probe, rr3_block_write_src, Rr3BlockInfo, Rr3SysView,
 };
 use crate::cmds::Rr3Plan;
-use crate::err::{rr3_err, Rr3Err, RR3_FLASH, RR3_INTEGRITY, RR3_MANIFEST, RR3_USAGE};
+#[cfg(test)]
+use crate::err::RR3_MANIFEST;
+use crate::err::{rr3_err, Rr3Err, RR3_FLASH, RR3_INTEGRITY, RR3_USAGE};
 use crate::esp::rr3_art_path;
 use crate::manifest::{rr3_open_art, Rr3Artifact, Rr3Manifest};
 
@@ -155,17 +157,11 @@ fn rr3_blk_src(
 }
 
 fn rr3_blk_pick(m: &Rr3Manifest) -> Result<(&Rr3Artifact, PathBuf), Rr3Err> {
-    let Some(a) = m.artifacts.iter().find(|a| a.kind == "merged") else {
-        let kinds: Vec<&str> = m.artifacts.iter().map(|a| a.kind.as_str()).collect();
-        return Err(rr3_err(
-            RR3_MANIFEST,
-            format!(
-                "清单无磁盘镜像制品（kind=merged；现有: {}）",
-                kinds.join(",")
-            ),
-            "整盘烧录只接受 kind=merged 镜像；distro-bundle 请走安装路径，禁止把包写入块设备",
-        ));
-    };
+    let a = crate::manifest::rr3_merged_req(
+        m,
+        "磁盘镜像",
+        "整盘烧录只接受 kind=merged 镜像；distro-bundle 请走安装路径，禁止把包写入块设备",
+    )?;
     Ok((a, rr3_art_path(m, a)))
 }
 
@@ -282,13 +278,11 @@ pub fn rr3_blk_flash_with(
     p: &Rr3Plan,
     a: &Rr3Args,
 ) -> Result<String, Rr3Err> {
-    if !a.has("--yes") {
-        return Err(rr3_err(
-            RR3_USAGE,
-            "写块设备需显式 --yes 确认（危险操作未确认即拒绝）",
-            "先跑 --check-only 预检；确认设备后加 --yes",
-        ));
-    }
+    rr3_need_yes(
+        a,
+        "写块设备（危险操作未确认即拒绝）",
+        "先跑 --check-only 预检；确认设备后加 --yes",
+    )?;
     let dev = Path::new(a.req("--device")?);
     let info = rr3_block_probe(dev, view)?;
     let allow = rr3_blk_allow(a);

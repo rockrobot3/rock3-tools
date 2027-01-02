@@ -90,6 +90,23 @@ pub(crate) fn rr3_open_art(
     })
 }
 
+/// 整盘镜像制品门：必须有 kind=merged，缺失时点名现有 kinds 并拒。
+pub(crate) fn rr3_merged_req<'a>(
+    m: &'a Rr3Manifest,
+    what: &str,
+    hint: &str,
+) -> Result<&'a Rr3Artifact, Rr3Err> {
+    if let Some(a) = m.artifacts.iter().find(|a| a.kind == "merged") {
+        return Ok(a);
+    }
+    let kinds: Vec<&str> = m.artifacts.iter().map(|a| a.kind.as_str()).collect();
+    Err(rr3_err(
+        RR3_MANIFEST,
+        format!("清单无{what}制品（kind=merged；现有: {}）", kinds.join(",")),
+        hint,
+    ))
+}
+
 /// 制品/镜像读面形制门：同走 rr-ipc 单 fd 形制门后取 `fstat` 字节数（拒符号
 /// 链接/FIFO/设备）；`what` 为调用方语义名（镜像/制品），失败文案点名路径。
 pub(crate) fn rr3_art_len(p: &Path, code: i32, what: &str, hint: &str) -> Result<u64, Rr3Err> {

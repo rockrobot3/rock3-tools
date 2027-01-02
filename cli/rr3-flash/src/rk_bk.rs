@@ -12,22 +12,7 @@ use crate::rk::{rr3_rk_pick, rr3_rk_run, rr3_rk_tag, RkUsbView, Rr3RkDev};
 
 fn rr3_rkbk_tmp(out: &str) -> Result<PathBuf, Rr3Err> {
     let p = PathBuf::from(format!("{out}.{}.tmp", std::process::id()));
-    let mut opt = std::fs::OpenOptions::new();
-    opt.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opt.mode(0o600);
-    }
-    opt.open(&p)
-        .map_err(|e| {
-            rr3_err(
-                RR3_FLASH,
-                format!("RK 备份临时文件创建失败: {e}（{}）", p.display()),
-                "检查 --out 目录/残留文件",
-            )
-        })
-        .map(|_| p)
+    crate::backup::rr3_bk_tmp_new(&p, "RK 备份").map(|_| p)
 }
 
 fn rr3_rkbk_size(a: &Rr3Args) -> Result<u64, Rr3Err> {
@@ -67,29 +52,6 @@ fn rr3_rkbk_digest(p: &Path, size: u64) -> Result<(String, u32), Rr3Err> {
                     .map(|crc| (crate::backup::rr3_bk_hex(&hash), crc))
             })
     })
-}
-
-fn rr3_rkbk_reply(
-    a: &Rr3Args,
-    dev: &Rr3RkDev,
-    out: &str,
-    size: u64,
-    sha: &str,
-    crc: u32,
-) -> String {
-    if a.has("--json") {
-        json!({
-            "ok": true, "command": "backup", "adapter": "rkdeveloptool",
-            "device": rr3_rk_tag(dev), "path": out, "size": size,
-            "sha256": sha, "crc32": format!("{crc:08x}"),
-        })
-        .to_string()
-    } else {
-        format!(
-            "备份 PASS: adapter=rkdeveloptool device={} path={out} size={size} sha256={sha} crc32={crc:08x}",
-            rr3_rk_tag(dev)
-        )
-    }
 }
 
 fn rr3_rkbk_args(a: &Rr3Args) -> Result<(String, u64), Rr3Err> {
@@ -148,8 +110,18 @@ fn rr3_rkbk_commit(out: &str, tmp: &Path, size: u64) -> Result<(String, u32), Rr
 pub fn rr3_rk_backup_with(tool: &str, view: &RkUsbView, a: &Rr3Args) -> Result<String, Rr3Err> {
     rr3_rkbk_args(a).and_then(|(out, size)| {
         rr3_rkbk_rl(tool, view, &out, size).and_then(|(dev, tmp)| {
-            rr3_rkbk_commit(&out, &tmp, size)
-                .map(|(sha, crc)| rr3_rkbk_reply(a, &dev, &out, size, &sha, crc))
+            rr3_rkbk_commit(&out, &tmp, size).map(|(sha, crc)| {
+                let tag = rr3_rk_tag(&dev);
+                let r = crate::backup::Rr3BkReply::rr3_new(
+                    "rkdeveloptool",
+                    &tag,
+                    &out,
+                    size,
+                    &sha,
+                    crc,
+                );
+                crate::backup::rr3_bk_reply_common(a, &r)
+            })
         })
     })
 }

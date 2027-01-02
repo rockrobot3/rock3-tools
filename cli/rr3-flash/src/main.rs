@@ -29,6 +29,7 @@ mod prov_dev;
 mod prov_img;
 mod rk;
 mod rk_bk;
+mod stream;
 mod tar_util;
 mod targets;
 mod verify;

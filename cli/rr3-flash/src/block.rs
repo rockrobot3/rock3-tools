@@ -5,10 +5,8 @@
 //! 容量/镜像校验，失败零写入；写后可按需逐块读回比对。设备面与 sysfs/mounts 面
 //! 可注入，便于合成镜像/假设备夹具单测。
 
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-
-use sha2::{Digest, Sha256};
 
 use crate::err::{rr3_err, Rr3Err, RR3_FLASH, RR3_PERMISSION, RR3_TARGET};
 use crate::manifest::{rr3_art_len, rr3_open_art, rr3_read_cap};
@@ -199,32 +197,8 @@ fn rr3_copy_in(
     dst: &mut std::fs::File,
     len: u64,
 ) -> Result<[u8; 32], Rr3Err> {
-    let mut left = len;
-    let mut buf = vec![0u8; RR3_CHUNK_BYTES];
-    let mut hasher = Sha256::new();
-    while left > 0 {
-        let want = usize::try_from(left.min(buf.len() as u64)).unwrap_or(buf.len());
-        let n = src
-            .read(&mut buf[..want])
-            .map_err(|e| rr3_err(RR3_FLASH, format!("读镜像失败: {e}"), "检查镜像文件可读性"))?;
-        if n == 0 {
-            return Err(rr3_err(
-                RR3_FLASH,
-                "镜像提前 EOF，写入中止",
-                "重新获取完整镜像",
-            ));
-        }
-        hasher.update(&buf[..n]);
-        dst.write_all(&buf[..n]).map_err(|e| {
-            rr3_err(
-                RR3_FLASH,
-                format!("写设备失败: {e}"),
-                "检查设备写权限/连接状态；保留现场",
-            )
-        })?;
-        left -= n as u64;
-    }
-    Ok(hasher.finalize().into())
+    let ctx = crate::stream::rr3_blk_copy_ctx();
+    crate::stream::rr3_copy_hash(src, dst, len, &ctx, None)
 }
 
 fn rr3_cmp_chunk(

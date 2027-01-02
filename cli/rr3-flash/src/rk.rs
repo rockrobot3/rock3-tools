@@ -6,11 +6,9 @@ use std::path::{Path, PathBuf};
 
 use serde_json::json;
 
-use crate::args::Rr3Args;
+use crate::args::{rr3_need_yes, Rr3Args};
 use crate::cmds::Rr3Plan;
-use crate::err::{
-    rr3_err, Rr3Err, RR3_FLASH, RR3_MANIFEST, RR3_TARGET, RR3_UNSUPPORTED, RR3_USAGE,
-};
+use crate::err::{rr3_err, Rr3Err, RR3_FLASH, RR3_MANIFEST, RR3_TARGET, RR3_UNSUPPORTED};
 use crate::manifest::Rr3Manifest;
 
 mod exec;
@@ -165,17 +163,11 @@ pub fn rr3_rk_pick(view: &RkUsbView) -> Result<Rr3RkDev, Rr3Err> {
 
 /// 整盘镜像持有：缺 merged 制品点名拒，否则打开并同 fd 核摘要/尺寸。
 fn rr3_rk_img(m: &Rr3Manifest) -> Result<Rr3RkHold, Rr3Err> {
-    if rr3_rk_find(m, "merged").is_none() {
-        let kinds: Vec<&str> = m.artifacts.iter().map(|a| a.kind.as_str()).collect();
-        return Err(rr3_err(
-            RR3_MANIFEST,
-            format!(
-                "清单无 RK 磁盘镜像制品（kind=merged；现有: {}）",
-                kinds.join(",")
-            ),
-            "maskrom 整盘烧录只接受 kind=merged 镜像；distro-bundle 请走安装路径，禁止写入板卡",
-        ));
-    }
+    crate::manifest::rr3_merged_req(
+        m,
+        " RK 磁盘镜像",
+        "maskrom 整盘烧录只接受 kind=merged 镜像；distro-bundle 请走安装路径，禁止写入板卡",
+    )?;
     rr3_rk_hold(m, "merged", "RK 镜像")
 }
 
@@ -283,13 +275,7 @@ pub fn rr3_rk_flash_with(
     p: &Rr3Plan,
     a: &Rr3Args,
 ) -> Result<String, Rr3Err> {
-    if !a.has("--yes") {
-        return Err(rr3_err(
-            RR3_USAGE,
-            "RK maskrom 写入需显式 --yes 确认",
-            "先 plan 预检；确认设备后加 --yes",
-        ));
-    }
+    rr3_need_yes(a, "RK maskrom 写入", "先 plan 预检；确认设备后加 --yes")?;
     let dev = rr3_rk_pick(view)?;
     if p.mode == "erase" {
         rr3_rk_do_erase(tool, &p.manifest, dev.kind)?;
