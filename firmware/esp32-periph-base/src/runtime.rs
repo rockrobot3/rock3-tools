@@ -151,24 +151,28 @@ fn deg_txt(v: Option<u32>) -> String {
 /// 移动成功半臂：姿态到位回读（**硬件侧证据**：直接读 LEDC 寄存器换算，不听
 /// 记账角；只回读本次请求的轴——未动的轴 duty 可能为 0，换算无意义）。
 fn move_done(ph: &RtPeriph, pan: Option<u32>, tilt: Option<u32>) {
-    let rd = |axis: Axis| {
-        duty_to_deg(
-            match axis {
-                Axis::Pan => ph.pan.get_duty(),
-                Axis::Tilt => ph.tilt.get_duty(),
-            },
-            DUTY_MIN,
-            DUTY_MAX,
-        )
+    let rd = |axis: Axis, req: Option<u32>| match req {
+        None => String::from("-"),
+        Some(_) => format!(
+            "{}°",
+            duty_to_deg(
+                match axis {
+                    Axis::Pan => ph.pan.get_duty(),
+                    Axis::Tilt => ph.tilt.get_duty(),
+                },
+                DUTY_MIN,
+                DUTY_MAX,
+            )
+        ),
     };
     rr3_info(
         "periph",
         &format!(
-            "姿态到位 pan={} tilt={}（LEDC 回读 pan={}° tilt={}°，记账 {}°/{}°）",
+            "姿态到位 pan={} tilt={}（LEDC 回读 pan={} tilt={}，记账 {}°/{}°）",
             deg_txt(pan),
             deg_txt(tilt),
-            rd(Axis::Pan),
-            rd(Axis::Tilt),
+            rd(Axis::Pan, pan),
+            rd(Axis::Tilt, tilt),
             ph.pan_deg(),
             ph.tilt_deg()
         ),
