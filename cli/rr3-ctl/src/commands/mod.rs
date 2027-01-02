@@ -19,11 +19,13 @@
 pub mod ble;
 pub mod connect;
 pub mod diag;
+mod flow;
 pub mod panel;
 pub mod tail;
 mod unit_log;
 pub use ble::rr3_ble_run;
 pub use connect::rr3_conn_run;
+pub use flow::rr3_flow_run;
 pub use panel::rr3_panel_run;
 pub use unit_log::rr3_unit_log_tail;
 
@@ -185,7 +187,7 @@ fn rr3_cmd_known(cmd: &str) -> Result<(), String> {
 
 /// 错误信封统一走 Err：ota 的参数/确认门拒（rrd 回 Invalid/Permission）与
 /// reboot 的缺省恒拒（文案点双重门）都落在这一条上。
-fn rr3_ctl_ensure(cmd: &str, envelope: &Value) -> Result<(), String> {
+pub(super) fn rr3_ctl_ensure(cmd: &str, envelope: &Value) -> Result<(), String> {
     rr3_ctl_reject(cmd, envelope).map_or(Ok(()), Err)
 }
 
@@ -217,7 +219,7 @@ fn rr3_ctl_render(cmd: &str, envelope: &Value) -> Result<String, String> {
 
 /// 一次完整往返：连接 → 发请求帧 → 收应答帧 → 解析 JSON 信封（result 或 error 原样带回）
 #[cfg(unix)]
-fn rr3_ctl_query(bus: &str, method: &str, params: &Value) -> Result<Value, String> {
+pub(super) fn rr3_ctl_query(bus: &str, method: &str, params: &Value) -> Result<Value, String> {
     use std::io::Write as _;
 
     let mut stream = rr3_ctl_connect(bus)?;
@@ -276,7 +278,7 @@ fn rr3_ctl_reply(stream: &mut std::os::unix::net::UnixStream) -> Result<Value, S
 
 /// 非 Unix 平台的编译面（④ 步只 `cargo check`）：UDS 是 Unix 专属
 #[cfg(not(unix))]
-fn rr3_ctl_query(_bus: &str, _method: &str, _params: &Value) -> Result<Value, String> {
+pub(super) fn rr3_ctl_query(_bus: &str, _method: &str, _params: &Value) -> Result<Value, String> {
     Err("UDS 总线仅在 Unix 可用".to_string())
 }
 

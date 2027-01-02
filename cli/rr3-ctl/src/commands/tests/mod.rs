@@ -3,6 +3,7 @@
 
 use super::*;
 
+mod flow;
 mod render;
 
 #[test]

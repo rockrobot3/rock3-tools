@@ -40,6 +40,7 @@ fn usage() -> ! {
         "      logs --audit（直读 <socket>.log/audit.jsonl 最近 200 条；写操作与授权拒绝审计尾）"
     );
     eprintln!("      diag --out <目录>（导出脱敏诊断包：状态/健康/计数/契约/装配/日志+单元日志+manifest）");
+    eprintln!("      flow list | flow get --op <operation_id>（流程账本查询：实例列表/单条详情）");
     eprintln!("      panel token --path|--show|--rotate [--file <path>]（面板令牌文件运维）");
     eprintln!("      ble pin --path|--show|--rotate [--file <path>]（BLE 配对码受控展示/轮换）\n      connect --show [--file <path>]（配网热点接入卡片受控展示）");
     std::process::exit(2)
@@ -138,22 +139,27 @@ fn rr3_dispatch(cmd: &str, bus: &str, rest: &[String]) -> Result<String, String>
     if let Some(done) = rr3_cred_cmd(cmd, rest) {
         return done;
     }
-    if cmd == "diag" {
-        return commands::diag::rr3_diag_run(bus, rest);
+    if let Some(done) = rr3_tool_cmd(cmd, bus, rest) {
+        return done;
     }
     if let Some(done) = rr3_local_cmd(cmd, bus, rest) {
         return done;
-    }
-    if cmd == "ota" {
-        return commands::rr3_ota_run(bus, rest);
-    }
-    if cmd == "ota-check" {
-        return commands::rr3_ota_check_run(bus, rest);
     }
     if !rest.is_empty() {
         return Err(format!("{cmd} 不接受参数：{}", rest.join(" ")));
     }
     commands::run(cmd, bus)
+}
+
+/// 自带余参解析的工具子命令（`diag`/`flow`/`ota`/`ota-check`）：返回 None = 不归本支路。
+fn rr3_tool_cmd(cmd: &str, bus: &str, rest: &[String]) -> Option<Result<String, String>> {
+    match cmd {
+        "diag" => Some(commands::diag::rr3_diag_run(bus, rest)),
+        "flow" => Some(commands::rr3_flow_run(bus, rest)),
+        "ota" => Some(commands::rr3_ota_run(bus, rest)),
+        "ota-check" => Some(commands::rr3_ota_check_run(bus, rest)),
+        _ => None,
+    }
 }
 
 /// 凭据文件运维子命令（`panel` 令牌 / `ble` 配对码）：不触总线，余参自有解析。
