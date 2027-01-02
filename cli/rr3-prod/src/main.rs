@@ -16,6 +16,7 @@ mod fleet;
 mod label;
 mod pack;
 mod provision;
+mod record;
 mod rma;
 mod rma_rec;
 mod scan;

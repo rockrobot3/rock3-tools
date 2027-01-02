@@ -8,8 +8,10 @@ use serde_json::{json, Map, Value};
 
 use crate::args::{rr3_err, rr3_out, rr3_req, rr3_sub_cmd, Rr3Err};
 use crate::provision::{rr3_prov_all, Cal, Prov};
-use crate::scan::{rr3_append_line, rr3_code_ok, rr3_line_has, rr3_sn_ok};
-use crate::station::{rr3_station_id_ok, RR3_SKUS};
+use crate::record::{
+    rr3_fail_ok, rr3_head_ok, rr3_note_ok, rr3_op_ok, rr3_rec_head, rr3_summary_doc, rr3_unit_ok,
+};
+use crate::scan::{rr3_append_line, rr3_code_ok, rr3_line_has};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -26,13 +28,7 @@ pub enum Kind {
     Manual,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Verdict {
-    Pass,
-    Fail,
-    Skip,
-}
+pub use crate::record::Verdict;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -79,36 +75,30 @@ pub(crate) fn rr3_slug_ok(s: &str) -> bool {
 }
 
 fn rr3_item_ok(it: &TestItem) -> bool {
-    let op_shape = it
-        .operator
-        .as_ref()
-        .is_none_or(|o| !o.is_empty() & (o.chars().count() <= 32));
+    let op_shape = rr3_op_ok(&it.operator);
     let op_ok = op_shape & ((it.kind == Kind::Auto) | it.operator.is_some());
     let err_ok = it.error_code.as_ref().is_none_or(|e| rr3_code_ok(e));
     let name_ok = rr3_slug_ok(&it.name);
     let skip_ok = (it.verdict != Verdict::Skip)
         | (it.operator.as_ref().is_some_and(|o| !o.is_empty())
             & it.note.as_ref().is_some_and(|n| !n.is_empty()));
-    let note_ok = it
-        .note
-        .as_ref()
-        .is_none_or(|n| !n.is_empty() & (n.chars().count() <= 128));
-    let unit_ok = it.unit.as_ref().is_none_or(|u| u.chars().count() <= 16);
+    let note_ok = rr3_note_ok(&it.note);
+    let unit_ok = rr3_unit_ok(&it.unit);
     [op_ok, err_ok, name_ok, skip_ok, note_ok, unit_ok]
         .into_iter()
         .all(|x| x)
 }
 
+rr3_rec_head!(TestRec);
+
 fn rr3_test_ok(rec: &TestRec) -> bool {
     let items_ok = rec.items.iter().all(rr3_item_ok) & !rec.items.is_empty();
-    let fail_ok =
-        !((rec.overall == Overall::Pass) & rec.items.iter().any(|i| i.verdict == Verdict::Fail));
+    let fail_ok = rr3_fail_ok(
+        rec.overall,
+        rec.items.iter().any(|i| i.verdict == Verdict::Fail),
+    );
     [
-        rec.schema == "rock3.factory-tests.v1",
-        RR3_SKUS.contains(&rec.sku.as_str()),
-        rr3_sn_ok(&rec.sn),
-        rr3_station_id_ok(&rec.station),
-        (1..=64).contains(&rec.test_limits_profile.chars().count()),
+        rr3_head_ok(rec, "rock3.factory-tests.v1"),
         rec.finished_unix >= rec.started_unix,
         items_ok,
         fail_ok,
@@ -274,19 +264,12 @@ fn rr3_yield_build(recs: &[TestRec], cal: Option<Value>) -> Value {
     let total = recs.len() as u64;
     let mut pairs: Vec<(String, u64)> = pareto.into_iter().collect();
     pairs.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    let mut doc = json!({
-        "schema": "rock3.yield.v1",
-        "total": total,
-        "pass": pass,
-        "fail": fail,
-        "quarantine": quar,
-        "fpy_bp": pass.saturating_mul(10000) / total,
-        "pareto": pairs,
-    });
+    let mut m = rr3_summary_doc("rock3.yield.v1", "fpy_bp", total, pass, fail, quar);
+    m.insert("pareto".into(), json!(pairs));
     if let Some(cal) = cal {
-        doc["calibration"] = cal;
+        m.insert("calibration".into(), cal);
     }
-    doc
+    Value::Object(m)
 }
 
 fn rr3_test_yield(rest: &[String]) -> Result<String, Rr3Err> {

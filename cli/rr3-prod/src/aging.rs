@@ -7,17 +7,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::args::{rr3_err, rr3_req, rr3_sub_cmd, Rr3Err};
-use crate::factory::{rr3_slug_ok, Overall};
-use crate::scan::{rr3_append_line, rr3_line_has, rr3_sn_ok};
-use crate::station::{rr3_station_id_ok, RR3_SKUS};
+use crate::factory::Overall;
+use crate::record::{
+    rr3_fail_ok, rr3_head_ok, rr3_note_ok, rr3_op_ok, rr3_rec_head, rr3_summary_doc,
+};
+use crate::scan::{rr3_append_line, rr3_line_has};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Verdict {
-    Pass,
-    Fail,
-    Skip,
-}
+pub use crate::record::Verdict;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -59,18 +55,12 @@ pub struct AgingRec {
 }
 
 fn rr3_metric_ok(m: &Metric) -> bool {
-    rr3_slug_ok(&m.name) & m.unit.as_ref().is_none_or(|u| u.chars().count() <= 16)
+    crate::record::rr3_metric_ok(&m.name, &m.unit)
 }
 
 fn rr3_sample_ok(s: &Sample, cycles: u64, started: u64, finished: u64) -> bool {
-    let op_ok = s
-        .operator
-        .as_ref()
-        .is_none_or(|o| !o.is_empty() & (o.chars().count() <= 32));
-    let note_ok = s
-        .note
-        .as_ref()
-        .is_none_or(|n| !n.is_empty() & (n.chars().count() <= 128));
+    let op_ok = rr3_op_ok(&s.operator);
+    let note_ok = rr3_note_ok(&s.note);
     let skip_ok = (s.verdict != Verdict::Skip) | (s.operator.is_some() & s.note.is_some());
     let time_ok = (s.ts >= started) & (s.ts <= finished);
     let metrics_ok = s
@@ -90,19 +80,19 @@ fn rr3_sample_ok(s: &Sample, cycles: u64, started: u64, finished: u64) -> bool {
     .all(|x| x)
 }
 
+rr3_rec_head!(AgingRec);
+
 fn rr3_aging_ok(rec: &AgingRec) -> bool {
     let samples_ok = rec
         .samples
         .iter()
         .all(|s| rr3_sample_ok(s, rec.cycles, rec.started_unix, rec.finished_unix));
-    let fail_ok =
-        !((rec.overall == Overall::Pass) & rec.samples.iter().any(|s| s.verdict == Verdict::Fail));
+    let fail_ok = rr3_fail_ok(
+        rec.overall,
+        rec.samples.iter().any(|s| s.verdict == Verdict::Fail),
+    );
     [
-        rec.schema == "rock3.aging.v1",
-        RR3_SKUS.contains(&rec.sku.as_str()),
-        rr3_sn_ok(&rec.sn),
-        rr3_station_id_ok(&rec.station),
-        (1..=64).contains(&rec.test_limits_profile.chars().count()),
+        rr3_head_ok(rec, "rock3.aging.v1"),
         rec.finished_unix >= rec.started_unix,
         rec.cycles >= 1,
         rec.interval_s >= 1,
@@ -221,19 +211,13 @@ fn rr3_aging_report(recs: &[AgingRec]) -> Value {
     for r in recs {
         *by_sku.entry(r.sku.as_str()).or_insert(0) += 1;
     }
-    json!({
-        "schema": "rock3.aging-report.v1",
-        "total": total,
-        "pass": pass,
-        "fail": fail,
-        "quarantine": quar,
-        "pass_bp": pass.saturating_mul(10000) / total,
-        "cycles": cycles,
-        "samples": samples.count() as u64,
-        "sample_fail": sample_fail,
-        "sample_skip": sample_skip,
-        "by_sku": by_sku,
-    })
+    let mut m = rr3_summary_doc("rock3.aging-report.v1", "pass_bp", total, pass, fail, quar);
+    m.insert("cycles".into(), json!(cycles));
+    m.insert("samples".into(), json!(samples.count() as u64));
+    m.insert("sample_fail".into(), json!(sample_fail));
+    m.insert("sample_skip".into(), json!(sample_skip));
+    m.insert("by_sku".into(), json!(by_sku));
+    Value::Object(m)
 }
 
 fn rr3_aging_report_cmd(rest: &[String]) -> Result<String, Rr3Err> {
