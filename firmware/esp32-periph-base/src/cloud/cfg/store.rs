@@ -6,7 +6,8 @@ use std::ffi::CString;
 
 use esp_idf_sys::{
     nvs_close, nvs_commit, nvs_erase_key, nvs_get_str, nvs_handle_t, nvs_open,
-    nvs_open_mode_t_NVS_READONLY, nvs_open_mode_t_NVS_READWRITE, nvs_set_str, ESP_OK,
+    nvs_open_mode_t_NVS_READONLY, nvs_open_mode_t_NVS_READWRITE, nvs_set_str,
+    ESP_ERR_NVS_NOT_FOUND, ESP_OK,
 };
 
 use super::fields::{
@@ -102,6 +103,11 @@ pub(super) fn nvs_del(key: &str) -> Result<(), i32> {
     let true = opened else { return Err(-3) };
     // SAFETY：h 有效；键为有效 C 串；erase 后 commit，失败回原码。
     let r = unsafe { nvs_erase_key(h, k.as_ptr()) };
+    let r = if r == ESP_ERR_NVS_NOT_FOUND {
+        ESP_OK
+    } else {
+        r
+    };
     let r = if r == ESP_OK {
         unsafe { nvs_commit(h) }
     } else {
