@@ -105,8 +105,7 @@ fn rr3_pack_finish(cfg: Rr3PackConfig) -> Result<Rr3PackConfig, String> {
     Ok(cfg)
 }
 
-/// 必给项在场门：payload/repo 恒必给；出包出口 `--out` 与 `--install-root` 二选一
-/// （同给是歧义，fail-closed 拒收，不猜调用方意图）。
+/// 必给项在场门：payload/repo 恒必给；出口裁决归 [`rr3_exit_ok`]。
 fn rr3_pack_required(cfg: &Rr3PackConfig) -> Result<(), String> {
     rr3_arch_ok(&cfg.arch)?;
     if let Err(e) = rr3_profile_ok(&cfg.profile) {
@@ -115,14 +114,21 @@ fn rr3_pack_required(cfg: &Rr3PackConfig) -> Result<(), String> {
     if cfg.payload.as_os_str().is_empty() | cfg.repo.as_os_str().is_empty() {
         return Err(format!("--payload/--repo 必给\n{}", usage()));
     }
+    rr3_exit_ok(cfg)
+}
+
+/// 出包出口裁决：`--out` 与 `--install-root` 二选一（同给是歧义，fail-closed
+/// 拒收，不猜调用方意图）；`--stage-only` 只属 deb 轨，与 `--install-root` 互斥。
+fn rr3_exit_ok(cfg: &Rr3PackConfig) -> Result<(), String> {
     let has_out = !cfg.out.as_os_str().is_empty();
-    if cfg.stage_only && cfg.install_root.is_some() {
+    let has_root = cfg.install_root.is_some();
+    if cfg.stage_only && has_root {
         return Err(format!(
             "--stage-only 与 --install-root 互斥（目标根装配本就不出 deb，勿混给）\n{}",
             usage()
         ));
     }
-    match (has_out, cfg.install_root.is_some()) {
+    match (has_out, has_root) {
         (true, true) => Err(format!(
             "--out 与 --install-root 互斥（deb 与目标根装配二选一）\n{}",
             usage()
