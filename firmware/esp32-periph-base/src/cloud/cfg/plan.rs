@@ -147,7 +147,8 @@ fn rr3_apply_one<T: Rr3Kv>(
     }
 }
 
-/// 事务落盘：先快照全部触达键，再顺序落写；中段失败按已写逆序回滚。
+/// 事务落盘：先快照全部触达键，再顺序落写；中段失败对已写键逐个恢复快照值
+/// （恢复动作幂等，正序遍历终态仍等于事务前）。
 pub(crate) fn rr3_store_apply<T: Rr3Kv>(kv: &mut T, ops: &[Rr3Op]) -> Result<(), i32> {
     let snap = rr3_snapshot_ops(kv, ops);
     let mut done: Vec<&Rr3Op> = Vec::new();
