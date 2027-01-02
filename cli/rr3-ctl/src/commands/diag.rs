@@ -158,6 +158,17 @@ fn rr3_diag_audit(dir: &Path) -> Value {
     }
 }
 
+fn rr3_diag_flow(bus: &str) -> Value {
+    let env = match rr3_ctl_query(bus, "rr3.ctl.flow.list", &json!({})) {
+        Ok(v) => v,
+        Err(e) => return json!({ "available": false, "reason": e }),
+    };
+    if let Err(msg) = rr3_ctl_ensure("flow", &env) {
+        return json!({ "available": false, "reason": msg });
+    }
+    rr3_diag_mask_json(&env.get("result").cloned().unwrap_or(Value::Null))
+}
+
 fn rr3_diag_collect(bus: &str) -> Result<Vec<(&'static str, Value)>, String> {
     let mut out = Vec::new();
     for (file, cmd, tail) in RR3_DIAG_CTL {
@@ -165,6 +176,7 @@ fn rr3_diag_collect(bus: &str) -> Result<Vec<(&'static str, Value)>, String> {
         out.push((file, rr3_diag_mask_json(&v)));
     }
     let dir = PathBuf::from(format!("{bus}.log"));
+    out.push(("flows.json", rr3_diag_flow(bus)));
     out.push(("unit_logs.json", rr3_diag_units(&dir)));
     out.push(("selftest.json", rr3_diag_selftest(&dir)));
     out.push(("audit.json", rr3_diag_audit(&dir)));

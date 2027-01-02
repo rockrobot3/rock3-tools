@@ -150,7 +150,7 @@ fn diag_fake_rrd(bus: &Path) {
     use std::os::unix::net::UnixListener;
     let listener = UnixListener::bind(bus).unwrap();
     std::thread::spawn(move || {
-        for _ in 0..6 {
+        for _ in 0..7 {
             let (mut stream, _) = listener.accept().unwrap();
             let mut buf = [0u8; 8192];
             let n = stream.read(&mut buf).unwrap();
@@ -195,7 +195,8 @@ fn diag_export_roundtrip() {
     let man: Value =
         serde_json::from_str(&std::fs::read_to_string(out.join("manifest.json")).unwrap()).unwrap();
     assert_eq!(man["schema_version"], 1);
-    assert_eq!(man["files"].as_array().unwrap().len(), 9);
+    assert_eq!(man["files"].as_array().unwrap().len(), 10);
+    assert!(out.join("flows.json").exists(), "流程账本读面须入诊断包");
     let logs = std::fs::read_to_string(out.join("logs.json")).unwrap();
     assert!(logs.contains("token=***") && !logs.contains("token=abc"));
     assert!(out.join("unit_logs.json").exists());
