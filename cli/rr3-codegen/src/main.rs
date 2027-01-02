@@ -89,7 +89,7 @@ fn main() {
         die(&errs);
     }
 
-    // 十二份生成物同批对账（N-33 加 fw_plan/双分区表）：任一份漂移都退出 1。
+    // 十三份生成物同批对账（N-33 加 fw_plan/双分区表）：任一份漂移都退出 1。
     emit::rr3_emit(&root, &root.join(board::OUT), board, check_only);
     emit::rr3_emit(&root, &root.join(axis::OUT), axes, check_only);
     emit::rr3_emit(&root, &root.join(probe::OUT), probe, check_only);
