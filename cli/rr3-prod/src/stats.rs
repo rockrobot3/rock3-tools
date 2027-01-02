@@ -75,21 +75,20 @@ fn rr3_cap_build(span_s: u64, total: u64, target: Option<u64>) -> Result<Option<
     let Some(n) = target else {
         return Ok(None);
     };
+    if span_s == 0 {
+        return Err(rr3_err("config", "流水时间跨度为 0，无法推算产能"));
+    }
     let cycle_ms = span_s.saturating_mul(1000) / total;
-    let bad = cycle_ms == 0;
     let num = u128::from(n)
         .saturating_mul(u128::from(span_s))
         .saturating_mul(1000);
     let den = u128::from(total) * 3_600_000;
     let need = num.div_ceil(den).clamp(1, u128::from(u64::MAX)) as u64;
-    let cap = json!({
+    Ok(Some(json!({
         "target_per_hour": n,
         "cycle_ms": cycle_ms,
         "stations_needed": need,
-    });
-    (!bad)
-        .then_some(Some(cap))
-        .ok_or_else(|| rr3_err("config", "流水时间跨度为 0，无法推算产能"))
+    })))
 }
 
 fn rr3_stats_build(evs: &[ScanEvent], target: Option<u64>) -> Result<Value, Rr3Err> {

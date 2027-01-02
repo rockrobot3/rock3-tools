@@ -149,6 +149,37 @@ fn stats_capacity() {
     assert_eq!(v["capacity"]["stations_needed"], 2);
 }
 
+/// 高吞吐亚毫秒节拍：cycle_ms 向下取整为 0，但跨度非 0 不得误判“跨度为 0”。
+#[test]
+fn stats_capacity_sub_ms() {
+    let dir = rr3_tmp("statssub");
+    let ledger = dir.join("scan.jsonl");
+    let rows: String = (0..1500u64)
+        .map(|i| {
+            let ts = if i == 0 { 100 } else { 101 };
+            format!(
+                "{{\"ts\":{ts},\"station\":\"ft-01\",\"sku\":\"pi4b-solo\",\"channel\":\"factory\",\"sn\":\"RK3A{:04}\",\"action\":\"test\",\"result\":\"accepted\"}}",
+                i + 1
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    std::fs::write(&ledger, rows).unwrap();
+    let argv: Vec<String> = vec![
+        "stats".into(),
+        "--ledger".into(),
+        ledger.to_string_lossy().into_owned(),
+        "--target-per-hour".into(),
+        "3600".into(),
+        "--json".into(),
+    ];
+    let v: serde_json::Value = serde_json::from_str(&rr3_dispatch(&argv).unwrap()).unwrap();
+    assert_eq!(v["total"], 1500);
+    assert_eq!(v["span_s"], 1);
+    assert_eq!(v["capacity"]["cycle_ms"], 0);
+    assert_eq!(v["capacity"]["stations_needed"], 1);
+}
+
 #[test]
 fn stats_capacity_overflow() {
     let dir = rr3_tmp("statscapovf");
