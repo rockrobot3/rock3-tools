@@ -670,8 +670,9 @@ const both = !servoDirtyAxes.pan && !servoDirtyAxes.tilt;
 const body = {}, parts = [];
 if (servoDirtyAxes.pan || both) { body.pan = p; parts.push("水平 " + p + "°"); }
 if (servoDirtyAxes.tilt || both) { body.tilt = t; parts.push("俯仰 " + t + "°"); }
-await boardExec("/api/board/servo", body,
+const ok = await boardExec("/api/board/servo", body,
 "已受理目标角度：" + parts.join(" / "), "servo-msg", { delayMs: 700 });
+if (!ok) return;
 servoDirty = false;
 servoDirtyAxes = { pan: false, tilt: false };
 }
