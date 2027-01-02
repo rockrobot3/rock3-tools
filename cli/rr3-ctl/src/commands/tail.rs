@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `tail` 子命令：订阅一个主题，把 Event 以 JSONL 逐条写 stdout（DoA 标定与现场排障共用）。
 //!
-//! 与其余九个 `rr3.ctl.*` 子命令不同，tail 必须注册：rrd 只向在册连接广播 Event
+//! 与其余十个 `rr3.ctl.*` 子命令不同，tail 必须注册：rrd 只向在册连接广播 Event
 //! （`rrd/src/conn/publish.rs` 的 `rr3_reg_fanout`），一次性控制连接收不到任何业务帧。
 //! 故本面直接用模块侧标准客户端 `Rr3BusClient`——连接 / 注册 / 心跳 / 收帧全走同一机制
 //! 单点，本文件只负责参数、过滤与打印。
