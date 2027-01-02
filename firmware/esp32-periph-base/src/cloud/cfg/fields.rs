@@ -24,6 +24,7 @@ pub(super) struct Rr3CloudWrite {
     pub(super) llm_mode: Option<Rr3LlmMode>,
     pub(super) clear_tts_key: bool,
     pub(super) clear_llm_key: bool,
+    pub(super) provided: bool,
 }
 
 impl Rr3CloudWrite {
@@ -141,6 +142,7 @@ fn rr3_cloud_opts(v: &Value) -> Result<Rr3CloudWrite, &'static str> {
     {
         cols[i] = rr3_opt_field(v, k)?.map(str::to_string);
     }
+    let provided = cols.iter().any(Option::is_some);
     let [base, model, voice, key, asr_model, llm_model, llm_base, llm_key] = cols;
     Ok(Rr3CloudWrite {
         base,
@@ -154,6 +156,7 @@ fn rr3_cloud_opts(v: &Value) -> Result<Rr3CloudWrite, &'static str> {
         llm_mode: rr3_llm_mode(v)?,
         clear_tts_key: rr3_opt_bool(v, "clear_tts_key")?,
         clear_llm_key: rr3_opt_bool(v, "clear_llm_key")?,
+        provided,
     })
 }
 
@@ -164,7 +167,10 @@ fn rr3_field_gaps(c: &Rr3CloudWrite) -> Result<(), &'static str> {
         .any(|x| *x);
     let llm_model_bad = c.llm_model.as_deref().is_none_or(str::is_empty);
     let checks = [
-        (!c.rr3_any(), "缺少云配置字段（base/llm_model）"),
+        (
+            !(c.rr3_any() || c.provided),
+            "缺少云配置字段（base/llm_model）",
+        ),
         (
             rr3_both(c.rr3_tts_payload(), base_missing),
             "TTS 配置须含 base/model/voice",
@@ -221,8 +227,8 @@ fn rr3_field_conflicts(c: &Rr3CloudWrite) -> Result<(), &'static str> {
 }
 
 fn rr3_fields_rules(c: &Rr3CloudWrite) -> Result<(), &'static str> {
-    rr3_field_gaps(c)?;
-    rr3_field_conflicts(c)
+    rr3_field_conflicts(c)?;
+    rr3_field_gaps(c)
 }
 
 /// 写口 body 解析：字节面 JSON 门（纯函数，单测钉域）。
@@ -237,7 +243,7 @@ pub(super) fn rr3_cloud_body(body: &[u8]) -> Result<Rr3CloudWrite, &'static str>
 pub(super) fn rr3_cloud_check(c: &Rr3CloudWrite) -> Result<(), &'static str> {
     let url_ok = |b: &Option<String>| {
         b.as_ref().is_none_or(|s| {
-            [s.starts_with("https://"), s.len() <= super::MAX_BASE]
+            [s.starts_with("https://"), s.len() <= MAX_BASE]
                 .iter()
                 .all(|x| *x)
         })
@@ -246,7 +252,7 @@ pub(super) fn rr3_cloud_check(c: &Rr3CloudWrite) -> Result<(), &'static str> {
         s.as_ref()
             .is_none_or(|v| [!v.is_empty(), v.len() <= max].iter().all(|x| *x))
     };
-    let key_ok = |k: &Option<String>| k.as_ref().is_none_or(|v| v.len() <= super::MAX_KEY);
+    let key_ok = |k: &Option<String>| k.as_ref().is_none_or(|v| v.len() <= MAX_KEY);
     let override_ok = c.llm_mode != Some(Rr3LlmMode::Override)
         || c.llm_base
             .as_deref()
@@ -254,8 +260,8 @@ pub(super) fn rr3_cloud_check(c: &Rr3CloudWrite) -> Result<(), &'static str> {
     let checks = [
         override_ok,
         url_ok(&c.base),
-        str_ok(&c.model, super::MAX_MODEL),
-        str_ok(&c.voice, super::MAX_VOICE),
+        str_ok(&c.model, MAX_MODEL),
+        str_ok(&c.voice, MAX_VOICE),
         [key_ok(&c.key), key_ok(&c.llm_key)].iter().all(|x| *x),
         rr3_opt_len_ok(&c.asr_model),
         rr3_opt_len_ok(&c.llm_model),
@@ -267,8 +273,65 @@ pub(super) fn rr3_cloud_check(c: &Rr3CloudWrite) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// 可选模型行形制：缺席合法；在场须非空且 ≤ [`super::MAX_MODEL`]。
+/// 可选模型行形制：缺席合法；在场须非空且 ≤ [`MAX_MODEL`]。
 fn rr3_opt_len_ok(v: &Option<String>) -> bool {
     v.as_ref()
-        .is_none_or(|s| !s.is_empty() && s.len() <= super::MAX_MODEL)
+        .is_none_or(|s| !s.is_empty() && s.len() <= MAX_MODEL)
+}
+
+/// NVS 键（≤15 B）：TTS/ASR 与 LLM 分离配置；旧 `cloud.base/key` 读时回退。
+pub(super) const K_BASE: &str = "cloud.base";
+pub(super) const K_KEY: &str = "cloud.key";
+pub(super) const K_TTS_BASE: &str = "tts.base";
+pub(super) const K_TTS_KEY: &str = "tts.key";
+pub(super) const K_MODEL: &str = "tts.model";
+pub(super) const K_VOICE: &str = "tts.voice";
+/// W6-2：对话链两跳的模型行（供应商模型名归配置，不编译进固件）。
+pub(super) const K_ASR_MODEL: &str = "asr.model";
+pub(super) const K_LLM_MODEL: &str = "llm.model";
+pub(super) const K_LLM_KEY: &str = "llm.key";
+/// LLM 基址（**完整 API 根，含版本段**；与 tts.base 主机根不同义）。
+pub(super) const K_LLM_BASE: &str = "llm.base";
+// 值上限（写口与读口同门；超形即拒）。
+pub(super) const MAX_BASE: usize = 128;
+pub(super) const MAX_KEY: usize = 160;
+pub(super) const MAX_MODEL: usize = 64;
+pub(super) const MAX_VOICE: usize = 64;
+
+/// 归一化 API 根：补 https、去尾 `/`、剥离端点后缀、缺版本段补 `/v1`。
+pub(crate) fn rr3_api_root(raw: &str) -> String {
+    let mut s = raw.trim().trim_end_matches('/').to_string();
+    if s.is_empty() {
+        return s;
+    }
+    if !s.contains("://") {
+        s = format!("https://{s}");
+    }
+    let tails = [
+        "/audio/speech",
+        "/audio/transcriptions",
+        "/chat/completions",
+    ];
+    let cut = tails.iter().find_map(|t| s.strip_suffix(t)).unwrap_or(&s);
+    s = cut.trim_end_matches('/').to_string();
+    let last = s.rsplit('/').next().unwrap_or("");
+    let has_ver = last
+        .strip_prefix('v')
+        .and_then(|t| t.as_bytes().first())
+        .is_some_and(|b| b.is_ascii_digit());
+    if !has_ver {
+        s.push_str("/v1");
+    }
+    s
+}
+
+/// LLM base 生效视图：自有覆盖优先，否则跟随 TTS 根（inherit 缺省回退）。
+pub(super) fn rr3_llm_view(base: &str, own: &str) -> (String, &'static str) {
+    if !own.is_empty() {
+        return (own.to_string(), "override");
+    }
+    if base.is_empty() {
+        return (String::new(), "inherit");
+    }
+    (rr3_api_root(base), "inherit")
 }

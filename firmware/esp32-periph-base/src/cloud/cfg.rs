@@ -8,56 +8,16 @@ use crate::log::rr3_info;
 use serde_json::Value;
 
 mod fields;
+mod plan;
 mod store;
-use fields::{rr3_cloud_body, rr3_cloud_check, Rr3CloudWrite, Rr3LlmMode};
-use store::{
-    llm_base_of, llm_key_of, nvs_get, rr3_store_apply, rr3_store_plan, tts_base, tts_key, Rr3NvsKv,
+pub(crate) use fields::rr3_api_root;
+use fields::{
+    rr3_cloud_body, rr3_cloud_check, rr3_llm_view, Rr3CloudWrite, Rr3LlmMode, K_ASR_MODEL,
+    K_LLM_BASE, K_LLM_KEY, K_LLM_MODEL, K_MODEL, K_VOICE, MAX_BASE, MAX_KEY, MAX_MODEL, MAX_VOICE,
 };
+use plan::{rr3_store_apply, rr3_store_plan};
+use store::{llm_base_of, llm_key_of, nvs_get, tts_base, tts_key, Rr3NvsKv};
 
-/// 归一化 API 根：补 https、去尾 `/`、剥离端点后缀、缺版本段补 `/v1`。
-pub(crate) fn rr3_api_root(raw: &str) -> String {
-    let mut s = raw.trim().trim_end_matches('/').to_string();
-    if s.is_empty() {
-        return s;
-    }
-    if !s.contains("://") {
-        s = format!("https://{s}");
-    }
-    let tails = [
-        "/audio/speech",
-        "/audio/transcriptions",
-        "/chat/completions",
-    ];
-    let cut = tails.iter().find_map(|t| s.strip_suffix(t)).unwrap_or(&s);
-    s = cut.trim_end_matches('/').to_string();
-    let last = s.rsplit('/').next().unwrap_or("");
-    let has_ver = last
-        .strip_prefix('v')
-        .and_then(|t| t.as_bytes().first())
-        .is_some_and(|b| b.is_ascii_digit());
-    if !has_ver {
-        s.push_str("/v1");
-    }
-    s
-}
-/// NVS 键（≤15 B）：TTS/ASR 与 LLM 分离配置；旧 `cloud.base/key` 读时回退。
-const K_BASE: &str = "cloud.base";
-const K_KEY: &str = "cloud.key";
-const K_TTS_BASE: &str = "tts.base";
-const K_TTS_KEY: &str = "tts.key";
-const K_MODEL: &str = "tts.model";
-const K_VOICE: &str = "tts.voice";
-/// W6-2：对话链两跳的模型行（供应商模型名归配置，不编译进固件）。
-const K_ASR_MODEL: &str = "asr.model";
-const K_LLM_MODEL: &str = "llm.model";
-const K_LLM_KEY: &str = "llm.key";
-/// LLM 基址（**完整 API 根，含版本段**；与 tts.base 主机根不同义）。
-const K_LLM_BASE: &str = "llm.base";
-// 值上限（写口与读口同门；超形即拒）。
-const MAX_BASE: usize = 128;
-const MAX_KEY: usize = 160;
-const MAX_MODEL: usize = 64;
-const MAX_VOICE: usize = 64;
 const MAX_TEXT: usize = 512;
 
 /// 云配置读写串行锁：写事务与读回不得互见半配置。
@@ -204,17 +164,6 @@ pub(crate) fn rr3_cloud_write(body: &[u8]) -> Result<(), &'static str> {
     })
 }
 
-/// LLM base 生效视图：自有覆盖优先，否则跟随 TTS 根（inherit 缺省回退）。
-fn rr3_llm_view(base: &str, own: &str) -> (String, &'static str) {
-    if !own.is_empty() {
-        return (own.to_string(), "override");
-    }
-    if base.is_empty() {
-        return (String::new(), "inherit");
-    }
-    (rr3_api_root(base), "inherit")
-}
-
 /// 云配置读回（面板预填用）：原始值 + 生效值 + 来源；key 只给布尔零回显。
 pub(crate) fn rr3_cloud_json() -> String {
     rr3_cloud_locked(|| {
@@ -265,3 +214,6 @@ pub(crate) fn rr3_say_body(body: &[u8]) -> Result<String, &'static str> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+#[path = "cfg/pure/tests.rs"]
+mod tests_pure;
