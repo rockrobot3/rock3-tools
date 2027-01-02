@@ -295,6 +295,37 @@ fn placeholder_skip() {
         Some(&"0".repeat(64)),
     );
     rr3_esp_part_check(&m, "app-only").unwrap();
+    // 哨兵形制门：只有 path="none" + 64 位全零 sha256 才算"不适用"；坏形不得
+    // 静默当未声明跳过 app-only 覆盖门。
+    let bad = rr3_man(
+        &dir,
+        vec![rr3_art("app.bin", "flash-bin", 0x100, Some(0))],
+        Some("none"),
+        Some("0"),
+    );
+    assert_eq!(
+        rr3_part_decl(&bad).unwrap_err().code,
+        RR3_MANIFEST,
+        "短零 sha256 不是合法哨兵"
+    );
+    let bad = rr3_man(
+        &dir,
+        vec![rr3_art("app.bin", "flash-bin", 0x100, Some(0))],
+        Some(""),
+        Some(&"0".repeat(64)),
+    );
+    assert_eq!(
+        rr3_part_decl(&bad).unwrap_err().code,
+        RR3_MANIFEST,
+        "空 path 不是合法哨兵"
+    );
+    let ok = rr3_man(
+        &dir,
+        vec![rr3_art("app.bin", "flash-bin", 0x100, Some(0))],
+        Some("none"),
+        Some(&"0".repeat(64)),
+    );
+    assert!(rr3_part_decl(&ok).unwrap().is_none(), "规范哨兵视为不适用");
 }
 
 #[test]

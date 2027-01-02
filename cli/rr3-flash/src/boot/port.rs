@@ -179,7 +179,7 @@ fn rr3_port_drain(
             format!("串口 {port}（波特 {baud}）打开失败: {e}"),
             "检查 --port 设备路径/权限/接线与波特率；保留串口现场后重试",
         )),
-        Ok(Ok(_)) => Ok(false),
+        Ok(Ok(hit)) => Ok(!hit),
         Err(_) => Ok(true),
     }
 }
@@ -240,7 +240,25 @@ pub(super) fn rr3_read_port(
 
 #[cfg(test)]
 mod tests {
-    use super::rr3_boot_stop;
+    use super::{rr3_boot_stop, rr3_port_drain};
+    use std::sync::mpsc;
+
+    /// 泵收尾结果映射：未命中收尾须判超时（否则串口截止时丢掉超时点名文案）。
+    #[test]
+    fn drain_maps_pump_exit_to_timeout() {
+        let (tx, rx) = mpsc::channel();
+        tx.send(Ok(false)).unwrap();
+        assert!(
+            rr3_port_drain(&rx, "/dev/null", 115_200, 1).unwrap(),
+            "泵无命中收尾须判超时"
+        );
+        let (tx, rx) = mpsc::channel();
+        tx.send(Ok(true)).unwrap();
+        assert!(
+            !rr3_port_drain(&rx, "/dev/null", 115_200, 1).unwrap(),
+            "命中收尾不得判超时"
+        );
+    }
 
     fn marks() -> (Vec<String>, Vec<String>) {
         (

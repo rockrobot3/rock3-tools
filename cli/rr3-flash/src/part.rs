@@ -247,8 +247,8 @@ pub(crate) fn rr3_part_fields(doc: &Value) -> Result<(Option<String>, Option<Str
     Ok((Some(field("path")?), Some(field("sha256")?)))
 }
 
-fn rr3_part_absent(path: &str, sha: &str) -> bool {
-    path.is_empty() || path == "none" || sha.bytes().all(|b| b == b'0')
+fn rr3_part_absent(sha: &str) -> bool {
+    sha.len() == 64 && sha.bytes().all(|b| b == b'0')
 }
 
 /// 分区表单开面（S49-447）：同一 fd 读出字节 → 现算 SHA-256 比对清单 → 同批
@@ -298,20 +298,20 @@ fn rr3_part_decl(m: &Rr3Manifest) -> Result<Option<Vec<Rr3Part>>, Rr3Err> {
     let Some((path, sha)) = rr3_part_vals(m) else {
         return Ok(None);
     };
-    if rr3_part_absent(&path, &sha) {
+    if !rr3_rel_name_ok(&path) {
+        return Err(rr3_err(
+            RR3_MANIFEST,
+            format!("清单 partition_table.path 非法（须单一路径分量，无 .. 穿越）: {path:?}"),
+            "重新生成清单",
+        ));
+    }
+    if rr3_part_absent(&sha) {
         return Ok(None);
     }
     if !rr3_sha_ok(&sha) {
         return Err(rr3_err(
             RR3_MANIFEST,
             "清单 partition_table.sha256 非 64 位小写 hex",
-            "重新生成清单",
-        ));
-    }
-    if !rr3_rel_name_ok(&path) {
-        return Err(rr3_err(
-            RR3_MANIFEST,
-            format!("清单 partition_table.path 非法（须单一路径分量，无 .. 穿越）: {path:?}"),
             "重新生成清单",
         ));
     }
