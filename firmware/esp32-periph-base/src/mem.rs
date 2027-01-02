@@ -19,6 +19,8 @@ use esp_idf_sys::{
     MALLOC_CAP_DEFAULT, MALLOC_CAP_INTERNAL, MALLOC_CAP_SPIRAM,
 };
 
+use crate::log::rr3_info;
+
 /// 当前最大连续可分配块（字节；0 = 堆空）。线程栈/大缓冲要的是**连续**块，
 /// 总空闲足够但碎片化时仍会失败——启动期门禁用它而不是只读 free。
 pub(crate) fn rr3_heap_largest() -> usize {
@@ -75,4 +77,3 @@ pub(crate) fn rr3_heap_mark(stage: &str, phase: &str) {
     let psram_total = unsafe { heap_caps_get_total_size(MALLOC_CAP_SPIRAM) };
     rr3_info("mem", &format!("stage={stage} phase={phase} free={free}B int_free={int_free}B int_min={int_min}B psram_free={psram_free}B psram_total={psram_total}B min_free={min_free}B"));
 }
-use crate::log::rr3_info;

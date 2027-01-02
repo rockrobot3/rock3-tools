@@ -21,6 +21,8 @@ use esp_idf_sys::{
     esp_sntp_init, esp_sntp_setoperatingmode, esp_sntp_setservername, sntp_get_sync_status,
 };
 
+use crate::log::{rr3_info, rr3_warn};
+
 /// 对时服务器（公网 NTP 池；内网部署可由 W3-2b 的配置面覆盖）。
 const SNTP_SERVER: &[u8] = b"pool.ntp.org\0";
 /// 轮询间隔与两个窗口：首报（只提示继续重试）与终判（置 FAILED）。
@@ -82,4 +84,3 @@ fn sntp_run() {
     );
     crate::autonomy::rr3_sntp_set(crate::autonomy::SNTP_FAILED);
 }
-use crate::log::{rr3_info, rr3_warn};
