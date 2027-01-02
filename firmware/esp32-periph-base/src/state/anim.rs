@@ -104,8 +104,9 @@ fn rr3_pulse(now: u64, period: u64, amp: u32) -> u32 {
 }
 
 impl PeriphState {
-    /// 表情自动节拍（纯计算）：临时表情到点回落 idle；idle 空闲 60s 自动转
-    /// sleepy。返回下一个要切换的表情名（由运行面脱锁后调 `rr3_expr_set`）。
+    /// 表情自动节拍（纯计算）：临时表情到点回落 idle；idle 静置 3s 自动眨一次
+    /// （blink 160ms 后回落 idle；sleepy 仅显式点名可达）。返回下一个要切换的
+    /// 表情名与保持时长（由运行面脱锁后调 `rr3_expr_temp`）。
     pub(crate) fn expr_timeout_tick(&mut self) -> Option<(&'static str, u64)> {
         let off = [!self.expr_mode, self.oled_hold].iter().any(|x| *x);
         if off {

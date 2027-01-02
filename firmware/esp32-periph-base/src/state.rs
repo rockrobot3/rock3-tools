@@ -81,7 +81,7 @@ pub(crate) struct PeriphState {
     pub(crate) expr_name: String,
     /// 临时表情截止时刻（esp_timer ms；0=保持到下次切换）。
     pub(crate) expr_until_ms: u64,
-    /// 最近一次表情/交互事件时刻（sleepy 自动触发基准）。
+    /// 最近一次表情/交互事件时刻（idle 静置 3s 自动眨眼基准）。
     pub(crate) last_expr_ms: u64,
     /// 提示保持（标定/测试面）：true 时 [`rr3_expr_set`] 不切表情模式、不覆盖
     /// 文本，OLED 停在 `/api/board/oled` 写入的提示上（DoA 3×10 等现场用）。
