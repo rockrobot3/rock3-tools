@@ -12,6 +12,13 @@ pub mod log {
     }
 }
 
+#[path = "../../../firmware/esp32-periph-base/src/degrade.rs"]
+pub mod degrade;
+/// 自治租约/降级登记纯逻辑（B6 宿主化）：无 ESP 依赖，原 xtensa-only 测试腿
+/// 迁入宿主实跑；不复制实现，直接编入板侧源文件。
+#[path = "../../../firmware/esp32-periph-base/src/autonomy/lease.rs"]
+pub mod lease;
+
 #[path = "../../../firmware/esp32-periph-base/atoms/capture/mech.rs"]
 pub mod capture;
 #[path = "../../../firmware/esp32-periph-base/atoms/face/mech.rs"]

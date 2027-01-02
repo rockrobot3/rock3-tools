@@ -72,10 +72,19 @@ impl Rr3EspPorts {
                     continue;
                 }
             };
-            let _ = set.rr3_push(Rr3Action {
+            let pushed = set.rr3_push(Rr3Action {
                 id: raw as u16,
                 arg: 0,
             });
+            if !pushed {
+                rr3_info(
+                    "dialog",
+                    &format!(
+                        "意图动作超集上限 4，丢弃 topic={} deg={deg}",
+                        action.rr3_topic()
+                    ),
+                );
+            }
         }
         Ok(set)
     }
