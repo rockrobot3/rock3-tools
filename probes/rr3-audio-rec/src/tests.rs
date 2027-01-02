@@ -138,6 +138,20 @@ fn event_u32_no_truncate() {
     assert!(e.contains("rate") && e.contains("u32"), "{e}");
 }
 
+/// 声明率 0 须拒（wav 头与实测率退化兜底会写出 rate=0 的坏头）。
+#[test]
+fn event_rate_zero_rejected() {
+    let body = serde_json::json!({
+        "topic": RR3_AUDIO_TOPIC, "seq": 1, "format": "s16le",
+        "channels": 2u32, "rate": 0u32, "ms": 1u64,
+        "pcm_b64": rr3_base64_encode(&[0u8; 4]),
+    });
+    let e = parse_audio_event(&custom_event_frame(body))
+        .err()
+        .expect("rate=0 须拒");
+    assert!(e.contains("rate"), "{e}");
+}
+
 /// wav 头位宽饱和：极大 data_len/rate 不回绕、不 panic；4GiB 上限显式夹住。
 #[test]
 fn wav_header_saturates() {

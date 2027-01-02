@@ -81,9 +81,14 @@ fn audio_chunk_fields(v: &Value) -> Result<AudioChunk, String> {
     let Some(ms) = v.get("ms").and_then(Value::as_u64) else {
         return Err("缺 ms".into());
     };
+    let seq = rr3_u32_field(v, "seq")?;
+    let rate = rr3_u32_field(v, "rate")?;
+    if rate == 0 {
+        return Err("rate 须 > 0（声明采样率 0 会写出坏 wav 头）".into());
+    }
     Ok(AudioChunk {
-        seq: rr3_u32_field(v, "seq")?,
-        rate: rr3_u32_field(v, "rate")?,
+        seq,
+        rate,
         ms,
         samples: rr3_pcm_samples(v)?,
     })
