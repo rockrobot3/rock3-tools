@@ -19,34 +19,42 @@ use crate::ws::Rr3WsConn;
 
 const RR3_MAX_CONNS: usize = 8;
 
-fn rr3_usage() {
-    eprintln!(
-        "用法: rr3-gateway [--listen <ip:port>] [--help]\n\
-         环境变量: RR3_GATEWAY_ADDR / RR3_GATEWAY_TOKEN / RR3_GATEWAY_ASR_KEY /\n\
-         RR3_GATEWAY_LLM_KEY / RR3_GATEWAY_TTS_KEY（或 RR3_CLOUD_API_KEY）"
-    );
-}
+const RR3_USAGE: &str = "用法: rr3-gateway [--listen <ip:port>] [--help]\n\
+     环境变量: RR3_GATEWAY_ADDR / RR3_GATEWAY_TOKEN / RR3_GATEWAY_ASR_KEY /\n\
+     RR3_GATEWAY_LLM_KEY / RR3_GATEWAY_TTS_KEY（或 RR3_CLOUD_API_KEY）";
 
+/// 显式求助（`--help`/`-h`）走 stdout 退 0；误用走 stderr 退 2（全仓同口径）。
 fn rr3_cli() -> Result<Option<String>, String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let out = rr3_cli_of(&args)?;
+    if out.is_none() {
+        println!("{RR3_USAGE}");
+    }
+    Ok(out)
+}
+
+fn rr3_cli_of(args: &[String]) -> Result<Option<String>, String> {
     let mut listen = String::new();
     let mut i = 0;
     while i < args.len() {
         let arg = args[i].as_str();
         if (arg == "--help") | (arg == "-h") {
-            rr3_usage();
             return Ok(None);
         } else if arg == "--listen" {
             let Some(v) = args.get(i + 1) else {
                 return Err("--listen 缺少地址参数".to_string());
             };
-            if v.trim().is_empty() {
+            let v = v.trim();
+            if v.is_empty() {
                 return Err("--listen 地址为空".to_string());
             }
-            listen = v.trim().to_string();
+            if v.starts_with('-') {
+                return Err(format!("--listen 缺地址：收到疑似开关的 {v}"));
+            }
+            listen = v.to_string();
             i += 2;
         } else {
-            return Err(format!("未知参数 {arg}（用 --help 查看用法）"));
+            return Err(format!("未知参数 {arg}"));
         }
     }
     Ok(Some(listen))
@@ -134,7 +142,7 @@ fn rr3_serve(cfg: Arc<Rr3GwCfg>) -> Result<(), String> {
 
 fn rr3_main() -> Result<(), i32> {
     let Some(listen) = rr3_cli().map_err(|e| {
-        eprintln!("[gw] 参数错误: {e}");
+        eprintln!("[gw] 参数错误: {e}\n{RR3_USAGE}");
         2
     })?
     else {
@@ -161,3 +169,28 @@ fn main() {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod cli_tests {
+    use super::rr3_cli_of;
+
+    fn args(xs: &[&str]) -> Vec<String> {
+        xs.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn cli_listen_and_help() {
+        assert_eq!(rr3_cli_of(&args(&[])).unwrap(), Some(String::new()));
+        assert_eq!(
+            rr3_cli_of(&args(&["--listen", " 127.0.0.1:9 "]))
+                .unwrap()
+                .as_deref(),
+            Some("127.0.0.1:9")
+        );
+        assert_eq!(rr3_cli_of(&args(&["--help"])).unwrap(), None);
+        assert_eq!(rr3_cli_of(&args(&["-h"])).unwrap(), None);
+        assert!(rr3_cli_of(&args(&["--listen"])).is_err());
+        assert!(rr3_cli_of(&args(&["--listen", "--help"])).is_err());
+        assert!(rr3_cli_of(&args(&["--bogus"])).is_err());
+    }
+}

@@ -31,8 +31,10 @@ pub struct Rr3WsTx {
 
 impl Rr3WsTx {
     fn rr3_frame(&self, op: u8, payload: &[u8], what: &str) -> Result<(), String> {
+        let wire =
+            rr3_frame_wire(op, payload).map_err(|e| format!("WebSocket {what}写失败: {e}"))?;
         let mut wr = self.wr.lock().map_err(|_| "Ws写锁中毒".to_string())?;
-        rr3_write_frame(&mut wr, op, payload).map_err(|e| format!("WebSocket {what}写失败: {e}"))
+        rr3_write_wire(&mut wr, &wire).map_err(|e| format!("WebSocket {what}写失败: {e}"))
     }
 
     pub fn rr3_bin(&self, b: &[u8]) -> Result<(), String> {
@@ -273,7 +275,15 @@ fn rr3_apply_mask(data: &mut [u8], mask: [u8; 4]) {
     }
 }
 
-fn rr3_frame_wire(op: u8, payload: &[u8]) -> Vec<u8> {
+const RR3_WS_OUT_MAX: usize = 65_535;
+
+fn rr3_frame_wire(op: u8, payload: &[u8]) -> Result<Vec<u8>, String> {
+    if payload.len() > RR3_WS_OUT_MAX {
+        return Err(format!(
+            "Ws 下行负载超 64KiB 上限（{}B，长度域会回绕）",
+            payload.len()
+        ));
+    }
     let mut out = Vec::with_capacity(4 + payload.len());
     out.push(0x80 | (op & 0x0F));
     if payload.len() < 126 {
@@ -283,10 +293,29 @@ fn rr3_frame_wire(op: u8, payload: &[u8]) -> Vec<u8> {
         out.extend_from_slice(&(payload.len() as u16).to_be_bytes());
     }
     out.extend_from_slice(payload);
-    out
+    Ok(out)
 }
 
-fn rr3_write_frame(stream: &mut TcpStream, op: u8, payload: &[u8]) -> std::io::Result<()> {
-    stream.write_all(&rr3_frame_wire(op, payload))?;
+fn rr3_write_wire(stream: &mut TcpStream, wire: &[u8]) -> std::io::Result<()> {
+    stream.write_all(wire)?;
     stream.flush()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rr3_frame_wire;
+
+    #[test]
+    fn wire_len_and_cap() {
+        let small = rr3_frame_wire(0x2, b"ab").unwrap();
+        assert_eq!(small, vec![0x82, 0x02, b'a', b'b']);
+        let mid = rr3_frame_wire(0x2, &[0u8; 200]).unwrap();
+        assert_eq!(&mid[..4], &[0x82, 126, 0, 200]);
+        let big = rr3_frame_wire(0x2, &vec![0u8; 65_535]).unwrap();
+        assert_eq!(&big[..4], &[0x82, 126, 0xFF, 0xFF]);
+        assert!(
+            rr3_frame_wire(0x2, &vec![0u8; 65_536]).is_err(),
+            "超 64KiB 须拒（长度域回绕）"
+        );
+    }
 }

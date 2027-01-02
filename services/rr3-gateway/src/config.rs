@@ -71,6 +71,9 @@ fn rr3_base(
     if !base.starts_with("https://") & !base.starts_with("http://") {
         return Err(format!("{name} 须为 http(s):// 开头（实际 {base:?}）"));
     }
+    if base.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(format!("{name} 含空白或控制字符（实际 {base:?}）"));
+    }
     Ok(base)
 }
 
@@ -232,6 +235,15 @@ mod tests {
         .unwrap_err();
         assert!(
             e.contains("RR3_GATEWAY_ASR_BASE") && e.contains("http(s)"),
+            "{e}"
+        );
+        let e = rr3_cfg_parse(env_of(&[
+            ("RR3_CLOUD_API_KEY", "k"),
+            ("RR3_GATEWAY_ASR_BASE", "https://bad host"),
+        ]))
+        .unwrap_err();
+        assert!(
+            e.contains("RR3_GATEWAY_ASR_BASE") && e.contains("空白"),
             "{e}"
         );
         let e = rr3_cfg_parse(env_of(&[
