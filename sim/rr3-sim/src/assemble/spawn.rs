@@ -181,7 +181,15 @@ fn rr3_asm_rrd_cmd(ctx: &Rr3AsmCtx) -> Command {
         .env("RR3_HAL_BACKEND", "sim")
         .env("RR3_PROBE", "sim")
         .env("RR3_HAL_SIM_WAVE", "burst")
-        .env("RR3_BRAIN_CLOUD", "mock");
+        .env("RR3_BRAIN_CLOUD", "mock")
+        // 计数器落盘走演练工作目录（同 --chain 档）：宿主演练不写系统缺省数据目录。
+        .env(
+            "RR3_DATA_DIR",
+            ctx.log_path
+                .parent()
+                .unwrap_or(std::path::Path::new("."))
+                .join("data"),
+        );
     cmd
 }
 

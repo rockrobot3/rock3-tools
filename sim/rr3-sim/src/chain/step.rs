@@ -55,6 +55,9 @@ fn rr3_chain_rrd_cmd(ctx: &Rr3ChainCtx, log: Stdio) -> Command {
         .env("RR3_HAL_SIM_WAVE", "burst")
         .env("RR3_HAL_SIM_DOA_DEG", RR3_CHAIN_DOA_DEG.to_string())
         .env("RR3_SENSE_CONFIG", &fix.sense_cfg)
+        // 计数器落盘走演练工作目录：宿主演练不得写系统缺省数据目录（无权限时
+        // ctr_store 每拍重试失败，本机实证 69 连败）；退出随 workdir 清理。
+        .env("RR3_DATA_DIR", fix.workdir.join("data"))
         .stdout(log)
         .stderr(Stdio::inherit());
     cmd
