@@ -65,6 +65,24 @@ pub fn rr3_contract_doc() -> Result<Value, Rr3Err> {
     Ok(doc)
 }
 
+/// 契约 `verify_baud`：缺省回目标缺省波特率；在场须 1..=u32::MAX 整数（坏值/越界
+/// 点名拒，不得静默截断或回落缺省）。
+fn rr3_baud_take(v: &Value, id: &str) -> Result<u32, Rr3Err> {
+    let Some(raw) = v.get("verify_baud") else {
+        return Ok(RR3_BAUD_DEFAULT);
+    };
+    raw.as_integer()
+        .and_then(|n| u32::try_from(n).ok())
+        .filter(|b| *b >= 1)
+        .ok_or_else(|| {
+            rr3_err(
+                RR3_MANIFEST,
+                format!("契约 target {id} verify_baud 非法（须 1..=u32::MAX 整数）: {raw}"),
+                "检查 image-manifest.toml [[target]] verify_baud",
+            )
+        })
+}
+
 fn rr3_target_one(v: &Value) -> Result<Rr3Target, Rr3Err> {
     let Some(id) = rr3_str(v, "id") else {
         return Err(rr3_err(
@@ -73,6 +91,7 @@ fn rr3_target_one(v: &Value) -> Result<Rr3Target, Rr3Err> {
             "检查 image-manifest.toml [[target]]",
         ));
     };
+    let verify_baud = rr3_baud_take(v, &id)?;
     Ok(Rr3Target {
         id,
         family: rr3_str(v, "family").unwrap_or_default(),
@@ -80,12 +99,7 @@ fn rr3_target_one(v: &Value) -> Result<Rr3Target, Rr3Err> {
         modes: rr3_strs(v, "modes"),
         backup: rr3_str(v, "backup").unwrap_or_default(),
         verify_boot: rr3_str(v, "verify_boot").unwrap_or_default(),
-        verify_baud: v
-            .get("verify_baud")
-            .and_then(Value::as_integer)
-            .filter(|n| *n > 0)
-            .map(|n| n as u32)
-            .unwrap_or(RR3_BAUD_DEFAULT),
+        verify_baud,
         maturity: rr3_str(v, "maturity").unwrap_or_default(),
         commands: rr3_commands(v),
     })
@@ -145,4 +159,23 @@ pub fn rr3_tools_req() -> Result<(Vec<String>, Vec<String>), Rr3Err> {
         ));
     };
     Ok((rr3_strs(tc, "required"), rr3_strs(tc, "optional")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{rr3_baud_take, RR3_BAUD_DEFAULT};
+    use toml::Value;
+
+    #[test]
+    fn baud_missing_default_and_bad_rejected() {
+        let v: Value = toml::from_str("id = \"x\"").unwrap();
+        assert_eq!(rr3_baud_take(&v, "x").unwrap(), RR3_BAUD_DEFAULT);
+        for bad in ["0", "-1", "4294967296", "\"115200\""] {
+            let v: Value = toml::from_str(&format!("id = \"x\"\nverify_baud = {bad}")).unwrap();
+            let e = rr3_baud_take(&v, "x").unwrap_err();
+            assert!(e.msg.contains("verify_baud"), "{bad}: {}", e.msg);
+        }
+        let v: Value = toml::from_str("id = \"x\"\nverify_baud = 1500000").unwrap();
+        assert_eq!(rr3_baud_take(&v, "x").unwrap(), 1_500_000);
+    }
 }
