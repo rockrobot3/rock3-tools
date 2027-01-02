@@ -18,8 +18,8 @@ use serde_json::Value;
 use crate::probe::{heartbeat_reply, parse_upstream, register_reply, rr3_recv_frame, Rr3UpMsg};
 use crate::report::{histogram_text, rr3_tally};
 use crate::{
-    BEAT_AVG_CEIL_SLACK_MS, BEAT_AVG_FLOOR_SLACK_MS, BEAT_FLOOR_SLACK_MS, HARNESS_TASK,
-    HEARTBEAT_STALL_FAIL_MS, WATCHDOG_BASE_SECS, WATCHDOG_PER_BEAT_MS,
+    BEAT_AVG_CEIL_SLACK_MS, BEAT_AVG_FLOOR_SLACK_MS, BEAT_CEIL_SLACK_MS, BEAT_FLOOR_SLACK_MS,
+    HARNESS_TASK, HEARTBEAT_STALL_FAIL_MS, WATCHDOG_BASE_SECS, WATCHDOG_PER_BEAT_MS,
 };
 
 /// 看门狗令牌：`rr3_open` 凭令牌调用，把"看门狗先于任何阻塞 I/O 启动"钉进
@@ -265,7 +265,7 @@ pub(super) fn rr3_timing(intervals: &[u128], beats: usize, hb_ms: u64) -> (Strin
 fn rr3_beat_window(intervals: &[u128], hb_ms: u64, max_i: i64, avg_i: i64) -> u32 {
     let hb = hb_ms as i64;
     let floor_ms = hb - BEAT_FLOOR_SLACK_MS;
-    let ceil_ms = hb + 100;
+    let ceil_ms = hb + BEAT_CEIL_SLACK_MS;
     let avg_floor = hb - BEAT_AVG_FLOOR_SLACK_MS;
     let avg_ceil = hb + BEAT_AVG_CEIL_SLACK_MS;
     let min_i = intervals.iter().copied().min().unwrap_or(0) as i64;

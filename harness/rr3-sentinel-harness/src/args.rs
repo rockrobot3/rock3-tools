@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //! 命令行参数：设备必给、拍数缺省 8、证据路径可选。
 
-/// 命令行参数：设备必给（缺即按用法退 2），拍数缺省 8（给了须 ≥1 整数），证据路径可选。
+/// 命令行参数：设备必给（缺即按用法退 2），拍数缺省 8（给了须 ≥1 整数），证据路径可选；
+/// 多余位置参数点名退 2（不静默忽略拼写错误）。
 pub(super) fn rr3_args(args: &[String]) -> (String, usize, Option<String>) {
+    if let Err(e) = rr3_extra_ok(args) {
+        eprintln!("rr3-sentinel-harness: {e}");
+        rr3_usage();
+    }
     let Some(device) = args.get(1) else {
         rr3_usage();
     };
@@ -14,6 +19,14 @@ pub(super) fn rr3_args(args: &[String]) -> (String, usize, Option<String>) {
         }
     };
     (device.clone(), beats, args.get(3).cloned())
+}
+
+/// 多余位置参数门（第 4 个之后一律点名拒，不静默忽略拼写错误）。
+pub(super) fn rr3_extra_ok(args: &[String]) -> Result<(), String> {
+    if args.len() > 4 {
+        return Err(format!("多余位置参数: {}", args[4..].join(" ")));
+    }
+    Ok(())
 }
 
 /// 用法行 + 退出 2（环境性/用法错误）。

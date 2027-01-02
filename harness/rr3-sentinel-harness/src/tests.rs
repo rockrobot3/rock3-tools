@@ -163,6 +163,17 @@ fn beats_arg_parse() {
     }
 }
 
+/// 多余位置参数须点名拒（不静默忽略拼写错误）。
+#[test]
+fn args_extra_rejected() {
+    let v = |xs: &[&str]| xs.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert!(crate::args::rr3_extra_ok(&v(&["prog", "/dev/ttyUSB0"])).is_ok());
+    assert!(crate::args::rr3_extra_ok(&v(&["prog", "/dev/ttyUSB0", "8", "ev.txt"])).is_ok());
+    let e =
+        crate::args::rr3_extra_ok(&v(&["prog", "/dev/ttyUSB0", "8", "ev.txt", "x"])).unwrap_err();
+    assert!(e.contains("多余位置参数"), "{e}");
+}
+
 /// 看门狗预算：常规值按公式；极大拍数饱和不溢出 panic/绕回小预算。
 #[test]
 fn watchdog_budget_saturates() {

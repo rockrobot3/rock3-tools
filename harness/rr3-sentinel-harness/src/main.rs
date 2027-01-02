@@ -42,6 +42,8 @@ const WATCHDOG_PER_BEAT_MS: u64 = 1_000;
 const BEAT_FLOOR_SLACK_MS: i64 = 50;
 const BEAT_AVG_FLOOR_SLACK_MS: i64 = 20;
 const BEAT_AVG_CEIL_SLACK_MS: i64 = 50;
+/// 单拍间隔上界余量 = 声明抖动预算 `tick_jitter_ms`（esp32-mini.toml = 100）。
+const BEAT_CEIL_SLACK_MS: i64 = 100;
 /// 心跳停摆判据（单拍间隔上界；200ms 名义值的数量级护栏，抖动不误伤）。
 const HEARTBEAT_STALL_FAIL_MS: u128 = 5_000;
 /// harness 分配给哨兵的 task 号（模块池起点，rr-core::RR3_TASK_FIRST_MODULE）。
