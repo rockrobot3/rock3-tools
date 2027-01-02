@@ -240,7 +240,8 @@ pub(super) unsafe fn rr3_wifi_write_apply(ssid: &str, pass: &str) -> Rr3WifiWrit
 }
 
 /// 回退旧凭据（Some→写回；None→erase 回原空态）并重连；回退写败点名 stage=revert，
-/// 写成功后 apply 旧值（原空态停在断态，不 connect）并如实回 connected。
+/// 写成功后 apply 旧值（原空态停在断态，不 connect）并如实回 connected。原空态
+/// 无 STA 目标不进入等连窗（否则空转 15s 阻塞 httpd 单任务，配网失败应答被拖慢）。
 ///
 /// # Safety
 ///
@@ -270,7 +271,7 @@ unsafe fn wifi_revert(old: Option<crate::cred::Rr3Cred>) -> Rr3WifiWriteResult {
             }
         },
     );
-    let connected = wifi_sta_wait_conn();
+    let connected = old.is_some() && wifi_sta_wait_conn();
     Rr3WifiWriteResult {
         ok: true,
         connected,
