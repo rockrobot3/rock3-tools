@@ -14,6 +14,7 @@ use crate::board::{
     self, AXIS_SETTLE_MS, DUTY_MAX, DUTY_MIN, RAIL_SAMPLE_PERIOD_MS, RUNTIME_TICK_MS,
     SERVO_INDEPENDENT_POWER,
 };
+use crate::log::{rr3_info, rr3_warn};
 use crate::periph::RtPeriph;
 use crate::servo::{duty_to_deg, Axis};
 use crate::state::{lock_bus, now_ms, outbox_push, Bus, Job};
@@ -25,7 +26,10 @@ mod scan;
 /// （判据在 `periph_mech::log_gate`）。渲染/驱动动作照走，只压日志。
 fn rr3_note(log: &mut Rr3LogCount, what: &str, e: &str) {
     if log.hit() {
-        eprintln!("[periph] {what}（连续第 {} 次）: {e}", log.seen());
+        rr3_warn(
+            "periph",
+            &format!("{what}（连续第 {} 次）: {e}", log.seen()),
+        );
     }
 }
 
@@ -37,7 +41,10 @@ fn rr3_note(log: &mut Rr3LogCount, what: &str, e: &str) {
 /// 一拍）。**慢 I2C / 舵机整定都停在本线程**——控制面命令吞吐不受其阻塞（这是
 /// "控制面/运行面分离"的落点，消"卡顿"）。
 pub(crate) fn runtime_loop(mut ph: RtPeriph, bus: Arc<Mutex<Bus>>) {
-    println!("[periph] 运行面线程起（独占 I2C0 + LEDC；表情/舵机/扫描全在此面）");
+    rr3_info(
+        "periph",
+        "运行面线程起（独占 I2C0 + LEDC；表情/舵机/扫描全在此面）",
+    );
     loop {
         let job = lock_bus(&bus).jobs.pop_front();
         match job {
@@ -154,14 +161,17 @@ fn move_done(ph: &RtPeriph, pan: Option<u32>, tilt: Option<u32>) {
             DUTY_MAX,
         )
     };
-    println!(
-        "[periph] 姿态到位 pan={} tilt={}（LEDC 回读 pan={}° tilt={}°，记账 {}°/{}°）",
-        deg_txt(pan),
-        deg_txt(tilt),
-        rd(Axis::Pan),
-        rd(Axis::Tilt),
-        ph.pan_deg(),
-        ph.tilt_deg()
+    rr3_info(
+        "periph",
+        &format!(
+            "姿态到位 pan={} tilt={}（LEDC 回读 pan={}° tilt={}°，记账 {}°/{}°）",
+            deg_txt(pan),
+            deg_txt(tilt),
+            rd(Axis::Pan),
+            rd(Axis::Tilt),
+            ph.pan_deg(),
+            ph.tilt_deg()
+        ),
     );
 }
 
@@ -175,10 +185,13 @@ fn move_fail(bus: &Arc<Mutex<Bus>>, pan: Option<u32>, tilt: Option<u32>) {
         b.st.move_fail_events = b.st.move_fail_events.saturating_add(1);
         b.st.move_fail_events
     };
-    eprintln!(
-        "[periph] Move 失败 pan={} tilt={}（累计 {n}）",
-        deg_txt(pan),
-        deg_txt(tilt)
+    rr3_warn(
+        "periph",
+        &format!(
+            "Move 失败 pan={} tilt={}（累计 {n}）",
+            deg_txt(pan),
+            deg_txt(tilt)
+        ),
     );
     outbox_push(
         bus,

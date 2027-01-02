@@ -4,6 +4,7 @@
 use rr_audio_mech::{rr3_vad_tune, Rr3NoiseEst};
 
 use super::*;
+use crate::log::rr3_info;
 
 impl VoiceRun {
     /// 单次阈值整定：p90 兜底 + EMA 包络配合（详见调用处注释）。
@@ -47,10 +48,7 @@ impl VoiceRun {
         self.doa_cfg.window_rms_min = cfg.rms_start;
         self.calibrated = true;
         self.cal_p90 = p90;
-        println!(
-            "[mic] VAD 标定 median={med} p90={p90} → start={} tail={} silence_tail={}ms min_speech={}ms max_utter={}ms",
-            cfg.rms_start, cfg.rms_tail, cfg.silence_tail_ms, cfg.min_speech_ms, MAX_UTTER_MS
-        );
+        rr3_info("mic", &format!("VAD 标定 median={med} p90={p90} → start={} tail={} silence_tail={}ms min_speech={}ms max_utter={}ms", cfg.rms_start, cfg.rms_tail, cfg.silence_tail_ms, cfg.min_speech_ms, MAX_UTTER_MS));
     }
 
     /// 空闲底噪跟踪（已标定且不在录音态时每块调用）：持续刷新底噪环，周期性
@@ -76,9 +74,12 @@ impl VoiceRun {
         self.vad_cfg = cfg;
         self.doa_cfg.window_rms_min = cfg.rms_start;
         self.cal_p90 = p90;
-        println!(
-            "[mic] VAD 空闲复标 median={med} p90={p90} → start={} tail={}",
-            cfg.rms_start, cfg.rms_tail
+        rr3_info(
+            "mic",
+            &format!(
+                "VAD 空闲复标 median={med} p90={p90} → start={} tail={}",
+                cfg.rms_start, cfg.rms_tail
+            ),
         );
     }
 
@@ -86,9 +87,12 @@ impl VoiceRun {
     fn rr3_cal_retry(&mut self, med: i64) {
         self.cal_tries = self.cal_tries.wrapping_add(1);
         if self.cal_tries <= 3 || self.cal_tries % 10 == 0 {
-            println!(
-                "[mic] VAD 标定底噪过低 median={med}（第 {} 次重采样；查麦克风/供电）",
-                self.cal_tries
+            rr3_info(
+                "mic",
+                &format!(
+                    "VAD 标定底噪过低 median={med}（第 {} 次重采样；查麦克风/供电）",
+                    self.cal_tries
+                ),
             );
         }
         self.cal = Rr3NoiseEst::rr3_new();

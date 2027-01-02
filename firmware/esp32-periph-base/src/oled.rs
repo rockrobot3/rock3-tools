@@ -19,6 +19,7 @@ use periph_mech::oled_codec::{
 };
 use rr_periph_proto::ports::Rr3I2cPort;
 
+use crate::log::{rr3_info, rr3_warn};
 use crate::ports_impl::rr3_esp_i2c;
 use crate::state::rr3_i2c_recovery;
 
@@ -128,12 +129,16 @@ pub(crate) fn i2c_bus_recover(force: bool) -> bool {
         if force || stuck {
             // SDA 被从机拉低 = 丢拍锁死；force 但 SDA 高 = 半途态。两者同打 9 时钟 + STOP。
             if stuck {
-                println!("[periph] I2C 自愈：SDA 被从机拉低（丢拍锁死），打 9 时钟 + STOP");
+                rr3_info(
+                    "periph",
+                    "I2C 自愈：SDA 被从机拉低（丢拍锁死），打 9 时钟 + STOP",
+                );
             }
             clear = i2c_clock9(sda, scl);
             if !clear {
-                eprintln!(
-                    "[periph] I2C 自愈：9 时钟后 SDA 仍低（疑似模块未上电/硬短/线松），不硬打 STOP"
+                rr3_warn(
+                    "periph",
+                    "I2C 自愈：9 时钟后 SDA 仍低（疑似模块未上电/硬短/线松），不硬打 STOP",
                 );
             }
         }
@@ -180,12 +185,13 @@ pub(crate) unsafe fn i2c_bus_unstick() -> bool {
     if sys::gpio_get_level(sda) == 0 {
         // SDA 被从机拉低 = 卡死：9 时钟 + STOP；未释放则如实点名、不硬打。
         if !i2c_clock9(sda, scl) {
-            eprintln!(
-                "[periph] I2C 总线解卡：9 时钟后 SDA 仍低（疑似模块未上电/硬短/线松），不硬打 STOP"
+            rr3_warn(
+                "periph",
+                "I2C 总线解卡：9 时钟后 SDA 仍低（疑似模块未上电/硬短/线松），不硬打 STOP",
             );
             return false;
         }
-        println!("[periph] I2C 总线解卡：SDA 曾被拉低，已发 9 时钟 + STOP");
+        rr3_info("periph", "I2C 总线解卡：SDA 曾被拉低，已发 9 时钟 + STOP");
     }
     true
 }

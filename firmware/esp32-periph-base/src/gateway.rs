@@ -10,6 +10,7 @@
 //! 观测面：[`rr3_gw_stat_snap`] 出状态/计数，面板 `GET /api/board/gateway` 读回。
 //! 凭据（网关 token）只进 NVS，日志与读口均不回显值（token_set 布尔）。
 
+use crate::log::rr3_info;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Mutex;
@@ -100,7 +101,7 @@ pub(crate) fn rr3_gw_state(state: &'static str, err: &str) {
     drop(st);
     if changed {
         let sep = [": ", ""][usize::from(err.is_empty())];
-        println!("[gw] 链路状态 {state}{sep}{err}");
+        rr3_info("gw", &format!("链路状态 {state}{sep}{err}"));
     }
 }
 

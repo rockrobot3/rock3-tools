@@ -16,6 +16,7 @@ use esp_idf_sys::{
 };
 use rr_periph_proto::ota::{rr3_ota_parse, Rr3OtaReq, Rr3OtaRx};
 
+use crate::log::{rr3_info, rr3_warn};
 use crate::state::CtlState;
 
 /// 一次 OTA 会话：协议状态机 + IDF 写句柄 + 目标槽指针（仅控制面线程持有）。
@@ -47,7 +48,7 @@ fn rr3_ota_abort_h(h: esp_ota_handle_t) {
     // SAFETY：句柄由本会话持有，abort 失败无后续资源可回收（只留日志）。
     let err = unsafe { esp_ota_abort(h) };
     if err != ESP_OK {
-        eprintln!("[ota] esp_ota_abort 失败 err={err}");
+        rr3_warn("ota", &format!("esp_ota_abort 失败 err={err}"));
     }
 }
 
@@ -72,7 +73,10 @@ fn rr3_ota_begin(total: usize, crc: u32, ctl: &mut CtlState) -> Result<String, S
     if err != ESP_OK {
         return Err(format!("esp_ota_begin 失败 err={err}（槽 {label}）"));
     }
-    println!("[ota] BEGIN total={total}B crc={crc:08x} target={label} cap={cap}B");
+    rr3_info(
+        "ota",
+        &format!("BEGIN total={total}B crc={crc:08x} target={label} cap={cap}B"),
+    );
     ctl.ota = Some(Rr3OtaSess {
         rx,
         handle,
@@ -115,26 +119,35 @@ fn rr3_ota_end(ctl: &mut CtlState) -> Result<String, String> {
     };
     if let Err(e) = sess.rx.rr3_end() {
         rr3_ota_abort_h(sess.handle);
-        println!("[ota] END 拒收: {e}（已中止会话）");
+        rr3_warn("ota", &format!("END 拒收: {e}（已中止会话）"));
         return Err(e);
     }
     // SAFETY：handle 来自本会话 begin，且已通过长度/CRC 校验；end 校验镜像合法性。
     let err = unsafe { esp_ota_end(sess.handle) };
     if err != ESP_OK {
-        println!("[ota] esp_ota_end 失败 err={err}（镜像未通过 IDF 校验）");
+        rr3_warn(
+            "ota",
+            &format!("esp_ota_end 失败 err={err}（镜像未通过 IDF 校验）"),
+        );
         return Err(format!("esp_ota_end 失败 err={err}（镜像未通过 IDF 校验）"));
     }
     // SAFETY：part 为 get_next_update_partition 返回的有效槽指针。
     let err = unsafe { esp_ota_set_boot_partition(sess.part) };
     if err != ESP_OK {
-        println!("[ota] 切换启动分区失败 err={err} target={}", sess.label);
+        rr3_warn(
+            "ota",
+            &format!("切换启动分区失败 err={err} target={}", sess.label),
+        );
         return Err(format!("esp_ota_set_boot_partition 失败 err={err}"));
     }
     let (recv, total) = sess.rx.rr3_progress();
-    println!(
-        "[ota] END 校验通过 {recv}/{total}B crc={:08x} → 启动槽切到 {}（等 OTA REBOOT）",
-        sess.rx.rr3_expect_crc(),
-        sess.label
+    rr3_info(
+        "ota",
+        &format!(
+            "END 校验通过 {recv}/{total}B crc={:08x} → 启动槽切到 {}（等 OTA REBOOT）",
+            sess.rx.rr3_expect_crc(),
+            sess.label
+        ),
     );
     Ok(format!(
         "OK ota staged total={total} target={} next=OTA_REBOOT",
@@ -182,7 +195,7 @@ fn rr3_ota_reboot(ctl: &mut CtlState) -> Result<String, String> {
         .stack_size(crate::res_gen::RR3_ST_OTA_REBOOT)
         .spawn(|| {
             thread::sleep(Duration::from_millis(250));
-            println!("[ota] REBOOT → esp_restart");
+            rr3_info("ota", "REBOOT → esp_restart");
             // SAFETY：IDF 官方复位入口，调用后不返回。
             unsafe { esp_idf_sys::esp_restart() }
         })

@@ -11,6 +11,7 @@ use rr_periph_proto::ports::{Rr3ClockPort, Rr3UartPort};
 use serde_json::{json, Value};
 
 use crate::board::{rr3_bindings_check, RR3_FACE_EXPRS, RR3_FACE_TOPIC, RR3_SERVO_TOPIC};
+use crate::log::{rr3_info, rr3_warn};
 use crate::servo::{axis_check, Axis};
 use crate::state::{lock_bus, push_job, rr3_board_binds_set, Bus, CtlState, Job};
 
@@ -62,9 +63,7 @@ fn rr3_handle_bindings(bus: &Arc<Mutex<Bus>>, args: &Value) -> Result<Value, Str
         rr3_board_bind_entry(&mut nb, k, s)?;
     }
     rr3_board_binds_set(nb.clone());
-    println!(
-        "[periph] 绑定注入 ✓ i2c_sda={} i2c_scl={} adc_rail_pin={} uart2_tx={} uart2_rx={} ledc_pan={} ledc_tilt={} i2s_bclk={} i2s_sd={} i2s_ws={}",
-        nb.i2c_sda.map_or("-".into(), |v| v.to_string()),
+    rr3_info("periph", &format!("绑定注入 ✓ i2c_sda={} i2c_scl={} adc_rail_pin={} uart2_tx={} uart2_rx={} ledc_pan={} ledc_tilt={} i2s_bclk={} i2s_sd={} i2s_ws={}", nb.i2c_sda.map_or("-".into(), |v| v.to_string()),
         nb.i2c_scl.map_or("-".into(), |v| v.to_string()),
         nb.adc_rail_pin.map_or("-".into(), |v| v.to_string()),
         nb.uart2_tx.map_or("-".into(), |v| v.to_string()),
@@ -73,8 +72,7 @@ fn rr3_handle_bindings(bus: &Arc<Mutex<Bus>>, args: &Value) -> Result<Value, Str
         nb.ledc_tilt.map_or("-".into(), |v| v.to_string()),
         nb.i2s_bclk.map_or("-".into(), |v| v.to_string()),
         nb.i2s_sd.map_or("-".into(), |v| v.to_string()),
-        nb.i2s_ws.map_or("-".into(), |v| v.to_string()),
-    );
+        nb.i2s_ws.map_or("-".into(), |v| v.to_string()),));
     let bad = rr3_bindings_check(&nb);
     if bad > 0 {
         // saturating：本计数是运维观测面，宿主反复注入不符绑定也不该把它加溢出
@@ -216,6 +214,6 @@ pub(crate) fn frame_send_response(
     clock: &impl Rr3ClockPort,
 ) {
     if let Err(e) = periph_mech::frame::frame_send_response(io, req, result, clock) {
-        eprintln!("[periph] {e}");
+        rr3_warn("periph", &e);
     }
 }

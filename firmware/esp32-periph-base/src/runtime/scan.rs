@@ -15,6 +15,7 @@ use crate::servo::{axis_scan_points, duty_to_deg, Axis};
 use crate::state::{lock_bus, outbox_push, Bus};
 
 use super::rr3_note;
+use crate::log::rr3_info;
 
 /// 5V 轨单次采样（`SampleRail` 臂）：成功按有效/悬空两态回包，读失败回 ERR。
 pub(super) fn job_rail(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) {
@@ -23,10 +24,10 @@ pub(super) fn job_rail(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>) {
             ph.rail_log.reset();
             let valid = { lock_bus(bus).st.rail_valid };
             if valid {
-                println!("[periph] RAIL 采样 rail={mv}mV pin_raw={raw}");
+                rr3_info("periph", &format!("RAIL 采样 rail={mv}mV pin_raw={raw}"));
                 outbox_push(bus, format!("RAIL rail={mv}mV raw={raw}"));
             } else {
-                println!("[periph] RAIL 采样: ADC 悬空/饱和 raw={raw}");
+                rr3_info("periph", &format!("RAIL 采样: ADC 悬空/饱和 raw={raw}"));
                 outbox_push(
                     bus,
                     format!("ERR RAIL ADC 悬空/饱和 raw={raw}（检查 2:1 分压）"),
@@ -90,9 +91,12 @@ fn rr3_rail_log(armed: bool, mv: u16, raw: u16, tier: RailTier, event: bool, pre
     } else {
         "（未接闸：无合法标定表，仅观测不拒动）"
     };
-    println!(
-        "[periph] 5V 轨欠压越阈 tier={} rail={mv}mV raw={raw}{gate}",
-        tier.name()
+    rr3_info(
+        "periph",
+        &format!(
+            "5V 轨欠压越阈 tier={} rail={mv}mV raw={raw}{gate}",
+            tier.name()
+        ),
     );
 }
 
@@ -152,11 +156,14 @@ fn rt_scan_point(ph: &mut RtPeriph, bus: &Arc<Mutex<Bus>>, i: usize, dp: u32, dt
         b.st.pan_deg = p;
         b.st.tilt_deg = t;
     }
-    println!(
-        "[periph] SCAN point={} pan={}(read {pr}) tilt={}(read {tr})",
-        i + 1,
-        p,
-        t
+    rr3_info(
+        "periph",
+        &format!(
+            "SCAN point={} pan={}(read {pr}) tilt={}(read {tr})",
+            i + 1,
+            p,
+            t
+        ),
     );
     outbox_push(
         bus,

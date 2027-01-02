@@ -4,6 +4,7 @@
 //! 注册面在父模块；本册只回答"一次 httpd 回调怎么读请求、怎么回响应"。
 
 use super::*;
+use crate::log::rr3_warn;
 
 /// 统一错误应答（`msg` 须含 NUL 结尾；文案由调用点给，逐字保留语义）。
 ///
@@ -87,7 +88,10 @@ pub(super) unsafe fn rr3_body_or_400(
     match req_body_read(req) {
         Ok(b) => Ok(b),
         Err(BodyErr::Bounds) => {
-            println!("[periph] 写口 {tag} 拒收：body 空或超 {RR3_WIFI_BODY_MAX}B");
+            rr3_warn(
+                "periph",
+                &format!("写口 {tag} 拒收：body 空或超 {RR3_WIFI_BODY_MAX}B"),
+            );
             Err(resp_err(
                 req,
                 httpd_err_code_t_HTTPD_400_BAD_REQUEST,
@@ -95,7 +99,7 @@ pub(super) unsafe fn rr3_body_or_400(
             ))
         }
         Err(BodyErr::Recv) => {
-            println!("[periph] 写口 {tag} 拒收：body 收包不完整");
+            rr3_warn("periph", &format!("写口 {tag} 拒收：body 收包不完整"));
             Err(resp_err(req, httpd_err_code_t_HTTPD_400_BAD_REQUEST, recv))
         }
     }

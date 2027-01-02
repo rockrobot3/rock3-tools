@@ -14,6 +14,7 @@
 
 use std::thread;
 
+use crate::log::{rr3_info, rr3_warn};
 use esp_idf_hal::gpio::{AnyIOPin, InputPin, OutputPin};
 use esp_idf_hal::i2s::config::{DataBitWidth, StdConfig};
 use esp_idf_hal::i2s::{I2sDriver, I2sTx, I2S1};
@@ -58,35 +59,44 @@ fn spk_run(
     let cfg = StdConfig::philips(SPK_SR_HZ, DataBitWidth::Bits16);
     let opened: Result<I2sDriver<'static, I2sTx>, _> =
         I2sDriver::new_std_tx(i2s1, &cfg, bclk, dout, None::<AnyIOPin>, ws);
-    let Ok(mut tx) =
-        opened.map_err(|e| println!("[spk] I2S1 TX 驱动安装失败: {e:?}（查功放三线与供电/共地）"))
-    else {
+    let Ok(mut tx) = opened.map_err(|e| {
+        rr3_warn(
+            "spk",
+            &format!("I2S1 TX 驱动安装失败: {e:?}（查功放三线与供电/共地）"),
+        )
+    }) else {
         return;
     };
     if tx.tx_enable().is_err() {
-        println!("[spk] I2S1 tx_enable 失败（tx 通道未启动）");
+        rr3_warn("spk", "I2S1 tx_enable 失败（tx 通道未启动）");
         return;
     }
     let pcm = tone_pcm();
-    println!(
-        "[spk] I2S1 TX ✓ {}Hz {}ms pcm={}B（功放/扬声器上板验收，W4-1）",
-        SPK_TONE_HZ,
-        SPK_TONE_MS,
-        pcm.len()
+    rr3_info(
+        "spk",
+        &format!(
+            "I2S1 TX ✓ {}Hz {}ms pcm={}B（功放/扬声器上板验收，W4-1）",
+            SPK_TONE_HZ,
+            SPK_TONE_MS,
+            pcm.len()
+        ),
     );
     for round in 1..=2 {
         if let Err(e) = tx.write_all(&pcm, SPK_TIMEOUT) {
-            println!("[spk] 第 {round}/2 次写入失败: {e:?}");
+            rr3_warn("spk", &format!("第 {round}/2 次写入失败: {e:?}"));
             return;
         }
-        println!("[spk] 第 {round}/2 次写入完成");
+        rr3_info("spk", &format!("第 {round}/2 次写入完成"));
         let silence = vec![0u8; (SPK_SR_HZ as usize / 10) * 4];
         if let Err(e) = tx.write_all(&silence, SPK_TIMEOUT) {
-            println!("[spk] 间隔静音写入失败: {e:?}");
+            rr3_warn("spk", &format!("间隔静音写入失败: {e:?}"));
             return;
         }
     }
-    println!("[spk] 提示音结束（若无声：查功放 SD 模式/增益脚、供电与扬声器）");
+    rr3_info(
+        "spk",
+        "提示音结束（若无声：查功放 SD 模式/增益脚、供电与扬声器）",
+    );
 }
 
 /// 200ms 440Hz 正弦，双声道交错 s16le（I2S std 缺省 stereo 槽位）。

@@ -19,6 +19,7 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
 
+use crate::log::rr3_info;
 use rr_autonomy::{
     Rr3RestartGate, Rr3SupCfg, Rr3SupHealth, Rr3Supervisor, Rr3Task, Rr3TaskState, RR3_TASK_COUNT,
 };
@@ -110,9 +111,12 @@ pub(crate) fn rr3_start() {
     let tail = "dialog 接线（W6）";
     #[cfg(not(feature = "cloud"))]
     let tail = "dialog degraded（无 tts 档）";
-    println!(
-        "[autonomy] 监督壳起：栅格 {}ms；已接线 {wired}；{tail}",
-        SUP_CFG.tick_ms
+    rr3_info(
+        "autonomy",
+        &format!(
+            "监督壳起：栅格 {}ms；已接线 {wired}；{tail}",
+            SUP_CFG.tick_ms
+        ),
     );
     let spawned = thread::Builder::new()
         .name("autonomy".into())
@@ -178,7 +182,10 @@ fn rr3_drain(sup: &mut Rr3Supervisor, ever: &mut [bool; RR3_TASK_COUNT]) {
         }
         ever[task.index()] = true;
         if sup.rr3_sup_beat(task, now) {
-            println!("[autonomy] 心跳恢复 task={} now={now}ms", task.name());
+            rr3_info(
+                "autonomy",
+                &format!("心跳恢复 task={} now={now}ms", task.name()),
+            );
         }
     }
 }
@@ -199,15 +206,21 @@ fn rr3_log_timeout(bits: u8, ever: &[bool; RR3_TASK_COUNT]) {
     }
     let (lost, never) = rr3_split_bits(bits, ever);
     if lost != 0 {
-        println!(
-            "[autonomy] 心跳超时 task={}（曾有心跳，连续 {DEAD_TICKS} 拍不恢复即整机复位）",
-            rr3_names(lost)
+        rr3_info(
+            "autonomy",
+            &format!(
+                "心跳超时 task={}（曾有心跳，连续 {DEAD_TICKS} 拍不恢复即整机复位）",
+                rr3_names(lost)
+            ),
         );
     }
     if never != 0 {
-        println!(
-            "[autonomy] 任务未启动/降级 task={}（从未有心跳；不参与复位，查启动日志的 OOM/门禁点名）",
-            rr3_names(never)
+        rr3_info(
+            "autonomy",
+            &format!(
+                "任务未启动/降级 task={}（从未有心跳；不参与复位，查启动日志的 OOM/门禁点名）",
+                rr3_names(never)
+            ),
         );
     }
 }
@@ -237,9 +250,12 @@ fn rr3_dead_step(gate: &mut Rr3RestartGate, h: &Rr3SupHealth, ever: &[bool; RR3_
     if !gate.rr3_gate_step(bits != 0) {
         return;
     }
-    println!(
-        "[autonomy] 已接线任务持续 dead {DEAD_TICKS} 拍: {} → esp_restart",
-        rr3_names(bits)
+    rr3_info(
+        "autonomy",
+        &format!(
+            "已接线任务持续 dead {DEAD_TICKS} 拍: {} → esp_restart",
+            rr3_names(bits)
+        ),
     );
     // SAFETY：esp_restart 是 IDF 全局复位调用，不返回到调用点；调用前日志与
     // 快照已落，不跨复位持有任何 Rust 状态。

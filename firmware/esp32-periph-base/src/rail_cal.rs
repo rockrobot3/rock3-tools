@@ -7,6 +7,7 @@
 //! （接闸开关由数据驱动，`board.rs` 的 `RAIL_GATE_ARMED=false` 退化为"无表缺省"）。
 //! 本文件被 `esp32-periph-base` 与 `pi-periph-base` 以 `#[path]` 同件复用，不抄第二份。
 
+use crate::log::rr3_warn;
 use serde_json::Value;
 
 /// 标定表契约 schema 版本（形状漂移即拒）。
@@ -186,19 +187,28 @@ pub fn rr3_rail_cal_divider(cal: Option<&Rr3RailCal>, def_num: u32, def_den: u32
 /// 装载结果点名：表缺/坏表 → None 并打一行原因；合法 → Some 并打生效值。
 pub fn rr3_rail_cal_text(text: Option<&str>, label: &str) -> Option<Rr3RailCal> {
     let Some(text) = text else {
-        eprintln!("[rail-cal] {label} 标定表缺 → 不武装（fail-closed）");
+        rr3_warn(
+            "rail-cal",
+            &format!("{label} 标定表缺 → 不武装（fail-closed）"),
+        );
         return None;
     };
     match rr3_rail_cal_parse(text) {
         Ok(cal) => {
-            eprintln!(
-                "[rail-cal] {label} 标定表装载 ✓ 分压 {}:{} mild={}mV severe={}mV → 可武装",
-                cal.divider_num, cal.divider_den, cal.mild_mv, cal.severe_mv
+            rr3_warn(
+                "rail-cal",
+                &format!(
+                    "{label} 标定表装载 ✓ 分压 {}:{} mild={}mV severe={}mV → 可武装",
+                    cal.divider_num, cal.divider_den, cal.mild_mv, cal.severe_mv
+                ),
             );
             Some(cal)
         }
         Err(e) => {
-            eprintln!("[rail-cal] {label} 标定表拒装（{e}）→ 不武装（fail-closed）");
+            rr3_warn(
+                "rail-cal",
+                &format!("{label} 标定表拒装（{e}）→ 不武装（fail-closed）"),
+            );
             None
         }
     }

@@ -16,6 +16,7 @@ use crate::board::{
     RAIL_SEVERE_MV, RR3_BIND_ADC_RAIL, SERVO_SLEW_STEP_DEG, SERVO_SLEW_STEP_MS,
 };
 use crate::face::EyeStyle;
+use crate::log::{rr3_info, rr3_warn};
 use crate::oled::{oled_capsules, oled_cmd, oled_frame, oled_init, oled_status, oled_text_full};
 use crate::power::{RailJudge, RailMonitor, RailTier};
 use crate::servo::{axis_check, deg_to_duty, Axis};
@@ -198,8 +199,11 @@ impl RtPeriph {
         };
         let lv = OLED_CONTRAST_LEVELS[idx];
         match oled_cmd(&mut self.i2c, &rr3_contrast_command(lv)) {
-            Ok(()) => println!("[periph] OLED 降亮 → 0x{lv:02X}（轨压降级第 {idx} 档）"),
-            Err(e) => eprintln!("[periph] 降亮写失败: {e}"),
+            Ok(()) => rr3_info(
+                "periph",
+                &format!("OLED 降亮 → 0x{lv:02X}（轨压降级第 {idx} 档）"),
+            ),
+            Err(e) => rr3_warn("periph", &format!("降亮写失败: {e}")),
         }
         true
     }
@@ -230,7 +234,10 @@ impl RtPeriph {
                 continue; // 还有更暗的档：下一轮直接用新档重试
             }
             // 已到亮度地板：重初始化复位模块一次，再试一次即收手
-            eprintln!("[periph] OLED 渲染到亮度地板仍败 → 重走 oled_init 复位模块（每轮至多一次）");
+            rr3_warn(
+                "periph",
+                "OLED 渲染到亮度地板仍败 → 重走 oled_init 复位模块（每轮至多一次）",
+            );
             let _ = oled_init(&mut self.i2c);
             self.oled.reset();
             return f(&mut self.i2c);

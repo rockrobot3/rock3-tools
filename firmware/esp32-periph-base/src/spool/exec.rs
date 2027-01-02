@@ -22,9 +22,12 @@ pub(super) fn rr3_spool_run(
     mut sp: Rr3Spool<Rr3FlashSpool>,
     on_seg: Rr3SegFn,
 ) {
-    println!(
-        "[spool] 写线程进入命令环 cap={}B（等 Begin/Read/Clear）",
-        sp.rr3_cap()
+    rr3_info(
+        "spool",
+        &format!(
+            "写线程进入命令环 cap={}B（等 Begin/Read/Clear）",
+            sp.rr3_cap()
+        ),
     );
     let mut rec = false;
     loop {
@@ -37,7 +40,7 @@ pub(super) fn rr3_spool_run(
                 }
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => {
-                println!("[spool] 命令队列断开，写线程退出");
+                rr3_info("spool", "命令队列断开，写线程退出");
                 return;
             }
         }
@@ -110,12 +113,12 @@ fn rr3_drop_if(sp: &mut Rr3Spool<Rr3FlashSpool>, rec: bool, why: &str) {
 fn rr3_do_begin(sp: &mut Rr3Spool<Rr3FlashSpool>, seq: u16) -> bool {
     match sp.rr3_begin(seq) {
         Ok(()) => {
-            println!("[spool] rec seq={seq} 起");
+            rr3_info("spool", &format!("rec seq={seq} 起"));
             true
         }
         Err(e) => {
             SPOOL_STATE.store(ST_IDLE, Ordering::SeqCst);
-            println!("[spool] ✗ seq={seq} 开段失败 err={e:?}");
+            rr3_warn("spool", &format!("✗ seq={seq} 开段失败 err={e:?}"));
             false
         }
     }
@@ -131,7 +134,7 @@ fn rr3_do_block(sp: &mut Rr3Spool<Rr3FlashSpool>, mono: &[i16; RR3_SPOOL_BLK]) -
         Ok(()) => true,
         Err(e) => {
             SPOOL_STATE.store(ST_IDLE, Ordering::SeqCst);
-            println!("[spool] ✗ 写块失败 err={e:?}——本段作废");
+            rr3_warn("spool", &format!("✗ 写块失败 err={e:?}——本段作废"));
             false
         }
     }
@@ -143,19 +146,28 @@ fn rr3_do_finish(sp: &mut Rr3Spool<Rr3FlashSpool>, on_seg: Rr3SegFn) {
         Ok(info) => info,
         Err(e) => {
             SPOOL_STATE.store(ST_IDLE, Ordering::SeqCst);
-            println!("[spool] ✗ 提交失败 err={e:?}——本段作废");
+            rr3_warn("spool", &format!("✗ 提交失败 err={e:?}——本段作废"));
             return;
         }
     };
     SPOOL_STATE.store(ST_DONE, Ordering::SeqCst);
-    println!(
-        "[spool] ✓ seq={} len={}B crc={:#010x} → 云队列",
-        info.seq, info.len, info.crc32
+    rr3_info(
+        "spool",
+        &format!(
+            "✓ seq={} len={}B crc={:#010x} → 云队列",
+            info.seq, info.len, info.crc32
+        ),
     );
     if let Err(e) = on_seg(info) {
-        println!("[spool] ✗ seq={} 入云队列失败: {e}——本段作废", info.seq);
+        rr3_warn(
+            "spool",
+            &format!("✗ seq={} 入云队列失败: {e}——本段作废", info.seq),
+        );
         if let Err(ce) = rr3_do_clear(sp) {
-            println!("[spool] ✗ 本段释放失败: {ce}——Done 占位将拒后续段");
+            rr3_warn(
+                "spool",
+                &format!("✗ 本段释放失败: {ce}——Done 占位将拒后续段"),
+            );
         }
     }
 }
@@ -164,8 +176,8 @@ fn rr3_do_finish(sp: &mut Rr3Spool<Rr3FlashSpool>, on_seg: Rr3SegFn) {
 fn rr3_drop_rec(sp: &mut Rr3Spool<Rr3FlashSpool>, why: &str) {
     SPOOL_STATE.store(ST_IDLE, Ordering::SeqCst);
     match sp.rr3_abort() {
-        Ok(()) => println!("[spool] 弃段（{why}）"),
-        Err(e) => println!("[spool] 弃段失败（{why}）err={e:?}"),
+        Ok(()) => rr3_info("spool", &format!("弃段（{why}）")),
+        Err(e) => rr3_warn("spool", &format!("弃段失败（{why}）err={e:?}")),
     }
 }
 
@@ -192,6 +204,7 @@ fn rr3_do_clear(sp: &mut Rr3Spool<Rr3FlashSpool>) -> Result<(), String> {
     sp.rr3_clear()
         .map_err(|e| format!("spool 释放失败: {e:?}"))?;
     SPOOL_STATE.store(ST_IDLE, Ordering::SeqCst);
-    println!("[spool] 段已释放");
+    rr3_info("spool", "段已释放");
     Ok(())
 }
+use crate::log::{rr3_info, rr3_warn};

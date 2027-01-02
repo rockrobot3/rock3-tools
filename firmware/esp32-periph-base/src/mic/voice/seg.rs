@@ -7,6 +7,9 @@ use rr_audio_mech::rr3_pcm_best_channel;
 use crate::state::{lock_bus, rr3_expr_set};
 
 use super::*;
+use crate::log::rr3_info;
+#[cfg(feature = "cloud")]
+use crate::log::rr3_warn;
 
 /// DoA 档位映射到网关协议枚举（无判向即 Unknown）。
 #[cfg(all(feature = "playout", feature = "voice-local", not(feature = "cloud")))]
@@ -47,7 +50,10 @@ impl VoiceRun {
             return false;
         }
         self.recording = false;
-        println!("[mic] VAD onset（预滚 {pre_ms}ms）doa={doa} hold=只判向不落段");
+        rr3_info(
+            "mic",
+            &format!("VAD onset（预滚 {pre_ms}ms）doa={doa} hold=只判向不落段"),
+        );
         true
     }
 
@@ -72,16 +78,22 @@ impl VoiceRun {
     fn open_mem(&mut self, pre_ms: usize, doa: &str) {
         self.utter.clear();
         self.utter.extend_from_slice(&self.pre);
-        println!("[mic] VAD onset（预滚 {pre_ms}ms）doa={doa} path=mem");
+        rr3_info(
+            "mic",
+            &format!("VAD onset（预滚 {pre_ms}ms）doa={doa} path=mem"),
+        );
     }
 
     /// spool 路径开段：定声道 + 预滚逐块落盘。
     #[cfg(feature = "cloud")]
     fn open_flash(&mut self, pre_ms: usize, doa: &str) {
         self.flash_open();
-        println!(
-            "[mic] VAD onset（预滚 {pre_ms}ms）doa={doa} path=spool sel={} seg={}",
-            self.sel, self.seg
+        rr3_info(
+            "mic",
+            &format!(
+                "VAD onset（预滚 {pre_ms}ms）doa={doa} path=spool sel={} seg={}",
+                self.sel, self.seg
+            ),
         );
     }
 
@@ -94,9 +106,12 @@ impl VoiceRun {
         if !self.seg {
             self.recording = false;
             self.dropped = self.dropped.saturating_add(1);
-            println!(
-                "[mic] spool 忙/未装配：弃段（累计 {}；上一段待上传或写线程退出）",
-                self.dropped
+            rr3_info(
+                "mic",
+                &format!(
+                    "spool 忙/未装配：弃段（累计 {}；上一段待上传或写线程退出）",
+                    self.dropped
+                ),
             );
             return;
         }
@@ -126,7 +141,10 @@ impl VoiceRun {
         self.seg = false;
         self.recording = false;
         self.dropped = self.dropped.saturating_add(1);
-        println!("[mic] spool 写失败/队列满：弃段（累计 {}）", self.dropped);
+        rr3_warn(
+            "mic",
+            &format!("spool 写失败/队列满：弃段（累计 {}）", self.dropped),
+        );
         crate::spool::rr3_spool_abort();
         false
     }
@@ -168,9 +186,9 @@ impl VoiceRun {
         }
         let blocks = pre.len() / BLOCK_SAMPLES;
         self.pre = pre;
-        println!(
-            "[mic] 网关上行预滚 {blocks} 块 doa={doa:?} sel={}",
-            self.sel
+        rr3_info(
+            "mic",
+            &format!("网关上行预滚 {blocks} 块 doa={doa:?} sel={}", self.sel),
         );
     }
 
@@ -285,13 +303,19 @@ impl VoiceRun {
         if let Err(e) = crate::cloud::rr3_turn(mono) {
             self.dropped = self.dropped.saturating_add(1);
             if self.dropped == 1 || self.dropped % 20 == 0 {
-                println!(
-                    "[mic] 语音段入队失败 {ms}ms（{why} peak={peak} avg={avg}）: {e}（累计 {}）",
-                    self.dropped
+                rr3_warn(
+                    "mic",
+                    &format!(
+                        "语音段入队失败 {ms}ms（{why} peak={peak} avg={avg}）: {e}（累计 {}）",
+                        self.dropped
+                    ),
                 );
             }
         } else {
-            println!("[mic] 语音段入队 {ms}ms（{why} peak={peak} avg={avg}）");
+            rr3_info(
+                "mic",
+                &format!("语音段入队 {ms}ms（{why} peak={peak} avg={avg}）"),
+            );
         }
         rr3_expr_set(bus, "think");
     }
@@ -317,12 +341,15 @@ impl VoiceRun {
         self.vad = Rr3VadState::rr3_vad_new(self.vad_cfg, FRAME_MS);
         if seg {
             if crate::spool::rr3_spool_finish() {
-                println!("[mic] 语音段 {ms}ms 已提交 spool（{why} peak={peak} avg={avg}）");
+                rr3_info(
+                    "mic",
+                    &format!("语音段 {ms}ms 已提交 spool（{why} peak={peak} avg={avg}）"),
+                );
             } else {
                 self.dropped = self.dropped.saturating_add(1);
-                println!(
-                    "[mic] spool 提交投递失败 {ms}ms（{why}；累计 {}）",
-                    self.dropped
+                rr3_warn(
+                    "mic",
+                    &format!("spool 提交投递失败 {ms}ms（{why}；累计 {}）", self.dropped),
                 );
                 crate::spool::rr3_spool_abort();
             }

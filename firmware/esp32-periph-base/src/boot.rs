@@ -11,6 +11,7 @@
 //! 见 pins_classic 头注）→ OLED 先出表情 → 舵机装配即释放 → 运行面先起、控制面
 //! 随后 → 采集中段 → 播放面最后。改序须带真板证据，不靠推断。
 
+use crate::log::rr3_info;
 pub(crate) mod caps;
 pub(crate) mod diag;
 mod hw;
@@ -69,9 +70,7 @@ fn init_rt(
     let max_duty = pan.get_max_duty();
     let mut rt = RtPeriph::new(i2c, pan, tilt, rail, rail_cal);
     rt.servo_release();
-    println!(
-        "[periph] LEDC ✓ pan=GPIO{RR3_BIND_LEDC_PAN} tilt=GPIO{RR3_BIND_LEDC_TILT} duty=0（待表情上屏后激磁）max={max_duty}"
-    );
+    rr3_info("periph", &format!("LEDC ✓ pan=GPIO{RR3_BIND_LEDC_PAN} tilt=GPIO{RR3_BIND_LEDC_TILT} duty=0（待表情上屏后激磁）max={max_duty}"));
     rt
 }
 

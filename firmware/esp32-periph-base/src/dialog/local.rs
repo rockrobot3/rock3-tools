@@ -12,6 +12,7 @@ use super::local_plan::{rr3_local_plan, Rr3LocalIn, Rr3LocalPlan};
 use super::mech::{rr3_record_json, rr3_record_line};
 use super::{rr3_face, S3_WAKE_CFG};
 use crate::board::BOOT_TILT_DEG;
+use crate::log::rr3_info;
 use crate::state::{lock_bus, now_ms, push_job, Bus, Job};
 
 /// 最近一次本地唤醒命中时刻（ms；xtensa 无 64 位原子，用 Mutex）。
@@ -59,9 +60,9 @@ fn rr3_local_run(bus: &Arc<Mutex<Bus>>, inp: Rr3LocalIn<'_>) {
             rr3_face(bus, "idle");
         }
         if plan.fail.is_none() {
-            println!(
-                "[dialog] 本地机制中止（{}）",
-                rec.cancel.map_or("-", |c| c.name())
+            rr3_info(
+                "dialog",
+                &format!("本地机制中止（{}）", rec.cancel.map_or("-", |c| c.name())),
             );
         }
     }
@@ -69,13 +70,16 @@ fn rr3_local_run(bus: &Arc<Mutex<Bus>>, inp: Rr3LocalIn<'_>) {
         *LAST_WAKE_MS.lock().unwrap_or_else(|p| p.into_inner()) = Some(now);
         LOCAL_ACTIVE.store(true, Ordering::Release);
     }
-    println!(
-        "[dialog] 本地闭环 face={} oled='{}' acted={} {} | {}",
-        plan.face,
-        plan.oled,
-        plan.acted,
-        rr3_record_line(&rec),
-        rr3_record_json(&rec)
+    rr3_info(
+        "dialog",
+        &format!(
+            "本地闭环 face={} oled='{}' acted={} {} | {}",
+            plan.face,
+            plan.oled,
+            plan.acted,
+            rr3_record_line(&rec),
+            rr3_record_json(&rec)
+        ),
     );
 }
 

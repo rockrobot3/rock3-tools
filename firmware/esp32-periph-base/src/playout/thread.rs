@@ -5,6 +5,7 @@
 //! 半双工门由父模块 `playout.rs` 持有并对外暴露。
 
 use super::*;
+use crate::log::{rr3_info, rr3_warn};
 use std::thread;
 
 /// 播放线程主体：I2S1 TX 装配 → 消费环；空转续 `audio-out` 心跳。
@@ -19,19 +20,25 @@ pub(super) fn play_run(
     let cfg = StdConfig::philips(PLAY_RATE_HZ, DataBitWidth::Bits16);
     let Ok(mut tx) =
         I2sDriver::new_std_tx(i2s1, &cfg, bclk, dout, None::<AnyIOPin>, ws).map_err(|e| {
-            println!("[spk] I2S1 TX 装配失败: {e:?}（播放面缺席，查功放三线与供电/共地）")
+            rr3_warn(
+                "spk",
+                &format!("I2S1 TX 装配失败: {e:?}（播放面缺席，查功放三线与供电/共地）"),
+            )
         })
     else {
         play_dead(&state);
         return;
     };
     if tx.tx_enable().is_err() {
-        println!("[spk] I2S1 tx_enable 失败（播放面缺席）");
+        rr3_warn("spk", "I2S1 tx_enable 失败（播放面缺席）");
         play_dead(&state);
         return;
     }
-    println!(
-        "[spk] 播放面起：I2S1 TX {PLAY_RATE_HZ}Hz 16bit stereo ring={PLAY_RING_BYTES}B（W7-b2 流式）"
+    rr3_info(
+        "spk",
+        &format!(
+            "播放面起：I2S1 TX {PLAY_RATE_HZ}Hz 16bit stereo ring={PLAY_RING_BYTES}B（W7-b2 流式）"
+        ),
     );
     let mut buf = [0u8; PLAY_CHUNK];
     let mut t0: Option<Instant> = None;
@@ -118,7 +125,10 @@ fn play_write(
         return true;
     }
     crate::mem::rr3_heap_mark("playout", "fail");
-    println!("[spk] I2S 写失败（DMA 不排空？查功放供电/时钟）——中止本条流");
+    rr3_warn(
+        "spk",
+        "I2S 写失败（DMA 不排空？查功放供电/时钟）——中止本条流",
+    );
     {
         let mut b = lock_bus(bus);
         b.st.stats.tts_fail = b.st.stats.tts_fail.saturating_add(1);
@@ -148,9 +158,12 @@ fn play_done(
             b.st.stats.tts_fail = b.st.stats.tts_fail.saturating_add(1);
         }
         crate::mem::rr3_heap_mark("playout", "fail");
-        println!(
-            "[spk] 播放{}: src={src_bytes}B 应播={want_ms}ms 实耗={elapsed}ms",
-            if abort { "中止" } else { "空流" }
+        rr3_info(
+            "spk",
+            &format!(
+                "播放{}: src={src_bytes}B 应播={want_ms}ms 实耗={elapsed}ms",
+                if abort { "中止" } else { "空流" }
+            ),
         );
     } else {
         {
@@ -158,9 +171,12 @@ fn play_done(
             b.st.stats.tts_played = b.st.stats.tts_played.saturating_add(1);
         }
         crate::mem::rr3_heap_mark("playout", "done");
-        println!(
-            "[spk] 播放完成 pcm={src_bytes}B 应播={want_ms}ms 实耗={elapsed}ms 误差={}%",
-            err_pct(want_ms, elapsed)
+        rr3_info(
+            "spk",
+            &format!(
+                "播放完成 pcm={src_bytes}B 应播={want_ms}ms 实耗={elapsed}ms 误差={}%",
+                err_pct(want_ms, elapsed)
+            ),
         );
     }
     if let Ok(mut st) = state.lock() {

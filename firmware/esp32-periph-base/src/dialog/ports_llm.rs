@@ -13,6 +13,7 @@ use super::stage::{
     rr3_asr_spool, rr3_asr_stage, rr3_llm_stage, rr3_spool_gate, rr3_spool_release,
 };
 use super::{rr3_cap_text, S3_WAKE_CFG};
+use crate::log::rr3_info;
 use crate::state::now_ms;
 
 /// 最近一次唤醒命中时刻（ms；`None` = 从未唤醒）。cloud worker 单线程调用；
@@ -52,9 +53,12 @@ impl Rr3EspPorts {
         let mut set = Rr3ActSet::empty();
         for action in &self.actions {
             let Some(deg) = action.rr3_angle_deg().and_then(|a| i32::try_from(a).ok()) else {
-                println!(
-                    "[dialog] 意图动作跳过 topic={}（S3 无 relay 执行面或角非法）",
-                    action.rr3_topic()
+                rr3_info(
+                    "dialog",
+                    &format!(
+                        "意图动作跳过 topic={}（S3 无 relay 执行面或角非法）",
+                        action.rr3_topic()
+                    ),
                 );
                 continue;
             };
@@ -64,7 +68,7 @@ impl Rr3EspPorts {
             let raw = match crate::board::ui_to_raw(crate::servo::Axis::Pan, deg) {
                 Ok(v) => v,
                 Err(e) => {
-                    println!("[dialog] 意图动作跳过：{e}");
+                    rr3_info("dialog", &format!("意图动作跳过：{e}"));
                     continue;
                 }
             };
@@ -125,7 +129,7 @@ impl Rr3EspPorts {
     fn rr3_asr_text(&mut self, text: String) -> Result<String, Rr3PortErr> {
         self.user_text = text.clone();
         if text.trim().is_empty() {
-            println!("[dialog] 识别为空文本，弃轮");
+            rr3_info("dialog", "识别为空文本，弃轮");
             return Ok(String::new());
         }
         if self.rr3_wake_gate(&text) {
@@ -140,7 +144,7 @@ impl Rr3EspPorts {
         let last = *LAST_WAKE_MS.lock().unwrap_or_else(|p| p.into_inner());
         match rr3_wake_decide(text, &S3_WAKE_CFG, now, last) {
             Rr3WakeAction::Ignore => {
-                println!("[dialog] 未命中唤醒词，静默（ASR='{text}'）");
+                rr3_info("dialog", &format!("未命中唤醒词，静默（ASR='{text}'）"));
                 true
             }
             Rr3WakeAction::Ack => {
@@ -151,7 +155,7 @@ impl Rr3EspPorts {
             }
             Rr3WakeAction::Command(cmd) => {
                 *LAST_WAKE_MS.lock().unwrap_or_else(|p| p.into_inner()) = Some(now);
-                println!("[dialog] 唤醒命中，命令='{cmd}'");
+                rr3_info("dialog", &format!("唤醒命中，命令='{cmd}'"));
                 self.wake_input = Some(cmd);
                 false
             }

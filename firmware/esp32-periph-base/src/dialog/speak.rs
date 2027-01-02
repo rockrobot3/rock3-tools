@@ -12,6 +12,7 @@ use rr_dialog_mech::Rr3ErrorCode;
 use rr_dialog_runner::Rr3CancelToken;
 
 use super::{rr3_beat_dialog, rr3_face, rr3_face_temp};
+use crate::log::{rr3_info, rr3_warn};
 use crate::state::{lock_bus, now_ms, Bus};
 
 /// 播放等待轮询步长（20–50ms：cancel/预算检查窗口）与余量。
@@ -35,7 +36,7 @@ pub(crate) fn rr3_dialog_stop(bus: &Arc<Mutex<Bus>>) {
     lock_bus(bus).st.tts_stop = true;
     crate::playout::rr3_play_abort();
     rr3_face(bus, "idle");
-    println!("[dialog] 显式停播：置取消标志并中止播放环");
+    rr3_info("dialog", "显式停播：置取消标志并中止播放环");
 }
 
 /// 取消/停播判定（运行器令牌或本地标志任一成立）。
@@ -118,13 +119,14 @@ pub(super) fn rr3_wait_played(
     if verdict == Rr3Wait::Stopped && rr3_cancelled(bus, cancel) {
         crate::playout::rr3_play_abort();
         if !rr3_wait_fail(bus, base) {
-            println!(
-                "[dialog] 取消后 tts_fail 未在 {RR3_STOP_CONVERGE_MS}ms 内收敛（播放线程未在块边界响应）"
-            );
+            rr3_info("dialog", &format!("取消后 tts_fail 未在 {RR3_STOP_CONVERGE_MS}ms 内收敛（播放线程未在块边界响应）"));
         }
     }
     if verdict == Rr3Wait::Timeout {
-        println!("[dialog] 播放等待超窗 {max_ms}ms（tts_played 未推进）");
+        rr3_info(
+            "dialog",
+            &format!("播放等待超窗 {max_ms}ms（tts_played 未推进）"),
+        );
     }
     verdict
 }
@@ -181,7 +183,7 @@ pub(super) fn rr3_speak_plain(bus: &Arc<Mutex<Bus>>, reply: &str) -> Result<Stri
         Ok(v) => v,
         Err(e) => {
             rr3_face(bus, "idle");
-            println!("[dialog] 降级 TTS 失败: {e}");
+            rr3_warn("dialog", &format!("降级 TTS 失败: {e}"));
             return Err(rr3_tts_code(&e));
         }
     };

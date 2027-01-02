@@ -16,6 +16,7 @@ use periph_mech::log_gate::Rr3LogCount;
 use crate::face::expr_eye_base;
 use crate::face::{EyeStyle, EYE_IDLE};
 use crate::link::{reply, UartIo};
+use crate::log::rr3_warn;
 use crate::power::RailTier;
 use crate::servo::Axis;
 use rr_periph_proto::ports::Rr3UartPort;
@@ -382,9 +383,12 @@ pub(crate) fn drain_audio(uart: &mut UartDriver<'static>, bus: &Arc<Mutex<Bus>>)
                 b.st.audio_write_fail
             };
             if fails == 1 || fails % 100 == 0 {
-                eprintln!(
-                    "[periph] 音频分片写不全 {n}/{}（累计 {fails} 片，疑似宿主失联/退避）",
-                    f.len()
+                rr3_warn(
+                    "periph",
+                    &format!(
+                        "音频分片写不全 {n}/{}（累计 {fails} 片，疑似宿主失联/退避）",
+                        f.len()
+                    ),
                 );
             }
         }

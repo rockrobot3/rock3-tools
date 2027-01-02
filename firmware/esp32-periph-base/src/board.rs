@@ -14,6 +14,7 @@ use esp_idf_sys::TickType_t;
 
 // 行程生成物中位锚（boot 姿态策略的基准）——生成物自 servo 机制件引入
 // （批N23 件一收编：机制面收拢 atoms/servo/mech.rs，策略→机制单向依赖）。
+use crate::log::{rr3_info, rr3_warn};
 use crate::servo::{RR3_AXIS_PAN, RR3_AXIS_TILT};
 
 /// I2C 事务超时（TickType_t；portMAX_DELAY 同义 u32::MAX——阻塞至传输完成）。
@@ -294,14 +295,12 @@ pub(crate) fn rr3_bindings_check(b: &Rr3BoardBindings) -> usize {
     let mut bad = 0usize;
     for (k, got, want) in table {
         if got != Some(want) {
-            eprintln!(
-                "[periph] 绑定对账 ✗ {k}: 注入 {got:?} ≠ 装配 GPIO{want}（查 rock3-profiles/variants/esp32-mini.toml [hardware] 与下发链）"
-            );
+            rr3_warn("periph", &format!("绑定对账 ✗ {k}: 注入 {got:?} ≠ 装配 GPIO{want}（查 rock3-profiles/variants/esp32-mini.toml [hardware] 与下发链）"));
             bad += 1;
         }
     }
     if bad == 0 {
-        println!("[periph] 绑定对账 ✓ 十键全齐（注入 = 具名装配）");
+        rr3_info("periph", "绑定对账 ✓ 十键全齐（注入 = 具名装配）");
     }
     bad
 }

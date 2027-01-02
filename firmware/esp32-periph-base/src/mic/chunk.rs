@@ -21,6 +21,7 @@ use crate::link::rr3_frame_now_ns;
 use crate::state::{lock_bus, now_ms, Bus};
 
 use super::{MicStats, MIC_DUMP_READS};
+use crate::log::rr3_info;
 
 /// 一分片 → 整帧字节（批D③ Event 帧面，rr-bus `rr3_publish` 板侧等价形）：
 /// 采样变换算术（逐通道减**本分片** DC → 24bit 截 16bit → 增益钳位 → s16le 双
@@ -83,7 +84,7 @@ pub(super) fn dump_watch(
             .map(|b| format!("{b:02X}"))
             .collect::<Vec<_>>()
             .join(" ");
-        println!("[mic] dump 逐窗不变（疑似 SD 虚接/停摆） {hex}");
+        rr3_info("mic", &format!("dump 逐窗不变（疑似 SD 虚接/停摆） {hex}"));
     }
     last_dump[..w].copy_from_slice(now);
     *seen = true;
@@ -97,7 +98,10 @@ pub(super) fn host_watchdog(bus: &Arc<Mutex<Bus>>, audio_on: bool, host_ms: u64)
         let mut b = lock_bus(bus);
         b.st.audio_on = false;
         b.audio_q.clear();
-        println!("[mic] 宿主心跳停发超 {AUDIO_HOST_TIMEOUT_MS}ms → 自动停流（空行心跳看门狗）");
+        rr3_info(
+            "mic",
+            &format!("宿主心跳停发超 {AUDIO_HOST_TIMEOUT_MS}ms → 自动停流（空行心跳看门狗）"),
+        );
         false
     } else {
         audio_on

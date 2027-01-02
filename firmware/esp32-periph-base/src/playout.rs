@@ -28,6 +28,7 @@ use esp_idf_sys::TickType_t;
 use rr_audio_mech::{rr3_pcm_ms, rr3_wav_pcm, Rr3PcmStream};
 use rr_autonomy::Rr3Task;
 
+use crate::log::rr3_info;
 use crate::state::{lock_bus, Bus};
 
 #[cfg(feature = "spk-tone")]
@@ -135,7 +136,10 @@ pub(crate) fn spawn_player(
     let need = PLAY_STACK + 4_096;
     let largest = crate::mem::rr3_heap_wait(need, 2_000);
     if largest < need {
-        println!("[spk] 起栈前连续堆不足 largest={largest}B < {need}B，仍尝试");
+        rr3_info(
+            "spk",
+            &format!("起栈前连续堆不足 largest={largest}B < {need}B，仍尝试"),
+        );
     }
     let spawned = std_thread::Builder::new()
         .name("spk-play".into())

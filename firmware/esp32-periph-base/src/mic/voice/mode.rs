@@ -5,6 +5,7 @@
 #[cfg(feature = "cloud")]
 use super::MAX_UTTER_SAMPLES;
 use super::{BLOCK_SAMPLES, PRE_ROLL_MEM, PRE_ROLL_SPOOL};
+use crate::log::rr3_info;
 
 /// 段承载方式：PSRAM 内存（S3 云全链）/ flash spool（无 PSRAM 云档）/
 /// Local（classic safe voice-local：只做 VAD 唤醒应答，不驻留语音段）/ 停用。
@@ -99,15 +100,18 @@ pub(super) fn rr3_voice_mode() -> Rr3VoiceMode {
 /// 启动一行点名承载方式（排障入口：看这一行即知走内存、spool 还是本地闭环）。
 pub(super) fn rr3_voice_mode_log(mode: Rr3VoiceMode) {
     match mode {
-        Rr3VoiceMode::Mem => println!("[mic] 语音段走 PSRAM 内存缓冲（600ms 预滚）"),
-        Rr3VoiceMode::Flash => println!(
-            "[mic] PSRAM 未启用 → 语音段流式落 spool（200ms 预滚；上传期新段丢弃并点名）"
+        Rr3VoiceMode::Mem => rr3_info("mic", "语音段走 PSRAM 内存缓冲（600ms 预滚）"),
+        Rr3VoiceMode::Flash => rr3_info(
+            "mic",
+            "PSRAM 未启用 → 语音段流式落 spool（200ms 预滚；上传期新段丢弃并点名）",
         ),
-        Rr3VoiceMode::Local => println!(
-            "[mic] 本地语音闭环 voice-local：VAD 唤醒 → OLED 表情/舵机应答（无云；云认知经桥交宿主）"
+        Rr3VoiceMode::Local => rr3_info(
+            "mic",
+            "本地语音闭环 voice-local：VAD 唤醒 → OLED 表情/舵机应答（无云；云认知经桥交宿主）",
         ),
-        Rr3VoiceMode::Off => println!(
-            "[mic] 本地 VAD/分段停用：PSRAM 未启用且 spool 未装配（S3 查 CONFIG_SPIRAM）"
+        Rr3VoiceMode::Off => rr3_info(
+            "mic",
+            "本地 VAD/分段停用：PSRAM 未启用且 spool 未装配（S3 查 CONFIG_SPIRAM）",
         ),
     }
 }

@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use rr_cloud_proto::{Rr3ErrKind, Rr3TransportError, RR3_CONTRACT_LLM_MAX_TOKENS};
 
 use crate::board::MIC_SR_HZ;
+use crate::log::rr3_warn;
 use crate::state::{lock_bus, push_job, Bus, Job};
 
 /// 系统人设（策略量；回答短、口语化，避免 TTS 长文本）。
@@ -15,7 +16,10 @@ const RR3_SYSTEM_PROMPT: &str = "你是桌面机器人小R，用简短口语化�
 /// 释放 spool 段并点名失败（释放失败会让后续语音段被背压拒绝，不得静默吞）。
 pub(super) fn rr3_spool_release() {
     if let Err(e) = crate::spool::rr3_spool_clear() {
-        println!("[dialog] spool 段释放失败: {e}（后续语音段将被背压拒绝）");
+        rr3_warn(
+            "dialog",
+            &format!("spool 段释放失败: {e}（后续语音段将被背压拒绝）"),
+        );
     }
 }
 

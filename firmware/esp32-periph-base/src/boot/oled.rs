@@ -15,16 +15,21 @@ use esp_idf_hal::units::Hertz;
 
 use super::diag;
 use crate::board::{raw_to_ui, BOOT_PAN_DEG, BOOT_TILT_DEG, I2C_BAUD_HZ, OLED_ADDR, UART2_BAUD_HZ};
+use crate::log::{rr3_info, rr3_warn};
 use crate::oled::{i2c_bus_unstick, i2c_scan, oled_init, oled_text_full};
 use crate::servo::Axis;
 
 /// I2C 扫描结果点名（OLED 在列 ✓ / 不在列 ✗）。
 fn i2c_scan_report(found: &[u8]) {
     if found.contains(&OLED_ADDR) {
-        println!("[periph] I2C 扫描应答: {found:02X?} —— OLED 0x{OLED_ADDR:02X} 在列 ✓");
+        rr3_info(
+            "periph",
+            &format!("I2C 扫描应答: {found:02X?} —— OLED 0x{OLED_ADDR:02X} 在列 ✓"),
+        );
     } else {
-        println!(
-            "[periph] I2C 扫描应答: {found:02X?} —— 0x{OLED_ADDR:02X} 不在列 ✗（查接线/上拉）"
+        rr3_warn(
+            "periph",
+            &format!("I2C 扫描应答: {found:02X?} —— 0x{OLED_ADDR:02X} 不在列 ✗（查接线/上拉）"),
         );
     }
 }
@@ -35,11 +40,17 @@ fn oled_init_retry(i2c: &mut I2cDriver) -> bool {
     for attempt in 1..=5u32 {
         match oled_init(i2c) {
             Ok(()) => {
-                println!("[periph] OLED init ✓（100k 档第 {attempt} 次过）");
+                rr3_info(
+                    "periph",
+                    &format!("OLED init ✓（100k 档第 {attempt} 次过）"),
+                );
                 return true;
             }
             Err(e) => {
-                println!("[periph] OLED 100k init 第 {attempt}/5 次失败: {e}");
+                rr3_warn(
+                    "periph",
+                    &format!("OLED 100k init 第 {attempt}/5 次失败: {e}"),
+                );
                 if attempt < 5 {
                     thread::sleep(Duration::from_secs(1));
                 }
@@ -55,8 +66,8 @@ fn oled_boot_rows(i2c: &mut I2cDriver) {
     let tilt = raw_to_ui(Axis::Tilt, BOOT_TILT_DEG);
     let boot_text = format!("洛克三号\n外设底座\n串口 {UART2_BAUD_HZ}\nP{pan:03} T{tilt:03}");
     match oled_text_full(i2c, &boot_text) {
-        Ok(()) => println!("[periph] OLED ✓ boot 全屏文本已出（4 行中文字库）"),
-        Err(e) => println!("[periph] boot 全屏文本写失败: {e}"),
+        Ok(()) => rr3_info("periph", "OLED ✓ boot 全屏文本已出（4 行中文字库）"),
+        Err(e) => rr3_warn("periph", &format!("boot 全屏文本写失败: {e}")),
     }
 }
 
@@ -67,8 +78,9 @@ fn oled_boot(i2c: &mut I2cDriver) {
     if oled_init_retry(i2c) {
         oled_boot_rows(i2c);
     } else {
-        println!(
-            "[periph] OLED init 终败（100k 档 5 次）——不 panic 继续跑指令面（查上拉/接线/供电）"
+        rr3_info(
+            "periph",
+            "OLED init 终败（100k 档 5 次）——不 panic 继续跑指令面（查上拉/接线/供电）",
         );
     }
 }
@@ -88,9 +100,9 @@ where
     // SAFETY：启动期在 I2C 驱动安装之前、单线程上下文调用；函数只按注入/装配锚
     // 的引脚号操作 GPIO，不同时存在 I2C 事务（见 `i2c_bus_unstick` 的契约）。
     if unsafe { i2c_bus_unstick() } {
-        println!("[periph] I2C boot 解卡 ✓（SDA 本已高或已释放）");
+        rr3_info("periph", "I2C boot 解卡 ✓（SDA 本已高或已释放）");
     } else {
-        eprintln!("[periph] I2C boot 解卡未释（9 时钟后 SDA 仍低：模块未上电/硬短/线松）——继续 boot，运行面自愈将退避重试");
+        rr3_warn("periph", "I2C boot 解卡未释（9 时钟后 SDA 仍低：模块未上电/硬短/线松）——继续 boot，运行面自愈将退避重试");
     }
     let config = I2cConfig::new()
         .baudrate(Hertz(I2C_BAUD_HZ))

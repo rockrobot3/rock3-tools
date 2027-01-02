@@ -25,6 +25,7 @@ use crate::board::{
     AUDIO_CHUNK_FRAMES, MIC_SR_HZ, RR3_BIND_I2S_BCLK, RR3_BIND_I2S_SD, RR3_BIND_I2S_WS,
 };
 use crate::capture::{frame32_to_pair, Rr3DcBlocker};
+use crate::log::{rr3_info, rr3_warn};
 use crate::state::{lock_bus, Bus};
 use esp_idf_hal::i2s::config::{DataBitWidth, StdConfig};
 use esp_idf_hal::i2s::{I2sDriver, I2sRx, I2S0};
@@ -120,9 +121,7 @@ impl MicStats {
             0.0
         };
         let (l_peak, r_peak, build_n) = (self.l_peak, self.r_peak, self.build_n);
-        println!(
-            "[mic] {rate}Hz L rms={l_rms} peak={l_peak} | R rms={r_rms} peak={r_peak} | L==R {eq_pct}% | build={build_ms:.1}ms×{build_n}"
-        );
+        rr3_info("mic", &format!("{rate}Hz L rms={l_rms} peak={l_peak} | R rms={r_rms} peak={r_peak} | L==R {eq_pct}% | build={build_ms:.1}ms×{build_n}"));
         *self = Self::new();
     }
 }
@@ -158,7 +157,10 @@ fn mic_open(
     let mut d = match I2sDriver::new_std_rx(i2s0, cfg, bclk, din, None::<AnyIOPin>, ws) {
         Ok(d) => d,
         Err(e) => {
-            println!("[mic] I2S0 驱动安装失败: {e:?}（查 4/26/27 占用/接线）");
+            rr3_warn(
+                "mic",
+                &format!("I2S0 驱动安装失败: {e:?}（查 4/26/27 占用/接线）"),
+            );
             return None;
         }
     };
@@ -166,7 +168,7 @@ fn mic_open(
     // 后 BCLK/WS 才开始输出，INMP441 才出数据——真板首烧 read() 永挂无 Err 无统计行，
     // 根因即缺 enable）
     if let Err(e) = d.rx_enable() {
-        println!("[mic] I2S0 rx_enable 失败: {e:?}");
+        rr3_warn("mic", &format!("I2S0 rx_enable 失败: {e:?}"));
         return None;
     }
     Some(d)
@@ -184,9 +186,7 @@ fn mic_run(
     let Some(mut rx) = mic_open(&cfg, i2s0, bclk, din, ws) else {
         return;
     };
-    println!(
-        "[mic] I2S0 ✓ philips {MIC_SR_HZ}Hz 32bit stereo BCLK={RR3_BIND_I2S_BCLK} SD={RR3_BIND_I2S_SD} WS={RR3_BIND_I2S_WS}（INMP441 双麦 L/R 时隙；对账锚，board.rs）"
-    );
+    rr3_info("mic", &format!("I2S0 ✓ philips {MIC_SR_HZ}Hz 32bit stereo BCLK={RR3_BIND_I2S_BCLK} SD={RR3_BIND_I2S_SD} WS={RR3_BIND_I2S_WS}（INMP441 双麦 L/R 时隙；对账锚，board.rs）"));
     let mut buf = [0u8; MIC_BUF];
     let mut run = MicRun::new();
     loop {
@@ -199,7 +199,7 @@ fn mic_run(
             }
             Ok(_) => {}
             Err(e) => {
-                println!("[mic] I2S read 失败: {e:?}");
+                rr3_warn("mic", &format!("I2S read 失败: {e:?}"));
                 thread::sleep(Duration::from_millis(100));
             }
         }

@@ -129,7 +129,7 @@ pub(crate) fn rr3_nvs_str_set(ns: &str, key: &str, val: &str) -> Result<(), i32>
     };
     unsafe { nvs_close(h) };
     (r == ESP_OK).then_some(()).ok_or_else(|| {
-        eprintln!("[periph] NVS 写 {key} 失败 err={r:#x}");
+        rr3_warn("periph", &format!("NVS 写 {key} 失败 err={r:#x}"));
         r
     })
 }
@@ -209,9 +209,7 @@ pub(crate) fn rr3_cred_read() -> Option<Rr3Cred> {
 /// NVS 打开失败的点名：命名空间不存在是常态（不报），其余按存储面故障报。
 fn rr3_cred_open_fault(open: i32) {
     if open != ESP_ERR_NVS_NOT_FOUND {
-        eprintln!(
-            "[periph] 凭据 NVS 打不开（ns={RR3_CRED_NAMESPACE}，err={open:#x}）——按未配置处理（存储面故障，非未配网）"
-        );
+        rr3_warn("periph", &format!("凭据 NVS 打不开（ns={RR3_CRED_NAMESPACE}，err={open:#x}）——按未配置处理（存储面故障，非未配网）"));
     }
 }
 
@@ -226,9 +224,12 @@ unsafe fn rr3_cred_pairs(h: nvs_handle_t, k_ssid: &CString, k_pass: &CString) ->
     let pass = nvs_get_str_boxed(h, k_pass, RR3_CRED_PASS_MAX)?;
     // 写侧同门复验（空 SSID 等半份形制在此折缺席，读口不是"任何字节能进"
     if rr3_cred_form_check(&ssid, &pass).is_err() {
-        eprintln!(
-            "[periph] 凭据形制不合（键 {}）——按缺席处理",
-            k_ssid.to_string_lossy()
+        rr3_warn(
+            "periph",
+            &format!(
+                "凭据形制不合（键 {}）——按缺席处理",
+                k_ssid.to_string_lossy()
+            ),
         );
         return None;
     }
@@ -249,20 +250,29 @@ unsafe fn nvs_get_str_boxed(h: nvs_handle_t, key: &CString, max: usize) -> Optio
     let r = nvs_get_str(h, key.as_ptr(), buf.as_mut_ptr() as *mut _, &mut len);
     let kname = key.to_string_lossy();
     if r == ESP_ERR_NVS_INVALID_LENGTH {
-        eprintln!("[periph] 凭据键 {kname} 值超形（>{max}B）——按缺席处理");
+        rr3_warn(
+            "periph",
+            &format!("凭据键 {kname} 值超形（>{max}B）——按缺席处理"),
+        );
         return None;
     }
     if r != ESP_OK {
         // NOT_FOUND = 该键没配（常态走 None）；其余错误是存储面故障，同上必须点名
         if r != ESP_ERR_NVS_NOT_FOUND {
-            eprintln!("[periph] 凭据键 {kname} 读失败（err={r:#x}）——按未配置处理");
+            rr3_warn(
+                "periph",
+                &format!("凭据键 {kname} 读失败（err={r:#x}）——按未配置处理"),
+            );
         }
         return None;
     }
     match rr3_cred_take(&buf, max) {
         Some(s) => Some(s),
         None => {
-            eprintln!("[periph] 凭据键 {kname} 值非 UTF-8 或超形（>{max}B）——按缺席处理");
+            rr3_warn(
+                "periph",
+                &format!("凭据键 {kname} 值非 UTF-8 或超形（>{max}B）——按缺席处理"),
+            );
             None
         }
     }
@@ -371,3 +381,4 @@ pub(crate) fn rr3_cred_erase() -> Result<(), i32> {
 
 #[cfg(test)]
 mod tests;
+use crate::log::rr3_warn;

@@ -14,6 +14,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::*;
+use crate::log::{rr3_info, rr3_warn};
 
 mod config;
 mod netif;
@@ -55,7 +56,7 @@ impl Rr3WifiSup {
 
     fn rr3_up(&mut self) {
         if !self.was_up {
-            println!("[periph] wifi-sup: STA 在线（DHCP 已得 IP）");
+            rr3_info("periph", "wifi-sup: STA 在线（DHCP 已得 IP）");
         }
         self.was_up = true;
         self.idx = 0;
@@ -65,7 +66,7 @@ impl Rr3WifiSup {
     /// 掉线侧：返回 true = 本轮应发起重连（退避到期且无配网事务）。
     fn rr3_ready(&mut self) -> bool {
         if self.was_up {
-            println!("[periph] wifi-sup: STA 掉线，进入重连退避");
+            rr3_info("periph", "wifi-sup: STA 掉线，进入重连退避");
             self.was_up = false;
         }
         if WIFI_TXN.load(Ordering::Relaxed) {
@@ -325,7 +326,10 @@ pub(super) unsafe fn wifi_bringup(ssid: &[u8], pass: &[u8]) -> Result<&'static s
     if !ssid.is_empty() {
         let r = esp_wifi_connect();
         if r != ESP_OK {
-            println!("[periph] STA 首次 connect esp_err={r}（wifi-sup 接管重连退避）");
+            rr3_info(
+                "periph",
+                &format!("STA 首次 connect esp_err={r}（wifi-sup 接管重连退避）"),
+            );
         }
     }
     wifi_sta_supervise(!ssid.is_empty());
@@ -361,12 +365,18 @@ pub(super) unsafe fn wifi_sta_supervise(configured: bool) {
                     continue;
                 }
                 let r = st.rr3_attempt();
-                println!("[periph] wifi-sup: 重连 attempt={} esp_err={r}", st.idx);
+                rr3_info(
+                    "periph",
+                    &format!("wifi-sup: 重连 attempt={} esp_err={r}", st.idx),
+                );
             }
         });
     if let Err(e) = spawned {
         WIFI_SUP.store(false, Ordering::SeqCst);
-        println!("[periph] wifi-sup 线程起失败: {e:?}（STA 掉线将不再自动重连）");
+        rr3_warn(
+            "periph",
+            &format!("wifi-sup 线程起失败: {e:?}（STA 掉线将不再自动重连）"),
+        );
     }
 }
 

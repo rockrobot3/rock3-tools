@@ -7,20 +7,24 @@ use rr_audio_mech::rr3_doa_fix;
 use crate::state::{lock_bus, now_ms, push_job, Job};
 
 use super::*;
+use crate::log::rr3_info;
 
 impl VoiceRun {
     /// 起音判向：首句不等共识（200 ms 内给出朝向）；低置信/方向不明只点名。
     pub(super) fn steer(&mut self, bus: &Arc<Mutex<Bus>>, why: &str) -> bool {
         let Some(fix) = rr3_doa_fix(&self.pre, 2, &self.doa_cfg) else {
-            println!("[mic] DoA {why}：能量/几何不足，不判向");
+            rr3_info("mic", &format!("DoA {why}：能量/几何不足，不判向"));
             return false;
         };
         if fix.conf_q15 < DOA_CONF_MIN {
-            println!(
-                "[mic] DoA {why} bin={} deg={} conf={} < {DOA_CONF_MIN}，置信不足不转",
-                fix.bin.rr3_doa_bin_as_str(),
-                fix.deg,
-                fix.conf_q15
+            rr3_info(
+                "mic",
+                &format!(
+                    "DoA {why} bin={} deg={} conf={} < {DOA_CONF_MIN}，置信不足不转",
+                    fix.bin.rr3_doa_bin_as_str(),
+                    fix.deg,
+                    fix.conf_q15
+                ),
             );
             return false;
         }
@@ -71,9 +75,12 @@ impl VoiceRun {
         };
         let now = now_ms();
         if self.last_bin.is_some() && now.saturating_sub(self.last_steer_ms) < STEER_GAP_MS {
-            println!(
-                "[mic] DoA {why} bin={} deg={deg} 距上次转向不足 {STEER_GAP_MS}ms，保持",
-                bin.rr3_doa_bin_as_str()
+            rr3_info(
+                "mic",
+                &format!(
+                    "DoA {why} bin={} deg={deg} 距上次转向不足 {STEER_GAP_MS}ms，保持",
+                    bin.rr3_doa_bin_as_str()
+                ),
             );
             return false;
         }
@@ -87,9 +94,12 @@ impl VoiceRun {
                 tilt: None,
             },
         );
-        println!(
-            "[mic] DoA {why} bin={} deg={deg} conf={conf_q15} → pan={pan}",
-            bin.rr3_doa_bin_as_str()
+        rr3_info(
+            "mic",
+            &format!(
+                "DoA {why} bin={} deg={deg} conf={conf_q15} → pan={pan}",
+                bin.rr3_doa_bin_as_str()
+            ),
         );
         true
     }

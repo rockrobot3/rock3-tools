@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use rr_gateway_proto::{rr3_gw_audio_up, rr3_gw_utter_end, Rr3GwDoa, RR3_GW_PCM_CHUNK};
 
 use super::{rr3_gw_live, rr3_gw_up_push, GW_SEQ_END, GW_SEQ_UP};
+use crate::log::rr3_info;
 use crate::state::{rr3_expr_set, Bus};
 use std::sync::atomic::Ordering;
 
@@ -15,7 +16,10 @@ pub(crate) fn rr3_gw_begin(bus: &Arc<Mutex<Bus>>) -> bool {
     if !rr3_gw_live() {
         return false;
     }
-    println!("[gw] 语音段经局域网网关上送（VAD+DoA 板侧，ASR/LLM/TTS 网关侧）");
+    rr3_info(
+        "gw",
+        "语音段经局域网网关上送（VAD+DoA 板侧，ASR/LLM/TTS 网关侧）",
+    );
     crate::state::rr3_expr_set(bus, "listen");
     true
 }
@@ -54,5 +58,8 @@ pub(crate) fn rr3_gw_end(bus: &Arc<Mutex<Bus>>, dur_ms: u32) {
     };
     rr3_gw_up_push(buf[..len].to_vec());
     rr3_expr_set(bus, "think");
-    println!("[gw] 语音段结束 {dur_ms}ms，已发 UtterEnd seq={seq}");
+    rr3_info(
+        "gw",
+        &format!("语音段结束 {dur_ms}ms，已发 UtterEnd seq={seq}"),
+    );
 }

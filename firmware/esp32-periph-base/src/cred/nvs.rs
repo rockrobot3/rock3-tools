@@ -49,13 +49,14 @@ unsafe fn rr3_nvs_apply(
         };
         let r = nvs_set_str(h, ck.as_ptr(), cv.as_ptr());
         if r != ESP_OK {
-            eprintln!("[periph] NVS {op} {key} 失败 err={r:#x}");
+            rr3_warn("periph", &format!("NVS {op} {key} 失败 err={r:#x}"));
             return r;
         }
     }
     let r = nvs_commit(h);
     if r != ESP_OK {
-        eprintln!("[periph] NVS {op}后提交失败 err={r:#x}");
+        rr3_warn("periph", &format!("NVS {op}后提交失败 err={r:#x}"));
     }
     r
 }
+use crate::log::rr3_warn;

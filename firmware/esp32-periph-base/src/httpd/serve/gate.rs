@@ -7,6 +7,7 @@ use super::req::{resp_403, resp_429, resp_err};
 use super::*;
 use crate::httpd::audit::rr3_audit_push;
 use crate::httpd::session::{rr3_cookie_sid, rr3_csrf_ok, rr3_sess_find};
+use crate::log::rr3_warn;
 use esp_idf_sys::{esp_timer_get_time, httpd_req_get_hdr_value_str};
 
 /// 读请求头字符串（上限 `cap`；缺失/非 UTF-8 → None）。
@@ -66,7 +67,7 @@ unsafe fn rr3_sess_gate(
     if rr3_csrf_ok(&sess.csrf, got.as_deref()) {
         return None;
     }
-    println!("[periph] {name} 拒收：会话 CSRF 缺失或不匹配");
+    rr3_warn("periph", &format!("{name} 拒收：会话 CSRF 缺失或不匹配"));
     rr3_audit_push("board.csrf.deny", false);
     Some(resp_403(req, "csrf token missing or invalid"))
 }
@@ -81,7 +82,7 @@ pub(super) unsafe fn rr3_auth_gate(
 ) -> Option<i32> {
     if let Some(sid) = req_cookie_sid(req) {
         let Some(sess) = rr3_sess_find(&sid, rr3_auth_now()) else {
-            println!("[periph] {name} 拒收：会话缺失或已过期");
+            rr3_warn("periph", &format!("{name} 拒收：会话缺失或已过期"));
             return Some(resp_err(
                 req,
                 httpd_err_code_t_HTTPD_401_UNAUTHORIZED,
@@ -96,11 +97,14 @@ pub(super) unsafe fn rr3_auth_gate(
     match rr3_auth_check(token, rr3_auth_now()) {
         Rr3AuthRes::Ok => None,
         Rr3AuthRes::Locked => {
-            println!("[periph] {name} 拒收：令牌错误次数达阈值，锁定 {RR3_AUTH_WIN_SECS}s");
+            rr3_warn(
+                "periph",
+                &format!("{name} 拒收：令牌错误次数达阈值，锁定 {RR3_AUTH_WIN_SECS}s"),
+            );
             Some(resp_429(req, "too many auth failures"))
         }
         Rr3AuthRes::Deny => {
-            println!("[periph] {name} 拒收：admin token 缺失或错误");
+            rr3_warn("periph", &format!("{name} 拒收：admin token 缺失或错误"));
             Some(resp_err(
                 req,
                 httpd_err_code_t_HTTPD_401_UNAUTHORIZED,

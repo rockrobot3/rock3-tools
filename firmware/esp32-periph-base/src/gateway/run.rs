@@ -18,6 +18,7 @@ use super::say::Rr3GwSay;
 use super::{
     rr3_gw_state, rr3_gw_up_clear, rr3_gw_up_pop, GW_EPOCH, GW_LIVE, GW_RX, GW_TURNS, GW_TX,
 };
+use crate::log::{rr3_info, rr3_warn};
 use crate::servo::Axis;
 use crate::state::{lock_bus, now_ms, push_job, rr3_expr_set, rr3_expr_temp, Bus, Job};
 
@@ -41,7 +42,10 @@ pub(crate) fn rr3_gw_start(bus: &Arc<Mutex<Bus>>) {
     let need = crate::res_gen::RR3_ST_GATEWAY + 4_096;
     let largest = crate::mem::rr3_heap_wait(need, 1_500);
     if largest < need {
-        println!("[gw] 起栈前连续堆不足 largest={largest}B < {need}B，仍尝试");
+        rr3_info(
+            "gw",
+            &format!("起栈前连续堆不足 largest={largest}B < {need}B，仍尝试"),
+        );
     }
     let bus = Arc::clone(bus);
     let sp = thread::Builder::new()
@@ -95,7 +99,7 @@ fn rr3_gw_loop(bus: Arc<Mutex<Bus>>) {
         GW_LIVE.store(false, Ordering::Release);
         let dropped = rr3_gw_up_clear();
         if dropped > 0 {
-            println!("[gw] 会话结束清上行队列 {dropped} 帧");
+            rr3_info("gw", &format!("会话结束清上行队列 {dropped} 帧"));
         }
         if let Err(e) = rc {
             rr3_gw_state("backoff", &e);
@@ -122,11 +126,14 @@ fn rr3_gw_open(cfg: &Rr3GwCfg) -> Result<Rr3WsCli, String> {
     };
     cli.rr3_ws_send(0x2, &buf[..n])?;
     GW_TX.fetch_add(1, Ordering::Relaxed);
-    println!(
-        "[gw] TCP/WS 已连 {}:{}，Hello 已发（token_set={}）",
-        cfg.host,
-        cfg.port,
-        !cfg.token.is_empty()
+    rr3_info(
+        "gw",
+        &format!(
+            "TCP/WS 已连 {}:{}，Hello 已发（token_set={}）",
+            cfg.host,
+            cfg.port,
+            !cfg.token.is_empty()
+        ),
     );
     Ok(cli)
 }
@@ -145,7 +152,7 @@ impl Rr3GwSess {
     fn rr3_run(&mut self) -> Result<(), String> {
         loop {
             if GW_EPOCH.load(Ordering::Acquire) != self.epoch {
-                println!("[gw] 配置已变更，关闭旧连接重连");
+                rr3_info("gw", "配置已变更，关闭旧连接重连");
                 return Ok(());
             }
             self.rr3_step()?;
@@ -192,11 +199,11 @@ impl Rr3GwSess {
         self.last_rx = now_ms();
         GW_RX.fetch_add(1, Ordering::Relaxed);
         let Ok(frame) = rr3_gw_decode(raw) else {
-            println!("[gw] 应用帧解码失败（{}B）", raw.len());
+            rr3_warn("gw", &format!("应用帧解码失败（{}B）", raw.len()));
             return;
         };
         if let Err(e) = self.rr3_frame_kind(frame) {
-            println!("[gw] 帧处理失败 kind={:?}: {e}", frame.kind);
+            rr3_warn("gw", &format!("帧处理失败 kind={:?}: {e}", frame.kind));
         }
     }
 
@@ -204,15 +211,18 @@ impl Rr3GwSess {
         if frame.kind == Rr3GwType::Ready {
             GW_LIVE.store(true, Ordering::Release);
             rr3_gw_state("ready", "");
-            println!(
-                "[gw] Ready 就绪（{}）",
-                rr3_gw_text(frame.payload).unwrap_or("{}")
+            rr3_info(
+                "gw",
+                &format!(
+                    "Ready 就绪（{}）",
+                    rr3_gw_text(frame.payload).unwrap_or("{}")
+                ),
             );
             return Ok(());
         }
         if frame.kind == Rr3GwType::Action {
             if let Err(e) = rr3_gw_action(&self.bus, frame.payload) {
-                println!("[gw] Action 忽略: {e}");
+                rr3_info("gw", &format!("Action 忽略: {e}"));
             }
             return Ok(());
         }
@@ -225,9 +235,9 @@ impl Rr3GwSess {
             self.say.rr3_finish();
             GW_TURNS.fetch_add(1, Ordering::Relaxed);
             rr3_expr_set(&self.bus, "idle");
-            println!(
-                "[gw] 轮次结束（{}）",
-                rr3_gw_text(frame.payload).unwrap_or("{}")
+            rr3_info(
+                "gw",
+                &format!("轮次结束（{}）", rr3_gw_text(frame.payload).unwrap_or("{}")),
             );
             return Ok(());
         }
@@ -236,7 +246,10 @@ impl Rr3GwSess {
 
     fn rr3_ctrl(&mut self, seq: u16, kind: Rr3GwType, payload: &[u8]) -> Result<(), String> {
         if kind == Rr3GwType::Error {
-            println!("[gw] 网关 Error: {}", rr3_gw_text(payload).unwrap_or("?"));
+            rr3_info(
+                "gw",
+                &format!("网关 Error: {}", rr3_gw_text(payload).unwrap_or("?")),
+            );
             self.say.rr3_abort();
             rr3_expr_temp(&self.bus, "confused", 2_500);
             return Ok(());
@@ -253,7 +266,7 @@ impl Rr3GwSess {
         if kind == Rr3GwType::Pong {
             return Ok(());
         }
-        println!("[gw] 忽略非预期帧 kind={kind:?}");
+        rr3_info("gw", &format!("忽略非预期帧 kind={kind:?}"));
         Ok(())
     }
 }
@@ -272,7 +285,10 @@ fn rr3_gw_action(bus: &Arc<Mutex<Bus>>, payload: &[u8]) -> Result<(), String> {
         let Some(on) = v.get("on").and_then(|x| x.as_bool()) else {
             return Err("relay 缺 on".to_string());
         };
-        println!("[gw] 动作 relay on={on}（本板无继电器，忽略执行）");
+        rr3_info(
+            "gw",
+            &format!("动作 relay on={on}（本板无继电器，忽略执行）"),
+        );
         return Ok(());
     }
     if kind != "servo" {
@@ -301,6 +317,6 @@ fn rr3_gw_action(bus: &Arc<Mutex<Bus>>, payload: &[u8]) -> Result<(), String> {
             tilt: None,
         },
     );
-    println!("[gw] 动作 servo angle_deg={ui} → pan raw={raw}");
+    rr3_info("gw", &format!("动作 servo angle_deg={ui} → pan raw={raw}"));
     Ok(())
 }

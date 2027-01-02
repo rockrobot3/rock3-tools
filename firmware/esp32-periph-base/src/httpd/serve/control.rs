@@ -3,6 +3,7 @@
 //! 本册只做请求解析后的状态/作业排队与应答，慢 I2C/舵机动作仍在运行面。
 
 use super::*;
+use crate::log::rr3_info;
 
 /// POST /api/board/face——表情面板触发（白名单 + hold_ms 到点回落 idle）。
 ///
@@ -56,9 +57,12 @@ pub(crate) unsafe fn handle_servo(req: *mut httpd_req_t, bus: &Arc<Mutex<Bus>>) 
                 },
             );
             push_job(bus, Job::RedrawOled);
-            println!(
-                "[http] 面板舵机逻辑目标 pan={:?} tilt={:?}（物理 raw {:?}/{:?} 已入队）",
-                w.pan, w.tilt, w.pan_raw, w.tilt_raw
+            rr3_info(
+                "http",
+                &format!(
+                    "面板舵机逻辑目标 pan={:?} tilt={:?}（物理 raw {:?}/{:?} 已入队）",
+                    w.pan, w.tilt, w.pan_raw, w.tilt_raw
+                ),
             );
             serde_json::json!({
                 "ok": true,

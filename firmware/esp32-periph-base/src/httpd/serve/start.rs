@@ -23,6 +23,7 @@ use super::wifi::wifi_bringup;
 use super::{rr3_httpd_dispatch, HTTPD_BUS, HTTPD_SERVER_PORT, HTTPD_STACK_SIZE};
 #[cfg(not(feature = "no-http"))]
 use crate::httpd::RR3_BOARD_ROUTES;
+use crate::log::rr3_info;
 use crate::state::Bus;
 
 /// httpd handler 槽位上限（单点真源：路由表条数，加端点不再静默注册失败）。
@@ -87,9 +88,7 @@ fn cred_read() -> Result<(&'static str, Vec<u8>, Vec<u8>), String> {
         // 无凭据也起 SoftAP（SSID 见 [`wifi_ap_configure`]），手机/笔记本连上板自己
         // 的面板即可配网；来源如实点名 "ap-only"，永不冒领已配网。
         .unwrap_or_else(|| {
-            println!(
-                "[periph] 无 WiFi 凭据（NVS 空且 RR3_BOARD_WIFI_SSID 未注入）→ 转 SoftAP 配网模式（AP-only，配置腿照常可达）"
-            );
+            rr3_info("periph", "无 WiFi 凭据（NVS 空且 RR3_BOARD_WIFI_SSID 未注入）→ 转 SoftAP 配网模式（AP-only，配置腿照常可达）");
             (String::new(), String::new(), "ap-only")
         });
     if !ssid.is_empty() {
@@ -226,20 +225,15 @@ fn httpd_mem_ok() -> bool {
     if largest >= HTTPD_MIN_LARGEST {
         return true;
     }
-    println!(
-        "[periph] HTTP 配置面降级关闭：最大连续堆 {largest}B < {HTTPD_MIN_LARGEST}B（WiFi/net 已起；等同 no-http，播放/云链优先）"
-    );
+    rr3_info("periph", &format!("HTTP 配置面降级关闭：最大连续堆 {largest}B < {HTTPD_MIN_LARGEST}B（WiFi/net 已起；等同 no-http，播放/云链优先）"));
     false
 }
 
 /// 配置腿起栈成功点名（SSID 与白名单端点；端点表真值在 `RR3_BOARD_ROUTES`）。
 #[cfg(not(feature = "no-http"))]
 fn rr3_httpd_ready(cred_source: &str, ap_ssid: &str) {
-    println!(
-        "[periph] 配置腿起（N-13，凭据源={cred_source}）: SoftAP SSID={ap_ssid}（WPA2，口令见 wifi_ap_configure 注）+ http://0.0.0.0:{}/api/board/*（白名单 {} 端点，端点表＝RR3_BOARD_ROUTES）",
-        HTTPD_SERVER_PORT,
-        RR3_BOARD_ROUTES.len()
-    );
+    rr3_info("periph", &format!("配置腿起（N-13，凭据源={cred_source}）: SoftAP SSID={ap_ssid}（WPA2，口令见 wifi_ap_configure 注）+ http://0.0.0.0:{}/api/board/*（白名单 {} 端点，端点表＝RR3_BOARD_ROUTES）", HTTPD_SERVER_PORT,
+        RR3_BOARD_ROUTES.len()));
 }
 
 /// WiFi 起栈 + httpd 起与注册（unsafe 集中段；NVS init 已前移到
@@ -272,9 +266,7 @@ unsafe fn start_httpd(
     #[cfg(feature = "no-http")]
     {
         let _ = bus;
-        println!(
-            "[periph] 全链档 no-http：WiFi 已起（AP SSID={ap_ssid}，凭据源={cred_source}），HTTP 配置面关闭（ADR-0030）"
-        );
+        rr3_info("periph", &format!("全链档 no-http：WiFi 已起（AP SSID={ap_ssid}，凭据源={cred_source}），HTTP 配置面关闭（ADR-0030）"));
     }
     Ok(())
 }

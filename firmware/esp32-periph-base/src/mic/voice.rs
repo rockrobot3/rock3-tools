@@ -23,6 +23,7 @@ use rr_audio_mech::{
 
 use crate::board::MIC_SR_HZ;
 use crate::capture::{chunk_to_pcm_into, frame32_to_pair, Rr3DcBlocker};
+use crate::log::rr3_info;
 use crate::state::Bus;
 
 mod mode;
@@ -172,7 +173,10 @@ impl VoiceRun {
         let mut run = Self::rr3_new_cfg(mode);
         if mode != Rr3VoiceMode::Off {
             run.calibrated = false;
-            println!("[mic] VAD 自标定：收 {RR3_NOISE_FRAMES} 块底噪（≈2.6s），期间不落段");
+            rr3_info(
+                "mic",
+                &format!("VAD 自标定：收 {RR3_NOISE_FRAMES} 块底噪（≈2.6s），期间不落段"),
+            );
         }
         run
     }
@@ -336,9 +340,12 @@ impl VoiceRun {
         let avg = self.rms_acc / 500;
         self.rms_acc = 0;
         let peak = std::mem::take(&mut self.rms_peak);
-        println!(
-            "[mic] voice mono_rms={avg} peak={peak} gate={} start={} tail={} blocks={}",
-            self.last_gate, self.vad_cfg.rms_start, self.vad_cfg.rms_tail, self.blocks
+        rr3_info(
+            "mic",
+            &format!(
+                "voice mono_rms={avg} peak={peak} gate={} start={} tail={} blocks={}",
+                self.last_gate, self.vad_cfg.rms_start, self.vad_cfg.rms_tail, self.blocks
+            ),
         );
         rms
     }

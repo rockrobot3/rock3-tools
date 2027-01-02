@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use rr_audio_mech::{rr3_pcm_ms, Rr3PcmStream};
 
+use crate::log::{rr3_info, rr3_warn};
 use crate::state::Bus;
 
 /// 网关回传采样率（协议约定 16 kHz 单声道，板侧不重采样）。
@@ -34,7 +35,7 @@ impl Rr3GwSay {
             .rr3_feed(pcm, &mut self.out)
             .and_then(|_| crate::playout::rr3_play_feed(&self.out));
         if let Err(e) = rc {
-            println!("[gw] 回传播放失败: {e}（中止本条流）");
+            rr3_warn("gw", &format!("回传播放失败: {e}（中止本条流）"));
             self.rr3_abort();
             return;
         }
@@ -44,11 +45,11 @@ impl Rr3GwSay {
     fn rr3_open(&mut self, bus: &Arc<Mutex<Bus>>) {
         crate::playout::rr3_play_abort();
         if let Err(e) = crate::playout::rr3_play_begin() {
-            println!("[gw] 回传播放开流失败: {e}");
+            rr3_warn("gw", &format!("回传播放开流失败: {e}"));
             return;
         }
         let Ok(st) = Rr3PcmStream::rr3_new(1, None, crate::playout::PLAY_FADE_FRAMES) else {
-            println!("[gw] 回传整形器构造失败");
+            rr3_warn("gw", "回传整形器构造失败");
             crate::playout::rr3_play_abort();
             return;
         };
@@ -56,7 +57,7 @@ impl Rr3GwSay {
         self.bytes = 0;
         self.out.clear();
         crate::state::rr3_expr_set(bus, "talk");
-        println!("[gw] 回传语音开播（16kHz mono → I2S1）");
+        rr3_info("gw", "回传语音开播（16kHz mono → I2S1）");
     }
 
     /// 收尾（TurnEnd）：整帧校验 → 声明流结束（播放线程排空并计账）。
@@ -69,7 +70,7 @@ impl Rr3GwSay {
             .rr3_finish()
             .and_then(|()| crate::playout::rr3_play_end(ms, self.bytes));
         if let Err(e) = rc {
-            println!("[gw] 回传收尾失败: {e}（中止）");
+            rr3_warn("gw", &format!("回传收尾失败: {e}（中止）"));
             crate::playout::rr3_play_abort();
         }
         self.bytes = 0;

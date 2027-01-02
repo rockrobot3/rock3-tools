@@ -4,6 +4,14 @@
 //! 用例——不复制源码、不改板侧实现，补 xtensa 目标本机不可跑时的纯逻辑覆盖。
 //! 依赖 I2S/NVS/httpd 等平台面的用例仍归 xtensa 构建腿与真板验收。
 
+/// 测试腿日志桩口：共享件 rail_cal 以 `crate::log::rr3_warn` 取日志出口；
+/// 本宿主测试腿只做最小输出，不复制板侧 facade。
+pub mod log {
+    pub fn rr3_warn(component: &str, msg: &str) {
+        eprintln!("[{component}] {msg}");
+    }
+}
+
 #[path = "../../../firmware/esp32-periph-base/atoms/capture/mech.rs"]
 pub mod capture;
 #[path = "../../../firmware/esp32-periph-base/atoms/face/mech.rs"]

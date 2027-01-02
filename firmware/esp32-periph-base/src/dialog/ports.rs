@@ -21,6 +21,7 @@ use super::speak::{
 };
 use super::stage::rr3_move_pan;
 use super::{rr3_beat_dialog, rr3_face};
+use crate::log::{rr3_info, rr3_warn};
 use crate::state::{lock_bus, now_ms, Bus};
 
 /// 一轮输入来源：内存 PCM 段或 flash spool 记录。
@@ -114,15 +115,19 @@ impl Rr3EspPorts {
 
     fn rr3_log_event(&mut self, ev: Rr3RunEvent) {
         match ev {
-            Rr3RunEvent::StageRetry(stage, n) => println!(
-                "[dialog] {} 第 {n} 次失败（{}），{}ms 后重试",
-                stage.name(),
-                self.last_err.as_deref().unwrap_or("-"),
-                rr_dialog_runner::RR3_BACKOFF_MS
+            Rr3RunEvent::StageRetry(stage, n) => rr3_warn(
+                "dialog",
+                &format!(
+                    "{} 第 {n} 次失败（{}），{}ms 后重试",
+                    stage.name(),
+                    self.last_err.as_deref().unwrap_or("-"),
+                    rr_dialog_runner::RR3_BACKOFF_MS
+                ),
             ),
-            Rr3RunEvent::StageFail(stage, code) => {
-                println!("[dialog] {} 段失败（{}）", stage.name(), code.name())
-            }
+            Rr3RunEvent::StageFail(stage, code) => rr3_warn(
+                "dialog",
+                &format!("{} 段失败（{}）", stage.name(), code.name()),
+            ),
             _ => {}
         }
     }
@@ -189,7 +194,7 @@ impl Rr3TurnPorts for Rr3EspPorts {
             Err(crate::cloud::Rr3TtsErr::Playback(raw)) => {
                 // 已起播后的整形/收尾失败交 Play 段判 PlaybackFail（保持错误码不丢）。
                 rr3_face(&self.bus, "idle");
-                println!("[dialog] TTS 流式整形失败（已起播）: {raw}");
+                rr3_warn("dialog", &format!("TTS 流式整形失败（已起播）: {raw}"));
                 self.last_err = Some(raw);
                 self.stream_fail = true;
                 self.tts_started = true;
@@ -217,9 +222,9 @@ impl Rr3TurnPorts for Rr3EspPorts {
         match verdict {
             Rr3Wait::Played => {
                 super::rr3_face_temp(&self.bus, "happy", 2000);
-                println!(
-                    "[dialog] 播报完成 pcm={}B 应播={}ms",
-                    self.pcm_bytes, self.want_ms
+                rr3_info(
+                    "dialog",
+                    &format!("播报完成 pcm={}B 应播={}ms", self.pcm_bytes, self.want_ms),
                 );
                 Ok(Rr3PlayAck::Played)
             }
@@ -244,7 +249,7 @@ impl Rr3TurnPorts for Rr3EspPorts {
         if stopped {
             crate::playout::rr3_play_abort();
             if !rr3_wait_fail(&self.bus, self.base) {
-                println!("[dialog] 停播后 tts_fail 未在 50ms 内收敛");
+                rr3_info("dialog", "停播后 tts_fail 未在 50ms 内收敛");
             }
         }
         Ok(Rr3StopAck {
@@ -294,9 +299,12 @@ impl Rr3TurnPorts for Rr3EspPorts {
 
 /// 轮末机制记录（JSON 与可读行）供 `turn.rs` 打印（同 host 口径）。
 pub(super) fn rr3_print_record(r: &Rr3TurnRecord) {
-    println!(
-        "[dialog] {} | {}",
-        super::mech::rr3_record_line(r),
-        super::mech::rr3_record_json(r)
+    rr3_info(
+        "dialog",
+        &format!(
+            "{} | {}",
+            super::mech::rr3_record_line(r),
+            super::mech::rr3_record_json(r)
+        ),
     );
 }

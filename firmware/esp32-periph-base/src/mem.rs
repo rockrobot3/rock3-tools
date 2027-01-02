@@ -73,7 +73,6 @@ pub(crate) fn rr3_heap_mark(stage: &str, phase: &str) {
     let int_min = unsafe { heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) };
     let psram_free = unsafe { heap_caps_get_free_size(MALLOC_CAP_SPIRAM) };
     let psram_total = unsafe { heap_caps_get_total_size(MALLOC_CAP_SPIRAM) };
-    println!(
-        "[mem] stage={stage} phase={phase} free={free}B int_free={int_free}B int_min={int_min}B psram_free={psram_free}B psram_total={psram_total}B min_free={min_free}B"
-    );
+    rr3_info("mem", &format!("stage={stage} phase={phase} free={free}B int_free={int_free}B int_min={int_min}B psram_free={psram_free}B psram_total={psram_total}B min_free={min_free}B"));
 }
+use crate::log::rr3_info;

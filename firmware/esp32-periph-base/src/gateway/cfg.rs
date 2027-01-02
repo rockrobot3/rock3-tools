@@ -8,6 +8,7 @@
 use std::net::Ipv6Addr;
 
 use super::{rr3_gw_live, rr3_gw_stat_snap};
+use crate::log::{rr3_info, rr3_warn};
 
 const RR3_GW_NS: &str = crate::cred::RR3_CRED_NAMESPACE;
 const KEY_HOST: &str = "gw.host";
@@ -156,16 +157,19 @@ pub(crate) fn rr3_gw_cfg_set(p: &Rr3GwPatch) -> Result<Rr3GwCfg, &'static str> {
     ];
     let rc = crate::cred::rr3_nvs_set_tx(RR3_GW_NS, &items);
     if rc != 0 {
-        println!("[gw] 配置写 NVS 失败 err={rc:#x}");
+        rr3_warn("gw", &format!("配置写 NVS 失败 err={rc:#x}"));
         return Err("NVS 写入失败");
     }
     super::GW_EPOCH.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
-    println!(
-        "[gw] 配置已更新 host={:?} port={} mode={} token_set={}",
-        cfg.host,
-        cfg.port,
-        cfg.mode.as_str(),
-        !cfg.token.is_empty()
+    rr3_info(
+        "gw",
+        &format!(
+            "配置已更新 host={:?} port={} mode={} token_set={}",
+            cfg.host,
+            cfg.port,
+            cfg.mode.as_str(),
+            !cfg.token.is_empty()
+        ),
     );
     Ok(cfg)
 }

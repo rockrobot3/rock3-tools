@@ -2,6 +2,7 @@
 //! 板侧能力上报（R5-b）：启动报告与 /api/board/{state,health} 共用一份能力快照，
 //! 低资源降级显式点名（voice_local=false, reason=heap_budget/spool_absent）。
 
+use crate::log::rr3_info;
 use esp_idf_sys::esp_get_free_heap_size;
 use serde_json::{json, Value};
 
@@ -114,12 +115,8 @@ pub(crate) fn rr3_caps_log() {
     let deg = rr3_degraded();
     let reason = deg.get("reason").and_then(Value::as_str).unwrap_or("none");
     if deg.as_object().is_some_and(|m| !m.is_empty()) {
-        println!(
-            "[periph] capabilities features={features} audio.barge_in=false voice_local={voice} spool={spool} psram={psram} degraded.voice_local=false reason={reason}"
-        );
+        rr3_info("periph", &format!("capabilities features={features} audio.barge_in=false voice_local={voice} spool={spool} psram={psram} degraded.voice_local=false reason={reason}"));
     } else {
-        println!(
-            "[periph] capabilities features={features} audio.barge_in=false voice_local={voice} spool={spool} psram={psram} degraded=none"
-        );
+        rr3_info("periph", &format!("capabilities features={features} audio.barge_in=false voice_local={voice} spool={spool} psram={psram} degraded=none"));
     }
 }

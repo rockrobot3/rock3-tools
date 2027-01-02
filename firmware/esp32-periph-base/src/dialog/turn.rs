@@ -13,6 +13,7 @@ use super::ports::{rr3_print_record, Rr3EspInput, Rr3EspPorts};
 use super::speak::rr3_speak_plain;
 use super::stage::rr3_spool_release;
 use super::{rr3_beat_dialog, rr3_face, rr3_face_temp};
+use crate::log::{rr3_info, rr3_warn};
 use crate::state::{lock_bus, now_ms, Bus};
 
 /// 对话轮内部 SRAM 准入预算（S3 余量②）：mbedTLS 只走内部 SRAM（PSRAM 不计）；
@@ -30,9 +31,12 @@ pub(crate) fn rr3_turn(bus: &Arc<Mutex<Bus>>, pcm: Vec<i16>) {
 /// 一整轮（spool 段，无 PSRAM 路径）：从 flash 分块读并流式 ASR，随后释放记录。
 /// 无论识别成败都释放——段已消费，`Done` 拒新段会让后续语音全部丢弃。
 pub(crate) fn rr3_turn_spool(bus: &Arc<Mutex<Bus>>, info: rr_audio_mech::Rr3SegInfo) {
-    println!(
-        "[dialog] spool 段 seq={} len={}B crc={:#010x} 上传",
-        info.seq, info.len, info.crc32
+    rr3_info(
+        "dialog",
+        &format!(
+            "spool 段 seq={} len={}B crc={:#010x} 上传",
+            info.seq, info.len, info.crc32
+        ),
     );
     rr3_turn_run(bus, Rr3EspInput::Spool(info));
 }
@@ -62,9 +66,9 @@ fn rr3_turn_run(bus: &Arc<Mutex<Bus>>, input: Rr3EspInput) {
         }
         Rr3TurnState::Cancelled => {
             rr3_face_temp(bus, "surprised", 1500);
-            println!(
-                "[dialog] 取消（{}），终止本轮",
-                rec.cancel.map_or("-", |c| c.name())
+            rr3_info(
+                "dialog",
+                &format!("取消（{}），终止本轮", rec.cancel.map_or("-", |c| c.name())),
             );
         }
         _ => rr3_turn_fail(bus, &ports, rec.error.unwrap_or(Rr3ErrorCode::ParseError)),
@@ -73,23 +77,29 @@ fn rr3_turn_run(bus: &Arc<Mutex<Bus>>, input: Rr3EspInput) {
 
 fn rr3_log_done(t0: u64, ports: &Rr3EspPorts) {
     if ports.is_ack() {
-        println!(
-            "[dialog] 唤醒应答 {}ms asr='{}' ack='{}' tts_ms={} pcm={}B",
-            now_ms().saturating_sub(t0),
-            ports.user_text(),
-            ports.reply_text(),
-            ports.want_ms(),
-            ports.pcm_bytes()
+        rr3_info(
+            "dialog",
+            &format!(
+                "唤醒应答 {}ms asr='{}' ack='{}' tts_ms={} pcm={}B",
+                now_ms().saturating_sub(t0),
+                ports.user_text(),
+                ports.reply_text(),
+                ports.want_ms(),
+                ports.pcm_bytes()
+            ),
         );
     } else {
-        println!(
-            "[dialog] 轮完成 {}ms asr='{}' reply='{}' actions={} tts_ms={} pcm={}B",
-            now_ms().saturating_sub(t0),
-            ports.user_text(),
-            ports.reply_text(),
-            ports.acted(),
-            ports.want_ms(),
-            ports.pcm_bytes()
+        rr3_info(
+            "dialog",
+            &format!(
+                "轮完成 {}ms asr='{}' reply='{}' actions={} tts_ms={} pcm={}B",
+                now_ms().saturating_sub(t0),
+                ports.user_text(),
+                ports.reply_text(),
+                ports.acted(),
+                ports.want_ms(),
+                ports.pcm_bytes()
+            ),
         );
     }
 }
@@ -118,10 +128,13 @@ fn rr3_count_turn(bus: &Arc<Mutex<Bus>>, rec: &rr_dialog_mech::Rr3TurnRecord, pl
 /// 失败收尾：点名 + 机制记录已在轮末打印；非静默类失败补一句降级播报。
 fn rr3_turn_fail(bus: &Arc<Mutex<Bus>>, ports: &Rr3EspPorts, code: Rr3ErrorCode) {
     rr3_face_temp(bus, super::rr3_fail_face(code), 3000);
-    println!(
-        "[dialog] 轮失败（{}），弃轮: {}",
-        code.name(),
-        ports.last_err().unwrap_or("-")
+    rr3_warn(
+        "dialog",
+        &format!(
+            "轮失败（{}），弃轮: {}",
+            code.name(),
+            ports.last_err().unwrap_or("-")
+        ),
     );
     if matches!(code, Rr3ErrorCode::NoSpeech | Rr3ErrorCode::AsrBad) {
         return;
@@ -130,7 +143,7 @@ fn rr3_turn_fail(bus: &Arc<Mutex<Bus>>, ports: &Rr3EspPorts, code: Rr3ErrorCode)
         Ok(s) => s,
         Err(c) => format!("tts_fail={}", c.name()),
     };
-    println!("[dialog] 降级播报 {speak}");
+    rr3_info("dialog", &format!("降级播报 {speak}"));
 }
 
 /// 轮首公共段：计时起点、堆账、心跳、内部堆准入、思考表情。
@@ -141,7 +154,7 @@ fn rr3_turn_open(bus: &Arc<Mutex<Bus>>) -> Option<u64> {
     let t0 = now_ms();
     if !crate::autonomy::rr3_sntp_synced() {
         rr3_face(bus, "idle");
-        println!("[dialog] SNTP 未同步，拒绝云请求（TLS 证书校验依赖墙钟）");
+        rr3_info("dialog", "SNTP 未同步，拒绝云请求（TLS 证书校验依赖墙钟）");
         return None;
     }
     crate::mem::rr3_heap_mark("dialog", "start");
@@ -149,9 +162,7 @@ fn rr3_turn_open(bus: &Arc<Mutex<Bus>>) -> Option<u64> {
     let int_free = crate::mem::rr3_int_wait(DIALOG_INT_BUDGET_BYTES, RR3_CONTRACT_HEAP_WAIT_MS);
     if int_free < DIALOG_INT_BUDGET_BYTES {
         rr3_face(bus, "idle");
-        println!(
-            "[dialog] 内部堆预算不足 int_free={int_free}B < {DIALOG_INT_BUDGET_BYTES}B（等待 {RR3_CONTRACT_HEAP_WAIT_MS}ms 后仍不足，弃轮；TLS 前置）"
-        );
+        rr3_info("dialog", &format!("内部堆预算不足 int_free={int_free}B < {DIALOG_INT_BUDGET_BYTES}B（等待 {RR3_CONTRACT_HEAP_WAIT_MS}ms 后仍不足，弃轮；TLS 前置）"));
         return None;
     }
     rr3_face(bus, "think");

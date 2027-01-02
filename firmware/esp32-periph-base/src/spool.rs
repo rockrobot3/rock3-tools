@@ -20,6 +20,7 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
 
+use crate::log::{rr3_info, rr3_warn};
 use esp_idf_sys::{
     esp_err_t, esp_get_free_heap_size, esp_partition_erase_range, esp_partition_find_first,
     esp_partition_read, esp_partition_subtype_t_ESP_PARTITION_SUBTYPE_DATA_UNDEFINED,
@@ -160,15 +161,16 @@ fn rr3_open() -> Option<Rr3FlashSpool> {
         )
     };
     if part.is_null() {
-        println!("[spool] ✗ 分区 label=spool 缺位（查 fw_plan 分区表与烧录表）——语音段无法落存储");
+        rr3_warn(
+            "spool",
+            "✗ 分区 label=spool 缺位（查 fw_plan 分区表与烧录表）——语音段无法落存储",
+        );
         return None;
     }
     // SAFETY：`part` 已判非空；启动期单线程读静态分区描述字段。
     let (size, erase) = unsafe { ((*part).size as usize, (*part).erase_size as usize) };
     if erase != RR3_SPOOL_SECTOR || size <= RR3_SPOOL_SECTOR || size % RR3_SPOOL_SECTOR != 0 {
-        println!(
-            "[spool] ✗ 分区几何不合法 size={size}B erase={erase}B（期望 {RR3_SPOOL_SECTOR}B 粒度，容量含头扇区）"
-        );
+        rr3_warn("spool", &format!("✗ 分区几何不合法 size={size}B erase={erase}B（期望 {RR3_SPOOL_SECTOR}B 粒度，容量含头扇区）"));
         return None;
     }
     Some(Rr3FlashSpool { part, cap: size })
@@ -182,9 +184,7 @@ pub(crate) fn rr3_start_spool(on_seg: Rr3SegFn) {
     // SAFETY：无参只读的 IDF 堆账查询。
     let free = unsafe { esp_get_free_heap_size() } as usize;
     if free < BOOT_RESERVE + VOICE_BUDGET {
-        println!(
-            "[spool] 跳过：free={free}B < 预留 {BOOT_RESERVE}B + 语音预算 {VOICE_BUDGET}B（classic 无 PSRAM 内存墙；本地 VAD 停用，云链照常）"
-        );
+        rr3_info("spool", &format!("跳过：free={free}B < 预留 {BOOT_RESERVE}B + 语音预算 {VOICE_BUDGET}B（classic 无 PSRAM 内存墙；本地 VAD 停用，云链照常）"));
         return;
     }
     let Some(dev) = rr3_open() else {
@@ -193,7 +193,10 @@ pub(crate) fn rr3_start_spool(on_seg: Rr3SegFn) {
     let mut sp = match Rr3Spool::rr3_new(dev) {
         Ok(sp) => sp,
         Err(e) => {
-            println!("[spool] ✗ 布局不合法 err={e:?}（查 fw_plan 分区表）");
+            rr3_warn(
+                "spool",
+                &format!("✗ 布局不合法 err={e:?}（查 fw_plan 分区表）"),
+            );
             return;
         }
     };
@@ -211,11 +214,14 @@ fn rr3_spawn_writer(sp: Rr3Spool<Rr3FlashSpool>, on_seg: Rr3SegFn) {
         .spawn(move || rr3_spool_run(rx, sp, on_seg));
     if let Err(e) = spawned {
         crate::degrade::rr3_mark("spool", format!("写线程起不来: {e:?}"));
-        println!("[spool] ✗ 写线程起不来: {e:?}——语音段停用");
+        rr3_warn("spool", &format!("✗ 写线程起不来: {e:?}——语音段停用"));
         return;
     }
     *SPOOL_TX.lock().unwrap_or_else(|p| p.into_inner()) = Some(tx);
-    println!("[spool] ✓ 写线程就绪 cap={cap}B（擦写读全在写线程，音频热路径零 Flash 调用）");
+    rr3_info(
+        "spool",
+        &format!("✓ 写线程就绪 cap={cap}B（擦写读全在写线程，音频热路径零 Flash 调用）"),
+    );
     crate::mem::rr3_heap_mark("spool", "ready");
 }
 
@@ -224,15 +230,18 @@ fn rr3_boot_sweep(sp: &mut Rr3Spool<Rr3FlashSpool>) {
     let cap = sp.rr3_cap();
     match sp.rr3_load() {
         Ok(Some(info)) => {
-            println!(
-                "[spool] 残留段 seq={} len={}B crc={:#010x} → 清理（跨重启不补传）",
-                info.seq, info.len, info.crc32
+            rr3_info(
+                "spool",
+                &format!(
+                    "残留段 seq={} len={}B crc={:#010x} → 清理（跨重启不补传）",
+                    info.seq, info.len, info.crc32
+                ),
             );
             rr3_boot_clear(sp, "残留段");
         }
-        Ok(None) => println!("[spool] cap={cap}B record=empty"),
+        Ok(None) => rr3_info("spool", &format!("cap={cap}B record=empty")),
         Err(e) => {
-            println!("[spool] ✗ 记录头损坏 err={e:?} → 清理后继续");
+            rr3_warn("spool", &format!("✗ 记录头损坏 err={e:?} → 清理后继续"));
             rr3_boot_clear(sp, "损坏头");
         }
     }
@@ -241,7 +250,10 @@ fn rr3_boot_sweep(sp: &mut Rr3Spool<Rr3FlashSpool>) {
 /// 启动期清理一次头扇区；失败点名（不阻断启动）。
 fn rr3_boot_clear(sp: &mut Rr3Spool<Rr3FlashSpool>, what: &str) {
     if let Err(e) = sp.rr3_clear() {
-        println!("[spool] ✗ {what}清理失败 err={e:?}（本段仍占位）");
+        rr3_warn(
+            "spool",
+            &format!("✗ {what}清理失败 err={e:?}（本段仍占位）"),
+        );
     }
 }
 
@@ -275,7 +287,7 @@ pub(crate) fn rr3_spool_begin() -> bool {
         Ok(()) => true,
         Err(e) => {
             SPOOL_STATE.store(ST_IDLE, Ordering::SeqCst);
-            println!("[spool] ✗ seq={seq} 投递失败: {e}");
+            rr3_warn("spool", &format!("✗ seq={seq} 投递失败: {e}"));
             false
         }
     }
@@ -294,7 +306,7 @@ pub(crate) fn rr3_spool_finish() -> bool {
 /// 弃段（非阻塞；写线程空闲超时是兜底）。
 pub(crate) fn rr3_spool_abort() {
     if let Err(e) = rr3_send(Rr3SpoolCmd::Rec(Rr3RecCmd::Abort)) {
-        println!("[spool] ✗ 弃段投递失败: {e}");
+        rr3_warn("spool", &format!("✗ 弃段投递失败: {e}"));
     }
 }
 

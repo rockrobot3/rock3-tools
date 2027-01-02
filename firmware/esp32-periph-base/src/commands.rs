@@ -12,6 +12,7 @@ use std::time::Duration;
 use crate::board::{FRAME_DRAIN_MAX, RR3_FACE_EXPRS, RR3_MAGIC_FIRST, UART2_BAUD_HZ};
 use crate::frame::{frame_dispatch, frame_recv, frame_send_response};
 use crate::link::{drain_uart_quiet, read_line, reply, UartIo};
+use crate::log::{rr3_info, rr3_warn};
 use crate::oled::glyph;
 use crate::periph::CtlUart;
 use crate::ports_impl::Rr3BoardClock;
@@ -47,9 +48,9 @@ fn frame_round(io: &mut CtlUart, bus: &Arc<Mutex<Bus>>, ctl: &mut CtlState, firs
             // 对端持续发坏帧时按输入速率直打（100 帧/s = 10 万行/时）：
             // 首 3 次逐条、其后每 30 次一条摘要（批684，与 pi 同纪律）。
             if ctl.frame_drop.hit() {
-                eprintln!(
-                    "[periph] 帧面丢弃（连续第 {} 次）: {e}",
-                    ctl.frame_drop.seen()
+                rr3_warn(
+                    "periph",
+                    &format!("帧面丢弃（连续第 {} 次）: {e}", ctl.frame_drop.seen()),
                 );
             }
             // **残尾吞净**（稳健性修复）：失败时已消费多少字节不可知（TornHeader/
@@ -60,10 +61,13 @@ fn frame_round(io: &mut CtlUart, bus: &Arc<Mutex<Bus>>, ctl: &mut CtlState, firs
             return;
         }
     };
-    println!("[periph] 帧面 id={} topic=\"{}\"", req.id, req.topic);
+    rr3_info(
+        "periph",
+        &format!("帧面 id={} topic=\"{}\"", req.id, req.topic),
+    );
     let result = frame_dispatch(bus, ctl, &req);
     if let Err(e) = &result {
-        eprintln!("[periph] 帧面业务失败 id={}: {e}", req.id);
+        rr3_warn("periph", &format!("帧面业务失败 id={}: {e}", req.id));
     }
     let mut uio = UartIo {
         uart: &mut io.uart,
@@ -112,9 +116,12 @@ pub(crate) fn cmd_loop(mut io: CtlUart, bus: Arc<Mutex<Bus>>) {
 /// 100ms 固定重试是硬件恢复面，限流只压日志（首 3 次逐条、其后每 30 次摘要）。
 fn rr3_uart_fail_wait(ctl: &mut CtlState) {
     if ctl.uart_fail.hit() {
-        eprintln!(
-            "[periph] UART 读失败（连续第 {} 次），100ms 后重试",
-            ctl.uart_fail.seen()
+        rr3_warn(
+            "periph",
+            &format!(
+                "UART 读失败（连续第 {} 次），100ms 后重试",
+                ctl.uart_fail.seen()
+            ),
         );
     }
     thread::sleep(Duration::from_millis(100));
@@ -175,9 +182,9 @@ fn serve(io: &mut CtlUart, bus: &Arc<Mutex<Bus>>, ctl: &mut CtlState, first: u8)
 /// fail-closed 且 fail-visible；打点按连续次数限流（与 pi 同纪律）。
 fn rr3_line_fail(io: &mut CtlUart, ctl: &mut CtlState, why: &str) {
     if ctl.line_fail.hit() {
-        eprintln!(
-            "[periph] 收行失败（连续第 {} 次）: {why}",
-            ctl.line_fail.seen()
+        rr3_warn(
+            "periph",
+            &format!("收行失败（连续第 {} 次）: {why}", ctl.line_fail.seen()),
         );
     }
     let _ = reply(&mut io.uart, &format!("ERR {why}"));

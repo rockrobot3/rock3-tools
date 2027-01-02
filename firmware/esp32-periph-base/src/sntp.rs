@@ -51,8 +51,11 @@ fn sntp_run() {
         esp_sntp_setservername(0, SNTP_SERVER.as_ptr() as *const _);
         esp_sntp_init();
     }
-    println!(
-        "[sntp] 启动 POLL 模式 server=pool.ntp.org 首报={SNTP_FIRST_REPORT_S}s 终判={SNTP_GIVEUP_S}s"
+    rr3_info(
+        "sntp",
+        &format!(
+            "启动 POLL 模式 server=pool.ntp.org 首报={SNTP_FIRST_REPORT_S}s 终判={SNTP_GIVEUP_S}s"
+        ),
     );
     let giveup = SNTP_GIVEUP_S * 1_000 / SNTP_POLL_MS;
     let first = SNTP_FIRST_REPORT_S * 1_000 / SNTP_POLL_MS;
@@ -65,18 +68,18 @@ fn sntp_run() {
                 .duration_since(UNIX_EPOCH)
                 .map(|d| d.as_secs())
                 .unwrap_or(0);
-            println!("[sntp] 对时成功（第 {i} 次轮询）epoch={epoch}s");
+            rr3_info("sntp", &format!("对时成功（第 {i} 次轮询）epoch={epoch}s"));
             crate::autonomy::rr3_sntp_set(crate::autonomy::SNTP_SYNCED);
             return;
         }
         if i == first {
-            println!(
-                "[sntp] 首窗 {SNTP_FIRST_REPORT_S}s 未同步（WiFi/DNS/UDP123 可能未就绪），继续后台重试至 {SNTP_GIVEUP_S}s"
-            );
+            rr3_info("sntp", &format!("首窗 {SNTP_FIRST_REPORT_S}s 未同步（WiFi/DNS/UDP123 可能未就绪），继续后台重试至 {SNTP_GIVEUP_S}s"));
         }
     }
-    println!(
-        "[sntp] 对时失败：{SNTP_GIVEUP_S}s 内未同步（查 WiFi/DNS/UDP123）；云请求必须显式拒绝"
+    rr3_warn(
+        "sntp",
+        &format!("对时失败：{SNTP_GIVEUP_S}s 内未同步（查 WiFi/DNS/UDP123）；云请求必须显式拒绝"),
     );
     crate::autonomy::rr3_sntp_set(crate::autonomy::SNTP_FAILED);
 }
+use crate::log::{rr3_info, rr3_warn};

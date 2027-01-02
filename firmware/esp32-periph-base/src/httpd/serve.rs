@@ -2,6 +2,7 @@
 //! unsafe 壳层：WiFi STA 起栈、httpd_start 与白名单 endpoint 注册。
 
 use super::*;
+use crate::log::{rr3_info, rr3_warn};
 
 mod wifi;
 use wifi::*;
@@ -123,9 +124,12 @@ pub(crate) unsafe fn handle_wifi_write(req: *mut httpd_req_t, _bus: &Arc<Mutex<B
             if r.ok {
                 let _ = crate::cred::rr3_cred_history_add(&s);
             }
-            println!(
-                "[http] wifi 配网结果 ssid={s} ok={} connected={} reverted={} stage={}",
-                r.ok, r.connected, r.reverted, r.stage
+            rr3_info(
+                "http",
+                &format!(
+                    "wifi 配网结果 ssid={s} ok={} connected={} reverted={} stage={}",
+                    r.ok, r.connected, r.reverted, r.stage
+                ),
             );
             r
         });
@@ -146,7 +150,10 @@ pub(crate) unsafe fn handle_play(req: *mut httpd_req_t, _bus: &Arc<Mutex<Bus>>) 
         return r;
     }
     let Ok(body) = req_body_read_max(req, RR3_PLAY_BODY_MAX) else {
-        println!("[periph] 写口 play 拒收：body 空/超 {RR3_PLAY_BODY_MAX}B 或收包不完整");
+        rr3_warn(
+            "periph",
+            &format!("写口 play 拒收：body 空/超 {RR3_PLAY_BODY_MAX}B 或收包不完整"),
+        );
         return resp_err(
             req,
             httpd_err_code_t_HTTPD_400_BAD_REQUEST,
@@ -172,7 +179,10 @@ const RR3_CLOUD_BODY_MAX: usize = 1024;
 #[cfg(feature = "cloud")]
 pub(crate) unsafe fn handle_cloud(req: *mut httpd_req_t, _bus: &Arc<Mutex<Bus>>) -> i32 {
     let Ok(body) = req_body_read_max(req, RR3_CLOUD_BODY_MAX) else {
-        println!("[periph] 写口 cloud 拒收：body 空/超 {RR3_CLOUD_BODY_MAX}B 或收包不完整");
+        rr3_warn(
+            "periph",
+            &format!("写口 cloud 拒收：body 空/超 {RR3_CLOUD_BODY_MAX}B 或收包不完整"),
+        );
         return resp_err(
             req,
             httpd_err_code_t_HTTPD_400_BAD_REQUEST,
@@ -195,7 +205,10 @@ pub(crate) unsafe fn handle_cloud(req: *mut httpd_req_t, _bus: &Arc<Mutex<Bus>>)
 #[cfg(feature = "cloud")]
 pub(crate) unsafe fn handle_say(req: *mut httpd_req_t, _bus: &Arc<Mutex<Bus>>) -> i32 {
     let Ok(body) = req_body_read_max(req, RR3_CLOUD_BODY_MAX) else {
-        println!("[periph] 写口 say 拒收：body 空/超 {RR3_CLOUD_BODY_MAX}B 或收包不完整");
+        rr3_warn(
+            "periph",
+            &format!("写口 say 拒收：body 空/超 {RR3_CLOUD_BODY_MAX}B 或收包不完整"),
+        );
         return resp_err(
             req,
             httpd_err_code_t_HTTPD_400_BAD_REQUEST,
@@ -243,7 +256,10 @@ pub(crate) unsafe fn handle_dialog(req: *mut httpd_req_t, _bus: &Arc<Mutex<Bus>>
         return r;
     }
     let Ok(body) = req_body_read_max(req, RR3_DIALOG_BODY_MAX) else {
-        println!("[periph] 写口 dialog 拒收：body 空/超 {RR3_DIALOG_BODY_MAX}B 或收包不完整");
+        rr3_warn(
+            "periph",
+            &format!("写口 dialog 拒收：body 空/超 {RR3_DIALOG_BODY_MAX}B 或收包不完整"),
+        );
         return resp_err(
             req,
             httpd_err_code_t_HTTPD_400_BAD_REQUEST,
@@ -309,7 +325,7 @@ fn rr3_oled_apply(bus: &Arc<Mutex<Bus>>, w: super::body::Rr3OledWrite) -> String
 /// # Safety: req 为有效请求指针；esp_restart 不返回，调用后不再依赖本次请求。
 pub(crate) unsafe fn handle_reboot(req: *mut httpd_req_t, _bus: &Arc<Mutex<Bus>>) -> i32 {
     let Ok(body) = req_body_read(req) else {
-        println!("[periph] 写口 reboot 拒收：admin token 缺失或错误");
+        rr3_warn("periph", "写口 reboot 拒收：admin token 缺失或错误");
         return resp_err(
             req,
             httpd_err_code_t_HTTPD_401_UNAUTHORIZED,
@@ -321,7 +337,7 @@ pub(crate) unsafe fn handle_reboot(req: *mut httpd_req_t, _bus: &Arc<Mutex<Bus>>
     }
     let _ = resp_json(req, "{\"ok\":true}");
     rr3_audit_push("board.reboot", true);
-    println!("[periph] 写口 reboot 应答已发——esp_restart");
+    rr3_info("periph", "写口 reboot 应答已发——esp_restart");
     esp_restart()
 }
 
@@ -341,7 +357,10 @@ pub(super) unsafe extern "C" fn rr3_httpd_dispatch(req: *mut httpd_req_t) -> i32
     let path = req_uri(req);
     rr3_route_lookup(method, &path).map_or_else(
         || {
-            println!("[periph] HTTP 白名单外拒收 method={method} path={path}");
+            rr3_warn(
+                "periph",
+                &format!("HTTP 白名单外拒收 method={method} path={path}"),
+            );
             resp_err(
                 req,
                 httpd_err_code_t_HTTPD_404_NOT_FOUND,

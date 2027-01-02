@@ -15,6 +15,7 @@ use super::{
     K_TTS_BASE, K_TTS_KEY, K_VOICE, MAX_BASE, MAX_KEY,
 };
 use crate::cred::RR3_CRED_NAMESPACE;
+use crate::log::rr3_warn;
 
 /// 键值后端抽象：真板走 NVS，单测走内存注入失败。
 pub(super) trait Rr3Kv {
@@ -103,7 +104,7 @@ pub(super) fn nvs_set(key: &str, val: &str) -> Result<(), i32> {
     unsafe { nvs_close(h) };
     (r == ESP_OK).then_some(()).ok_or_else(|| {
         // 键名级点名（不出值），err 码供真板排障对表 IDF nvs.h。
-        eprintln!("[cloud] NVS 写 {key} 失败 err={r:#x}");
+        rr3_warn("cloud", &format!("NVS 写 {key} 失败 err={r:#x}"));
         r
     })
 }
@@ -129,7 +130,7 @@ pub(super) fn nvs_del(key: &str) -> Result<(), i32> {
     };
     unsafe { nvs_close(h) };
     (r == ESP_OK).then_some(()).ok_or_else(|| {
-        eprintln!("[cloud] NVS 删 {key} 失败 err={r:#x}");
+        rr3_warn("cloud", &format!("NVS 删 {key} 失败 err={r:#x}"));
         r
     })
 }
@@ -208,7 +209,7 @@ fn rr3_rollback<T: Rr3Kv>(kv: &mut T, done: &[&Rr3Op], snap: &[(&'static str, Op
             None => kv.rr3_del(key),
         };
         if let Err(e) = r {
-            eprintln!("[cloud] NVS 回滚 {key} 失败 err={e:#x}");
+            rr3_warn("cloud", &format!("NVS 回滚 {key} 失败 err={e:#x}"));
         }
     }
 }

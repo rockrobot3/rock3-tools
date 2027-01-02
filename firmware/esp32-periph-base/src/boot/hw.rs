@@ -21,6 +21,7 @@ use crate::power::RailMonitor;
 use crate::rail_cal::{rr3_rail_cal_armed, rr3_rail_cal_divider, rr3_rail_cal_limits, Rr3RailCal};
 
 use super::diag;
+use crate::log::{rr3_info, rr3_warn};
 
 /// UART2 TX 驱动档拉满 CAP_3（判据② 音频上行病害的定案修复，2026-10-16）。根因
 /// （真板双探针实锤）：默认档 CAP_2（≈20mA）推不动指令面长跳线 + FT232 接收链路
@@ -37,9 +38,7 @@ pub(super) fn uart_tx_drive() {
         )
     };
     if res != 0 {
-        println!(
-            "[periph] UART2 TX(GPIO{RR3_BIND_UART2_TX}) 驱动档 CAP_3 设置失败 err={res}（继续跑，查 esp-idf-sys 对表）"
-        );
+        rr3_warn("periph", &format!("UART2 TX(GPIO{RR3_BIND_UART2_TX}) 驱动档 CAP_3 设置失败 err={res}（继续跑，查 esp-idf-sys 对表）"));
     }
 }
 
@@ -69,7 +68,7 @@ where
         &config,
     )
     .map_err(diag::uart2_fail)?;
-    println!("[periph] UART2 ✓ 指令面 {UART2_BAUD_HZ} @ GPIO{RR3_BIND_UART2_TX}(TX)/GPIO{RR3_BIND_UART2_RX}(RX)（对账锚，board.rs）");
+    rr3_info("periph", &format!("UART2 ✓ 指令面 {UART2_BAUD_HZ} @ GPIO{RR3_BIND_UART2_TX}(TX)/GPIO{RR3_BIND_UART2_RX}(RX)（对账锚，board.rs）"));
     uart_tx_drive();
     Ok(uart)
 }
@@ -90,11 +89,9 @@ pub(super) fn rail_open(
             let (mild, severe) =
                 rr3_rail_cal_limits(cal, RAIL_MILD_MV, RAIL_SEVERE_MV);
             let armed = rr3_rail_cal_armed(cal, RAIL_GATE_ARMED);
-            println!(
-                "[periph] 5V 轨监测 ✓ ADC1 @ 测点引脚经 rr3.set_bindings 下发（分压 {num}:{den} mild={mild}mV severe={severe}mV，接闸 armed={armed}；RAIL 命令采一次）"
-            );
+            rr3_info("periph", &format!("5V 轨监测 ✓ ADC1 @ 测点引脚经 rr3.set_bindings 下发（分压 {num}:{den} mild={mild}mV severe={severe}mV，接闸 armed={armed}；RAIL 命令采一次）"));
         })
-        .map_err(|e| println!("[periph] 5V 轨监测装配失败（不 panic 继续跑指令面）: {e:?}"))
+        .map_err(|e| rr3_warn("periph", &format!("5V 轨监测装配失败（不 panic 继续跑指令面）: {e:?}")))
         .ok()
 }
 

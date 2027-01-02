@@ -4,6 +4,7 @@
 
 use std::sync::Mutex;
 
+use crate::log::rr3_info;
 use serde_json::Value;
 
 mod fields;
@@ -168,21 +169,24 @@ fn rr3_cloud_log(c: &Rr3CloudWrite) {
         Some(Rr3LlmMode::Override) => "override",
         None => "保留",
     };
-    println!(
-        "[cloud] 配置已写入 NVS（tts_base={}，tts_key={}，llm_model={}，llm_base={}，llm_key={}）",
-        c.base.as_ref().map_or("保留", |_| "更新"),
-        if c.clear_tts_key {
-            "清除"
-        } else {
-            c.key.as_ref().map_or("保留", |_| "更新")
-        },
-        c.llm_model.as_ref().map_or("保留", |_| "更新"),
-        mode,
-        if c.clear_llm_key {
-            "清除"
-        } else {
-            c.llm_key.as_ref().map_or("保留", |_| "更新")
-        }
+    rr3_info(
+        "cloud",
+        &format!(
+            "配置已写入 NVS（tts_base={}，tts_key={}，llm_model={}，llm_base={}，llm_key={}）",
+            c.base.as_ref().map_or("保留", |_| "更新"),
+            if c.clear_tts_key {
+                "清除"
+            } else {
+                c.key.as_ref().map_or("保留", |_| "更新")
+            },
+            c.llm_model.as_ref().map_or("保留", |_| "更新"),
+            mode,
+            if c.clear_llm_key {
+                "清除"
+            } else {
+                c.llm_key.as_ref().map_or("保留", |_| "更新")
+            }
+        ),
     );
 }
 
