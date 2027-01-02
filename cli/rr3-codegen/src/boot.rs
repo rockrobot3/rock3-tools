@@ -49,12 +49,17 @@ fn rr3_markers(doc: &Value, errs: &mut Vec<String>) -> Vec<Rr3TargetMarkers> {
         errs.push("image-manifest.toml 缺 [[target]] 段".into());
         return Vec::new();
     };
-    let mut out = Vec::with_capacity(arr.len());
+    let mut out: Vec<Rr3TargetMarkers> = Vec::with_capacity(arr.len());
     for t in arr {
         let Some(id) = rr3_str(t, "id") else {
             errs.push("[[target]] 缺 id".into());
             continue;
         };
+        if out.iter().any(|x| x.id == id) {
+            errs.push(format!(
+                "[[target]] id 重复: {id}（默认清单按 id 成表，重复即坏档）"
+            ));
+        }
         let boot = rr3_marker_arr(t, "boot_markers", &id, errs);
         let negative = rr3_marker_arr(t, "negative_markers", &id, errs);
         out.push(Rr3TargetMarkers { id, boot, negative });
@@ -305,6 +310,17 @@ mod tests {
             errs.iter().any(|e| e.contains("negative_markers")),
             "{errs:?}"
         );
+        assert!(fw.is_empty() && defs.is_empty(), "带病真值点不得出生成物");
+    }
+
+    /// 重复 target id 必须点名拒（默认清单按 id 成表，重复即坏档）。
+    #[test]
+    fn dup_target_id_rejected() {
+        let dup = format!(
+            "{GOOD}[[target]]\nid = \"rk3566\"\nboot_markers = [\"x\"]\nnegative_markers = [\"y\"]\n"
+        );
+        let (fw, defs, errs) = gen_with(&dup);
+        assert!(errs.iter().any(|e| e.contains("id 重复")), "{errs:?}");
         assert!(fw.is_empty() && defs.is_empty(), "带病真值点不得出生成物");
     }
 }

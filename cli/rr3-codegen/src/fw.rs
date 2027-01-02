@@ -36,7 +36,11 @@ fn rr3_slots(doc: &Value, tag: &str, errs: &mut Vec<String>) -> Vec<String> {
             errs.push(format!("{tag} enabled_slots.{module} 必须是数组"));
             continue;
         };
-        for s in arr.iter().filter_map(Value::as_str) {
+        for (i, item) in arr.iter().enumerate() {
+            let Some(s) = item.as_str() else {
+                errs.push(format!("{tag} enabled_slots.{module}[{i}] 必须是字符串"));
+                continue;
+            };
             if !slots.iter().any(|x| x == s) {
                 slots.push(s.to_string());
             }

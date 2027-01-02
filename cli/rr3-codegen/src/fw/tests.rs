@@ -73,3 +73,15 @@ fn geometry_fails_closed() {
     rr3_part_errs("esp32s3", true, &small, flash, &mut e2);
     assert!(e2.iter().any(|e| e.contains("尺寸不等")), "{e2:?}");
 }
+
+/// 格位项非字符串必须点名拒，不得静默跳过（坏项静默丢会悄悄少一条 feature 轴）。
+#[test]
+fn slot_item_non_string_rejected() {
+    let bad = CLASSIC.replace("rr3-act = [\"act.servo\"]", "rr3-act = [123]");
+    let (_, c, _, errs) = gen(&bad, S3);
+    assert!(
+        errs.iter().any(|e| e.contains("enabled_slots.rr3-act[0]")),
+        "{errs:?}"
+    );
+    assert!(c.is_empty(), "带病装配单不得出 classic 分区表");
+}
