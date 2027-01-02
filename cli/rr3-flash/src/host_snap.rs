@@ -113,7 +113,13 @@ fn rr3_hs_commit(out: &str, tmp: &Path) -> Result<(String, u32, u64), Rr3Err> {
 pub fn rr3_host_backup(a: &Rr3Args) -> Result<String, Rr3Err> {
     rr3_hs_bk_args(a).and_then(|(out, root)| {
         let tmp = PathBuf::from(format!("{out}.{}.tmp", std::process::id()));
-        rr3_hs_pack(&root, &tmp)
+        // 独占预建临时件：防预置符号链接把 tar 输出写穿到任意文件。
+        crate::backup::rr3_bk_tmp_new(&tmp, "快照")
+            .and_then(|_| {
+                rr3_hs_pack(&root, &tmp).inspect_err(|_| {
+                    let _ = std::fs::remove_file(&tmp);
+                })
+            })
             .and_then(|_| rr3_hs_commit(&out, &tmp))
             .map(|(sha, crc, size)| rr3_hs_reply_bk(a, &root, &out, size, &sha, crc))
     })

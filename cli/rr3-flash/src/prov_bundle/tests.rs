@@ -104,6 +104,34 @@ fn bundle_missing_rejects() {
     assert_eq!(e.code, RR3_TARGET);
 }
 
+/// 重打包临时位被预置符号链接：独占建拒绝跟链写穿（受害者与原包均不动）。
+#[cfg(unix)]
+#[test]
+fn bundle_tmp_symlink_not_followed() {
+    let dir = rr3_tmp("bunlink");
+    let bundle = rr3_bundle(&dir);
+    let before = std::fs::read(&bundle).unwrap();
+    let prov = dir.join("rr3-provision.toml");
+    std::fs::write(&prov, RR3_VALID_PROV).unwrap();
+    let victim = dir.join("victim.txt");
+    std::fs::write(&victim, "ORIGINAL").unwrap();
+    let tmp = PathBuf::from(format!("{}.{}.tmp", bundle.display(), std::process::id()));
+    std::os::unix::fs::symlink(&victim, &tmp).unwrap();
+    let a = rr3_args(&[
+        "provision-image",
+        "--target",
+        "host-distro",
+        "--image",
+        bundle.to_str().unwrap(),
+        "--from",
+        prov.to_str().unwrap(),
+    ]);
+    let e = rr3_bundle_inject(&a).unwrap_err();
+    assert_eq!(e.code, RR3_FLASH, "{e:?}");
+    assert_eq!(std::fs::read_to_string(&victim).unwrap(), "ORIGINAL");
+    assert_eq!(std::fs::read(&bundle).unwrap(), before, "失败不得改原包");
+}
+
 /// R3-a2：部署包回读与期望供给不一致须拒（回读不一致负例）。
 #[test]
 fn bundle_readback_mismatch_rejects() {

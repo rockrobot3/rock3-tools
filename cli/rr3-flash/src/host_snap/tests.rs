@@ -78,6 +78,32 @@ fn host_snapshot_missing_src() {
     assert!(e.msg.contains("快照源缺失"), "{}", e.msg);
 }
 
+/// 临时位被预置符号链接：独占建拒绝跟链写穿（受害者与快照目标均不动）。
+#[cfg(unix)]
+#[test]
+fn host_snapshot_tmp_symlink_not_followed() {
+    let dir = rr3_tmp("hostsnaplink");
+    let root = rr3_root(&dir);
+    let out = dir.join("snap.tar.gz");
+    let victim = dir.join("victim.txt");
+    std::fs::write(&victim, "ORIGINAL").unwrap();
+    let tmp = dir.join(format!("snap.tar.gz.{}.tmp", std::process::id()));
+    std::os::unix::fs::symlink(&victim, &tmp).unwrap();
+    let b = rr3_args(&[
+        "backup",
+        "--target",
+        "host-distro",
+        "--root",
+        root.to_str().unwrap(),
+        "--out",
+        out.to_str().unwrap(),
+    ]);
+    let e = rr3_host_backup(&b).unwrap_err();
+    assert_eq!(e.code, RR3_FLASH, "{e:?}");
+    assert_eq!(std::fs::read_to_string(&victim).unwrap(), "ORIGINAL");
+    assert!(!out.exists());
+}
+
 #[test]
 fn host_snapshot_crc_mismatch() {
     let dir = rr3_tmp("hostsnapcrc");

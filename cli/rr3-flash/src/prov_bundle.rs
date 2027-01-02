@@ -138,18 +138,22 @@ fn rr3_bun_unpack(img: &Path, dir: &Path, doc: &str) -> Result<(), Rr3Err> {
 fn rr3_bun_swap(img: &Path, image: &str, dir: &Path, doc: &str) -> Result<(), Rr3Err> {
     rr3_bun_unpack(img, dir, doc).and_then(|_| {
         let tgz = PathBuf::from(format!("{image}.{}.tmp", std::process::id()));
-        rr3_bun_pack(dir, &tgz)
-            .and_then(|_| rr3_bun_verify(&tgz, doc))
-            .and_then(|_| {
-                std::fs::rename(&tgz, img).map_err(|e| {
-                    let _ = std::fs::remove_file(&tgz);
-                    rr3_err(
-                        RR3_FLASH,
-                        format!("部署包替换失败: {e}"),
-                        "检查 --image 路径",
-                    )
-                })
-            })
+        // 独占预建临时件：防预置符号链接把 tar 输出写穿到任意文件。
+        let build = crate::backup::rr3_bk_tmp_new(&tgz, "部署包")
+            .and_then(|_| rr3_bun_pack(dir, &tgz))
+            .and_then(|_| rr3_bun_verify(&tgz, doc));
+        if let Err(e) = build {
+            let _ = std::fs::remove_file(&tgz);
+            return Err(e);
+        }
+        std::fs::rename(&tgz, img).map_err(|e| {
+            let _ = std::fs::remove_file(&tgz);
+            rr3_err(
+                RR3_FLASH,
+                format!("部署包替换失败: {e}"),
+                "检查 --image 路径",
+            )
+        })
     })
 }
 
