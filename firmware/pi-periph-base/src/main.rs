@@ -29,10 +29,14 @@ mod ports;
 // 编译期注入装载函数（espidf 档专属）已移至 esp32 的 rail_cal_boot，本板只消费共享解析/判据核。
 #[path = "../../esp32-periph-base/src/rail_cal.rs"]
 mod rail_cal;
-// 同上：舵机机制与生成行程表共用 ESP32 底座源码，本板消费子集。
-#[allow(dead_code)] // 同上：servo 原子件 pi 侧只消费 Axis/换算子集
-#[path = "../../esp32-periph-base/atoms/servo/mech.rs"]
+// 与 ESP32 底座共用同一份舵机核心源码（同件复用，不抄第二份）；本板消费 Axis/
+// 行程/换算/拒收子集。
+#[path = "../../esp32-periph-base/atoms/servo/core.rs"]
 mod servo;
+// 板侧扩展仅测试构建引入：UI 映射/扫描/巡游测试在宿主同跑，生产面不引未消费 API。
+#[cfg(test)]
+#[path = "../../esp32-periph-base/atoms/servo/ext.rs"]
+mod servo_ext;
 // 生成的主题常量表（真值点 rock3-contracts/messaging/topics.toml）：整表随生成物入库，
 // 本板只取用其中若干主题，未用常量不构成死码。
 #[path = "../../esp32-periph-base/src/topics_gen.rs"]

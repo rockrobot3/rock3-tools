@@ -78,7 +78,7 @@ fn main() {
     let mut errs: Vec<String> = Vec::new();
 
     let (board, audio_gen) = board::rr3_board_gen(&root, &mut errs);
-    let axes = axis::rr3_axis_gen(&root, &mut errs);
+    let (axes, axes_ui) = axis::rr3_axis_gen(&root, &mut errs);
     let probe = probe::rr3_probe_gen(&root, &mut errs);
     let chain = chain::rr3_chain_gen(&root, &mut errs);
     let cloud = cloud::rr3_cloud_gen(&root, &mut errs);
@@ -90,10 +90,11 @@ fn main() {
         die(&errs);
     }
 
-    // 十四份生成物同批对账（N-33 加 fw_plan/双分区表；E3-2 拆 audio_gen）：任一份漂移都退出 1。
+    // 十五份生成物同批对账（N-33 加 fw_plan/双分区表；E3-2 拆 audio_gen/axis_ui_gen）：任一份漂移都退出 1。
     emit::rr3_emit(&root, &root.join(board::OUT), board, check_only);
     emit::rr3_emit(&root, &root.join(board::AUDIO_OUT), audio_gen, check_only);
     emit::rr3_emit(&root, &root.join(axis::OUT), axes, check_only);
+    emit::rr3_emit(&root, &root.join(axis::UI_OUT), axes_ui, check_only);
     emit::rr3_emit(&root, &root.join(probe::OUT), probe, check_only);
     emit::rr3_emit(&root, &root.join(chain::OUT), chain, check_only);
     emit::rr3_emit(&root, &root.join(chain::CLOUD_OUT), cloud, check_only);
