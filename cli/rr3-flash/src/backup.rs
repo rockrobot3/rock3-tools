@@ -248,14 +248,7 @@ fn rr3_bk_copy(
 
 /// 独占新建临时件（create_new + unix 0600）：不跟预置符号链接写穿。
 pub(crate) fn rr3_bk_tmp_new(p: &Path, what: &str) -> Result<std::fs::File, Rr3Err> {
-    let mut opt = std::fs::OpenOptions::new();
-    opt.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opt.mode(0o600);
-    }
-    opt.open(p).map_err(|e| {
+    rr_ipc::persist::rr3_create_new_0600(p).map_err(|e| {
         rr3_err(
             RR3_FLASH,
             format!("{what}临时文件创建失败: {e}（{}）", p.display()),
