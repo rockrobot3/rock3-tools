@@ -26,8 +26,6 @@ const RR3_RAIL_CAL_KEYS: [&str; 5] = [
     "mild_mv",
     "severe_mv",
 ];
-/// 编译期注入源标签（espidf 档 build.rs 从 `RR3_ESP32_RAIL_CAL` 读文件注入）。
-const RR3_RAIL_CAL_SRC: &str = "RR3_ESP32_RAIL_CAL（编译期注入）";
 
 /// 合法标定表（v1）：分压比 + 双阈值（severe < mild）。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -212,14 +210,6 @@ pub fn rr3_rail_cal_text(text: Option<&str>, label: &str) -> Option<Rr3RailCal> 
             None
         }
     }
-}
-
-/// espidf 档装载：build.rs 从 `RR3_ESP32_RAIL_CAL` 路径注入的编译期文本；
-/// 未注入（空串）按表缺处理 → 不武装（与现状等价）。
-pub fn rr3_rail_cal_load() -> Option<Rr3RailCal> {
-    let text = option_env!("RR3_RAIL_CAL_TEXT").unwrap_or("");
-    let present = (!text.trim().is_empty()).then_some(text);
-    rr3_rail_cal_text(present, RR3_RAIL_CAL_SRC)
 }
 
 #[cfg(test)]

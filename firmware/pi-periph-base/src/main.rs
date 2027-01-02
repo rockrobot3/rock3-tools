@@ -16,9 +16,7 @@ mod app;
 mod args;
 mod board;
 mod log;
-// 与 ESP32 底座共用同一份面部机制源码（同件复用，不抄第二份）；本板只消费
-// 其中的几何/编码子集，其余 API 属共享件的完整面，不是死码。
-#[allow(dead_code)] // 共享原子件整文件引入，pi 只消费子集（账见 allow-ledger.txt）
+// 与 ESP32 底座共用同一份面部机制源码（同件复用，不抄第二份）。
 #[path = "../../esp32-periph-base/atoms/face/mech.rs"]
 mod face;
 mod face_cmd;
@@ -28,8 +26,7 @@ mod motion;
 mod oled;
 mod ports;
 // 5V 轨标定表（S07-A，数据驱动接闸开关）：与 ESP32 底座同件复用，不抄第二份；
-// pi 只消费解析/武装/阈值/分压子集（编译期注入装载函数仅 espidf 档消费）。
-#[allow(dead_code)]
+// 编译期注入装载函数（espidf 档专属）已移至 esp32 的 rail_cal_boot，本板只消费共享解析/判据核。
 #[path = "../../esp32-periph-base/src/rail_cal.rs"]
 mod rail_cal;
 // 同上：舵机机制与生成行程表共用 ESP32 底座源码，本板消费子集。
