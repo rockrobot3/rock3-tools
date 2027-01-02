@@ -40,7 +40,7 @@ fn usage() -> ! {
         "      logs --audit（直读 <socket>.log/audit.jsonl 最近 200 条；写操作与授权拒绝审计尾）"
     );
     eprintln!("      diag --out <目录>（导出脱敏诊断包：状态/健康/计数/契约/装配/日志+单元日志+manifest）");
-    eprintln!("      flow list | flow get --op <operation_id>（流程账本查询：实例列表/单条详情）");
+    eprintln!("      flow list | get --op <id> | start|advance --params <json文件>（流程账本查询与建/推进；params 为 JSON 对象文件）");
     eprintln!("      panel token --path|--show|--rotate [--file <path>]（面板令牌文件运维）");
     eprintln!("      ble pin --path|--show|--rotate [--file <path>]（BLE 配对码受控展示/轮换）\n      connect --show [--file <path>]（配网热点接入卡片受控展示）");
     std::process::exit(2)

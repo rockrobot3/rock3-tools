@@ -2,11 +2,24 @@
 //! `flow` 子命令单测：参数解析、列表/详情渲染形状、拒应答与连接失败文案。
 
 use serde_json::json;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::super::flow::{rr3_flow_args, rr3_flow_render, rr3_flow_run};
 
+static RR3_FLOW_TMP: AtomicU64 = AtomicU64::new(1);
+
 fn v(items: &[&str]) -> Vec<String> {
     items.iter().map(|s| s.to_string()).collect()
+}
+
+fn tmp_json(tag: &str, body: &str) -> String {
+    let n = RR3_FLOW_TMP.fetch_add(1, Ordering::Relaxed);
+    let p = std::env::temp_dir().join(format!(
+        "rr3-ctl-flow-{tag}-{}-{n}.json",
+        std::process::id()
+    ));
+    std::fs::write(&p, body).unwrap();
+    p.to_string_lossy().into_owned()
 }
 
 #[test]
@@ -39,6 +52,56 @@ fn args_bad() {
     assert!(rr3_flow_args(&v(&["ghost"]))
         .unwrap_err()
         .contains("未知 flow 子命令"));
+}
+
+#[test]
+fn args_params() {
+    let body = r#"{"idempotency_key":"turn-key-0001","flow_id":"ota","step":"write_slot"}"#;
+    let p = tmp_json("start", body);
+    let (m, params) = rr3_flow_args(&v(&["start", "--params", &p])).unwrap();
+    assert_eq!(m, "rr3.ctl.flow.start");
+    assert_eq!(params["flow_id"], "ota");
+    let (m, params) = rr3_flow_args(&v(&["advance", "--params", &p])).unwrap();
+    assert_eq!(m, "rr3.ctl.flow.advance");
+    assert_eq!(params["idempotency_key"], "turn-key-0001");
+    let _ = std::fs::remove_file(&p);
+    let e = rr3_flow_args(&v(&["start"])).unwrap_err();
+    assert!(e.contains("--params"), "{e}");
+    let e = rr3_flow_args(&v(&["start", "--op", "x"])).unwrap_err();
+    assert!(e.contains("未知参数"), "{e}");
+    let e = rr3_flow_args(&v(&["start", "--params", "-"])).unwrap_err();
+    assert!(e.contains("--params"), "{e}");
+    let arr = tmp_json("arr", "[1,2]");
+    let e = rr3_flow_args(&v(&["start", "--params", &arr])).unwrap_err();
+    assert!(e.contains("JSON 对象"), "{e}");
+    let _ = std::fs::remove_file(&arr);
+    let bad = tmp_json("bad", "{not json");
+    let e = rr3_flow_args(&v(&["start", "--params", &bad])).unwrap_err();
+    assert!(e.contains("不是合法 JSON"), "{e}");
+    let _ = std::fs::remove_file(&bad);
+    let e = rr3_flow_args(&v(&["start", "--params", "/tmp/rr3-ctl-no-such.json"])).unwrap_err();
+    assert!(e.contains("失败"), "{e}");
+}
+
+#[test]
+fn render_saved() {
+    let env = json!({"result": {
+        "idempotent": true,
+        "flow": {
+            "operation_id": "op-1a2b-1", "flow_id": "ota", "phase": "running",
+            "step": "write_slot", "ok": true, "attempt": 1,
+            "idempotency_key": "turn-key-0001", "created_ms": 1u64, "updated_ms": 2u64,
+            "steps": [{"id": "write_slot", "status": "running"}],
+            "result": {}, "next": {"kind": "none", "label": "进行中"}
+        }
+    }});
+    let out = rr3_flow_render("rr3.ctl.flow.start", &env).unwrap();
+    assert!(out.contains("operation_id = op-1a2b-1"), "{out}");
+    assert!(out.contains("idempotent = yes"), "{out}");
+    let out = rr3_flow_render("rr3.ctl.flow.advance", &env).unwrap();
+    assert!(out.contains("steps:"), "{out}");
+    let bad = json!({"result": {"idempotent": false}});
+    assert!(rr3_flow_render("rr3.ctl.flow.start", &bad).is_err());
 }
 
 #[test]

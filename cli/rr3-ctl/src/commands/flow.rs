@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `flow` 子命令（U13）：流程账本读面（`list` / `get --op <operation_id>`）。
+//! `flow` 子命令（U13）：流程账本查询与干预（`list` / `get --op <id>` /
+//! `start|advance --params <json文件>`）。
 //!
-//! 查询走 `rr3.ctl.flow.list` / `rr3.ctl.flow.get`（一次性 ctl 连接，与其余查询同口径）；
-//! 渲染按运维可读表给出 OPERATION/FLOW/PHASE/STEP/TRY/UPDATED_MS，损坏文件单列点名；
-//! 不本地判据、不绕过 rrd 鉴权。
+//! 全部走一次性 ctl 连接（`rr3.ctl.flow.*`，与其余查询同口径）；查询渲染按运维可读表
+//! 给出 OPERATION/FLOW/PHASE/STEP/TRY/UPDATED_MS，损坏文件单列点名；start/advance 的
+//! 参数 JSON 文件只做形制校验（须对象）后原样转发，语义判据全在 rrd 流程账本单点，
+//! CLI 不另抄一份、不绕过 ctl 写授权与鉴权。
 
 use serde_json::{json, Value};
 
 use super::render::{cell, cell_bool, render_table};
 
-const RR3_FLOW_USAGE: &str = "flow 需要子命令：list | get --op <operation_id>";
+const RR3_FLOW_USAGE: &str =
+    "flow 需要子命令：list | get --op <operation_id> | start|advance --params <json文件>";
 
 pub fn rr3_flow_run(bus: &str, rest: &[String]) -> Result<String, String> {
     let (method, params) = rr3_flow_args(rest)?;
@@ -22,17 +25,56 @@ pub(super) fn rr3_flow_args(rest: &[String]) -> Result<(String, Value), String> 
     let Some(sub) = rest.first().map(String::as_str) else {
         return Err(RR3_FLOW_USAGE.to_string());
     };
+    rr3_flow_sub(sub, &rest[1..])
+}
+
+fn rr3_flow_sub(sub: &str, tail: &[String]) -> Result<(String, Value), String> {
     if sub == "list" {
-        if rest.len() != 1 {
-            return Err("flow list 不接受额外参数".to_string());
-        }
-        return Ok(("rr3.ctl.flow.list".to_string(), json!({})));
+        return rr3_flow_list_args(tail);
     }
     if sub == "get" {
-        let op = rr3_flow_op_flag(&rest[1..])?;
+        let op = rr3_flow_op_flag(tail)?;
         return Ok(("rr3.ctl.flow.get".to_string(), json!({"operation_id": op})));
     }
+    if sub == "start" || sub == "advance" {
+        let params = rr3_flow_params(tail)?;
+        return Ok((format!("rr3.ctl.flow.{sub}"), params));
+    }
     Err(format!("未知 flow 子命令 {sub}（{RR3_FLOW_USAGE}）"))
+}
+
+fn rr3_flow_list_args(tail: &[String]) -> Result<(String, Value), String> {
+    if !tail.is_empty() {
+        return Err("flow list 不接受额外参数".to_string());
+    }
+    Ok(("rr3.ctl.flow.list".to_string(), json!({})))
+}
+
+fn rr3_flow_params(rest: &[String]) -> Result<Value, String> {
+    let [flag, path] = rest else {
+        return Err("flow start/advance 需要 --params <json文件>".to_string());
+    };
+    if flag != "--params" {
+        return Err(format!(
+            "未知参数 {flag}（flow start/advance 只认 --params）"
+        ));
+    }
+    if path.is_empty() || path.starts_with('-') {
+        return Err("--params 缺文件路径".to_string());
+    }
+    rr3_flow_json(path)
+}
+
+fn rr3_flow_json(path: &str) -> Result<Value, String> {
+    let max = rr_ipc::read::RR3_TEXT_FILE_MAX;
+    let text = rr_ipc::read::rr3_text_read(std::path::Path::new(path), max)
+        .map_err(|e| format!("读 params 文件 {path} 失败: {e}"))?;
+    let v: Value = serde_json::from_str(&text)
+        .map_err(|e| format!("params 文件 {path} 不是合法 JSON: {e}"))?;
+    if !v.is_object() {
+        return Err(format!("params 文件 {path} 须为 JSON 对象"));
+    }
+    Ok(v)
 }
 
 fn rr3_flow_op_flag(rest: &[String]) -> Result<String, String> {
@@ -52,10 +94,25 @@ pub(super) fn rr3_flow_render(method: &str, env: &Value) -> Result<String, Strin
     let Some(result) = env.get("result") else {
         return Err("flow: 应答缺 result".to_string());
     };
+    if method == "rr3.ctl.flow.list" {
+        return rr3_flow_list(result);
+    }
     if method == "rr3.ctl.flow.get" {
         return rr3_flow_one(result);
     }
-    rr3_flow_list(result)
+    rr3_flow_saved(result)
+}
+
+fn rr3_flow_saved(result: &Value) -> Result<String, String> {
+    let Some(flow) = result.get("flow").filter(|v| !v.is_null()) else {
+        return Err("flow: 应答缺 result.flow".to_string());
+    };
+    let mut out = rr3_flow_detail(flow);
+    out.push_str(&format!(
+        "idempotent = {}\n",
+        cell_bool(result, "idempotent")
+    ));
+    Ok(out)
 }
 
 fn rr3_flow_list(result: &Value) -> Result<String, String> {
