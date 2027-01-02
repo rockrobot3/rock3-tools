@@ -35,8 +35,19 @@ def rr3_fit(ratio, max_den=100):
     return best[1], best[2], best[0]
 
 
+def rr3_old_div(s):
+    """解析旧分压比 `num:den`：须正整数对（0 分母会让换算除零崩溃）。"""
+    try:
+        a, b = (int(x) for x in s.split(":", 1))
+    except ValueError:
+        raise ValueError("--old-div 须形如 num:den 正整数")
+    if a <= 0 or b <= 0:
+        raise ValueError("--old-div 须正整数比")
+    return a, b
+
+
 def rr3_build(old_div, reported, actual, mild, severe):
-    old_num, old_den = (int(x) for x in old_div.split(":", 1))
+    old_num, old_den = rr3_old_div(old_div)
     ratio = rr3_ratio(old_num, old_den, reported, actual)
     num, den, err = rr3_fit(ratio)
     if num > 100 or den > 100:
@@ -94,6 +105,12 @@ def rr3_self_test():
         pass
     else:
         raise AssertionError("severe >= mild 应拒")
+    try:
+        rr3_build("0:1", [4000], [5000], 4600, 4400)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("零分母旧分压比应拒")
     print("PASS rail-cal-gen self-test")
     return 0
 

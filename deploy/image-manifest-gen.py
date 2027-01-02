@@ -7,10 +7,9 @@
 import argparse
 import contextlib
 import hashlib
-import io
+import importlib.util
 import os
 import pathlib
-import secrets
 import shutil
 import stat
 import subprocess
@@ -169,6 +168,19 @@ def marker_error(tdoc, xs):
     return f"目标 {tdoc.get('id')} 启动验证（{vb}）需显式 --boot-marker：缺省占位词形不匹配任何真实固件"
 
 
+def write_atomic(path, text):
+    """原子落盘（独占临时件 + os.replace）：不跟随预置符号链接写穿。"""
+    fd, tmp = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
+
+
 def render(args, arts, kid, part, bm_list, nm_list):
     feats = ", ".join(f'"{x}"' for x in args.feature)
     bm = ", ".join(f'"{x}"' for x in bm_list)
@@ -240,7 +252,7 @@ def generate(args):
         sig = sign_hex(der, raw, tmp)
         signed = raw.decode().replace('signature = ""', f'signature = "{sig}"', 1)
         mp = out / f"image-manifest-{args.target}.toml"
-        mp.write_text(signed, encoding="utf-8")
+        write_atomic(mp, signed)
         print(f"PASS  清单生成并签名: {mp} key_id={kid} artifacts={len(arts)}")
         if args.verify_bin:
             run([args.verify_bin, "verify", "--artifact", str(mp), "--pubkey", pub])
@@ -248,120 +260,15 @@ def generate(args):
         return mp, pub
 
 
-def self_neg(args, out1, kf):
-    """S49-432 负例集：非法字段/越界路径须拒（吞掉 FAIL 噪声只判是否拒绝）。"""
-
-    def bad(label, **kw):
-        ns = argparse.Namespace(**{**vars(args), **kw})
-        try:
-            with contextlib.redirect_stderr(io.StringIO()):
-                generate(ns)
-        except SystemExit:
-            return
-        die(f"自检负例未拒: {label}")
-
-    bad("绝对路径制品", artifact=[f"app:flash-bin:{out1 / 'app.bin'}:0"])
-    bad("路径穿越制品", artifact=["app:flash-bin:../app.bin:0"])
-    bad("offset 非整数", artifact=["app:flash-bin:app.bin:abc"])
-    bad("offset 负数", artifact=["app:flash-bin:app.bin:-1"])
-    bad("标记含引号", boot_marker=['x" y'])
-    bad("版本含换行", version="0.0.8\n[signing]")
-    bad("分区表在 --out 外", partition_table=str(kf))
-
-
-def self_defaults(args, tmp):
-    out2 = tmp / "out2"
-    out2.mkdir()
-    (out2 / "app.bin").write_bytes(b"rockrobot3-selftest-app")
-    (out2 / "partitions.csv").write_text(
-        "nvs,data,nvs,0x9000,0x6000\nspool,data,spool,0x2f0000,0x100000\n"
+def rr3_selftest():
+    """自检体拆在同目录 image-manifest-selftest.py（守 400 行管理档）。"""
+    spec = importlib.util.spec_from_file_location(
+        "rr3_image_manifest_selftest",
+        pathlib.Path(__file__).with_name("image-manifest-selftest.py"),
     )
-    args2 = argparse.Namespace(
-        **{
-            **vars(args),
-            "out": str(out2),
-            "partition_table": str(out2 / "partitions.csv"),
-            "boot_marker": None,
-            "negative_marker": None,
-        }
-    )
-    mp2, _ = generate(args2)
-    return tomllib.loads(mp2.read_text(encoding="utf-8"))
-
-
-def self_contract():
-    """契约↔生成默认一致性 + 启动标记拦截面自检，返回生成默认表。"""
-    defaults = load_defaults()
-    for tid, tdoc in load_targets().items():
-        d = defaults.get(tid, {})
-        if (d.get("boot_markers") != tdoc.get("boot_markers")
-                or d.get("negative_markers") != tdoc.get("negative_markers")):
-            die(f"自检 {tid} 生成默认标记与契约不一致（先重跑 rr3-codegen）")
-    if not marker_error({"id": "rk3566", "verify_boot": "serial"}, None):
-        die("自检未拦截 serial 目标缺 --boot-marker")
-    if marker_error({"id": "rk3566", "verify_boot": "serial"}, ["Linux version"]):
-        die("自检误拦显式 --boot-marker")
-    if marker_error({"id": "host-distro", "verify_boot": "health"}, None):
-        die("自检误拦 health 目标")
-    return defaults
-
-
-def self_test():
-    with tempfile.TemporaryDirectory(prefix="rr3-mgen-test-") as td:
-        tmp = pathlib.Path(td)
-        seed = secrets.token_bytes(32).hex()
-        kf = tmp / "seed.hex"
-        kf.write_text(seed + "\n", encoding="utf-8")
-        kf.chmod(0o600)
-        out1 = tmp / "out"
-        out1.mkdir()
-        (out1 / "app.bin").write_bytes(b"rockrobot3-selftest-app")
-        (out1 / "partitions.csv").write_text("nvs,data,nvs,0x9000,0x6000\nspool,data,spool,0x2f0000,0x100000\n")
-        args = argparse.Namespace(
-            target="esp32-s3", version="0.0.8", commit="selftest", built_at="2026-12-23T00:00:00Z",
-            sku="selftest", key_file=str(kf), out=str(out1),
-            partition_table=str(out1 / "partitions.csv"),
-            artifact=["app:flash-bin:app.bin:0"], feature=["dialog"],
-            boot_marker=["[periph] surface=esp-rs-std", "[periph] chip=esp32s3 ",
-                         "[periph] boot stage=ready"],
-            negative_marker=["启动失败", "显式停机"], flasher="esptool", flasher_version="4.8.1",
-            verify_bin=None,
-        )
-        mp, pub = generate(args)
-        doc = tomllib.loads(mp.read_text(encoding="utf-8"))
-        need = ("schema_version", "schema", "product", "target", "sku", "version", "source_commit",
-                "features", "built_at", "toolchain", "artifacts", "partition_table", "signing", "verify",
-                "provision_schema", "min_flasher_version")
-        miss = [k for k in need if k not in doc]
-        if miss:
-            die(f"自检清单缺字段: {miss}")
-        if doc["verify"]["boot_markers"] != args.boot_marker:
-            die(f"自检显式 boot_marker 未替换缺省（实得 {doc['verify']['boot_markers']}）")
-        if doc["verify"]["negative_markers"] != args.negative_marker:
-            die(f"自检显式 negative_marker 未替换缺省（实得 {doc['verify']['negative_markers']}）")
-        defaults = self_contract()
-        self_neg(args, out1, kf)
-        if doc["artifacts"][0]["path"] != "app.bin":
-            die("自检制品 path 须落单一路径分量")
-        doc2 = self_defaults(args, tmp)
-        if doc2["verify"]["boot_markers"] != defaults["esp32-s3"]["boot_markers"]:
-            die(f"自检未用契约默认 boot_markers（实得 {doc2['verify']['boot_markers']}）")
-        if doc2["verify"]["negative_markers"] != defaults["esp32-s3"]["negative_markers"]:
-            die(f"自检未用契约默认 negative_markers（实得 {doc2['verify']['negative_markers']}）")
-        if doc["signing"]["key_id"] != hashlib.sha256(bytes.fromhex(pub)).hexdigest()[:16]:
-            die("自检 key_id 不一致")
-        canon = mp.read_text(encoding="utf-8")
-        sig = doc["signing"]["signature"]
-        canon = canon.replace(f'signature = "{sig}"', 'signature = ""', 1)
-        with tempfile.TemporaryDirectory() as td2:
-            p2 = pathlib.Path(td2)
-            spki = bytes.fromhex("302a300506032b6570032100") + bytes.fromhex(pub)
-            (p2 / "pub.der").write_bytes(spki)
-            (p2 / "canon.toml").write_text(canon, encoding="utf-8")
-            (p2 / "sig.bin").write_bytes(bytes.fromhex(sig))
-            run(["openssl", "pkeyutl", "-verify", "-pubin", "-inkey", str(p2 / "pub.der"), "-keyform", "DER",
-                 "-rawin", "-in", str(p2 / "canon.toml"), "-sigfile", str(p2 / "sig.bin")])
-        print("PASS  image-manifest-gen 自检（字段/契约默认标记/key_id/Ed25519 验签）")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    mod.self_test()
 
 
 def main():
@@ -384,7 +291,7 @@ def main():
     ap.add_argument("--verify-bin")
     args = ap.parse_args()
     if args.self_test:
-        self_test()
+        rr3_selftest()
         return
     missing = [k for k in ("target", "version", "commit", "key_file", "out") if not getattr(args, k)]
     if missing:
