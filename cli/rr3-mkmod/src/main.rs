@@ -7,22 +7,34 @@
 
 use std::path::PathBuf;
 
+fn rr3_usage() -> String {
+    concat!(
+        "用法:\n",
+        "  rr3-mkmod <模块名> [输出根目录，默认 ./modules]        —— 生成模块骨架五件\n",
+        "  rr3-mkmod --atom <原子名> <格位> [原子根目录]          —— 生成原子件五件套（ADR-0019）\n",
+        "示例:\n",
+        "  rr3-mkmod rr3-arm\n",
+        "  rr3-mkmod --atom battery power.battery rock3-modules/rr3-power/atoms\n",
+    )
+    .to_string()
+}
+
 fn usage() -> ! {
-    eprintln!("用法:");
-    eprintln!("  rr3-mkmod <模块名> [输出根目录，默认 ./modules]        —— 生成模块骨架五件");
-    eprintln!(
-        "  rr3-mkmod --atom <原子名> <格位> [原子根目录]          —— 生成原子件五件套（ADR-0019）"
-    );
-    eprintln!("示例:");
-    eprintln!("  rr3-mkmod rr3-arm");
-    eprintln!("  rr3-mkmod --atom battery power.battery rock3-modules/rr3-power/atoms");
+    eprint!("{}", rr3_usage());
     std::process::exit(2);
+}
+
+/// 显式求助（`-h`/`--help`）：用法走 stdout 并成功退出（与 rr3-flash/rrd 同口径）。
+fn help() -> ! {
+    print!("{}", rr3_usage());
+    std::process::exit(0);
 }
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
-        None | Some("-h") | Some("--help") => usage(),
+        Some("-h") | Some("--help") => help(),
+        None => usage(),
         Some("--atom") => run_atom(&args),
         Some(name) => run_module(name, args.get(1).map(String::as_str), args.len()),
     }
