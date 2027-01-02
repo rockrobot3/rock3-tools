@@ -112,7 +112,7 @@ pub fn rr3_rk_backup_with(tool: &str, view: &RkUsbView, a: &Rr3Args) -> Result<S
         rr3_rkbk_rl(tool, view, &out, size).and_then(|(dev, tmp)| {
             rr3_rkbk_commit(&out, &tmp, size).map(|(sha, crc)| {
                 let tag = rr3_rk_tag(&dev);
-                let r = crate::backup::Rr3BkReply::rr3_new(
+                let r = crate::bkmeta::Rr3BkReply::rr3_new(
                     "rkdeveloptool",
                     &tag,
                     &out,
@@ -120,7 +120,7 @@ pub fn rr3_rk_backup_with(tool: &str, view: &RkUsbView, a: &Rr3Args) -> Result<S
                     &sha,
                     crc,
                 );
-                crate::backup::rr3_bk_reply_common(a, &r)
+                crate::bkmeta::rr3_bk_reply_common(a, &r)
             })
         })
     })

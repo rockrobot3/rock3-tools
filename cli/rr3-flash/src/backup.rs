@@ -281,65 +281,6 @@ fn rr3_bk_commit(out: &str, tmp: &Path, f: std::fs::File) -> Result<(), Rr3Err> 
     })
 }
 
-/// 备份应答载荷：块/RK 共用 adapter/设备/路径/长度/摘要/CRC 六元组。
-pub(crate) struct Rr3BkReply<'a> {
-    pub(crate) adapter: &'a str,
-    pub(crate) dev: &'a str,
-    pub(crate) target: Option<&'a str>,
-    pub(crate) out: &'a str,
-    pub(crate) size: u64,
-    pub(crate) sha: &'a str,
-    pub(crate) crc: u32,
-}
-
-impl<'a> Rr3BkReply<'a> {
-    /// 构造公共字段；设备目标名（如有）用 [`Self::rr3_with_target`] 追加。
-    pub(crate) fn rr3_new(
-        adapter: &'a str,
-        dev: &'a str,
-        out: &'a str,
-        size: u64,
-        sha: &'a str,
-        crc: u32,
-    ) -> Self {
-        Self {
-            adapter,
-            dev,
-            target: None,
-            out,
-            size,
-            sha,
-            crc,
-        }
-    }
-
-    /// 追加可选的清单目标名（块设备备份带 target，RK 无）。
-    pub(crate) fn rr3_with_target(mut self, target: &'a str) -> Self {
-        self.target = Some(target);
-        self
-    }
-}
-
-/// 备份应答公共件：JSON 或 PASS 行同源成形。
-pub(crate) fn rr3_bk_reply_common(a: &Rr3Args, r: &Rr3BkReply<'_>) -> String {
-    if a.has("--json") {
-        let mut v = json!({
-            "ok": true, "command": "backup", "adapter": r.adapter,
-            "device": r.dev, "path": r.out, "size": r.size,
-            "sha256": r.sha, "crc32": format!("{:08x}", r.crc),
-        });
-        if let Some(t) = r.target {
-            v["target"] = json!(t);
-        }
-        v.to_string()
-    } else {
-        format!(
-            "备份 PASS: adapter={} device={} path={} size={} sha256={} crc32={:08x}",
-            r.adapter, r.dev, r.out, r.size, r.sha, r.crc
-        )
-    }
-}
-
 fn rr3_bk_reply_blk(
     a: &Rr3Args,
     info: &Rr3BlockInfo,
@@ -349,8 +290,9 @@ fn rr3_bk_reply_blk(
     crc: u32,
 ) -> String {
     let dev = info.path.display().to_string();
-    let r = Rr3BkReply::rr3_new("block", &dev, out, size, sha, crc).rr3_with_target(&info.name);
-    rr3_bk_reply_common(a, &r)
+    let r = crate::bkmeta::Rr3BkReply::rr3_new("block", &dev, out, size, sha, crc)
+        .rr3_with_target(&info.name);
+    crate::bkmeta::rr3_bk_reply_common(a, &r)
 }
 
 fn rr3_blk_bk_size(a: &Rr3Args, info: &Rr3BlockInfo) -> Result<u64, Rr3Err> {
