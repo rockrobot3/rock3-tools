@@ -48,15 +48,18 @@ fn to_usize(v: Option<&Value>) -> Option<usize> {
         .and_then(|i| usize::try_from(i).ok())
 }
 
-fn str_arr(v: Option<&Value>) -> Vec<String> {
-    v.and_then(Value::as_array)
-        .map(|a| {
-            a.iter()
-                .filter_map(Value::as_str)
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default()
+fn str_arr(v: Option<&Value>, errs: &mut Vec<String>, tag: &str) -> Vec<String> {
+    let Some(a) = v.and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let mut out = Vec::with_capacity(a.len());
+    for (i, item) in a.iter().enumerate() {
+        match item.as_str() {
+            Some(s) => out.push(s.to_string()),
+            None => errs.push(format!("{tag} allowed_features[{i}] 必须是字符串")),
+        }
+    }
+    out
 }
 
 fn name_ok(s: &str) -> bool {
@@ -232,7 +235,7 @@ fn read_cell(cell: &Value, errs: &mut Vec<String>) -> Option<Cell> {
         return None;
     };
     let nums = res_nums(cell, &tag, errs)?;
-    let allowed = str_arr(cell.get("allowed_features"));
+    let allowed = str_arr(cell.get("allowed_features"), errs, &tag);
     let rows = read_rows(cell, &allowed, errs, &tag);
     let bufs = read_bufs(cell, &allowed, errs, &tag);
     let c = Cell {

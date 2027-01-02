@@ -62,8 +62,8 @@ fn rr3_axis_pin(doc: &Value, inst: &str, tag: &str, errs: &mut Vec<String>) -> O
     let phys = p
         .get("physical")
         .and_then(Value::as_array)
-        .and_then(|a| a.first())
-        .and_then(Value::as_integer);
+        .filter(|a| a.len() == 1)
+        .and_then(|a| a[0].as_integer());
     match phys {
         Some(v) if (0..=48).contains(&v) => Some(v as u8),
         _ => {
@@ -226,5 +226,14 @@ i2s_bclk = \"6\"\ni2s_sd = \"15\"\ni2s_ws = \"7\"\ncred_store = \"nvs:rr3\"\n\
         let (_, s2, errs2) = gen(CLASSIC, &bad2);
         assert!(errs2.iter().any(|e| e.contains("i2c_sda")), "{errs2:?}");
         assert!(s2.is_empty());
+    }
+
+    /// physical 多元素须拒（文案口径是"单元素"，不得只看首项）。
+    #[test]
+    fn axis_pin_single_elem() {
+        let bad = CLASSIC.replace("physical = [32]", "physical = [32, 33]");
+        let (c, _, errs) = gen(&bad, S3);
+        assert!(errs.iter().any(|e| e.contains("单元素")), "{errs:?}");
+        assert!(c.is_empty(), "坏装配单不得出生成物");
     }
 }

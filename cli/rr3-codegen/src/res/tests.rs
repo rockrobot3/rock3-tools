@@ -60,3 +60,19 @@ fn over_budget_fails() {
         assert!(errs.iter().any(|e| e.contains(want)), "{want}: {errs:?}");
     }
 }
+
+/// allowed_features 含非字符串项必须点名拒（坏真值点不得静默跳过）。
+#[test]
+fn allowed_features_non_string_rejected() {
+    let base = real_matrix();
+    let bad = base.replace(
+        "allowed_features = [\"esp32\",",
+        "allowed_features = [123, \"esp32\",",
+    );
+    assert!(bad != base, "真矩阵缺替换锚点");
+    let (_out, errs) = gen_with(&bad);
+    assert!(
+        errs.iter().any(|e| e.contains("allowed_features[0]")),
+        "{errs:?}"
+    );
+}
