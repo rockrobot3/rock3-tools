@@ -86,21 +86,20 @@ pub(crate) fn rr3_nvs_str_get(ns: &str, key: &str, max: usize) -> Option<String>
     let cns = CString::new(ns).unwrap_or_default();
     let ckey = CString::new(key).unwrap_or_default();
     let mut h: nvs_handle_t = 0;
-    // SAFETY: 句柄本地零初始化，C 串活到调用结束；open 成功才读。
-    let opened = unsafe { nvs_open(cns.as_ptr(), nvs_open_mode_t_NVS_READONLY, &mut h) } == ESP_OK;
-    let true = opened else {
-        return None;
-    };
-    let mut buf = vec![0u8; max + 1];
-    let mut len = buf.len();
-    // SAFETY: h 已打开，缓冲容量匹配；长度指针初值为容量。
-    let r = unsafe { nvs_get_str(h, ckey.as_ptr(), buf.as_mut_ptr() as *mut _, &mut len) };
-    // SAFETY: 句柄成对关闭。
-    unsafe { nvs_close(h) };
-    let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
-    let ok = (r == ESP_OK) & (end <= max);
-    ok.then(|| String::from_utf8(buf[..end].to_vec()).ok())
-        .flatten()
+    // SAFETY: 句柄本地零初始化，C 串活到调用结束；open 成功才读，句柄成对关闭。
+    unsafe {
+        if nvs_open(cns.as_ptr(), nvs_open_mode_t_NVS_READONLY, &mut h) != ESP_OK {
+            return None;
+        }
+        let mut buf = vec![0u8; max + 1];
+        let mut len = buf.len();
+        let r = nvs_get_str(h, ckey.as_ptr(), buf.as_mut_ptr() as *mut _, &mut len);
+        nvs_close(h);
+        let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+        ((r == ESP_OK) & (end <= max))
+            .then(|| String::from_utf8(buf[..end].to_vec()).ok())
+            .flatten()
+    }
 }
 
 /// 通用 NVS 字符串写入（单键 set_str + commit；错误码回传调用方点名）。
@@ -115,19 +114,18 @@ pub(crate) fn rr3_nvs_str_set(ns: &str, key: &str, val: &str) -> Result<(), i32>
         return Err(-1);
     };
     let mut h: nvs_handle_t = 0;
-    // SAFETY: 句柄本地零初始化，C 串活到调用结束；open 成功才写。
-    let opened = unsafe { nvs_open(cns.as_ptr(), nvs_open_mode_t_NVS_READWRITE, &mut h) } == ESP_OK;
-    let true = opened else {
-        return Err(-3);
-    };
-    // SAFETY: h 有效，键值 C 串有效；写后 commit，句柄成对关闭。
-    let r = unsafe { nvs_set_str(h, ckey.as_ptr(), cval.as_ptr()) };
-    let r = if r == ESP_OK {
-        unsafe { nvs_commit(h) }
-    } else {
+    // SAFETY: 句柄本地零初始化，C 串活到调用结束；open 成功才写，写后 commit 并成对关闭。
+    let r = unsafe {
+        if nvs_open(cns.as_ptr(), nvs_open_mode_t_NVS_READWRITE, &mut h) != ESP_OK {
+            return Err(-3);
+        }
+        let mut r = nvs_set_str(h, ckey.as_ptr(), cval.as_ptr());
+        if r == ESP_OK {
+            r = nvs_commit(h);
+        }
+        nvs_close(h);
         r
     };
-    unsafe { nvs_close(h) };
     (r == ESP_OK).then_some(()).ok_or_else(|| {
         rr3_warn("periph", &format!("NVS 写 {key} 失败 err={r:#x}"));
         r
@@ -192,18 +190,18 @@ pub(crate) fn rr3_cred_read() -> Option<Rr3Cred> {
     // 命名空间不存在＝没配过（常态，非错误——静默回 None，boot 走编译期回落）。
     // 其余打开失败（无空闲页/分区版本不符/参数坏）= 存储面故障，必须点名：静默按
     // "没配过"处理会让固化凭据悄悄回落到编译期注入（设备连到另一张网），排障零线索。
-    // SAFETY：h 是本地零初始化的句柄槽；ns 等 CString 活到调用结束；nvs_open
-    // 只写 h，成功与否由返回值判定，失败路径不再使用 h。
-    let open = unsafe { nvs_open(ns.as_ptr(), nvs_open_mode_t_NVS_READONLY, &mut h) };
-    if open != ESP_OK {
-        rr3_cred_open_fault(open);
-        return None;
+    // SAFETY：h 是本地零初始化句柄槽；ns 等 CString 活到调用结束；open 成功才读，
+    // 成功句柄在本块内成对关闭。
+    unsafe {
+        let open = nvs_open(ns.as_ptr(), nvs_open_mode_t_NVS_READONLY, &mut h);
+        if open != ESP_OK {
+            rr3_cred_open_fault(open);
+            return None;
+        }
+        let r = rr3_cred_pairs(h, &k_ssid, &k_pass);
+        nvs_close(h);
+        r
     }
-    // SAFETY：h 来自刚成功的 nvs_open，仍在有效期内；两个键 CString 活到调用结束。
-    let r = unsafe { rr3_cred_pairs(h, &k_ssid, &k_pass) };
-    // SAFETY：h 的唯一持有者在此关闭，之后不再使用（读路径无并发共享句柄）。
-    unsafe { nvs_close(h) };
-    r
 }
 
 /// NVS 打开失败的点名：命名空间不存在是常态（不报），其余按存储面故障报。

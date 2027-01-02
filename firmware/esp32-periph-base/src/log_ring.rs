@@ -38,26 +38,25 @@ fn rr3_ring_load() -> Rr3LogRing {
         return ring;
     };
     let mut h: nvs_handle_t = 0;
-    // SAFETY：h 本地零初始化，ns 活到调用结束；open 成功才读句柄。
-    let open = unsafe { nvs_open(cns.as_ptr(), nvs_open_mode_t_NVS_READONLY, &mut h) };
-    if open != ESP_OK {
-        return ring;
-    }
-    for idx in 0..RR3_RING_SLOTS {
-        let Some(k) = rr3_key(idx) else { continue };
-        let mut buf = [0u8; SLOT_BUF];
-        let mut len = buf.len();
-        // SAFETY：h 有效，k 为 NUL 结尾 C 串，buf/len 指向有效缓冲。
-        let r = unsafe { nvs_get_blob(h, k.as_ptr(), buf.as_mut_ptr().cast(), &mut len) };
-        if r != ESP_OK || len > SLOT_BUF {
-            continue;
+    // SAFETY：h 本地零初始化，ns 活到调用结束；open 成功才读，句柄成对关闭。
+    unsafe {
+        if nvs_open(cns.as_ptr(), nvs_open_mode_t_NVS_READONLY, &mut h) != ESP_OK {
+            return ring;
         }
-        if let Some(slot) = rr3_slot_get(&buf[..len]) {
-            ring.rr3_put(slot);
+        for idx in 0..RR3_RING_SLOTS {
+            let Some(k) = rr3_key(idx) else { continue };
+            let mut buf = [0u8; SLOT_BUF];
+            let mut len = buf.len();
+            let r = nvs_get_blob(h, k.as_ptr(), buf.as_mut_ptr().cast(), &mut len);
+            if r != ESP_OK || len > SLOT_BUF {
+                continue;
+            }
+            if let Some(slot) = rr3_slot_get(&buf[..len]) {
+                ring.rr3_put(slot);
+            }
         }
+        nvs_close(h);
     }
-    // SAFETY：h 来自成功 open，此处成对关闭。
-    unsafe { nvs_close(h) };
     ring
 }
 
@@ -67,16 +66,17 @@ fn rr3_nvs_put(idx: usize, blob: &[u8]) {
     };
     let Some(k) = rr3_key(idx) else { return };
     let mut h: nvs_handle_t = 0;
-    // SAFETY：同 rr3_ring_load；写失败静默降级，绝不递归打日志。
-    if unsafe { nvs_open(cns.as_ptr(), nvs_open_mode_t_NVS_READWRITE, &mut h) } != ESP_OK {
-        return;
+    // SAFETY：同 rr3_ring_load；open 成功才写并成对关闭，写失败静默降级不递归打日志。
+    unsafe {
+        if nvs_open(cns.as_ptr(), nvs_open_mode_t_NVS_READWRITE, &mut h) != ESP_OK {
+            return;
+        }
+        let w = nvs_set_blob(h, k.as_ptr(), blob.as_ptr().cast(), blob.len());
+        if w == ESP_OK {
+            let _ = nvs_commit(h);
+        }
+        nvs_close(h);
     }
-    let w = unsafe { nvs_set_blob(h, k.as_ptr(), blob.as_ptr().cast(), blob.len()) };
-    if w == ESP_OK {
-        let _ = unsafe { nvs_commit(h) };
-    }
-    // SAFETY：h 来自成功 open，此处成对关闭。
-    unsafe { nvs_close(h) };
 }
 
 /// 运行期日志落到持久环：序号递增、槽位轮转、行已由 facade 脱敏。

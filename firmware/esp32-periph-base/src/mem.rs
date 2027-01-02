@@ -69,11 +69,15 @@ pub(crate) fn rr3_heap_wait(need: usize, max_ms: u64) -> usize {
 pub(crate) fn rr3_heap_mark(stage: &str, phase: &str) {
     // SAFETY：六个堆账查询都是无参只读的 IDF 系统调用，不触碰 Rust 内存状态；
     // 返回值按 IDF 契约是字节数或 0（PSRAM 未启用）。
-    let free = unsafe { esp_get_free_heap_size() };
-    let min_free = unsafe { esp_get_minimum_free_heap_size() };
-    let int_free = unsafe { heap_caps_get_free_size(MALLOC_CAP_INTERNAL) };
-    let int_min = unsafe { heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) };
-    let psram_free = unsafe { heap_caps_get_free_size(MALLOC_CAP_SPIRAM) };
-    let psram_total = unsafe { heap_caps_get_total_size(MALLOC_CAP_SPIRAM) };
+    let (free, min_free, int_free, int_min, psram_free, psram_total) = unsafe {
+        (
+            esp_get_free_heap_size(),
+            esp_get_minimum_free_heap_size(),
+            heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+            heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
+            heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+            heap_caps_get_total_size(MALLOC_CAP_SPIRAM),
+        )
+    };
     rr3_info("mem", &format!("stage={stage} phase={phase} free={free}B int_free={int_free}B int_min={int_min}B psram_free={psram_free}B psram_total={psram_total}B min_free={min_free}B"));
 }

@@ -41,22 +41,24 @@ pub(super) fn nvs_get(key: &str, max: usize) -> Option<String> {
         return None;
     };
     let mut h: nvs_handle_t = 0;
-    // SAFETY：h 零初始化；ns/k 活到调用结束；open 失败不解引用 h。
-    let opened = unsafe { nvs_open(ns.as_ptr(), nvs_open_mode_t_NVS_READONLY, &mut h) } == ESP_OK;
-    let mut buf = vec![0u8; max + 1];
-    let mut len = buf.len();
-    // SAFETY：h 有效；缓冲/长度指针可写；读后成对关闭。
-    let read = opened
-        && unsafe { nvs_get_str(h, k.as_ptr(), buf.as_mut_ptr() as *mut _, &mut len) } == ESP_OK;
-    let _ = opened.then(|| unsafe { nvs_close(h) });
-    read.then(|| {
-        let end = buf
-            .iter()
-            .position(|&b| b == 0)
-            .unwrap_or(len.min(buf.len()));
-        String::from_utf8(buf[..end].to_vec()).ok()
-    })
-    .flatten()
+    // SAFETY：h 零初始化；ns/k 活到调用结束；open 成功才读，句柄成对关闭。
+    unsafe {
+        if nvs_open(ns.as_ptr(), nvs_open_mode_t_NVS_READONLY, &mut h) != ESP_OK {
+            return None;
+        }
+        let mut buf = vec![0u8; max + 1];
+        let mut len = buf.len();
+        let read = nvs_get_str(h, k.as_ptr(), buf.as_mut_ptr() as *mut _, &mut len) == ESP_OK;
+        nvs_close(h);
+        read.then(|| {
+            let end = buf
+                .iter()
+                .position(|&b| b == 0)
+                .unwrap_or(len.min(buf.len()));
+            String::from_utf8(buf[..end].to_vec()).ok()
+        })
+        .flatten()
+    }
 }
 
 /// 单键写入 + commit（值含 NUL/写失败/commit 失败都回错误码）。
@@ -71,17 +73,18 @@ pub(super) fn nvs_set(key: &str, val: &str) -> Result<(), i32> {
         return Err(-1);
     };
     let mut h: nvs_handle_t = 0;
-    // SAFETY：h 零初始化；ns/k/v 有效；open 成功才写。
-    let opened = unsafe { nvs_open(ns.as_ptr(), nvs_open_mode_t_NVS_READWRITE, &mut h) } == ESP_OK;
-    let true = opened else { return Err(-3) };
-    // SAFETY：h 有效；键值均为有效 C 串；commit 失败回原错误码。
-    let r = unsafe { nvs_set_str(h, k.as_ptr(), v.as_ptr()) };
-    let r = if r == ESP_OK {
-        unsafe { nvs_commit(h) }
-    } else {
+    // SAFETY：h 零初始化；ns/k/v 有效；open 成功才写，commit 后成对关闭。
+    let r = unsafe {
+        if nvs_open(ns.as_ptr(), nvs_open_mode_t_NVS_READWRITE, &mut h) != ESP_OK {
+            return Err(-3);
+        }
+        let mut r = nvs_set_str(h, k.as_ptr(), v.as_ptr());
+        if r == ESP_OK {
+            r = nvs_commit(h);
+        }
+        nvs_close(h);
         r
     };
-    unsafe { nvs_close(h) };
     (r == ESP_OK).then_some(()).ok_or_else(|| {
         // 键名级点名（不出值），err 码供真板排障对表 IDF nvs.h。
         rr3_warn("cloud", &format!("NVS 写 {key} 失败 err={r:#x}"));
@@ -98,22 +101,21 @@ pub(super) fn nvs_del(key: &str) -> Result<(), i32> {
         return Err(-1);
     };
     let mut h: nvs_handle_t = 0;
-    // SAFETY：h 零初始化；ns/k 有效；open 成功才删。
-    let opened = unsafe { nvs_open(ns.as_ptr(), nvs_open_mode_t_NVS_READWRITE, &mut h) } == ESP_OK;
-    let true = opened else { return Err(-3) };
-    // SAFETY：h 有效；键为有效 C 串；erase 后 commit，失败回原码。
-    let r = unsafe { nvs_erase_key(h, k.as_ptr()) };
-    let r = if r == ESP_ERR_NVS_NOT_FOUND {
-        ESP_OK
-    } else {
+    // SAFETY：h 零初始化；ns/k 有效；open 成功才删，erase/commit 后成对关闭。
+    let r = unsafe {
+        if nvs_open(ns.as_ptr(), nvs_open_mode_t_NVS_READWRITE, &mut h) != ESP_OK {
+            return Err(-3);
+        }
+        let mut r = nvs_erase_key(h, k.as_ptr());
+        if r == ESP_ERR_NVS_NOT_FOUND {
+            r = ESP_OK;
+        }
+        if r == ESP_OK {
+            r = nvs_commit(h);
+        }
+        nvs_close(h);
         r
     };
-    let r = if r == ESP_OK {
-        unsafe { nvs_commit(h) }
-    } else {
-        r
-    };
-    unsafe { nvs_close(h) };
     (r == ESP_OK).then_some(()).ok_or_else(|| {
         rr3_warn("cloud", &format!("NVS 删 {key} 失败 err={r:#x}"));
         r

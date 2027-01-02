@@ -38,22 +38,21 @@ fn rr3_ota_last_get() -> Option<String> {
     let ns = CString::new(crate::cred::RR3_CRED_NAMESPACE).ok()?;
     let k = CString::new(RR3_OTA_LAST_KEY).ok()?;
     let mut h: nvs_handle_t = 0;
-    // SAFETY：h 为本地零初始化句柄槽；CString 活到调用结束。
-    let opened = unsafe { nvs_open(ns.as_ptr(), nvs_open_mode_t_NVS_READONLY, &mut h) };
-    if opened != ESP_OK {
-        return None;
+    // SAFETY：h 本地零初始化；CString 活到调用结束；open 成功才读并成对关闭。
+    unsafe {
+        if nvs_open(ns.as_ptr(), nvs_open_mode_t_NVS_READONLY, &mut h) != ESP_OK {
+            return None;
+        }
+        let mut buf = [0u8; RR3_OTA_LAST_MAX + 1];
+        let mut len = buf.len();
+        let r = nvs_get_str(h, k.as_ptr(), buf.as_mut_ptr().cast(), &mut len);
+        nvs_close(h);
+        if r != ESP_OK {
+            return None;
+        }
+        let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+        std::str::from_utf8(&buf[..end]).ok().map(str::to_string)
     }
-    let mut buf = [0u8; RR3_OTA_LAST_MAX + 1];
-    let mut len = buf.len();
-    // SAFETY：h 来自成功 nvs_open；buf/len 有效且容量已给足。
-    let r = unsafe { nvs_get_str(h, k.as_ptr(), buf.as_mut_ptr().cast(), &mut len) };
-    // SAFETY：h 唯一持有者在此关闭，之后不再使用。
-    unsafe { nvs_close(h) };
-    if r != ESP_OK {
-        return None;
-    }
-    let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
-    std::str::from_utf8(&buf[..end]).ok().map(str::to_string)
 }
 
 fn rr3_ota_last_set(v: &str) {
@@ -67,18 +66,18 @@ fn rr3_ota_last_set(v: &str) {
         return;
     };
     let mut h: nvs_handle_t = 0;
-    // SAFETY：h 为本地零初始化句柄槽；CString 活到调用结束。
-    if unsafe { nvs_open(ns.as_ptr(), nvs_open_mode_t_NVS_READWRITE, &mut h) } != ESP_OK {
-        crate::log::rr3_warn("ota", "确认结果写 NVS 失败（nvs_open）");
-        return;
-    }
-    // SAFETY：h 有效；键值 CString 活到调用结束。
-    let r = unsafe { nvs_set_str(h, k.as_ptr(), val.as_ptr()) };
-    // SAFETY：同一句柄顺序提交并关闭。
-    let c = unsafe { nvs_commit(h) };
-    unsafe { nvs_close(h) };
-    if r != ESP_OK || c != ESP_OK {
-        crate::log::rr3_warn("ota", &format!("确认结果写 NVS 失败 set={r} commit={c}"));
+    // SAFETY：h 本地零初始化；CString 活到调用结束；open 成功才写并成对关闭。
+    unsafe {
+        if nvs_open(ns.as_ptr(), nvs_open_mode_t_NVS_READWRITE, &mut h) != ESP_OK {
+            crate::log::rr3_warn("ota", "确认结果写 NVS 失败（nvs_open）");
+            return;
+        }
+        let r = nvs_set_str(h, k.as_ptr(), val.as_ptr());
+        let c = nvs_commit(h);
+        nvs_close(h);
+        if r != ESP_OK || c != ESP_OK {
+            crate::log::rr3_warn("ota", &format!("确认结果写 NVS 失败 set={r} commit={c}"));
+        }
     }
 }
 
