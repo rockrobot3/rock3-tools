@@ -25,8 +25,10 @@ pub mod capture;
 pub mod face;
 #[path = "../../../firmware/esp32-periph-base/src/rail_cal.rs"]
 pub mod rail_cal;
-#[path = "../../../firmware/esp32-periph-base/atoms/servo/mech.rs"]
+#[path = "../../../firmware/esp32-periph-base/atoms/servo/core.rs"]
 pub mod servo;
+#[path = "../../../firmware/esp32-periph-base/atoms/servo/ext.rs"]
+pub mod servo_ext;
 
 #[test]
 fn pure_axis_center_inside_travel() {
