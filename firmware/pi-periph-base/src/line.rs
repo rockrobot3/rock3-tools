@@ -18,6 +18,12 @@ const RR3_LINE_UNSUPPORTED: [(&str, &str); 3] = [
     ("AUDIO", "AUDIO 不支持（T3 档明确不做语音/DoA）"),
 ];
 
+/// OLED 文本上限判据：按字符计数（与 `oled_codec` 逐字符折字节的布局口径同源，
+/// 多字节字符不因字节数被误拒）。
+fn oled_text_ok(rest: &str) -> bool {
+    rest.chars().count() <= OLED_COLS * (OLED_ROWS - 1)
+}
+
 /// 运动类不支持项的点名文案（表驱动，零分支）。
 fn rr3_line_unsupported(head: &str) -> String {
     RR3_LINE_UNSUPPORTED
@@ -88,7 +94,7 @@ impl Board {
     fn oled_text(&mut self, rest: &str) -> Result<String, String> {
         if rest.is_empty() {
             Err("OLED 缺文本参数".into())
-        } else if rest.len() > OLED_COLS * (OLED_ROWS - 1) {
+        } else if !oled_text_ok(rest) {
             Err(format!(
                 "OLED 文本超长（≤{} 字符 = {} 行 × {} 列）",
                 OLED_COLS * (OLED_ROWS - 1),
@@ -102,5 +108,22 @@ impl Board {
             self.redraw_text();
             Ok(format!("OK oled \"{rest}\""))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 文本上限按字符计数：满格（行数×列数）可收，多一字拒，多字节字符按 1 字符计。
+    #[test]
+    fn oled_limit_counts_chars() {
+        let max = OLED_COLS * (OLED_ROWS - 1);
+        assert!(oled_text_ok(&"a".repeat(max)));
+        assert!(!oled_text_ok(&"a".repeat(max + 1)));
+        let cjk = "汉".repeat(max);
+        assert!(cjk.len() > max, "多字节文本字节数超限但字符数未超");
+        assert!(oled_text_ok(&cjk));
+        assert!(!oled_text_ok(&"汉".repeat(max + 1)));
     }
 }
