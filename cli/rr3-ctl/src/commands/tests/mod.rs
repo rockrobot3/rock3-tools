@@ -40,7 +40,7 @@ fn rejection_code_msg() {
 
 #[test]
 fn command_whitelist() {
-    // 八方法同名对齐（ADR-0010 裁定 2/4/6；续轮十五补 wiring/contracts）：方法名
+    // 十方法同名对齐（ADR-0010 裁定 2/4/6；含 wiring/contracts/ota-check/cfg）：方法名
     // 漂移在此变红；domain.set 是写口，按安全链评审单列，不在此表
     assert_eq!(
         COMMANDS,
