@@ -11,6 +11,8 @@ use std::time::Duration;
 
 use rr_audio_mech::Rr3Spool;
 
+use crate::log::{rr3_info, rr3_warn};
+
 use super::{
     Rr3FlashSpool, Rr3RecCmd, Rr3SegFn, Rr3SpoolCmd, IDLE_MS, READ_MAX, RR3_SPOOL_BLK, SPOOL_STATE,
     ST_DONE, ST_IDLE,
@@ -207,4 +209,3 @@ fn rr3_do_clear(sp: &mut Rr3Spool<Rr3FlashSpool>) -> Result<(), String> {
     rr3_info("spool", "段已释放");
     Ok(())
 }
-use crate::log::{rr3_info, rr3_warn};

@@ -10,7 +10,7 @@
 //! 状态机（`SPOOL_STATE`，单写多读）：`Idle → Rec → Done → Idle`。`Rec` 期间只有写线程
 //! 能落盘；`Done` 表示记录已提交、等待 dialog 分块读走并 `rr3_spool_clear` 释放。`Done`
 //! 未释放前无法开新段——状态即背压。
-//! 命令通道容量 16 块（320 ms）；满即拒（调用方弃段并计数），写线程空闲 2 s 仍处 `Rec`
+//! 命令通道容量 8 块（160 ms）；满即拒（调用方弃段并计数），写线程空闲 2 s 仍处 `Rec`
 //! 时自行弃段。跨重启只清理残留记录（语音已过期，不做补传）；分区真值见 crate 根
 //! `partitions_s3.csv`（label=spool，1MB，data/undefined；classic 云全链档才配 spool）。
 
@@ -65,7 +65,7 @@ static SPOOL_SEQ: AtomicU16 = AtomicU16::new(0);
 /// 录制面命令（音频热路径发；写线程串行执行）。
 ///
 /// `Block` 内联 640B 是有意为之：50 块/s 若走 Box 就是每秒 50 次内部堆分配，
-/// 音频热路径不接受这种抖动；通道容量 16 时的固定开销约 10KB，可预算。
+/// 音频热路径不接受这种抖动；通道容量 8 时的固定开销约 5.2KB，可预算。
 #[allow(clippy::large_enum_variant)]
 enum Rr3RecCmd {
     Begin(u16),
