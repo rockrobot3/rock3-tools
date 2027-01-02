@@ -92,3 +92,31 @@ fn boot_ssh_host_option_rejected() {
     let e = rr3_esp_vboot(&p, &vb).unwrap_err();
     assert_eq!(e.code, RR3_USAGE, "以 - 开头的主机名应拒");
 }
+
+#[test]
+fn boot_missing_ready_fails_closed() {
+    let pos = vec![
+        "[periph] surface=esp-rs-std".to_string(),
+        "[periph] chip=esp32 ".to_string(),
+        "[periph] boot stage=ready".to_string(),
+    ];
+    let neg = vec!["启动失败".to_string(), "显式停机".to_string()];
+    let text =
+        "[periph] surface=esp-rs-std crate=esp32-periph-base\n[periph] chip=esp32 pins=classic\n";
+    let ev = rr3_boot_eval(text, &pos, &neg, "rk3566");
+    assert!(!ev.ok(), "缺最终 ready 标记必须判失败");
+    assert!(ev.missing.iter().any(|m| m.contains("boot stage=ready")));
+    let failed = format!("{text}启动失败：oled init");
+    let ev2 = rr3_boot_eval(&failed, &pos, &neg, "rk3566");
+    assert!(!ev2.ok(), "命中负标记必须判失败");
+    assert!(ev2.hit.iter().any(|m| m.contains("启动失败")));
+}
+
+#[test]
+fn boot_stop_early_on_negative() {
+    let pos = vec!["a".to_string(), "b".to_string()];
+    let neg = vec!["启动失败".to_string()];
+    assert!(&crate::boot::port::rr3_boot_stop("启动失败：x", &pos, &neg));
+    assert!(!crate::boot::port::rr3_boot_stop("a", &pos, &neg));
+    assert!(&crate::boot::port::rr3_boot_stop("a b", &pos, &neg));
+}

@@ -72,7 +72,7 @@ fn rr3_port_wait(deadline: Instant) -> bool {
     true
 }
 
-fn rr3_boot_stop(text: &str, pos: &[String], neg: &[String]) -> bool {
+pub(super) fn rr3_boot_stop(text: &str, pos: &[String], neg: &[String]) -> bool {
     let hit = |m: &String| text.contains(m.as_str());
     pos.iter().all(hit) || neg.iter().any(hit)
 }
