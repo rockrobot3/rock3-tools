@@ -132,13 +132,10 @@ const fn rr3_str_eq(a: &str, b: &str) -> bool {
         return false;
     }
     let mut i = 0;
-    while i < a.len() {
-        if a[i] != b[i] {
-            return false;
-        }
+    while i < a.len() && a[i] == b[i] {
         i += 1;
     }
-    true
+    i == a.len()
 }
 const _: () = assert!(rr3_str_eq(
     RR3_SERVO_TOPIC,
